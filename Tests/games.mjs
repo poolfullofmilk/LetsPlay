@@ -1,0 +1,91 @@
+// Every Game Rule, Checked In Node Without A Browser
+import { readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { lookOf, looks, placementPoints } from "../LetsPlay.Desktop/wwwroot/JS/Games/Players.js";
+import { seeded, shuffle, whole } from "../LetsPlay.Desktop/wwwroot/JS/Games/Random.js";
+import { accept, dashCooldown, newRunner, runnerRadius, runnerSpeed, startDash, step, sweep } from "../LetsPlay.Desktop/wwwroot/JS/Games/Runner.js";
+
+const folder = path.dirname(fileURLToPath(import.meta.url));
+const [only] = process.argv.slice(2);
+const results = [];
+const check = (name, passed, detail = "") => {
+    const line = `${passed ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`;
+    results.push(line);
+    if (!passed || !only) console.log(line);
+};
+
+// A Canvas Context Taking Every Call, So Drawing Never Throws
+const fakeContext = () => {
+    const calls = { count: 0 };
+    const target = { measureText: (text) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), calls };
+    return new Proxy(target, {
+        get: (object, name) => (name in object ? object[name] : () => calls.count++),
+        set: (object, name, value) => ((object[name] = value), true),
+    });
+};
+
+// The Shared Pieces Every Game Leans On
+const sharedChecks = () => {
+    const first = seeded(42);
+    const second = seeded(42);
+    const same = Array.from({ length: 50 }, () => first() === second()).every(Boolean);
+    const spread = Array.from({ length: 1000 }, seeded(7));
+    check("a seed replays the same numbers", same && spread.every((value) => value >= 0 && value < 1));
+    const dice = Array.from({ length: 2000 }, () => whole(seeded(9), 1, 6));
+    check("whole includes both ends", dice.every((value) => value >= 1 && value <= 6));
+    check("shuffle keeps every item", shuffle(seeded(3), [1, 2, 3, 4, 5]).sort().join() === "1,2,3,4,5");
+
+    check("eight looks, all different", new Set(looks.map((look) => look.colour)).size === 8 && new Set(looks.map((look) => look.shape)).size === 8 && lookOf(9) === looks[1]);
+    const points = placementPoints([
+        { slot: 0, score: 10 },
+        { slot: 1, score: 7 },
+        { slot: 2, score: 7 },
+        { slot: 3, score: 1 },
+    ]);
+    check("placement points share ties", points[0] === 4 && points[1] === 2 && points[2] === 2 && points[3] === 1, JSON.stringify(points));
+
+    // 900 Px A Second, Whatever The Frame Rate
+    const runner = newRunner({ x: 200, y: 500 });
+    for (let frame = 0; frame < 60; frame++) step(runner, { x: 1800, y: 500 }, 1000 / 60, frame * (1000 / 60));
+    check("a runner covers 900 px a second", Math.abs(runner.x - 200 - runnerSpeed) < 2, `${(runner.x - 200).toFixed(1)} px`);
+    const dasher = newRunner({ x: 200, y: 500 });
+    const dashed = startDash(dasher, 0);
+    const again = startDash(dasher, 1000);
+    for (let frame = 0; frame < 18; frame++) step(dasher, { x: 1800, y: 500 }, 1000 / 60, frame * (1000 / 60));
+    check("a dash doubles speed, then waits 4 s", dashed && !again && dasher.x - 200 > runnerSpeed * 0.3 * 1.9 && startDash(dasher, dashCooldown), `${(dasher.x - 200).toFixed(0)} px in 0.3 s`);
+
+    // Walls Block, Pillars Push Round
+    const wall = { x: 600, y: 300, width: 40, height: 400 };
+    const slid = sweep({ x: 500, y: 500 }, { x: 800, y: 520 }, runnerRadius, [wall]);
+    check("a wall blocks a runner", slid.x <= 600 - runnerRadius + 0.5, `stopped at ${slid.x.toFixed(1)}`);
+    const pillar = sweep({ x: 500, y: 500 }, { x: 700, y: 505 }, runnerRadius, [{ x: 600, y: 500, radius: 40 }]);
+    check("a pillar pushes a runner round it", Math.hypot(pillar.x - 600, pillar.y - 500) >= 40 + runnerRadius - 0.5);
+
+    // The Host Allows Speed Plus Slack, Never A Teleport
+    const fair = accept({ x: 500, y: 500 }, { x: 530, y: 500 }, 33, {});
+    const cheat = accept({ x: 500, y: 500 }, { x: 1500, y: 500 }, 33, {});
+    check("the host takes a fair report", fair.x === 530 && !fair.touched);
+    check("the host cuts a teleport short", cheat.x < 500 + runnerSpeed * 0.033 * 1.25 + 9, `reached ${cheat.x.toFixed(0)}`);
+    const frozen = accept({ x: 500, y: 500 }, { x: 520, y: 500 }, 33, { frozen: true });
+    check("a frozen runner stays put", frozen.x === 500);
+};
+
+sharedChecks();
+
+// Each Game's Own Checks, One File Each
+for (const file of readdirSync(path.join(folder, "Games")).filter((name) => name.endsWith(".mjs"))) {
+    if (only && !file.toLowerCase().includes(only.toLowerCase())) continue;
+    const started = performance.now();
+    try {
+        const module = await import(pathToFileURL(path.join(folder, "Games", file)).href);
+        await module.run({ check, fakeContext });
+    } catch (error) {
+        check(`${file} ran to the end`, false, error.stack);
+    }
+    console.log(`${file} took ${((performance.now() - started) / 1000).toFixed(1)} s`);
+}
+
+const passed = results.filter((line) => line.startsWith("PASS")).length;
+console.log(`${passed} of ${results.length} passed`);
+process.exit(passed === results.length ? 0 : 1);

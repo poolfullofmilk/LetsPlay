@@ -1,0 +1,71 @@
+# LetsPlay
+
+Party games for friends far away. One person hosts and reads out a 9 digit code (`482 913 275`), 2 to 8 friends type it, and everyone plays Cursor Party or Who's Driving with their own mouse while talking on Discord. A WPF window hosts a `BlazorWebView` whose UI is MudBlazor; the games are canvas pages in the same WebView2. The apps prove they hold the same code with J-PAKE through the shared relay LetsRelay (`wss://letsrelay.azurewebsites.net/letsplay`, repository `poolfullofmilk/LetsRelay`), which never learns the code's secret digits; each friend then gets a private link to the host on the relay, and the WebRTC data channels between host and friend carry the game, direct when the network allows, through Cloudflare TURN otherwise. The host's page runs every game and is the only judge; friends' pages draw what the host sends and report their own mouse. No accounts, no install, nothing stored but the name and window.
+
+| Project | Holds |
+|---|---|
+| `LetsPlay.Data` (`net11.0`) | `Helpers` (`AppInfo` the name, version, folders, relay, test switches and sandbox, `PartyCode` the code made, read aloud and parsed, `IceList` the ICE servers the page may use, `PlayerName` the cleaned name, each with a Debug self test), `ViewModels` (`WindowBounds`, `Party/LobbyView`, `PlayerView`, `GameView`, `IceServer`), `Enums` (`PartyState`, `RoomState`, `NoticeLevel`) |
+| `LetsPlay.Services` (`net11.0`) | `Session` (`Party` the whole party for the app and the page's calls back, `Hosting` the host's room loop, `Joining` a friend proving the code, `FriendLink` one friend's private relay link carrying WebRTC signals, `Peer` the relay socket, `SecureChannel` J-PAKE and sealed messages with a Debug self test, `PageScript`), `Storage` (`UserSettings`, `OldUnpacks`) |
+| `LetsPlay.Desktop` (`net11.0-windows10.0.26100.0`) | `App` (startup, logging, single instance, the WebView2 check), `MainWindow` (the page host, browser lockdown, Chromium flags, full screen, focus), `Components` (`Layout/MainLayout` the app bar, `Pages/Home` the start screen, lobby and board, `Shared/Lobby/PlayersPanel`, `PartyPanel`), `Theming`, `Interop`, `wwwroot` (`JS/Party.js` links, lobby, pings and seats, `JS/Board.js` the game engine every page runs, `JS/Games` the games, `CSS`) |
+| `Tests` | `Party.cs` the session layer against a local relay, `games.mjs` and `Games/*.mjs` the game rules, `party.mjs` and `rejoin.mjs` with `Start-Copies.ps1` the whole app on sandboxed copies, `cdp.mjs` |
+
+## Read The Project Memory
+
+Every round starts with this file and every file in `Docs`, whole: `Games.md` (the game contract and every rule of both games), `Security.md` and `Verify.md`. The shared rules in `C:\Users\yusuf\.claude\CLAUDE.md` bind on top; this file wins where the two differ.
+
+## Every Round
+
+1. `git pull` first once the repository is on GitHub.
+2. Build `dotnet build LetsPlay.slnx` with zero errors and warnings; stop sandboxes first, they lock `bin`.
+3. Run every check of the shared `CLAUDE.md` on the three projects, plus `node Tests/games.mjs`.
+4. A change to the session layer runs `dotnet run Tests/Party.cs` (21 checks); a change to the page, the board or a game runs the copies test with both games (`Docs/Verify.md`, 11 and 10 checks), and a change to `Party.js` also `rejoin.mjs` (11 checks).
+5. Update `Docs` and this file for what changed.
+6. Release only when the owner says publish, as the shared `CLAUDE.md` says.
+
+## Build, Run And Publish
+
+```bash
+dotnet build LetsPlay.slnx
+dotnet run --project LetsPlay.Desktop
+dotnet publish LetsPlay.Desktop -c Release -o <folder>
+```
+
+A local relay for offline work, built from the LetsRelay repository beside this one:
+
+```bash
+dotnet ../LetsRelay/LetsRelay/bin/Debug/net11.0/LetsRelay.dll --urls http://localhost:5181 --Apps:LetsPlay:Latest=0.1
+```
+
+## Where Data Lives
+
+| What | Where |
+|---|---|
+| Settings (`UserSettings`: `Name`, `Window`, `Server`) | `%AppData%\LetsPlay\settings.json`, written whole then swapped in; missing or damaged means defaults. `Server` is hidden, for one's own relay |
+| WebView2 profile | `%LocalAppData%\LetsPlay\WebView2` |
+| Logs | `%LocalAppData%\LetsPlay\Logs`, one file a day; every message a person sees is logged as `Said "..."` |
+
+A Debug build uses `LetsPlay Debug`. `LETSPLAY_ROOT` moves every folder under a sandbox and gives the copy its own single instance signal.
+
+## This Project's Working Agreement
+
+- Friend input never reaches the host PC: no `SendInput`, no keyboard hook, no `WebMessageReceived` handler. The page reaches .NET only through `Party`'s `[JSInvokable]` methods (`Signal`, `Drop`, `Lost`, `Show`), and a friend's messages only ever reach the host's page, where `Board.js` checks them before a game sees them.
+- LetsRelay is shared with LetsControl; it mints Cloudflare TURN credentials per link from `Turn__KeyId` and `Turn__ApiToken` on the App Service, set by the owner on 6 December 2026.
+- The party's rules: one code for 2 to 8 players; a wrong code burns it and shows a fresh one, friends already in stay; Lock closes the door, Open gives a fresh code; a friend back within 30 s keeps their seat and score (the same name, once their old link is reconnecting or silent for 3 s); 60 s without input marks Away; a late joiner watches until the next mini game or round.
+- `Docs/Games.md` binds every game change, and `Board.js` knows nothing about a game beyond its contract.
+- English only. Release builds read no test switch.
+
+Things that look wrong but are not:
+
+- Local IP addresses are not hidden behind mDNS (`WebRtcHideLocalIpsWithMdns` off): friends on one network connect directly (`Docs/Security.md`).
+- The host's game loop is `setInterval`, never `requestAnimationFrame`, and Chromium's background throttling is off: a minimised host keeps the game at 60 ticks a second (measured 63).
+- The window focuses the page whenever it is activated: pointer lock is refused to a page without native focus.
+- `letsPlay.peek()` is a read-only test hook showing only what that page may see.
+- `Tests/packages.lock.json` is the lock file of `Tests/Party.cs`.
+
+## Every Repository Of The Owner's
+
+The owner's rules of 1 December 2026, the same section in every repository's `CLAUDE.md`:
+
+- The README matches the owner's other repositories: the title, at most one picture (a screenshot or the demo, nothing else), then `Features`, `Quick start`, `⚠️ Important` and `Technical details`, a handful of short bullets each with no end punctuation. Every Features bullet starts with a verb (`Keeps`, `Shows`). The last Technical details bullet is the licence, `MIT, see [LICENSE.txt](LICENSE.txt)`. A downloaded exe gets this Important line word for word: `Windows may warn on the first run since the app is not signed: More info, then Run anyway`.
+- The repository's description on GitHub is one or two sentences: what the app is, then what it does best.
+- One workflow run stays visible in Actions. After every push, cancel the runs it started and delete them (`gh run cancel <id>`, `gh run delete <id>`); a run that makes a release, such as a tag's, finishes first. Then delete every run but the newest: `gh run list -L 100 --json databaseId -q '.[1:][].databaseId' | xargs -rn1 gh run delete`.

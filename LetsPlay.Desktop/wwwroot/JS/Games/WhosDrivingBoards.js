@@ -1,0 +1,383 @@
+import { colours } from "./Theme.js";
+
+export const landmarkRadius = 48;
+
+const mud = (x, y, width, height) => ({ x, y, width, height, factor: 0.5 });
+const pool = (x, y, radius) => ({ x, y, radius });
+const strip = (x, y, width, height) => ({ x, y, width, height });
+
+// A Lava Stream As Pools Along A Line
+const stream = (points, radius, spacing = radius * 0.7) => {
+    const pools = [];
+    for (let index = 1; index < points.length; index++) {
+        const [fromX, fromY] = points[index - 1];
+        const [toX, toY] = points[index];
+        const steps = Math.max(1, Math.round(Math.hypot(toX - fromX, toY - fromY) / spacing));
+        for (let step = index === 1 ? 0 : 1; step <= steps; step++) pools.push(pool(fromX + ((toX - fromX) * step) / steps, fromY + ((toY - fromY) * step) / steps, radius));
+    }
+    return pools;
+};
+
+// An Oval Spiral Growing Outward Clockwise, As Points
+const spiral = (centreX, centreY, stretch, start, growth, turns) => {
+    const points = [];
+    for (let step = 0; step <= turns * 20; step++) {
+        const angle = (step * Math.PI) / 10;
+        const reach = start + growth * angle;
+        points.push([Math.round(centreX + Math.cos(angle) * reach * stretch), Math.round(centreY + Math.sin(angle) * reach)]);
+    }
+    return points;
+};
+
+const line = (context, ...points) => {
+    context.beginPath();
+    context.moveTo(points[0], points[1]);
+    for (let index = 2; index < points.length; index += 2) context.lineTo(points[index], points[index + 1]);
+    context.stroke();
+};
+
+const ring = (context, x, y, radius, from = 0, to = Math.PI * 2) => {
+    context.beginPath();
+    context.arc(x, y, radius, from, to);
+    context.stroke();
+};
+
+const dot = (context, x, y, radius) => {
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+};
+
+// Icons As Strokes Around The Centre, About 56 Px Across
+const icons = {
+    gate: (context) => {
+        line(context, -22, 24, -22, -6);
+        line(context, 22, 24, 22, -6);
+        ring(context, 0, -6, 22, Math.PI, 0);
+        line(context, -10, 24, -10, 2);
+        line(context, 10, 24, 10, 2);
+    },
+    bandstand: (context) => {
+        line(context, -28, -4, 0, -24, 28, -4, -28, -4);
+        line(context, -20, -4, -20, 20);
+        line(context, 20, -4, 20, 20);
+        line(context, -26, 20, 26, 20);
+    },
+    swing: (context) => {
+        line(context, -26, 24, -14, -20, 14, -20, 26, 24);
+        line(context, -4, -20, -4, 10);
+        line(context, 10, -20, 10, 10);
+        line(context, -8, 10, 14, 10);
+    },
+    fountain: (context) => {
+        line(context, -26, 8, 26, 8);
+        ring(context, 0, 8, 26, 0, Math.PI);
+        line(context, 0, 8, 0, -18);
+        ring(context, -12, -6, 12, Math.PI * 1.05, Math.PI * 1.95);
+        ring(context, 12, -6, 12, Math.PI * 1.05, Math.PI * 1.95);
+    },
+    tree: (context) => {
+        ring(context, 0, -8, 18);
+        ring(context, -12, 2, 12, Math.PI * 0.5, Math.PI * 1.5);
+        line(context, 0, 10, 0, 26);
+        line(context, -10, 26, 10, 26);
+    },
+    duck: (context) => {
+        line(context, -24, 4, 16, 4);
+        ring(context, -4, 4, 20, 0, Math.PI);
+        ring(context, 12, -12, 9);
+        line(context, 20, -12, 28, -9);
+    },
+    statue: (context) => {
+        ring(context, 0, -18, 7);
+        line(context, 0, -11, 0, 8);
+        line(context, -10, -4, 10, -4);
+        line(context, -16, 14, 16, 14, 16, 24, -16, 24, -16, 14);
+    },
+    lighthouse: (context) => {
+        line(context, -10, 26, -6, -12, 6, -12, 10, 26, -10, 26);
+        line(context, -9, -12, -9, -22, 9, -22, 9, -12);
+        line(context, -18, -24, -26, -28);
+        line(context, 18, -24, 26, -28);
+        line(context, -8, 8, 8, 8);
+    },
+    crane: (context) => {
+        line(context, -14, 26, -14, -22, 26, -22);
+        line(context, -24, -22, -14, -22);
+        line(context, -14, -8, 0, -22);
+        line(context, 18, -22, 18, 4);
+        ring(context, 14, 8, 5, -Math.PI / 2, Math.PI * 0.9);
+        line(context, -24, 26, -4, 26);
+    },
+    anchor: (context) => {
+        ring(context, 0, -20, 6);
+        line(context, 0, -14, 0, 24);
+        line(context, -12, -6, 12, -6);
+        ring(context, 0, 2, 22, Math.PI * 0.15, Math.PI * 0.85);
+    },
+    ship: (context) => {
+        line(context, -28, 8, 28, 8, 18, 22, -18, 22, -28, 8);
+        line(context, 0, 8, 0, -26);
+        line(context, 2, -24, 20, 2, 2, 2);
+    },
+    buoy: (context) => {
+        line(context, -14, 16, -8, -16, 8, -16, 14, 16, -14, 16);
+        line(context, -11, 0, 11, 0);
+        line(context, 0, -16, 0, -26);
+        line(context, -24, 24, -12, 20, 0, 24, 12, 20, 24, 24);
+    },
+    fish: (context) => {
+        ring(context, -2, 16, 26, Math.PI * 1.2, Math.PI * 1.8);
+        ring(context, -2, -16, 26, Math.PI * 0.2, Math.PI * 0.8);
+        line(context, 18, 0, 28, -10, 28, 10, 18, 0);
+        context.fillStyle = context.strokeStyle;
+        dot(context, -14, -3, 3);
+    },
+    warehouse: (context) => {
+        line(context, -26, 24, -26, -6, 0, -24, 26, -6, 26, 24, -26, 24);
+        line(context, -10, 24, -10, 6, 10, 6, 10, 24);
+    },
+    tent: (context) => {
+        line(context, -28, 22, 0, -24, 28, 22, -28, 22);
+        line(context, 0, -24, 0, 22);
+        line(context, -8, 22, 0, 6, 8, 22);
+    },
+    dome: (context) => {
+        ring(context, 0, 6, 24, Math.PI, 0);
+        line(context, -28, 6, 28, 6);
+        line(context, -20, 6, -20, 22, 20, 22, 20, 6);
+        line(context, 2, -16, 14, -26);
+    },
+    spring: (context) => {
+        line(context, -26, 18, 26, 18);
+        ring(context, 0, 18, 26, Math.PI, 0);
+        line(context, -10, 2, -14, -8, -8, -16, -12, -26);
+        line(context, 6, 2, 2, -8, 8, -16, 4, -26);
+    },
+    bridge: (context) => {
+        line(context, -28, -4, 28, -4);
+        ring(context, 0, 24, 24, Math.PI, 0);
+        line(context, -28, -4, -28, 24);
+        line(context, 28, -4, 28, 24);
+        line(context, -28, -16, 28, -16);
+    },
+    crystal: (context) => {
+        line(context, 0, -26, 16, -6, 0, 26, -16, -6, 0, -26);
+        line(context, -16, -6, 16, -6);
+        line(context, 0, -26, 0, 26);
+    },
+    watchtower: (context) => {
+        line(context, -16, -10, 16, -10, 16, -24, -16, -24, -16, -10);
+        line(context, -14, -10, -20, 26);
+        line(context, 14, -10, 20, 26);
+        line(context, -17, 8, 17, 8);
+    },
+    skull: (context) => {
+        ring(context, 0, -4, 20, Math.PI * 0.8, Math.PI * 2.2);
+        line(context, -12, 10, -10, 22, 10, 22, 12, 10);
+        context.fillStyle = context.strokeStyle;
+        dot(context, -8, -4, 5);
+        dot(context, 8, -4, 5);
+    },
+    clock: (context) => {
+        line(context, -18, 26, -18, -14, 0, -28, 18, -14, 18, 26);
+        ring(context, 0, 2, 11);
+        line(context, 0, 2, 0, -5);
+        line(context, 0, 2, 6, 5);
+    },
+    bus: (context) => {
+        line(context, -26, 14, -26, -18, 26, -18, 26, 14, -26, 14);
+        line(context, -26, -4, 26, -4);
+        line(context, -6, -18, -6, -4);
+        ring(context, -14, 18, 5);
+        ring(context, 14, 18, 5);
+    },
+    cup: (context) => {
+        line(context, -20, -6, -16, 22, 12, 22, 16, -6, -20, -6);
+        ring(context, 18, 6, 8, -Math.PI / 2, Math.PI / 2);
+        line(context, -6, -14, -2, -20, -6, -26);
+        line(context, 4, -14, 8, -20, 4, -26);
+    },
+    cross: (context) => {
+        line(context, -8, -24, 8, -24, 8, -8, 24, -8, 24, 8, 8, 8, 8, 24, -8, 24, -8, 8, -24, 8, -24, -8, -8, -8, -8, -24);
+    },
+    film: (context) => {
+        line(context, -26, -4, 26, -4, 26, 24, -26, 24, -26, -4);
+        line(context, -26, -10, 22, -24);
+        line(context, -12, -14, -4, -6);
+        line(context, 4, -18, 12, -10);
+    },
+    bank: (context) => {
+        line(context, -28, -10, 0, -26, 28, -10, -28, -10);
+        line(context, -18, -6, -18, 18);
+        line(context, -6, -6, -6, 18);
+        line(context, 6, -6, 6, 18);
+        line(context, 18, -6, 18, 18);
+        line(context, -28, 24, 28, 24);
+    },
+    lights: (context) => {
+        line(context, -12, -28, 12, -28, 12, 18, -12, 18, -12, -28);
+        line(context, 0, 18, 0, 28);
+        ring(context, 0, -17, 6);
+        ring(context, 0, -5, 6);
+        ring(context, 0, 7, 6);
+    },
+};
+
+export const drawIcon = (context, icon, x, y, colour) => {
+    context.save();
+    context.translate(x, y);
+    context.lineWidth = 4;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.strokeStyle = colour;
+    icons[icon](context);
+    context.restore();
+};
+
+// Scenery Helpers, Faint So Lava, Mud And Landmarks Stand Out
+const faint = (context, colour, alpha, width) => {
+    context.strokeStyle = colour;
+    context.fillStyle = colour;
+    context.globalAlpha = alpha;
+    context.lineWidth = width;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+};
+
+const trees = (context, spots) => {
+    for (const [x, y, radius] of spots) dot(context, x, y, radius);
+};
+
+const blocks = (context, rectangles) => {
+    for (const [x, y, width, height] of rectangles) {
+        context.beginPath();
+        context.roundRect(x, y, width, height, 10);
+        context.fill();
+    }
+};
+
+const waves = (context, top, bottom, left, right) => {
+    for (let y = top; y < bottom; y += 44) {
+        for (let x = left + ((y / 44) % 2) * 40; x < right; x += 90) line(context, x, y, x + 14, y - 6, x + 28, y);
+    }
+};
+
+export const boards = [
+    {
+        name: "Park",
+        landmarks: [
+            { name: "Gate", icon: "gate", x: 220, y: 300 },
+            { name: "Playground", icon: "swing", x: 230, y: 820 },
+            { name: "Bandstand", icon: "bandstand", x: 720, y: 560 },
+            { name: "Fountain", icon: "fountain", x: 1200, y: 330 },
+            { name: "Duck Pond", icon: "duck", x: 1200, y: 800 },
+            { name: "Big Oak", icon: "tree", x: 1700, y: 280 },
+            { name: "Statue", icon: "statue", x: 1700, y: 800 },
+        ],
+        mud: [mud(380, 900, 200, 180), mud(850, 72, 220, 150), mud(1350, 900, 220, 180), mud(560, 380, 300, 100), mud(1040, 600, 320, 100), mud(1560, 420, 300, 100), mud(40, 640, 360, 90)],
+        // Three Creeks Fordable At Alternate Ends, Ponds Between
+        lava: [
+            ...stream([[470, 72], [500, 300], [450, 560], [480, 920]], 30),
+            ...stream([[960, 1080], [930, 800], [980, 520], [950, 200]], 30),
+            ...stream([[1440, 72], [1470, 320], [1420, 600], [1460, 920]], 30),
+            pool(220, 560, 56),
+            pool(720, 820, 50),
+            pool(1200, 560, 56),
+            pool(1700, 560, 56),
+        ],
+        scenery: (context) => {
+            context.save();
+            faint(context, colours.good, 0.1, 0);
+            trees(context, [[80, 130, 34], [360, 150, 28], [640, 140, 30], [1290, 150, 28], [1600, 140, 30], [1860, 160, 34], [70, 1010, 30], [290, 1030, 24], [1640, 1020, 26], [1860, 1000, 34]]);
+            context.restore();
+        },
+    },
+    {
+        name: "Harbour",
+        landmarks: [
+            { name: "Fish Market", icon: "fish", x: 240, y: 230 },
+            { name: "Warehouse", icon: "warehouse", x: 860, y: 220 },
+            { name: "Crane", icon: "crane", x: 1480, y: 230 },
+            { name: "Anchor", icon: "anchor", x: 640, y: 555 },
+            { name: "Buoy", icon: "buoy", x: 320, y: 890 },
+            { name: "Ship", icon: "ship", x: 1000, y: 890 },
+            { name: "Lighthouse", icon: "lighthouse", x: 1680, y: 880 },
+        ],
+        mud: [mud(1720, 200, 180, 160), mud(1500, 450, 220, 200), mud(20, 750, 180, 160), mud(980, 450, 260, 200), mud(1220, 760, 220, 120), mud(500, 760, 220, 120)],
+        lava: [
+            strip(0, 380, 1720, 40),
+            strip(200, 690, 1720, 40),
+            pool(1180, 230, 34),
+            pool(560, 230, 34),
+            pool(1320, 890, 34),
+            pool(660, 890, 34),
+        ],
+        scenery: (context) => {
+            context.save();
+            faint(context, colours.accent, 0.07, 0);
+            context.fillRect(0, 940, 1920, 140);
+            faint(context, colours.accent, 0.12, 3);
+            waves(context, 980, 1080, 20, 1900);
+            faint(context, colours.text, 0.05, 0);
+            blocks(context, [[110, 900, 70, 180], [600, 900, 70, 180], [1100, 900, 70, 180], [1700, 900, 70, 180], [40, 100, 280, 70], [1560, 100, 300, 50]]);
+            faint(context, colours.text, 0.06, 4);
+            for (let x = 40; x < 1920; x += 160) line(context, x, 930, x + 60, 930);
+            context.restore();
+        },
+    },
+    {
+        name: "Volcano",
+        landmarks: [
+            { name: "Skull Rock", icon: "skull", x: 960, y: 576 },
+            { name: "Old Bridge", icon: "bridge", x: 409, y: 576 },
+            { name: "Camp", icon: "tent", x: 1302, y: 576 },
+            { name: "Observatory", icon: "dome", x: 200, y: 190 },
+            { name: "Hot Spring", icon: "spring", x: 1720, y: 576 },
+            { name: "Crystal Cave", icon: "crystal", x: 1770, y: 190 },
+            { name: "Watchtower", icon: "watchtower", x: 180, y: 860 },
+        ],
+        mud: [mud(560, 960, 300, 110), mud(1560, 700, 220, 140), mud(820, 330, 280, 90), mud(20, 380, 160, 160)],
+        // A Lava River Spiralling Out Of The Crater
+        lava: stream(spiral(960, 576, 1.9, 70, 35, 1.8), 24),
+        scenery: (context) => {
+            context.save();
+            faint(context, colours.text, 0.05, 0);
+            context.beginPath();
+            context.ellipse(960, 576, 120, 76, 0, 0, Math.PI * 2);
+            context.fill();
+            faint(context, colours.text, 0.07, 0);
+            trees(context, [[90, 120, 18], [420, 110, 14], [1880, 330, 16], [1860, 1000, 22], [1620, 1030, 16], [90, 1000, 20], [330, 990, 14]]);
+            context.restore();
+        },
+    },
+    {
+        name: "City",
+        landmarks: [
+            { name: "Bus Stop", icon: "bus", x: 150, y: 300 },
+            { name: "Clock Tower", icon: "clock", x: 965, y: 330 },
+            { name: "Cafe", icon: "cup", x: 1760, y: 300 },
+            { name: "Bank", icon: "bank", x: 1720, y: 820 },
+            { name: "Lights", icon: "lights", x: 1115, y: 800 },
+            { name: "Cinema", icon: "film", x: 575, y: 820 },
+            { name: "Hospital", icon: "cross", x: 210, y: 820 },
+        ],
+        mud: [mud(310, 380, 230, 110), mud(1120, 190, 230, 110), mud(1270, 620, 230, 110), mud(460, 950, 230, 110), mud(1640, 600, 260, 100)],
+        // A Crack Across The Middle, Streets Zigzag Between Its Branches
+        lava: [
+            strip(0, 556, 1720, 40),
+            ...[270, 810, 1350].map((x) => strip(x, 72, 40, 330)),
+            ...[540, 1080, 1620].map((x) => strip(x, 226, 40, 330)),
+            ...[1500, 960, 420].map((x) => strip(x, 596, 40, 330)),
+            ...[1230, 690].map((x) => strip(x, 750, 40, 330)),
+        ],
+        scenery: (context) => {
+            context.save();
+            // Lane Markings Down Every Street
+            faint(context, colours.text, 0.06, 4);
+            for (const x of [135, 425, 695, 965, 1235, 1505, 1790]) for (let y = 96; y < 540; y += 72) line(context, x, y, x, y + 32);
+            for (const x of [210, 575, 845, 1115, 1385, 1730]) for (let y = 612; y < 1060; y += 72) line(context, x, y, x, y + 32);
+            context.restore();
+        },
+    },
+];

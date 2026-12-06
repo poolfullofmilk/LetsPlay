@@ -1,0 +1,65 @@
+name: Build
+
+# Every Push And Each Monday, Releases By Hand
+on:
+  push:
+    branches:
+      - "**"
+  schedule:
+    - cron: "0 6 * * 1"
+
+# A Newer Push Cancels The Branch's Running Build
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+# Reads The Code, Nothing More
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      # Actions Pinned By Commit, Checkout V7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # Setup Dotnet V6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 11.0.x
+
+      # Exactly The Packages In The Lock Files
+      - name: Restore
+        run: dotnet restore LetsPlay.slnx --locked-mode
+
+      - name: Build
+        run: dotnet build LetsPlay.slnx -c Release -warnaserror --no-restore
+
+      # Setup Node V7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+
+      # Every Game Rule, Checked Without A Screen
+      - name: Test The Games
+        run: node Tests/games.mjs
+
+      # The Messages Visual Studio Lists, Which A Build Never Prints
+      - name: Check Analyzers And Style
+        run: |
+          foreach ($project in Get-ChildItem -Recurse -Filter *.csproj) {
+            dotnet format analyzers $project.FullName --verify-no-changes --severity info
+            if ($LASTEXITCODE) { exit 1 }
+            dotnet format style $project.FullName --verify-no-changes --severity info
+            if ($LASTEXITCODE) { exit 1 }
+          }
+
+      # The Owner's CSharpier, From The Tool Manifest
+      - name: Check Formatting
+        run: |
+          dotnet tool restore
+          dotnet csharpier check .

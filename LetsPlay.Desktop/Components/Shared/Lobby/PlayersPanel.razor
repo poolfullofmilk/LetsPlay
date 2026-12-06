@@ -1,0 +1,73 @@
+<Panel Title="Players"
+       Count="@Count">
+    @if (Lobby is null)
+    {
+        <MudSkeleton Animation="Animation.Wave"
+                     Height="48px"
+                     Class="mb-2" />
+    }
+    else
+    {
+        <MudElement HtmlTag="div"
+                    Class="player-list pb-2">
+            @foreach (var player in Lobby.Players)
+            {
+                var state = StateOf(player);
+                <MudElement @key="player.Slot"
+                            HtmlTag="div"
+                            Class="player-row">
+                    <MudIcon Icon="@PlayerShapes.Of(player.Shape)"
+                             Style="@($"color:{player.Colour}")" />
+                    <MudStack Row
+                              AlignItems="AlignItems.Center"
+                              Spacing="3">
+                        <MudText Typo="Typo.subtitle2"
+                                 Class="mud-typography-nowrap">
+                            @player.Name
+                        </MudText>
+                        @if (player.Slot == Lobby.You)
+                        {
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Variant="Variant.Text">
+                                You
+                            </MudChip>
+                        }
+                        @if (player.Slot == 0)
+                        {
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Variant="Variant.Text"
+                                     Color="Color.Info">
+                                Host
+                            </MudChip>
+                        }
+                    </MudStack>
+                    <MudChip T="string"
+                             Size="Size.Small"
+                             Variant="Variant.Text"
+                             Color="state.Color">
+                        @state.Text
+                    </MudChip>
+                    @if (player.Route is { } route)
+                    {
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Variant="Variant.Text"
+                                 Color="@(route == "TURN" ? Color.Info : Color.Default)">
+                            @route
+                        </MudChip>
+                    }
+                    else
+                    {
+                        <MudElement HtmlTag="span" />
+                    }
+                    <MudText Typo="Typo.body2"
+                             Class="mud-text-secondary tabular ping">
+                        @(player.Ping is { } ping ? $"{ping} ms" : "-")
+                    </MudText>
+                </MudElement>
+            }
+        </MudElement>
+    }
+</Panel>

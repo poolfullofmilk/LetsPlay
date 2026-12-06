@@ -1,0 +1,5 @@
+<Solution>
+    <Project Path="LetsPlay.Data/LetsPlay.Data.csproj" />
+    <Project Path="LetsPlay.Services/LetsPlay.Services.csproj" />
+    <Project Path="LetsPlay.Desktop/LetsPlay.Desktop.csproj" />
+</Solution>

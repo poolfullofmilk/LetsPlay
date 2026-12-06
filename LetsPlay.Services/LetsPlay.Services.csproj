@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <DebugType>embedded</DebugType>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+        <PackageReference Include="Microsoft.JSInterop" Version="11.0.0" />
+        <PackageReference Include="NLog" Version="6.2.2" />
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\LetsPlay.Data\LetsPlay.Data.csproj" />
+    </ItemGroup>
+</Project>

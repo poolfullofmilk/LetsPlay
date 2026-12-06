@@ -1,0 +1,118 @@
+<Panel Title="@(Party.IsHost ? "Your Party" : "Party")">
+    <MudStack Spacing="4"
+              Class="pb-4">
+        @if (Party.IsHost)
+        {
+            @if (Party.Room == RoomState.Open && Party.Code is { } code)
+            {
+                <MudStack Row
+                          AlignItems="AlignItems.Center"
+                          Spacing="1">
+                    <MudText Typo="Typo.h5"
+                             Class="tabular mud-typography-nowrap">
+                        @PartyCode.Format(code)
+                    </MudText>
+                    <MudSpacer />
+                    @* Copy Button *@
+                    <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
+                                Text="Copy Code"
+                                OnClick="CopyAsync" />
+                    @* New Code Button *@
+                    <IconButton Icon="@Icons.Material.Rounded.Refresh"
+                                Text="New Code"
+                                OnClick="Party.Open" />
+                    @* Lock Button *@
+                    <IconButton Icon="@Icons.Material.Rounded.Lock"
+                                Text="Lock Party"
+                                OnClick="Party.Lock" />
+                </MudStack>
+                <MudText Typo="Typo.body2"
+                         Class="mud-text-secondary">
+                    Read It To Friends, They Join With It
+                </MudText>
+            }
+            else if (Party.Room == RoomState.Connecting)
+            {
+                <MudSkeleton Animation="Animation.Wave"
+                             Width="220px"
+                             Height="42px" />
+            }
+            else
+            {
+                <MudStack Row
+                          AlignItems="AlignItems.Center"
+                          Spacing="2">
+                    <MudText Typo="Typo.body1"
+                             Color="@RoomColor">
+                        @RoomText
+                    </MudText>
+                    <MudSpacer />
+                    @* Open Button *@
+                    @if (OpenText is { } openText)
+                    {
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Info"
+                                   Size="Size.Small"
+                                   OnClick="Party.Open">
+                            @openText
+                        </MudButton>
+                    }
+                </MudStack>
+            }
+        }
+        else
+        {
+            <MudText Typo="Typo.body1">
+                @($"Hosted By {HostName}")
+            </MudText>
+        }
+
+        <MudDivider />
+
+        @if (Party.IsHost && Lobby is { } lobby)
+        {
+            @* Game Select *@
+            <MudSelect T="string"
+                       Value="lobby.Game"
+                       ValueChanged="Party.ChooseAsync"
+                       Label="Game"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       ToStringFunc="TitleOf">
+                @foreach (var game in lobby.Games)
+                {
+                    <MudSelectItem Value="game.Id">
+                        @game.Title
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        }
+        else
+        {
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.caption"
+                         Class="mud-text-secondary">
+                    Game
+                </MudText>
+                <MudText Typo="Typo.subtitle2">
+                    @TitleOf(Lobby?.Game)
+                </MudText>
+            </MudStack>
+        }
+
+        <MudText Typo="Typo.body2"
+                 Color="@(FitText is null ? Color.Default : Color.Warning)"
+                 Class="@(FitText is null ? "mud-text-secondary" : null)">
+            @(FitText ?? StartText)
+        </MudText>
+
+        @* Ready Button *@
+        <MudButton Variant="Variant.Filled"
+                   Color="@(IsReady ? Color.Default : Color.Info)"
+                   StartIcon="@(IsReady ? Icons.Material.Rounded.Close : Icons.Material.Rounded.Check)"
+                   Disabled="@(Lobby is null)"
+                   OnClick="ToggleReadyAsync">
+            @(IsReady ? "Not Ready" : "Ready")
+        </MudButton>
+    </MudStack>
+</Panel>

@@ -1,0 +1,743 @@
+// Who's Driving, Every Rule Plus Bot Drives For Balance
+import { between, seeded } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Random.js";
+import { accept, newRunner, step, zoneFactor } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Runner.js";
+import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Theme.js";
+import game, { cursorRadius, cursorSpeed, phaseLengths, roundPoints } from "../../LetsPlay.Desktop/wwwroot/JS/Games/WhosDriving.js";
+import { boards, landmarkRadius } from "../../LetsPlay.Desktop/wwwroot/JS/Games/WhosDrivingBoards.js";
+
+const frame = 1000 / 60;
+const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
+const playersOf = (count) => [...Array(count).keys()].map((slot) => ({ slot, name: names[slot] }));
+const afterDrive = ["replay", "claims", "talk", "vote", "reveal"];
+
+// Ends The Current Phase As If Its Time Ran Out
+const skip = (state) => game.tick(state, state.endsAt, {}, {});
+
+const skipTo = (state, phase) => {
+    for (let guard = 0; state.phase !== phase && guard < 400; guard++) skip(state);
+    return state;
+};
+
+const sameJson = (first, second) => {
+    if (typeof first !== typeof second) return false;
+    if (first === null || second === null || typeof first !== "object") return first === second;
+    if (Array.isArray(first) !== Array.isArray(second)) return false;
+    const firstKeys = Object.keys(first);
+    const secondKeys = Object.keys(second);
+    return firstKeys.length === secondKeys.length && firstKeys.every((key) => key in second && sameJson(first[key], second[key]));
+};
+
+const survivesJson = (view) => sameJson(view, JSON.parse(JSON.stringify(view)));
+
+const legsOf = (legs, slot) => legs.filter((leg) => leg.slot === slot);
+const lengthOf = (leg) => leg.end - leg.start;
+
+// Bots Plan Over A Grid, Clear Of Lava Where Possible
+const cellSize = 16;
+const columns = Math.ceil(boardWidth / cellSize);
+const rows = Math.ceil(boardHeight / cellSize);
+const neighbours = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [-1, -1, Math.SQRT2],
+];
+const costCache = new Map();
+const fieldCache = new Map();
+
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+const nearestOn = (pool, position) => {
+    if (pool.radius == null) return { x: clamp(position.x, pool.x, pool.x + pool.width), y: clamp(position.y, pool.y, pool.y + pool.height) };
+    const distance = Math.hypot(position.x - pool.x, position.y - pool.y) || 1;
+    return { x: pool.x + ((position.x - pool.x) / distance) * pool.radius, y: pool.y + ((position.y - pool.y) / distance) * pool.radius };
+};
+
+const nearestLava = (board, position) => {
+    let best = null;
+    for (const pool of board.lava) {
+        const point = nearestOn(pool, position);
+        const inside = pool.radius == null ? point.x === position.x && point.y === position.y : Math.hypot(position.x - pool.x, position.y - pool.y) < pool.radius;
+        const distance = inside ? 0 : Math.hypot(point.x - position.x, point.y - position.y);
+        if (!best || distance < best.distance) best = { x: point.x, y: point.y, distance };
+    }
+    return best;
+};
+
+const costsOf = (boardIndex) => {
+    if (costCache.has(boardIndex)) return costCache.get(boardIndex);
+    const board = boards[boardIndex];
+    const costs = new Float64Array(columns * rows);
+    for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+            const point = { x: (column + 0.5) * cellSize, y: (row + 0.5) * cellSize };
+            const clearance = nearestLava(board, point).distance - cursorRadius;
+            const inside = point.x > 16 && point.x < boardWidth - 16 && point.y > hudHeight + 16 && point.y < boardHeight - 16;
+            // Squeezes Cost Dearly, Open Ground Cheaply, Mud Double
+            const squeeze = clearance < 24 ? 24 : 4 * Math.max(0, 1 - clearance / 64);
+            costs[row * columns + column] = !inside || clearance <= 0 ? Infinity : (zoneFactor(point, board.mud) < 1 ? 2 : 1) + squeeze;
+        }
+    }
+    costCache.set(boardIndex, costs);
+    return costs;
+};
+
+const heapPush = (heap, priority, value) => {
+    heap.push([priority, value]);
+    for (let index = heap.length - 1; index > 0; ) {
+        const parent = (index - 1) >> 1;
+        if (heap[parent][0] <= heap[index][0]) break;
+        [heap[parent], heap[index]] = [heap[index], heap[parent]];
+        index = parent;
+    }
+};
+
+const heapPop = (heap) => {
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length > 0) {
+        heap[0] = last;
+        for (let index = 0; ; ) {
+            const left = index * 2 + 1;
+            const right = left + 1;
+            let smallest = index;
+            if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left;
+            if (right < heap.length && heap[right][0] < heap[smallest][0]) smallest = right;
+            if (smallest === index) break;
+            [heap[smallest], heap[index]] = [heap[index], heap[smallest]];
+            index = smallest;
+        }
+    }
+    return top;
+};
+
+const cellOf = (position) => clamp(Math.floor(position.y / cellSize), 0, rows - 1) * columns + clamp(Math.floor(position.x / cellSize), 0, columns - 1);
+
+// Travel Cost From Every Cell To One Landmark
+const fieldTo = (boardIndex, landmarkIndex) => {
+    const key = `${boardIndex} ${landmarkIndex}`;
+    if (fieldCache.has(key)) return fieldCache.get(key);
+    const costs = costsOf(boardIndex);
+    const distances = new Float64Array(columns * rows).fill(Infinity);
+    const heap = [];
+    const target = cellOf(boards[boardIndex].landmarks[landmarkIndex]);
+    distances[target] = 0;
+    heapPush(heap, 0, target);
+    while (heap.length > 0) {
+        const [distance, cell] = heapPop(heap);
+        if (distance > distances[cell]) continue;
+        const column = cell % columns;
+        const row = (cell - column) / columns;
+        for (const [stepColumn, stepRow, length] of neighbours) {
+            const nextColumn = column + stepColumn;
+            const nextRow = row + stepRow;
+            if (nextColumn < 0 || nextColumn >= columns || nextRow < 0 || nextRow >= rows) continue;
+            // No Squeezing Diagonally Past Two Blocked Cells
+            if (stepColumn !== 0 && stepRow !== 0 && (costs[row * columns + nextColumn] === Infinity || costs[nextRow * columns + column] === Infinity)) continue;
+            const next = nextRow * columns + nextColumn;
+            const cost = ((costs[cell] + costs[next]) / 2) * length * cellSize;
+            if (cost === Infinity || distance + cost >= distances[next]) continue;
+            distances[next] = distance + cost;
+            heapPush(heap, distances[next], next);
+        }
+    }
+    fieldCache.set(key, distances);
+    return distances;
+};
+
+// Follows The Field Downhill A Little Ahead Of The Cursor
+const aheadOf = (distances, position, cells) => {
+    let cell = cellOf(position);
+    for (let count = 0; count < cells; count++) {
+        const column = cell % columns;
+        const row = (cell - column) / columns;
+        let best = cell;
+        for (const [stepColumn, stepRow] of neighbours) {
+            const nextColumn = column + stepColumn;
+            const nextRow = row + stepRow;
+            if (nextColumn < 0 || nextColumn >= columns || nextRow < 0 || nextRow >= rows) continue;
+            const next = nextRow * columns + nextColumn;
+            if (distances[next] < distances[best]) best = next;
+        }
+        if (best === cell) break;
+        cell = best;
+    }
+    return { x: ((cell % columns) + 0.5) * cellSize, y: (Math.floor(cell / columns) + 0.5) * cellSize };
+};
+
+const gaussian = (random) => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+
+// Human Flaws: Slow To Notice, Drifting Hand, Wobbly Aim, Overshoot
+const tuning = {
+    reaction: [500, 1100],
+    careful: [330, 480],
+    carefulWithin: 70,
+    handSpeed: 2400,
+    driftChance: 0.5,
+    drift: [120, 420],
+    noise: [16, 30],
+    overshoot: [20, 70],
+    regrip: [140, 300],
+    lookahead: 7,
+    dipChance: 0.7,
+    dipReach: 380,
+    stallSpeed: 260,
+};
+
+const newBot = (random, saboteur) => ({
+    saboteur,
+    reaction: between(random, ...tuning.reaction),
+    noise: between(random, ...tuning.noise),
+    overshoot: between(random, ...tuning.overshoot),
+    careful: between(random, ...tuning.careful),
+    driving: false,
+    hand: { x: 0, y: 0 },
+    offsetX: 0,
+    offsetY: 0,
+    driftX: 0,
+    driftY: 0,
+    waitUntil: 0,
+    seenReached: 0,
+    plan: "drive",
+    planAt: 0,
+});
+
+const wait = (bot, random, now, milliseconds, drifting) => {
+    bot.waitUntil = now + milliseconds;
+    const angle = random() * Math.PI * 2;
+    const speed = drifting ? between(random, ...tuning.drift) : 0;
+    bot.driftX = Math.cos(angle) * speed;
+    bot.driftY = Math.sin(angle) * speed;
+};
+
+// True When A Straight Run Keeps Clear Of Lava
+const clearLine = (board, from, to) => {
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    for (let travelled = 0; travelled <= length; travelled += 12) {
+        const point = { x: from.x + ((to.x - from.x) * travelled) / (length || 1), y: from.y + ((to.y - from.y) * travelled) / (length || 1) };
+        if (nearestLava(board, point).distance < cursorRadius + 8) return false;
+    }
+    return true;
+};
+
+const honestAim = (bot, board, state, cursor) => {
+    const next = board.landmarks[state.route[state.reached]];
+    const distance = Math.hypot(next.x - cursor.x, next.y - cursor.y) || 1;
+    const through = { x: next.x + ((next.x - cursor.x) / distance) * bot.overshoot, y: next.y + ((next.y - cursor.y) / distance) * bot.overshoot };
+    // Close In With A Clear Line, Aim Through The Landmark
+    if (distance < 170 && clearLine(board, cursor, next)) return through;
+    return aheadOf(fieldTo(state.board, state.route[state.reached]), cursor, tuning.lookahead);
+};
+
+// The Saboteur Looks Honest, Then Slips Into Lava Or Dawdles
+const sabotageAim = (bot, board, state, cursor, now) => {
+    const honest = honestAim(bot, board, state, cursor);
+    const next = board.landmarks[state.route[state.reached]];
+    const nearNext = Math.hypot(next.x - cursor.x, next.y - cursor.y) < landmarkRadius + 110;
+    if (bot.plan === "dip" && now >= bot.planAt && !nearNext) {
+        const lava = nearestLava(board, cursor);
+        if (lava.distance < tuning.dipReach) return { x: lava.x + (lava.x - cursor.x) * 0.2, y: lava.y + (lava.y - cursor.y) * 0.2, slow: false };
+    }
+    // Dawdle Sideways, Never Into The Next Landmark
+    const angle = Math.atan2(honest.y - cursor.y, honest.x - cursor.x) + (nearNext ? Math.PI : bot.side * 1.3);
+    return { x: cursor.x + Math.cos(angle) * 60, y: cursor.y + Math.sin(angle) * 60, slow: true };
+};
+
+const steerBot = (bot, board, state, cursor, random, now, sabotage) => {
+    if (!bot.driving) {
+        bot.driving = true;
+        bot.hand = { x: cursor.x, y: cursor.y };
+        bot.seenReached = state.reached;
+        wait(bot, random, now, bot.reaction * between(random, 0.7, 1.3), random() < tuning.driftChance);
+        bot.plan = sabotage && bot.saboteur ? (random() < tuning.dipChance ? "dip" : "stall") : "drive";
+        bot.planAt = now + between(random, 300, 1100);
+        bot.side = random() < 0.5 ? -1 : 1;
+    }
+    // A Touched Landmark Takes A Moment To Re Aim
+    if (state.reached !== bot.seenReached) {
+        bot.seenReached = state.reached;
+        wait(bot, random, now, between(random, ...tuning.regrip), false);
+    }
+    if (now < bot.waitUntil) {
+        bot.hand.x += (bot.driftX * frame) / 1000;
+        bot.hand.y += (bot.driftY * frame) / 1000;
+        return;
+    }
+    const sabotaging = sabotage && bot.saboteur && now >= bot.planAt;
+    const aim = sabotaging ? sabotageAim(bot, board, state, cursor, now) : honestAim(bot, board, state, cursor);
+    const settle = Math.sqrt((2 * frame) / 350);
+    bot.offsetX += (-bot.offsetX * frame) / 350 + bot.noise * settle * gaussian(random);
+    bot.offsetY += (-bot.offsetY * frame) / 350 + bot.noise * settle * gaussian(random);
+    const wanted = { x: aim.x + bot.offsetX, y: aim.y + bot.offsetY };
+    // Careful Near Lava, Slow While Dawdling, Quick In The Open
+    const speed = aim.slow ? tuning.stallSpeed : nearestLava(board, cursor).distance < tuning.carefulWithin ? bot.careful : tuning.handSpeed;
+    const towardX = wanted.x - bot.hand.x;
+    const towardY = wanted.y - bot.hand.y;
+    const distance = Math.hypot(towardX, towardY) || 1;
+    const reach = Math.min(distance, (speed * frame) / 1000);
+    bot.hand = { x: bot.hand.x + (towardX / distance) * reach, y: bot.hand.y + (towardY / distance) * reach };
+};
+
+// One Whole Drive With Bots At 60 Ticks A Second
+const simulateDrive = (seed, count, sabotage, watch) => {
+    const players = playersOf(count);
+    const state = game.start(players, { seed, now: 0 });
+    let now = state.endsAt;
+    game.tick(state, now, {}, {});
+    const board = boards[state.board];
+    const random = seeded((seed * 2654435761) >>> 0);
+    const bots = players.map((player) => newBot(random, state.saboteurs.includes(player.slot)));
+    const rules = game.control(game.view(state, now), game.secret(state, state.legs[0].slot, now), state.legs[0].slot, now);
+    const cursor = newRunner(board.landmarks[state.start]);
+    let host = { x: cursor.x, y: cursor.y };
+    let splashes = 0;
+    state.effects.length = 0;
+    while (state.phase === "drive") {
+        now += frame;
+        const driver = players.findIndex((player) => game.secret(state, player.slot, now)?.driving);
+        bots.forEach((bot, slot) => {
+            if (slot !== driver) bot.driving = false;
+        });
+        if (driver >= 0) {
+            steerBot(bots[driver], board, state, cursor, random, now, sabotage);
+            step(cursor, bots[driver].hand, frame, now, rules);
+        }
+        host = accept(host, cursor, frame, rules);
+        game.tick(state, now, { cursor: { x: host.x, y: host.y } }, {});
+        watch?.(state, now, driver);
+        for (const effect of state.effects) {
+            if (effect.kind !== "snap" || !effect.cursor) continue;
+            splashes += 1;
+            cursor.x = host.x = effect.x;
+            cursor.y = host.y = effect.y;
+            // The Driver Blinks After Being Sent Back
+            if (driver >= 0) {
+                bots[driver].hand = { x: effect.x, y: effect.y };
+                if (bots[driver].plan === "dip") bots[driver].plan = "stall";
+                wait(bots[driver], random, now, between(random, 200, 450), false);
+            }
+        }
+        state.effects.length = 0;
+    }
+    return { done: state.done, board: state.board, count, splashes, state, now };
+};
+
+const legRules = (check) => {
+    const problems = { sum: 0, bounds: 0, count: 0, fair: 0, everyone: 0, saboteur: 0, away: 0, repeat: 0 };
+    const counts = new Set();
+    let drives = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+        for (let count = 3; count <= 8; count++) {
+            for (const withAway of [false, true]) {
+                const state = game.start(playersOf(count), { seed, now: 1000 });
+                const away = seed % count;
+                if (withAway) game.away(state, away, true, 1000);
+                skip(state);
+                drives += 1;
+                const drivers = state.members.filter((slot) => !(withAway && slot === away));
+                const legs = state.legs;
+                counts.add(legs.length);
+                if (legs[0].start !== 6000 || legs.at(-1).end !== 6000 + phaseLengths.drive || legs.some((leg, index) => index > 0 && leg.start !== legs[index - 1].end)) problems.sum += 1;
+                if (legs.some((leg) => lengthOf(leg) < 3000 || lengthOf(leg) > 6000)) problems.bounds += 1;
+                if (legs.length < 8 || legs.length > 14) problems.count += 1;
+                const even = phaseLengths.drive / drivers.length;
+                if (drivers.some((slot) => Math.abs(legsOf(legs, slot).reduce((sum, leg) => sum + lengthOf(leg), 0) - even) > 600)) problems.fair += 1;
+                if (drivers.some((slot) => legsOf(legs, slot).length === 0)) problems.everyone += 1;
+                if (state.saboteurs.filter((slot) => drivers.includes(slot)).some((slot) => !legsOf(legs, slot).some((leg) => lengthOf(leg) >= 4000))) problems.saboteur += 1;
+                if (withAway && legsOf(legs, away).length > 0) problems.away += 1;
+                if (legs.some((leg, index) => index > 0 && leg.slot === legs[index - 1].slot)) problems.repeat += 1;
+            }
+        }
+    }
+    const detail = `${drives} plans, ${[...counts].sort((first, second) => first - second).join(" ")} legs`;
+    check("legs fill the 45 s drive end to end", problems.sum === 0, detail);
+    check("every leg lasts 3 to 6 s", problems.bounds === 0, `${problems.bounds} bad`);
+    check("about 10 legs, 8 to 14", problems.count === 0, detail);
+    check("everyone drives a fair share, within 0.6 s", problems.fair === 0, `${problems.fair} unfair`);
+    check("every driver gets at least one leg", problems.everyone === 0, `${problems.everyone} missed`);
+    check("each Saboteur gets a leg of 4 s or more", problems.saboteur === 0, `${problems.saboteur} missed`);
+    check("Away players get no legs", problems.away === 0, `${problems.away} drove`);
+    check("nobody drives two legs in a row", problems.repeat === 0, `${problems.repeat} repeats`);
+};
+
+const bagRules = (check) => {
+    let fair = true;
+    let saboteurCounts = true;
+    for (let count = 3; count <= 8; count++) {
+        for (let seed = 1; seed <= 20; seed++) {
+            const state = game.start(playersOf(count), { seed, now: 0 });
+            state.rounds = count * 3;
+            const picks = [];
+            for (let guard = 0; guard < 4000 && state.phase !== "done"; guard++) {
+                if (state.phase === "roles" && picks.length < state.round * (count >= 6 ? 2 : 1)) {
+                    picks.push(...state.saboteurs);
+                    if (state.saboteurs.length !== (count >= 6 ? 2 : 1)) saboteurCounts = false;
+                }
+                skip(state);
+            }
+            for (let window = 0; window + count <= picks.length; window += count) {
+                if (new Set(picks.slice(window, window + count)).size !== count) fair = false;
+            }
+        }
+    }
+    check("the shuffle bag makes everyone Saboteur once before anyone twice", fair);
+    check("2 Saboteurs from 6 players, 1 below", saboteurCounts);
+
+    const state = game.start(playersOf(6), { seed: 11, now: 0 });
+    const [first, second] = state.saboteurs;
+    const secrets = playersOf(6).map((player) => game.secret(state, player.slot, 0));
+    const partnersSeen = secrets[first].partners.join() === String(second) && secrets[second].partners.join() === String(first);
+    const othersBlind = secrets.every((secret, slot) => state.saboteurs.includes(slot) || (!secret.saboteur && secret.partners.length === 0));
+    check("the 2 Saboteurs see each other and nobody else does", partnersSeen && othersBlind);
+    const views = [];
+    for (const phase of ["roles", "drive", "replay", "claims", "talk", "vote"]) {
+        skipTo(state, phase);
+        views.push(JSON.stringify(game.view(state, state.endsAt - 1)));
+    }
+    check("no role shows in the view before the reveal", views.every((json) => !json.includes("saboteurs") && !json.includes("drivers")));
+};
+
+const driveRules = (check) => {
+    let hidden = true;
+    let onlyDriver = true;
+    let rulesRight = true;
+    let slotless = true;
+    let small = 0;
+    for (const [seed, count] of [
+        [3, 3],
+        [8, 5],
+        [21, 8],
+    ]) {
+        simulateDrive(seed, count, true, (state, now, driver) => {
+            if (state.phase !== "drive") return;
+            const view = game.view(state, now);
+            const json = JSON.stringify(view);
+            small = Math.max(small, json.length);
+            // The View Must Not Change Whoever Drives Each Leg
+            const shuffled = { ...state, legs: state.legs.map((leg) => ({ ...leg, slot: (leg.slot + 1) % count })) };
+            if (JSON.stringify(game.view(shuffled, now)) !== json) hidden = false;
+            if (view.legs.some((leg) => "slot" in leg) || "path" in view) slotless = false;
+            const controls = playersOf(count).map((player) => game.control(view, game.secret(state, player.slot, now), player.slot, now));
+            if (controls.some((control, slot) => control.mode !== "drive" || control.active !== (slot === driver))) onlyDriver = false;
+            const board = boards[state.board];
+            if (controls.some((control) => control.mode === "drive" && (control.speed !== 700 || control.zones !== board.mud || control.zones.some((zone) => zone.factor !== 0.5)))) rulesRight = false;
+        });
+    }
+    check("the driver never shows in the view, whoever drives", hidden && slotless);
+    check("only the driver's control is active, the rest locked", onlyDriver);
+    check("control caps the cursor at 700 px/s with mud zones at 0.5", rulesRight && cursorSpeed === 700);
+    check("drive views stay small", small < 2000, `${small} bytes at most`);
+
+    // Mud Halves The Speed Through The Zones
+    const board = boards[0];
+    const zone = board.mud.find((mud) => mud.width >= 260);
+    const rules = { speed: cursorSpeed, zones: board.mud };
+    const inMud = newRunner({ x: zone.x + 20, y: zone.y + zone.height / 2 });
+    for (let tick = 0; tick < 30; tick++) step(inMud, { x: zone.x + zone.width + 400, y: inMud.y }, frame, tick * frame, rules);
+    const open = newRunner({ x: 200, y: 140 });
+    for (let tick = 0; tick < 30; tick++) step(open, { x: 1800, y: 140 }, frame, tick * frame, rules);
+    check("mud halves the cursor's speed", Math.abs(inMud.x - zone.x - 20 - 175) < 4 && Math.abs(open.x - 200 - 350) < 4, `${(inMud.x - zone.x - 20).toFixed(0)} px in mud, ${(open.x - 200).toFixed(0)} px open, in 0.5 s`);
+};
+
+const lavaRules = (check) => {
+    const state = game.start(playersOf(4), { seed: 5, now: 0 });
+    skip(state);
+    const board = boards[state.board];
+    const stops = state.route.map((index) => board.landmarks[index]);
+    const start = board.landmarks[state.start];
+    const startSnap = state.effects.find((effect) => effect.kind === "snap");
+    check("the drive starts with the cursor snapped to the start", startSnap?.cursor === true && startSnap.x === start.x && startSnap.y === start.y);
+    state.effects.length = 0;
+    let now = state.legs[0].start;
+    const move = (point) => {
+        now += frame;
+        state.effects.length = 0;
+        game.tick(state, now, { cursor: { x: point.x, y: point.y } }, {});
+        return state.effects;
+    };
+    const lava = board.lava[0];
+    const inLava = lava.radius != null ? { x: lava.x, y: lava.y } : { x: lava.x + lava.width / 2, y: lava.y + lava.height / 2 };
+    move(stops[1]);
+    const skipped = state.reached === 0;
+    const firstSplash = move(inLava).find((effect) => effect.kind === "snap");
+    const driver = state.legs.find((leg) => now >= leg.start && now < leg.end).slot;
+    const backToStart = firstSplash?.cursor === true && firstSplash.x === start.x && firstSplash.y === start.y && firstSplash.slot === driver;
+    move(stops[0]);
+    const touchedFirst = state.reached === 1;
+    const secondSplash = move(inLava).find((effect) => effect.kind === "snap");
+    const backToFirst = secondSplash?.cursor === true && secondSplash.x === stops[0].x && secondSplash.y === stops[0].y && state.reached === 1;
+    check("lava before the first landmark snaps the cursor to the start", backToStart);
+    check("lava snaps the cursor back to the last landmark touched", backToFirst && touchedFirst);
+    check("landmarks only count in order", skipped && touchedFirst);
+    move(stops[2]);
+    move(stops[1]);
+    move(stops[2]);
+    move(stops[3]);
+    check("the 4th landmark finishes the route and ends the drive early", state.done && state.phase === "replay" && state.legs.at(-1).end === now, `${state.legs.length} legs driven`);
+    // Just Short Of The Reach Does Not Count
+    const near = game.start(playersOf(3), { seed: 9, now: 0 });
+    skip(near);
+    const target = boards[near.board].landmarks[near.route[0]];
+    game.tick(near, near.legs[0].start + 10, { cursor: { x: target.x + landmarkRadius + cursorRadius + 2, y: target.y } }, {});
+    const missed = near.reached === 0;
+    game.tick(near, near.legs[0].start + 30, { cursor: { x: target.x + landmarkRadius + cursorRadius - 2, y: target.y } }, {});
+    check("a landmark counts once the cursor reaches its pad", missed && near.reached === 1);
+};
+
+// Bots Drive, Then Claims, Talk And Vote By Hand
+const talkRules = (check) => {
+    const { state, now: driveEnd } = simulateDrive(17, 5, false);
+    const members = state.members;
+    skipTo(state, "claims");
+    const truth = members.every((slot) => JSON.stringify(game.secret(state, slot, driveEnd).claims) === JSON.stringify(state.legs.flatMap((leg, index) => (leg.slot === slot ? [index] : []))));
+    check("claims start filled with the truth", truth);
+    const before = JSON.stringify(game.view(state, driveEnd));
+    const [liar, victim, quiet] = members;
+    const victimLeg = state.claims[victim][0];
+    const quietLeg = state.claims[quiet][0];
+    game.input(state, liar, { kind: "claim", leg: victimLeg }, driveEnd);
+    game.input(state, quiet, { kind: "claim", leg: quietLeg }, driveEnd);
+    // Editing Claims Changes Nothing Anyone Else Sees
+    const after = game.view(state, driveEnd);
+    check("claims stay private until everyone is done", !("claims" in after) && JSON.stringify(after) === before);
+    check("claims are editable", state.claims[liar].includes(victimLeg) && !state.claims[quiet].includes(quietLeg));
+    game.input(state, 9, { kind: "claim", leg: 0 }, driveEnd);
+    game.input(state, liar, { kind: "lock" }, driveEnd);
+    game.input(state, liar, { kind: "claim", leg: victimLeg }, driveEnd);
+    check("a locked claim stays put", state.claims[liar].includes(victimLeg));
+    const lockedPanel = game.panel(game.view(state, driveEnd), game.secret(state, liar, driveEnd), liar, driveEnd);
+    check("a locked panel offers nothing to click", lockedPanel.action === null && lockedPanel.items.every((item) => !item.message));
+    for (const slot of members) game.input(state, slot, { kind: "lock" }, driveEnd);
+    game.tick(state, driveEnd + 100, {}, {});
+    check("Lock In from everyone ends the claims early", state.phase === "talk" && state.endsAt === driveEnd + 100 + phaseLengths.talk);
+    const talkView = game.view(state, driveEnd + 100);
+    const panel = game.panel(talkView, game.secret(state, quiet, driveEnd + 100), quiet, driveEnd + 100);
+    const clash = panel.items[victimLeg];
+    const unclaimed = panel.items[quietLeg];
+    const others = panel.items.filter((item, index) => index !== victimLeg && index !== quietLeg);
+    check("all claims show at once in the talk", members.every((slot) => Array.isArray(talkView.claims[slot])));
+    check("a leg claimed twice turns red", clash.state === "red" && clash.detail.includes(names[liar]) && clash.detail.includes(names[victim]));
+    check("an unclaimed leg turns orange", unclaimed.state === "orange" || state.claims[liar].includes(quietLeg));
+    check("honest claims never clash", others.every((item) => item.state === undefined && item.slot !== undefined));
+    check("the talk lasts 60 s and offers Ready To Vote", panel.action?.label === "Ready To Vote" && phaseLengths.talk === 60000);
+    for (const slot of members.slice(1)) game.input(state, slot, { kind: "ready" }, driveEnd + 200);
+    game.tick(state, driveEnd + 300, {}, {});
+    const waited = state.phase === "talk";
+    game.input(state, members[0], { kind: "ready" }, driveEnd + 400);
+    game.tick(state, driveEnd + 500, {}, {});
+    check("Ready To Vote from everyone ends the talk early", waited && state.phase === "vote");
+
+    const voteAt = driveEnd + 600;
+    game.input(state, members[0], { kind: "vote", slot: members[0] }, voteAt);
+    const selfIgnored = !(members[0] in state.votes);
+    game.input(state, members[0], { kind: "vote", slot: members[1] }, voteAt);
+    game.input(state, members[1], { kind: "vote", slot: members[0] }, voteAt);
+    const voteView = game.view(state, voteAt);
+    const votePanel = game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt);
+    check("a vote for yourself is refused, and never offered", selfIgnored && votePanel.items.every((item) => item.slot !== members[2]) && votePanel.items.length === members.length - 1);
+    check("votes stay private while voting", !("votes" in voteView) && voteView.voted.length === 2 && game.secret(state, members[0], voteAt).vote === members[1]);
+    const voteEnds = state.endsAt;
+    skip(state);
+    check("the vote lasts 20 s, then the reveal 10 s", voteEnds === driveEnd + 500 + phaseLengths.vote && state.phase === "reveal" && state.endsAt - voteEnds === phaseLengths.reveal);
+    check("a tie in the vote catches nobody", state.caught === null);
+};
+
+const pointRules = (check) => {
+    const cases = [
+        { name: "route done, Saboteur caught", members: [0, 1, 2, 3], saboteurs: [2], done: true, votes: { 0: 2, 1: 2, 2: 0, 3: 1 }, expected: { 0: 3, 1: 3, 2: 0, 3: 2 }, caught: 2 },
+        { name: "route failed, wrong player voted out", members: [0, 1, 2, 3], saboteurs: [2], done: false, votes: { 0: 1, 1: 0, 2: 0, 3: 0 }, expected: { 0: 0, 1: 0, 2: 5, 3: 0 }, caught: null },
+        { name: "a tie catches nobody", members: [0, 1, 2, 3], saboteurs: [2], done: true, votes: { 0: 2, 1: 2, 2: 0, 3: 0 }, expected: { 0: 2, 1: 2, 2: 2, 3: 2 }, caught: null },
+        { name: "route failed, Saboteur caught", members: [0, 1, 2, 3], saboteurs: [2], done: false, votes: { 0: 2, 1: 2, 3: 2, 2: 0 }, expected: { 0: 1, 1: 1, 2: 3, 3: 1 }, caught: 2 },
+        { name: "two Saboteurs, one caught", members: [0, 1, 2, 3, 4, 5], saboteurs: [1, 4], done: false, votes: { 0: 1, 2: 1, 3: 4, 5: 1, 1: 0, 4: 0 }, expected: { 0: 1, 1: 3, 2: 1, 3: 1, 4: 5, 5: 1 }, caught: 1 },
+        { name: "two Saboteurs, route done, none caught", members: [0, 1, 2, 3, 4, 5], saboteurs: [1, 4], done: true, votes: { 0: 2, 2: 3, 3: 2, 1: 3 }, expected: { 0: 2, 1: 2, 2: 2, 3: 2, 4: 2, 5: 2 }, caught: null },
+        { name: "no votes at all", members: [0, 1, 2], saboteurs: [0], done: false, votes: {}, expected: { 0: 5, 1: 0, 2: 0 }, caught: null },
+    ];
+    for (const entry of cases) {
+        const { points, caught } = roundPoints(entry.members, entry.saboteurs, entry.done, entry.votes);
+        check(`points: ${entry.name}`, JSON.stringify(points) === JSON.stringify(entry.expected) && caught === entry.caught, JSON.stringify(points));
+    }
+    // The Reveal Adds The Points To The Scores
+    const { state, now } = simulateDrive(23, 4, false);
+    skipTo(state, "vote");
+    const saboteur = state.saboteurs[0];
+    for (const slot of state.members) game.input(state, slot, { kind: "vote", slot: slot === saboteur ? (saboteur + 1) % 4 : saboteur }, now);
+    const before = state.players.map((player) => player.score);
+    skip(state);
+    const expected = roundPoints(state.members, state.saboteurs, state.done, state.votes).points;
+    check("the reveal adds the round's points to the scores", state.players.every((player, slot) => player.score === before[slot] + expected[slot]) && state.caught === saboteur);
+};
+
+const phaseRules = (check) => {
+    const state = game.start(playersOf(4), { seed: 31, now: 1000 });
+    check("rounds default to one per player", state.rounds === 4 && state.round === 1);
+    const seen = [{ phase: "roles", length: state.endsAt - 1000 }];
+    for (let guard = 0; guard < 200 && state.phase !== "done"; guard++) {
+        const endedAt = state.endsAt;
+        skip(state);
+        seen.push({ phase: state.phase, length: state.endsAt - endedAt });
+    }
+    const order = seen
+        .slice(0, 8)
+        .map((entry) => entry.phase)
+        .join(" ");
+    const lasted = (phase) => [...new Set(seen.filter((entry) => entry.phase === phase).map((entry) => entry.length))].join();
+    check("a round runs roles, drive, replay, claims, talk, vote, reveal", order === "roles drive replay claims talk vote reveal roles", order);
+    const lengths = ["roles", "drive", "replay", "claims", "talk", "vote", "reveal", "final"].map(lasted).join(" ");
+    check("phases last 5, 45, 10, 30, 60, 20, 10 s, final 10 s", lengths === "5000 45000 10000 30000 60000 20000 10000 10000", lengths);
+    check("4 rounds, then final standings, then over", seen.filter((entry) => entry.phase === "roles").length === 4 && seen.at(-2).phase === "final" && game.over(state));
+    const fresh = game.start(playersOf(3), { seed: 2, now: 0 });
+    check("not over while playing", !game.over(fresh));
+};
+
+const peopleRules = (check) => {
+    const state = game.start(playersOf(4), { seed: 41, now: 0 });
+    state.players[0].score = 7;
+    state.players[1].score = 3;
+    state.players[2].score = 5;
+    state.players[3].score = 4;
+    game.join(state, { slot: 4, name: "Ari" }, 100);
+    const joiner = state.players.find((player) => player.slot === 4);
+    const watching = game.secret(state, 4, 100) === null && game.panel(game.view(state, 100), null, 4, 100).title === "Watching";
+    check("a late joiner watches this round at the lowest score", watching && joiner.score === 3);
+    game.leave(state, 1, 200);
+    game.away(state, 2, true, 200);
+    skipTo(state, "reveal");
+    skip(state);
+    check("the joiner plays from the next round", state.members.includes(4));
+    check("Away players are skipped for roles", !state.members.includes(2) && !state.saboteurs.includes(2));
+    check("a player who left keeps their score on the board", !state.members.includes(1) && game.view(state, 0).players.some((player) => player.slot === 1 && player.gone));
+};
+
+// Every Phase Drawn On Every Page, Views Plain JSON
+const drawRules = (check, fakeContext) => {
+    const failures = [];
+    const jsonFailures = [];
+    const pathWrong = [];
+    let calls = 0;
+    const drawAll = (current, now) => {
+        const view = game.view(current, now);
+        if (!survivesJson(view)) jsonFailures.push(current.phase);
+        if ("path" in view !== afterDrive.includes(current.phase)) pathWrong.push(current.phase);
+        const cursor = current.cursor ?? { x: 900, y: 500 };
+        for (const slot of [...current.players.map((player) => player.slot), 9]) {
+            try {
+                const secret = game.secret(current, slot, now);
+                const context = fakeContext();
+                game.panel(view, secret, slot, now);
+                game.control(view, secret, slot, now);
+                game.draw(context, view, secret, { slot, now, players: current.players.map((player) => ({ slot: player.slot, name: player.name })), positions: { cursor } });
+                calls += context.calls.count;
+            } catch (error) {
+                failures.push(`${current.phase} ${slot}: ${error.message}`);
+            }
+        }
+    };
+    const { state } = simulateDrive(29, 6, true, (driving, now) => {
+        if (Math.round(now) % 997 < 20) drawAll(driving, now);
+    });
+    for (let guard = 0; guard < 400 && state.phase !== "done"; guard++) {
+        for (const moment of [0.05, 0.5, 0.99]) drawAll(state, state.endsAt - phaseLengths[state.phase] * (1 - moment));
+        if (state.phase === "vote") for (const slot of state.members) game.input(state, slot, { kind: "vote", slot: state.members[0] === slot ? state.members[1] : state.members[0] }, state.endsAt - 1);
+        if (state.phase === "claims") game.input(state, state.members[0], { kind: "claim", leg: 0 }, state.endsAt - 1);
+        skip(state);
+    }
+    drawAll(state, state.endsAt + 5000);
+    check("every phase draws and panels on every page without throwing", failures.length === 0 && calls > 1000, failures.slice(0, 3).join("; "));
+    check("every view survives JSON unchanged", jsonFailures.length === 0, jsonFailures.slice(0, 3).join(" "));
+    check("the replay path travels only in the phases that draw it", pathWrong.length === 0, pathWrong.slice(0, 3).join(" "));
+    const replay = game.start(playersOf(5), { seed: 3, now: 0 });
+    skipTo(replay, "talk");
+    check("views after the drive stay a few kilobytes", JSON.stringify(game.view(replay, replay.endsAt)).length < 12000, `${JSON.stringify(game.view(replay, replay.endsAt)).length} bytes`);
+};
+
+// Flood Fill Over Cells Leaving A 100 Px Gap
+const roomy = (board) => {
+    const open = (cell) => {
+        const point = { x: ((cell % columns) + 0.5) * cellSize, y: (Math.floor(cell / columns) + 0.5) * cellSize };
+        return point.y > hudHeight + 40 && point.y < boardHeight - 40 && point.x > 40 && point.x < boardWidth - 40 && nearestLava(board, point).distance >= cursorRadius + 40;
+    };
+    const first = cellOf(board.landmarks[0]);
+    const seen = new Set([first]);
+    const waiting = [first];
+    while (waiting.length > 0) {
+        const cell = waiting.pop();
+        const column = cell % columns;
+        for (const [stepColumn, stepRow] of neighbours.slice(0, 4)) {
+            const next = cell + stepRow * columns + stepColumn;
+            if (column + stepColumn < 0 || column + stepColumn >= columns || next < 0 || next >= columns * rows || seen.has(next) || !open(next)) continue;
+            seen.add(next);
+            waiting.push(next);
+        }
+    }
+    return board.landmarks.every((landmark) => seen.has(cellOf(landmark)));
+};
+
+const boardRules = (check) => {
+    const named = boards.every((board) => board.landmarks.length >= 6 && board.landmarks.every((landmark) => landmark.name && landmark.icon));
+    const lavaFree = boards.every((board) => board.landmarks.every((landmark) => nearestLava(board, landmark).distance > landmarkRadius + cursorRadius + 20));
+    const inside = boards.every((board) => board.landmarks.every((landmark) => landmark.x > 120 && landmark.x < boardWidth - 120 && landmark.y > hudHeight + 100 && landmark.y < boardHeight - 160));
+    check("four boards, Park, Harbour, Volcano and City", boards.map((board) => board.name).join() === "Park,Harbour,Volcano,City");
+    check("each board has 6 or more named landmarks", named);
+    check("each board has mud at 0.5 and lava", boards.every((board) => board.mud.length > 0 && board.lava.length > 0 && board.mud.every((zone) => zone.factor === 0.5)));
+    check("landmarks sit clear of lava and the edges", lavaFree && inside);
+    check("every landmark reaches every other through gaps 100 px wide", boards.every((board) => roomy(board)), boards.filter((board) => !roomy(board)).map((board) => board.name).join(" "));
+    const routes = new Set();
+    for (let seed = 1; seed <= 60; seed++) {
+        const state = game.start(playersOf(4), { seed, now: 0 });
+        routes.add(`${state.board} ${state.start} ${state.route.join(" ")}`);
+        if (new Set([state.start, ...state.route]).size !== 5) routes.add("repeat");
+    }
+    check("each round takes a board and a seeded route of 4", !routes.has("repeat") && routes.size > 50);
+};
+
+// Seeded Bot Drives: Honest About 85%, Sabotaged About 45%
+const balanceRules = (check) => {
+    const drives = 360;
+    const tally = (sabotage) => {
+        const byBoard = boards.map(() => [0, 0]);
+        const byCount = {};
+        let done = 0;
+        let splashes = 0;
+        for (let index = 0; index < drives; index++) {
+            const result = simulateDrive(7000 + index, 3 + (index % 6), sabotage);
+            done += result.done ? 1 : 0;
+            splashes += result.splashes;
+            byBoard[result.board][0] += result.done ? 1 : 0;
+            byBoard[result.board][1] += 1;
+            byCount[result.count] = byCount[result.count] ?? [0, 0];
+            byCount[result.count][0] += result.done ? 1 : 0;
+            byCount[result.count][1] += 1;
+        }
+        const percent = (pair) => `${Math.round((pair[0] / pair[1]) * 100)}%`;
+        return {
+            rate: done / drives,
+            detail: `${boards.map((board, index) => `${board.name} ${percent(byBoard[index])}`).join(", ")}; ${Object.entries(byCount)
+                .map(([count, pair]) => `${count}p ${percent(pair)}`)
+                .join(" ")}; ${(splashes / drives).toFixed(1)} lava a drive`,
+        };
+    };
+    const honest = tally(false);
+    const sabotaged = tally(true);
+    console.log(`Honest teams finish ${(honest.rate * 100).toFixed(1)}% (${honest.detail})`);
+    console.log(`With a Saboteur they finish ${(sabotaged.rate * 100).toFixed(1)}% (${sabotaged.detail})`);
+    check("honest teams finish about 85% of routes", Math.abs(honest.rate - 0.85) <= 0.07, `${(honest.rate * 100).toFixed(1)}% over ${drives} drives`);
+    check("with a Saboteur they finish about 45%", Math.abs(sabotaged.rate - 0.45) <= 0.07, `${(sabotaged.rate * 100).toFixed(1)}% over ${drives} drives`);
+};
+
+export async function run({ check, fakeContext }) {
+    legRules(check);
+    bagRules(check);
+    driveRules(check);
+    lavaRules(check);
+    talkRules(check);
+    pointRules(check);
+    phaseRules(check);
+    peopleRules(check);
+    drawRules(check, fakeContext);
+    boardRules(check);
+    balanceRules(check);
+}

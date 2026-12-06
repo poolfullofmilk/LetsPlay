@@ -1,0 +1,377 @@
+import { between, shuffle, whole } from "../Random.js";
+import { runnerRadius, touches, touchesAny } from "../Runner.js";
+import { boardHeight, boardWidth, colours, hudHeight, radii } from "../Theme.js";
+
+export const length = 90000;
+export const cell = 112;
+export const columns = 15;
+export const rows = 9;
+export const mazeLeft = 120;
+// Thicker Walls Each Third, So Corridors Narrow
+export const thickness = [16, 36, 52];
+export const corridorWidths = thickness.map((wall) => cell - wall);
+export const doorWidth = 48;
+export const stunFor = 500;
+export const barThickness = 14;
+export const gridStep = 8;
+export const finishLine = mazeLeft + columns * cell + thickness[2] / 2;
+const thirdColumns = columns / 3;
+const clearance = runnerRadius + 1;
+const returnGrace = 300;
+const gridColumns = boardWidth / gridStep;
+const gridRows = (boardHeight - hudHeight) / gridStep;
+const steps = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+];
+
+const cellIndex = (column, row) => row * columns + column;
+const thirdOf = (column) => Math.min(2, Math.floor(column / thirdColumns));
+const edgeKey = (first, second) => (first < second ? `${first}:${second}` : `${second}:${first}`);
+const rowMiddle = (row) => hudHeight + (row + 0.5) * cell;
+
+const neighbours = (index) => {
+    const column = index % columns;
+    const row = Math.floor(index / columns);
+    return steps
+        .map(([moveX, moveY]) => [column + moveX, row + moveY])
+        .filter(([nextColumn, nextRow]) => nextColumn >= 0 && nextColumn < columns && nextRow >= 0 && nextRow < rows)
+        .map(([nextColumn, nextRow]) => cellIndex(nextColumn, nextRow));
+};
+
+// A Perfect Maze Inside One Third, Carved Depth First
+const carve = (random, open, third) => {
+    const begin = cellIndex(third * thirdColumns + whole(random, 0, thirdColumns - 1), whole(random, 0, rows - 1));
+    const visited = new Set([begin]);
+    const stack = [begin];
+    while (stack.length) {
+        const current = stack.at(-1);
+        const choices = neighbours(current).filter((next) => thirdOf(next % columns) === third && !visited.has(next));
+        if (!choices.length) {
+            stack.pop();
+            continue;
+        }
+        const next = choices[Math.floor(random() * choices.length)];
+        open.add(edgeKey(current, next));
+        visited.add(next);
+        stack.push(next);
+    }
+};
+
+const cellPath = (open, from, to) => {
+    const previous = new Map([[from, -1]]);
+    const queue = [from];
+    while (queue.length && !previous.has(to)) {
+        const current = queue.shift();
+        for (const next of neighbours(current)) {
+            if (open.has(edgeKey(current, next)) && !previous.has(next)) {
+                previous.set(next, current);
+                queue.push(next);
+            }
+        }
+    }
+    const path = [];
+    for (let current = to; current !== -1; current = previous.get(current)) path.unshift(current);
+    return path;
+};
+
+// A Gate That Slides Fully Into The Walls And Back
+export const barRect = (bar, time) => {
+    const offset = bar.length * 1.25 * Math.sin(((time - bar.phase) / bar.period) * Math.PI * 2);
+    const from = Math.max(0, offset);
+    const to = Math.min(bar.length, bar.length + offset);
+    if (to <= from) return null;
+    return bar.vertical ? { x: bar.x - barThickness / 2, y: bar.y + from, width: barThickness, height: to - from } : { x: bar.x + from, y: bar.y - barThickness / 2, width: to - from, height: barThickness };
+};
+
+const rectOf = (piece) =>
+    piece.horizontal
+        ? { x: piece.from - piece.before, y: piece.line - piece.wall / 2, width: piece.to - piece.from + piece.before + piece.after, height: piece.wall }
+        : { x: piece.line - piece.wall / 2, y: piece.from - piece.before, width: piece.wall, height: piece.to - piece.from + piece.before + piece.after };
+
+// Wall Pieces On Cell Edges, Merged, Forks Leave A Door
+const buildWalls = (open, forkKeys, startRow, exitRow) => {
+    const pieces = [];
+    const doors = [];
+    const add = (horizontal, line, from, wall, key) => {
+        const half = wall / 2;
+        if (!forkKeys.includes(key)) {
+            pieces.push({ horizontal, line, from, to: from + cell, wall, before: half, after: half });
+            return;
+        }
+        const middle = from + cell / 2;
+        pieces.push({ horizontal, line, from, to: middle - doorWidth / 2, wall, before: half, after: 0 });
+        pieces.push({ horizontal, line, from: middle + doorWidth / 2, to: from + cell, wall, before: 0, after: half });
+        doors.push(rectOf({ horizontal, line, from: middle - doorWidth / 2, to: middle + doorWidth / 2, wall, before: 0, after: 0 }));
+    };
+    for (let column = 0; column <= columns; column++) {
+        const wall = thickness[Math.max(thirdOf(Math.max(column - 1, 0)), thirdOf(Math.min(column, columns - 1)))];
+        for (let row = 0; row < rows; row++) {
+            const inside = column > 0 && column < columns;
+            const key = inside ? edgeKey(cellIndex(column - 1, row), cellIndex(column, row)) : null;
+            const passage = column === 0 ? row === startRow : column === columns ? row === exitRow : open.has(key);
+            if (!passage) add(false, mazeLeft + column * cell, hudHeight + row * cell, wall, key);
+        }
+    }
+    for (let row = 0; row <= rows; row++) {
+        for (let column = 0; column < columns; column++) {
+            const key = row > 0 && row < rows ? edgeKey(cellIndex(column, row - 1), cellIndex(column, row)) : null;
+            if (!key || !open.has(key)) add(true, hudHeight + row * cell, mazeLeft + column * cell, thickness[thirdOf(column)], key);
+        }
+    }
+    pieces.sort((first, second) => first.horizontal - second.horizontal || first.line - second.line || first.from - second.from);
+    const merged = [];
+    for (const piece of pieces) {
+        const last = merged.at(-1);
+        if (last && last.horizontal === piece.horizontal && last.line === piece.line && last.wall === piece.wall && last.to === piece.from && last.after && piece.before) {
+            last.to = piece.to;
+            last.after = piece.after;
+        } else merged.push({ ...piece });
+    }
+    return { walls: merged.map(rectOf), doors };
+};
+
+const gridPoint = (index) => ({ x: (index % gridColumns) * gridStep + gridStep / 2, y: hudHeight + Math.floor(index / gridColumns) * gridStep + gridStep / 2 });
+
+const gridIndexOf = (point) => {
+    const column = Math.min(gridColumns - 1, Math.max(0, Math.floor(point.x / gridStep)));
+    const row = Math.min(gridRows - 1, Math.max(0, Math.floor((point.y - hudHeight) / gridStep)));
+    return row * gridColumns + column;
+};
+
+// Steps Left To The Finish Wherever A Runner Fits
+const distancesToFinish = (walls) => {
+    const free = new Uint8Array(gridColumns * gridRows);
+    for (let index = 0; index < free.length; index++) {
+        const point = gridPoint(index);
+        free[index] = point.x >= runnerRadius && point.x <= boardWidth - runnerRadius && point.y >= hudHeight + runnerRadius && point.y <= boardHeight - runnerRadius ? 1 : 0;
+    }
+    for (const wall of walls) {
+        const fromColumn = Math.max(0, Math.floor((wall.x - clearance) / gridStep));
+        const toColumn = Math.min(gridColumns - 1, Math.floor((wall.x + wall.width + clearance) / gridStep));
+        const fromRow = Math.max(0, Math.floor((wall.y - clearance - hudHeight) / gridStep));
+        const toRow = Math.min(gridRows - 1, Math.floor((wall.y + wall.height + clearance - hudHeight) / gridStep));
+        for (let row = fromRow; row <= toRow; row++) {
+            for (let column = fromColumn; column <= toColumn; column++) {
+                const index = row * gridColumns + column;
+                if (free[index] && touches(gridPoint(index), clearance, wall)) free[index] = 0;
+            }
+        }
+    }
+    const distances = new Int32Array(free.length).fill(-1);
+    const queue = new Int32Array(free.length);
+    let head = 0;
+    let tail = 0;
+    for (let index = 0; index < free.length; index++) {
+        if (free[index] && gridPoint(index).x > finishLine) {
+            distances[index] = 0;
+            queue[tail++] = index;
+        }
+    }
+    while (head < tail) {
+        const current = queue[head++];
+        const column = current % gridColumns;
+        const nexts = [column > 0 ? current - 1 : -1, column < gridColumns - 1 ? current + 1 : -1, current - gridColumns, current + gridColumns];
+        for (const next of nexts) {
+            if (next < 0 || next >= free.length || !free[next] || distances[next] >= 0) continue;
+            distances[next] = distances[current] + 1;
+            queue[tail++] = next;
+        }
+    }
+    return distances;
+};
+
+// One Seeded Maze, Rebuilt Until Forks, Bars And Solved
+export const build = (random) => {
+    for (;;) {
+        const open = new Set();
+        for (const third of [0, 1, 2]) carve(random, open, third);
+        const startRow = Math.floor(rows / 2);
+        const doorRows = [whole(random, 0, rows - 1), whole(random, 0, rows - 1)];
+        const exitRow = whole(random, 0, rows - 1);
+        doorRows.forEach((row, index) => open.add(edgeKey(cellIndex((index + 1) * thirdColumns - 1, row), cellIndex((index + 1) * thirdColumns, row))));
+        const path = cellPath(open, cellIndex(0, startRow), cellIndex(columns - 1, exitRow));
+        const order = new Map(path.map((index, place) => [index, place]));
+        // A Short Narrow Door Or The Long Wide Way
+        const forks = [0, 1].map((third) => {
+            const choices = [];
+            for (const index of path) {
+                if (thirdOf(index % columns) !== third) continue;
+                for (const next of neighbours(index)) {
+                    if (next > index && thirdOf(next % columns) === third && order.has(next) && !open.has(edgeKey(index, next)) && Math.abs(order.get(next) - order.get(index)) >= 6) choices.push(edgeKey(index, next));
+                }
+            }
+            return choices.length ? choices[Math.floor(random() * choices.length)] : null;
+        });
+        // Bars Cross Straight Corridors Of The Last Third
+        const respawn = cellIndex(2 * thirdColumns, doorRows[1]);
+        const straight = path.slice(1, -1).filter((index) => {
+            if (thirdOf(index % columns) !== 2 || index === respawn) return false;
+            const ways = neighbours(index).filter((next) => open.has(edgeKey(index, next)));
+            return ways.length === 2 && (Math.abs(ways[0] - ways[1]) === 2 || Math.abs(ways[0] - ways[1]) === columns * 2);
+        });
+        if (forks.includes(null) || straight.length < 2) continue;
+        const bars = shuffle(random, straight)
+            .slice(0, 3)
+            .map((index) => {
+                const column = index % columns;
+                const row = Math.floor(index / columns);
+                const vertical = open.has(edgeKey(index, index + 1)) && column < columns - 1;
+                const half = thickness[2] / 2;
+                const period = Math.round(between(random, 2000, 2800));
+                const phase = Math.round(random() * period);
+                return vertical
+                    ? { x: mazeLeft + (column + 0.5) * cell, y: hudHeight + row * cell + half, length: cell - thickness[2], vertical, period, phase }
+                    : { x: mazeLeft + column * cell + half, y: rowMiddle(row), length: cell - thickness[2], vertical, period, phase };
+            });
+        const { walls, doors } = buildWalls(open, forks, startRow, exitRow);
+        const distances = distancesToFinish(walls);
+        const checkpoints = [
+            { x: mazeLeft / 2, y: rowMiddle(startRow), line: 0 },
+            { x: mazeLeft + (thirdColumns + 0.5) * cell, y: rowMiddle(doorRows[0]), line: mazeLeft + thirdColumns * cell },
+            { x: mazeLeft + (thirdColumns * 2 + 0.5) * cell, y: rowMiddle(doorRows[1]), line: mazeLeft + thirdColumns * 2 * cell },
+        ];
+        const startDistance = distances[gridIndexOf(checkpoints[0])];
+        if (startDistance > 0) return { walls, doors, bars, checkpoints, distances, startDistance };
+    }
+};
+
+// Share Of The Way Done, Nearest Spot A Runner Fits
+const progressOf = (game, point) => {
+    const middle = gridIndexOf(point);
+    let best = -1;
+    for (let rowShift = -2; rowShift <= 2; rowShift++) {
+        for (let columnShift = -2; columnShift <= 2; columnShift++) {
+            const distance = game.distances[middle + rowShift * gridColumns + columnShift] ?? -1;
+            if (distance >= 0 && (best < 0 || distance < best)) best = distance;
+        }
+    }
+    return best < 0 ? 0 : Math.max(0, Math.min(1, 1 - best / game.startDistance));
+};
+
+const seconds = (milliseconds) => `${(milliseconds / 1000).toFixed(1)} s`;
+
+export default {
+    id: "mazeRace",
+    title: "Maze Race",
+    rule: "Reach The Finish, Walls And Bars Stun",
+
+    start: (slots, random, goAt) => {
+        const maze = build(random);
+        const spot = maze.checkpoints[0];
+        return {
+            slots,
+            goAt,
+            endsAt: goAt + length,
+            ...maze,
+            starts: Object.fromEntries(slots.map((slot, place) => [slot, { x: spot.x, y: Math.round(spot.y + (place - (slots.length - 1) / 2) * 40) }])),
+            runners: Object.fromEntries(slots.map((slot) => [slot, { checkpoint: 0, finished: null, returnAt: null, stunnedUntil: 0, safeUntil: goAt + returnGrace, last: spot }])),
+        };
+    },
+
+    tick: (game, now, positions, lags, effects) => {
+        const bars = game.bars.map((bar) => barRect(bar, now)).filter(Boolean);
+        for (const slot of game.slots) {
+            const runner = game.runners[slot];
+            const position = positions[slot];
+            if (!position || runner.finished !== null) continue;
+            // Back To The Last Checkpoint Once The Stun Ends
+            if (runner.returnAt !== null) {
+                if (now < runner.returnAt) continue;
+                const spot = game.checkpoints[runner.checkpoint];
+                effects.push({ slot, kind: "snap", x: spot.x, y: spot.y });
+                runner.returnAt = null;
+                runner.safeUntil = now + returnGrace;
+                runner.last = spot;
+                continue;
+            }
+            if (now < runner.safeUntil) continue;
+            runner.last = { x: position.x, y: position.y };
+            if (touchesAny(position, clearance, game.walls) || touchesAny(position, clearance, bars)) {
+                runner.returnAt = now + stunFor;
+                runner.stunnedUntil = now + stunFor;
+                effects.push({ slot, kind: "stun", until: now + stunFor });
+                effects.push({ kind: "sound", name: "miss" });
+                continue;
+            }
+            while (runner.checkpoint < game.checkpoints.length - 1 && position.x > game.checkpoints[runner.checkpoint + 1].line) runner.checkpoint += 1;
+            if (position.x > finishLine) {
+                runner.finished = now - game.goAt;
+                effects.push({ kind: "sound", name: "finish" });
+            }
+        }
+    },
+
+    view: (game) => ({
+        endsAt: game.endsAt,
+        walls: game.walls,
+        doors: game.doors,
+        bars: game.bars,
+        checkpoints: game.checkpoints,
+        starts: game.starts,
+        reached: Object.fromEntries(game.slots.map((slot) => [slot, game.runners[slot].checkpoint])),
+        finished: Object.fromEntries(game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => [slot, Math.round(game.runners[slot].finished)])),
+    }),
+
+    // Other Runners Show As Faded Ghosts And Never Collide
+    marks: (game, now) => Object.fromEntries(game.slots.map((slot) => [slot, { ghost: true, stunned: now < game.runners[slot].stunnedUntil }])),
+
+    // Walls Block On The Page, The Host Stuns On Contact
+    control: (view, slot, now) => ({
+        mode: "run",
+        walls: [...view.walls, ...view.bars.map((bar) => barRect(bar, now)).filter(Boolean)],
+        at: view.starts[slot] ?? view.checkpoints[0],
+        frozen: view.finished[slot] !== undefined,
+    }),
+
+    draw: (context, view, page) => {
+        context.fillStyle = colours.tonal;
+        context.fillRect(0, hudHeight, mazeLeft, boardHeight - hudHeight);
+        context.fillStyle = colours.goodTonal;
+        context.fillRect(finishLine, hudHeight, boardWidth - finishLine, boardHeight - hudHeight);
+        // Deadly Walls As One Soft Shape, So Overlaps Never Darken
+        context.globalAlpha = 0.45;
+        context.fillStyle = colours.danger;
+        context.beginPath();
+        for (const wall of view.walls) context.roundRect(wall.x, wall.y, wall.width, wall.height, radii.small);
+        context.fill();
+        context.globalAlpha = 1;
+        context.beginPath();
+        for (const bar of view.bars) {
+            const rect = barRect(bar, page.now);
+            if (rect) context.roundRect(rect.x, rect.y, rect.width, rect.height, radii.small);
+        }
+        context.fill();
+        // Checkpoint Lines Across The Doors Between Thirds
+        context.lineWidth = 6;
+        context.lineCap = "round";
+        context.strokeStyle = colours.accent;
+        context.beginPath();
+        for (const checkpoint of view.checkpoints.slice(1)) {
+            context.moveTo(checkpoint.line, checkpoint.y - cell / 2 + thickness[2] / 2 + 3);
+            context.lineTo(checkpoint.line, checkpoint.y + cell / 2 - thickness[2] / 2 - 3);
+        }
+        context.stroke();
+    },
+
+    scoreOf: (view, slot) => (view.finished[slot] !== undefined ? seconds(view.finished[slot]) : `Checkpoint ${(view.reached[slot] ?? 0) + 1}`),
+
+    done: (game, now) => now >= game.endsAt || game.slots.every((slot) => game.runners[slot].finished !== null),
+
+    // Finish Time First, Then How Far Along The Way
+    standings: (game) =>
+        game.slots.map((slot) => {
+            const runner = game.runners[slot];
+            if (runner.finished !== null) return { slot, score: 1000000 - runner.finished };
+            const spot = runner.returnAt !== null ? game.checkpoints[runner.checkpoint] : runner.last;
+            return { slot, score: Math.round(progressOf(game, spot) * 1000) };
+        }),
+
+    award: (game) => ({
+        title: "Speedrunner",
+        lowest: true,
+        entries: game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => ({ slot, value: game.runners[slot].finished, text: seconds(game.runners[slot].finished) })),
+    }),
+};

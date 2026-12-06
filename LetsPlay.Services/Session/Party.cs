@@ -1,0 +1,385 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using LetsPlay.Data.Enums;
+using LetsPlay.Data.Helpers;
+using LetsPlay.Data.ViewModels.Party;
+using LetsPlay.Services.Storage;
+using Microsoft.JSInterop;
+using NLog;
+
+namespace LetsPlay.Services.Session;
+
+public sealed class Party
+{
+    private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
+
+    // Eight At Most, The Host And Seven Friends
+    private const int MostFriends = 7;
+
+    // Proved, Linked And Shown The Lobby Within This
+    private static readonly TimeSpan s_joinLimit = TimeSpan.FromSeconds(45);
+    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
+
+    // Never Reused, So A Late Call Finds Nothing
+    private static int s_numbered;
+
+    private readonly ConcurrentDictionary<int, FriendLink> _links = new();
+    private IJSRuntime? _page;
+    private DotNetObjectReference<Party>? _self;
+    private CancellationTokenSource? _stop;
+    private Hosting? _hosting;
+    private TaskCompletionSource? _shown;
+
+    public PartyState State { get; private set; }
+
+    public bool IsHost { get; private set; }
+
+    public RoomState Room => _hosting?.State ?? RoomState.Locked;
+
+    public string? Code => _hosting?.Code;
+
+    // The Players As The Page Last Showed Them
+    public LobbyView? Lobby { get; private set; }
+
+    public event Action? Changed;
+
+    // A Line For The Snackbar, Shown By The Layout
+    public event Action<string, NoticeLevel>? Said;
+
+    public async Task HostAsync(IJSRuntime page)
+    {
+        if (State != PartyState.Off)
+        {
+            return;
+        }
+
+        var settings = UserSettings.Load();
+        var stop = Begin(page, isHost: true);
+        var hosting = new Hosting(channel => JoinedAsync(channel, settings.ServerUri));
+        hosting.Changed += OnChanged;
+        hosting.Said += Say;
+        _hosting = hosting;
+        s_logger.Info("Started A Party");
+        await page.CallAsync("letsPlay.start", _self, true, settings.NameOrDefault);
+        Set(PartyState.Live);
+        _ = hosting.RunAsync(settings.ServerUri, stop);
+    }
+
+    public async Task JoinAsync(IJSRuntime page, string typed)
+    {
+        if (State != PartyState.Off)
+        {
+            return;
+        }
+
+        if (PartyCode.RoomOf(typed) is null)
+        {
+            Say("Enter All 9 Digits Of The Code", NoticeLevel.Warning);
+            return;
+        }
+
+        var settings = UserSettings.Load();
+        var stop = Begin(page, isHost: false);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(s_joinLimit);
+        Set(PartyState.Joining);
+        try
+        {
+            var channel = await Joining.ProveAsync(settings.ServerUri, typed, limit.Token);
+            s_logger.Info("Joined A Party");
+            var shown = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            _shown = shown;
+            await page.CallAsync("letsPlay.start", _self, false, settings.NameOrDefault);
+            var link = NewLink(channel, isHost: false, settings.ServerUri);
+            _ = RunLinkAsync(link);
+
+            // In Once The Host's Page Sends Its Lobby
+            await shown.Task.WaitAsync(limit.Token);
+            return;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // Left Before It Finished
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            Say("Could Not Connect, Check The Internet On Both PCs", NoticeLevel.Warning);
+        }
+        catch (NoRoomException)
+        {
+            Say("Nobody Is Hosting With This Code, Check It Again", NoticeLevel.Warning);
+        }
+        catch (WrongCodeException)
+        {
+            // Their App Burns That Code And Shows A New One
+            s_logger.Warn("Entered A Wrong Code");
+            Say("Wrong Code, Ask The Host For The New One", NoticeLevel.Warning);
+        }
+        catch (TooManyTriesException)
+        {
+            Say("Too Many Tries, Wait A Minute And Try Again", NoticeLevel.Warning);
+        }
+        catch (OutdatedException)
+        {
+            // The Page Shows How To Get The Newest
+            s_logger.Warn("Needs A Newer Version");
+        }
+        catch (TimeoutException)
+        {
+            Say("Could Not Connect, Check The Internet On Both PCs", NoticeLevel.Warning);
+        }
+        catch (RelayClosedException)
+        {
+            Say("The Host Closed Their Party", NoticeLevel.Info);
+        }
+        catch (Exception exception) when (Peer.IsNetworkFailure(exception))
+        {
+            s_logger.Warn(
+                $"Failed To Reach The Relay, {exception.GetBaseException().GetType().Name}"
+            );
+            Say("Could Not Reach The Server, Check Your Internet", NoticeLevel.Error);
+        }
+
+        await EndAsync();
+    }
+
+    public async Task LeaveAsync()
+    {
+        if (State == PartyState.Off)
+        {
+            return;
+        }
+
+        s_logger.Info(IsHost ? "Ended The Party" : "Left The Party");
+        await EndAsync();
+    }
+
+    public void Lock()
+    {
+        _hosting?.Lock();
+    }
+
+    public void Open()
+    {
+        _hosting?.Open();
+    }
+
+    public Task SetReadyAsync(bool ready)
+    {
+        return CallAsync("letsPlay.ready", ready);
+    }
+
+    public Task ChooseAsync(string game)
+    {
+        return CallAsync("letsPlay.choose", game);
+    }
+
+    [JSInvokable]
+    public Task Signal(int id, string data)
+    {
+        return _links.TryGetValue(id, out var link)
+            ? link.SendAsync(new { kind = "signal", data })
+            : Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public async Task Drop(int id)
+    {
+        // Their Seat Ran Out, Or They Never Came
+        if (_links.TryRemove(id, out var link))
+        {
+            await link.StopAsync();
+            UpdateFull();
+        }
+    }
+
+    [JSInvokable]
+    public async Task Lost(string reason)
+    {
+        // The Host Left, Was Full, Or Went Silent
+        if (State == PartyState.Off || IsHost)
+        {
+            return;
+        }
+
+        Say(
+            reason switch
+            {
+                "ended" => "The Host Ended The Party",
+                "full" => "The Party Is Full",
+                _ => "Lost The Connection To The Host",
+            },
+            reason == "lost" ? NoticeLevel.Warning : NoticeLevel.Info
+        );
+        await EndAsync();
+    }
+
+    [JSInvokable]
+    public void Show(string lobby)
+    {
+        try
+        {
+            Lobby = JsonSerializer.Deserialize<LobbyView>(lobby, s_json);
+        }
+        catch (JsonException)
+        {
+            s_logger.Warn("Failed To Read The Lobby");
+            return;
+        }
+
+        if (State == PartyState.Joining)
+        {
+            Set(PartyState.Live);
+            _shown?.TrySetResult();
+            return;
+        }
+
+        Changed?.Invoke();
+    }
+
+    private CancellationToken Begin(IJSRuntime page, bool isHost)
+    {
+        _page = page;
+        IsHost = isHost;
+        Lobby = null;
+        _self = DotNetObjectReference.Create(this);
+        _stop = new CancellationTokenSource();
+        return _stop.Token;
+    }
+
+    private Task JoinedAsync(SecureChannel channel, Uri server)
+    {
+        // A Friend Proved The Code, Their Own Link Comes Next
+        var link = NewLink(channel, isHost: true, server);
+        UpdateFull();
+        _ = RunLinkAsync(link);
+        return Task.CompletedTask;
+    }
+
+    private FriendLink NewLink(SecureChannel channel, bool isHost, Uri server)
+    {
+        var link = new FriendLink(Interlocked.Increment(ref s_numbered), channel, isHost, server)
+        {
+            Linked = LinkedAsync,
+            Received = ReceivedAsync,
+        };
+        _links[link.Id] = link;
+        return link;
+    }
+
+    private async Task RunLinkAsync(FriendLink link)
+    {
+        string reason;
+        try
+        {
+            reason = await link.RunAsync();
+        }
+        catch (Exception exception)
+        {
+            // Anything Unexpected Ends That Link, Never The App
+            s_logger.Error(exception, "Failed In A Link");
+            reason = "failed";
+        }
+
+        var wasHere = _links.TryRemove(new(link.Id, link));
+        if (reason == "stopped" || !wasHere)
+        {
+            return;
+        }
+
+        if (IsHost)
+        {
+            // Gone Or Never Linked, The Seat Frees
+            await CallAsync("letsPlay.left", link.Id);
+            UpdateFull();
+            return;
+        }
+
+        Say(
+            reason == "bye" ? "The Host Ended The Party" : "Lost The Connection To The Host",
+            reason == "bye" ? NoticeLevel.Info : NoticeLevel.Warning
+        );
+        await EndAsync();
+    }
+
+    private Task LinkedAsync(FriendLink link, IceServer[] ice)
+    {
+        return CallAsync("letsPlay.link", link.Id, IceList.For(ice, AppInfo.ForceTurn));
+    }
+
+    private Task ReceivedAsync(FriendLink link, JsonElement message)
+    {
+        return
+            FriendLink.KindOf(message) == "signal"
+            && message.TryGetProperty("data", out var data)
+            && data.ValueKind == JsonValueKind.String
+            ? CallAsync("letsPlay.signal", link.Id, data.GetString())
+            : Task.CompletedTask;
+    }
+
+    private void UpdateFull()
+    {
+        _hosting?.SetFull(_links.Count >= MostFriends);
+    }
+
+    private async Task EndAsync()
+    {
+        // Once, However Many Ways It Ends At Once
+        if (Interlocked.Exchange(ref _stop, null) is not { } stop)
+        {
+            return;
+        }
+
+        var page = _page;
+        var links = _links.Values.ToList();
+        _links.Clear();
+        await stop.CancelAsync();
+
+        // Goodbye Over The Page's Links And Every Relay Link
+        if (page is not null)
+        {
+            await page.CallAsync("letsPlay.stop");
+        }
+
+        await Task.WhenAll(links.Select(link => link.StopAsync()));
+        if (_hosting is { } hosting)
+        {
+            hosting.Changed -= OnChanged;
+            hosting.Said -= Say;
+        }
+
+        _hosting = null;
+        _shown = null;
+        Lobby = null;
+        _self?.Dispose();
+        _self = null;
+        stop.Dispose();
+        Set(PartyState.Off);
+    }
+
+    private Task CallAsync(string function, params object?[] arguments)
+    {
+        return _page is { } page ? page.CallAsync(function, arguments) : Task.CompletedTask;
+    }
+
+    private void OnChanged()
+    {
+        Changed?.Invoke();
+    }
+
+    private void Say(string text, NoticeLevel level)
+    {
+        // What The Person Saw, So A Report Can Be Answered
+        s_logger.Info($"Said \"{text}\"");
+        Said?.Invoke(text, level);
+    }
+
+    private void Set(PartyState state)
+    {
+        State = state;
+        Changed?.Invoke();
+    }
+}

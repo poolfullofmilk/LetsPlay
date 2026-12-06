@@ -1,0 +1,92 @@
+@page "/"
+
+@if (Peer.Outdated)
+{
+    <UpdatePanel />
+}
+
+@if (Party.State == PartyState.Live)
+{
+    @* Board Canvas *@
+    <MudElement HtmlTag="canvas"
+                id="board"
+                Class="@(InGame ? "board" : "board board-hidden")" />
+
+    @if (!InGame)
+    {
+        <MudGrid Spacing="6">
+
+            <MudItem xs="12"
+                     md="8">
+                <PlayersPanel Lobby="Party.Lobby" />
+            </MudItem>
+            <MudItem xs="12"
+                     md="4">
+                <PartyPanel />
+            </MudItem>
+
+        </MudGrid>
+    }
+}
+else
+{
+    <Panel Title="Play With Friends">
+        <SettingRow Title="Your Name">
+            @* Name Field *@
+            <MudTextField T="string"
+                          Value="_name"
+                          ValueChanged="SetName"
+                          Placeholder="@PlayerName.Default"
+                          MaxLength="PlayerName.MostLetters"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Class="home-control flex-grow-0" />
+        </SettingRow>
+        <MudDivider />
+        <SettingRow Title="Host A Party">
+            @* Host Button *@
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Info"
+                       StartIcon="@Icons.Material.Rounded.Celebration"
+                       Disabled="@(Party.State != PartyState.Off)"
+                       Class="field-button"
+                       OnClick="HostAsync">
+                Host Party
+            </MudButton>
+        </SettingRow>
+        <MudDivider />
+        <SettingRow Title="Join A Party">
+            <MudStack Row
+                      AlignItems="AlignItems.Center"
+                      Spacing="2"
+                      Class="home-control">
+                @* Code Field *@
+                <MudTextField T="string"
+                              @bind-Value="_typed"
+                              Immediate
+                              Placeholder="482 913 275"
+                              MaxLength="15"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Class="tabular flex-grow-1"
+                              OnKeyUp="JoinOnEnterAsync" />
+                @* Join Button *@
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Info"
+                           StartIcon="@(Joining ? null : Icons.Material.Rounded.Login)"
+                           Class="field-button flex-shrink-0"
+                           OnClick="JoinAsync">
+                    @if (Joining)
+                    {
+                        <MudElement HtmlTag="span"
+                                    Class="mud-button-icon-start mud-button-icon-size-medium">
+                            <MudProgressCircular Indeterminate
+                                                 Class="button-spinner" />
+                        </MudElement>
+                    }
+                    Join
+                </MudButton>
+            </MudStack>
+        </SettingRow>
+    </Panel>
+}

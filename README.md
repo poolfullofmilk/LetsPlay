@@ -1,0 +1,23 @@
+# LetsPlay
+
+![Who's Driving](WhosDriving.png)
+
+## Features
+- Hosts a party of 2 to 8 with one 9 digit code, nothing to sign up for
+- Plays Cursor Party, six quick mini games for everyone's mouse
+- Plays Who's Driving, one shared cursor and a secret Saboteur among you
+- Connects straight between the PCs, through a relay only when a network needs it
+- Keeps a friend's seat and score when their connection drops for a moment
+
+## Quick start
+1. Everyone downloads the exe from the [latest release](https://github.com/poolfullofmilk/LetsPlay/releases/latest)
+2. The host clicks Host Party and reads out the code
+3. Friends type it under Join A Party, everyone clicks Ready
+
+## ⚠️ Important
+- Made for Windows 11, friends can never control your PC through a game
+- Windows may warn on the first run since the app is not signed: More info, then Run anyway
+
+## Technical details
+- .NET 11, WPF, Blazor and MudBlazor in one self-contained exe, with WebRTC inside WebView2
+- MIT, see [LICENSE.txt](LICENSE.txt) and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)
