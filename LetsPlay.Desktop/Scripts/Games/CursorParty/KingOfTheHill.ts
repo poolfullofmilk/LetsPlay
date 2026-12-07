@@ -1,9 +1,9 @@
 import type { Effect, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { between } from "../Random.ts";
-import { runnerRadius } from "../Runner.ts";
+import { bump, shoveStun } from "../Runner.ts";
 import { boardHeight, boardWidth, colours, hudHeight } from "../Theme.ts";
 
-// One Wave Of A Wander: Its Period And Where It Starts
+// One Wave Of A Wander: Its Period And Start
 type Wave = [period: number, start: number];
 
 interface Wander {
@@ -51,9 +51,6 @@ export const length = 45000;
 export const largest = 180;
 export const smallest = 90;
 export const pointsPerSecond = 3;
-export const bumpSpeed = 700;
-export const shoveSpeed = 3000;
-const bumpPause = 250;
 const shoveWatch = 600;
 const dashSpacing = 1000;
 
@@ -63,8 +60,7 @@ export const breath = 0.12;
 // In Turns The Hill Rushes And Lingers By This Share
 export const rush = 0.5;
 
-// A Wander Is Two Waves Each Way, A Slow Wide One And A Quick Small One, So The Hill Speeds Up, Slows, Turns
-// And Reaches Every Edge; Its Periods And Starts Are Drawn Fresh Every Game
+// Wander: Slow Wide And Quick Small Waves, Fresh Every Game
 const wide = 0.65;
 const wave = (time: number, [period, start]: Wave) => Math.sin((time / period + start) * Math.PI * 2);
 const drawWave = (random: Random, low: number, high: number): Wave => [Math.round(between(random, low, high)), Math.round(random() * 100) / 100];
@@ -75,7 +71,7 @@ export const wanderOf = (random: Random): Wander => ({
     pace: drawWave(random, 8000, 12000),
 });
 
-// Where Every Hill Is At A Moment, The Same On Every Page: From The Top Bar To The Score Pills, Edge To Edge
+// Hills At Any Moment, Every Page Alike, Bar To Pills
 export const hillsAt = (game: Pick<KingOfTheHillView, "goAt" | "hills" | "wander">, time: number) => {
     const played = Math.min(Math.max(time - game.goAt, 0), length);
     const { x, y, size, pace } = game.wander;
@@ -85,7 +81,7 @@ export const hillsAt = (game: Pick<KingOfTheHillView, "goAt" | "hills" | "wander
     const across = wide * wave(moved, x[0]) + (1 - wide) * wave(moved, x[1]);
     const down = wide * wave(moved, y[0]) + (1 - wide) * wave(moved, y[1]);
     const reachY = (boardHeight - hudHeight * 2) / 2 - radius;
-    // Two Hills Take Half The Board Each, Mirrored, So They Never Overlap
+    // Two Hills Get Half The Board Each, Mirrored, Never Overlapping
     const halves = game.hills === 2 ? [boardWidth / 4, (boardWidth * 3) / 4] : [boardWidth / 2];
     const reachX = boardWidth / 2 / halves.length - radius;
     return halves.map((middle, index) => {
@@ -104,18 +100,11 @@ const watchShove = (game: KingOfTheHillGame, by: number, victim: number, now: nu
     effects.push({ kind: "sound", name: "hit", slot: by });
 };
 
-// Stunned Under Stars: No Steering While The Shove Carries Them
-const knock = (game: KingOfTheHillGame, by: number, victim: number, now: number, positions: Positions, effects: Effect[]) => {
-    game.knocked[victim] = now + shoveWatch;
-    effects.push({ slot: victim, kind: "stun", until: now + shoveWatch });
-    watchShove(game, by, victim, now, positions, effects);
-};
-
 export default {
     id: "kingOfTheHill",
     title: "King Of The Hill",
-    rule: "Stay On The Hill, Right Click Dashes To Shove Rivals Off",
-    blurb: "Hold The Hill, Shove Rivals",
+    rule: "Stay on the hill, right click dashes to shove rivals off",
+    blurb: "Hold the hill, shove rivals",
 
     start: (slots, random, goAt, spots) => ({
         slots,
@@ -142,26 +131,10 @@ export default {
             const inside = game.slots.filter((slot) => positions[slot] && within(positions[slot], hill));
             for (const slot of inside) game.points[slot] += (pointsPerSecond * seconds) / inside.length;
         }
-        // Overlapping Runners Push Apart, A Dash Shoves Hard
-        for (const [index, first] of game.slots.entries()) {
-            for (const second of game.slots.slice(index + 1)) {
-                const from = positions[first];
-                const to = positions[second];
-                const pair = `${first}:${second}`;
-                if (!from || !to || now < (game.pauses[pair] ?? 0)) continue;
-                const distance = Math.hypot(to.x - from.x, to.y - from.y);
-                if (distance >= runnerRadius * 2) continue;
-                game.pauses[pair] = now + bumpPause;
-                const awayX = distance > 0 ? (to.x - from.x) / distance : 1;
-                const awayY = distance > 0 ? (to.y - from.y) / distance : 0;
-                const secondSpeed = from.dashing ? shoveSpeed : bumpSpeed;
-                const firstSpeed = to.dashing ? shoveSpeed : bumpSpeed;
-                effects.push({ slot: second, kind: "push", x: awayX * secondSpeed, y: awayY * secondSpeed });
-                effects.push({ slot: first, kind: "push", x: -awayX * firstSpeed, y: -awayY * firstSpeed });
-                // A Dash Knocks The Rival Off Balance, And Counts If It Clears The Hill
-                if (from.dashing) knock(game, first, second, now, positions, effects);
-                if (to.dashing) knock(game, second, first, now, positions, effects);
-            }
+        // Dashes Knock The Rival, Counting If It Clears The Hill
+        for (const { by, victim } of bump(game.slots, positions, game.pauses, now, effects)) {
+            game.knocked[victim] = now + shoveStun;
+            watchShove(game, by, victim, now, positions, effects);
         }
         for (const shove of game.shoves) {
             const spot = positions[shove.victim];

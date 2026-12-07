@@ -1,24 +1,24 @@
 // The Party On This Page: Links, Lobby, Pings, Board
-import { lookOf } from "./Games/Players.ts";
+import { looks, useLooks } from "./Games/Players.ts";
 import type { Look } from "./Games/Players.ts";
 import { createBoard, mostLag, patched } from "./Board.ts";
 import type { BoardMessage, BoardView, GuestBoard, HostBoard, PageInput, ViewMessage } from "./Board.ts";
 import type { Effect, GameModule } from "./Games/Contract.ts";
 
-// A Game As The Party Holds It: Its State, View And Secret Are The Board's Business
+// The Party Never Reads A Game's State, View Or Secret
 type Game = GameModule<{ effects: Effect[] }, BoardView, unknown>;
 
-// One Field Holds Either Board: The Host Calls Only The Host's Part, A Friend Only A Friend's
+// One Field For Either Board, Each Side Calls Its Part
 type EitherBoard = HostBoard & GuestBoard;
 
-// The .NET Side, Called Back For Signals, Drops, A Lost Host And The Lobby To Show
+// .NET, Called For Signals, Drops, Lost Host And Lobby
 export interface DotNetReference {
     invokeMethodAsync(method: string, ...args: unknown[]): Promise<unknown>;
 }
 
 export type Phase = "lobby" | "game";
 
-// What .NET Carries Between Two Pages To Set Up Their Link
+// What .NET Carries Between Pages To Set Up Their Link
 export interface Signal {
     fresh?: boolean;
     description?: RTCSessionDescriptionInit | null;
@@ -54,6 +54,9 @@ export interface Player {
     watching: boolean;
     reconnecting: boolean;
     heldUntil: number;
+
+    // Which Of The Eight Looks, Never Two Alike
+    look: number;
     ping: number | null;
     route: "Relayed" | "Direct" | null;
 
@@ -67,12 +70,13 @@ export interface Player {
     lastInput: number;
 }
 
-export type LobbyPlayer = Pick<Player, "slot" | "name" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route"> & Look;
+export type LobbyPlayer = Pick<Player, "slot" | "name" | "look" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route"> & Look;
 
 // The Party As The Host Tells It, Shown By .NET
 export type Lobby = {
     phase: Phase;
     game: string;
+    long: boolean;
     games: Pick<Game, "id" | "title" | "fewest" | "most">[];
     startsIn: number | null;
     players: LobbyPlayer[];
@@ -80,7 +84,7 @@ export type Lobby = {
 
 export type LobbyMessage = { t: "lobby" } & Lobby;
 
-// What The Two Channels Carry, Told Apart By t, The Board's Own Messages Passing Through Unread
+// Channel Messages Told Apart By t, Board Ones Pass Unread
 export type WireMessage =
     | { t: "hello"; name: string; id: string; version: string; protocol: number }
     | { t: "welcome"; slot: number; protocol: number }
@@ -92,13 +96,14 @@ export type WireMessage =
     | { t: "bye" }
     | { t: "input"; m: PageInput }
     | { t: "ready"; ready: boolean }
+    | { t: "look"; look: number }
     | { t: "alive" }
     | BoardMessage;
 
 // The Part Of A Candidate's Stats Read For The Route
 type CandidateStats = { candidateType?: string; protocol?: string; relayProtocol?: string };
 
-// What A Peer Sent, Checked Field By Field Before It Is Believed
+// What A Peer Sent, Each Field Checked Before Being Believed
 export type HeardMessage = { t?: unknown; [field: string]: unknown };
 
 export interface Party {
@@ -112,6 +117,7 @@ export interface Party {
     host: Peer | null;
     phase: Phase;
     game: string;
+    long: boolean;
     startsAt: number | null;
     board: EitherBoard | null;
 
@@ -148,6 +154,8 @@ export interface LetsPlayApi {
     stop(): void;
     ready(ready: boolean): void;
     choose(id: string): void;
+    length(long: boolean): void;
+    look(look: number): void;
     lobby(): void;
     peek(): { phase: Phase; you: number | null; players: number; board: unknown } | null;
     copy(text: string): Promise<boolean> | boolean;
@@ -159,6 +167,10 @@ declare global {
         letsPlay: LetsPlayApi;
         letsPlayLoaded?: () => void;
         letsPlayStart: (...details: StartDetails) => Promise<void>;
+
+        // Volumes From 0 To 1, Set By The App Bar
+        letsPlaySound?: { effects: number; music: number };
+        letsPlayVolume: (effects: number, music: number) => void;
     }
 }
 
@@ -176,7 +188,7 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 2;
+const protocol = 3;
 
 let party: Party | null = null;
 const now = () => performance.now();
@@ -286,7 +298,7 @@ const wire = (peer: Peer, channel: RTCDataChannel) => {
     };
     channel.onclose = () => watch(peer);
     channel.onmessage = ({ data }) => {
-        // A Party Just Ended Still Hears Its Links For 300 Ms
+        // A Just Ended Party Still Hears Links For 300 Ms
         if (!party || typeof data !== "string" || data.length > 65536) return;
         let message: HeardMessage;
         try {
@@ -347,7 +359,7 @@ const watch = (peer: Peer) => {
     if (!player || player.reconnecting === !up) return;
     player.reconnecting = !up;
     player.heldUntil = up ? 0 : now() + holdSeat;
-    // A Dropped Link Sits Out Like Away, Or It Stood Still For 30 S, Still It, Still On The Hill
+    // Dropped Links Sit Out Like Away, Not Frozen In Place
     party.board?.away(player.slot, !up || player.away);
     checkStart();
     changed();
@@ -409,11 +421,12 @@ const changed = (everyone = false) => {
 const lobbyOf = (): Lobby => ({
     phase: party!.phase,
     game: party!.game,
+    long: party!.long,
     games: games.map(({ id, title, fewest, most }) => ({ id, title, fewest, most })),
     startsIn: party!.startsAt ? Math.max(0, (party!.startsAt - now()) / 1000) : null,
     players: [...party!.players.values()]
         .sort((first, second) => first.slot - second.slot)
-        .map(({ slot, name, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, ...lookOf(slot), ready, away, watching, reconnecting, ping, route })),
+        .map(({ slot, name, look, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, look, ...looks[look], ready, away, watching, reconnecting, ping, route })),
 });
 
 const show = (lobby: Lobby | undefined) => {
@@ -421,10 +434,26 @@ const show = (lobby: Lobby | undefined) => {
     const json = JSON.stringify(lobby);
     if (json === party!.shown) return;
     party!.shown = json;
-    party!.dotnet.invokeMethodAsync("Show", JSON.stringify({ ...lobby, you: party!.you })).catch(() => {});
+    // Every Page Draws The Looks The Lobby Holds
+    useLooks(Object.fromEntries(lobby.players.map((player) => [player.slot, player.look])));
+    party!.dotnet.invokeMethodAsync("Show", JSON.stringify({ ...lobby, you: party!.you, looks })).catch(() => {});
 };
 
-const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now() });
+// The Seat's Own Look If Free, Else The First Free
+const freeLook = (slot: number) => {
+    const taken = new Set([...party!.players.values()].map((player) => player.look));
+    return taken.has(slot % looks.length) ? looks.findIndex((look, index) => !taken.has(index)) : slot % looks.length;
+};
+
+// Only In The Lobby, Only To A Free Look
+const claimLook = (player: Player | undefined, look: unknown) => {
+    if (!player || party!.phase !== "lobby" || !Number.isInteger(look) || !looks[look as number]) return;
+    if ([...party!.players.values()].some((other) => other !== player && other.look === look)) return;
+    player.look = look as number;
+    changed();
+};
+
+const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, look: freeLook(slot), ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now() });
 
 const welcome = (peer: Peer, hello: HeardMessage) => {
     const name = cleanName(hello.name);
@@ -528,7 +557,7 @@ const startGame = () => {
     party!.startsAt = null;
     party!.startedAt = now();
     party!.freed.clear();
-    // Ready Means Here: Waiting A Minute For Slower Friends Benches Nobody, Only Someone Away And Not Ready Starts Away
+    // Ready Means Here, Only The Away And Unready Start Away
     for (const player of party!.players.values()) if (player.ready && !player.reconnecting) Object.assign(player, { away: false, lastInput: now() });
     for (const player of party!.players.values()) Object.assign(player, { ready: false, watching: false });
     const players = [...party!.players.values()].sort((first, second) => first.slot - second.slot).map(({ slot, name, away, reconnecting }) => ({ slot, name, away: away || reconnecting }));
@@ -539,6 +568,7 @@ const startGame = () => {
         you: 0,
         players,
         seed: crypto.getRandomValues(new Uint32Array(1))[0] || 1,
+        long: party!.long,
         lags: Object.fromEntries([...party!.players.values()].map((player) => [player.slot, player.lag])),
         send: (slot, message, fast) => send(peerOf(slot), message, fast),
         over: endGame,
@@ -569,7 +599,7 @@ const tick = async () => {
         }
 
         minute();
-        // A Restarted Friend's Canvas Comes After The First Lobby Message, So The Board Is Tried Again Here
+        // Restarted Friend's Canvas Follows The Lobby, So Retry The Board
         if (party.lobby) followPhase(party.lobby);
         return;
     }
@@ -644,6 +674,7 @@ const fromFriend = (peer: Peer, message: HeardMessage, label: string) => {
     if (message.t === "hello") return welcome(peer, message);
     if (!player) return;
     if (message.t === "ready") setReady(player, message.ready === true);
+    else if (message.t === "look") claimLook(player, message.look);
     else if (message.t === "alive") active(player);
     else if (message.t === "pong" && typeof message.at === "number") {
         const roundTrip = Math.max(0, now() - message.at);
@@ -737,7 +768,7 @@ queueMicrotask(() => window.letsPlayLoaded?.());
 window.letsPlay = {
     start: (dotnet, isHost, name, version, installId) => {
         stopAll();
-        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", startsAt: null, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
+        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", long: false, startsAt: null, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
         if (isHost) party.players.set(0, newPlayer(0, party.name, null, party.installId));
         party.timer = setInterval(tick, 1000);
         void measurePage();
@@ -798,6 +829,20 @@ window.letsPlay = {
         party.game = id;
         checkStart();
         changed();
+    },
+    length: (long) => {
+        if (!party?.isHost || party.phase !== "lobby" || party.long === (long === true)) return;
+        // A New Length Needs Everyone To Agree Again
+        for (const player of party.players.values()) player.ready = false;
+        party.startsAt = null;
+        party.long = long === true;
+        checkStart();
+        changed();
+    },
+    look: (look) => {
+        if (!party) return;
+        if (party.isHost) claimLook(party.players.get(0), look);
+        else send(party.host, { t: "look", look });
     },
     lobby: () => {
         if (!party?.isHost || party.phase !== "game") return;

@@ -36,7 +36,7 @@ export const colours = {
 export const sizes = { label: 24, body: 28, title: 32, heading: 40, display: 72 };
 export const radii = { board: 30, panel: 20, pill: 15, inner: 10, small: 6 };
 export const gap = 16;
-// Side Margin, So Pills In A Top Or Bottom Corner Clear The Board's Rounded Corners
+// Side Margin, So Corner Pills Clear The Board's Rounded Corners
 export const edge = 48;
 export const pillHeight = 56;
 export const tagHeight = 36;
@@ -51,7 +51,7 @@ export const depths = {
 
 export type Depth = typeof depths.slight;
 
-// A Rounded Box On The Board, Tinted Over The Glass When tint Is Set
+// A Rounded Box, Tinted Over The Glass By tint
 export interface Box {
     x: number;
     y: number;
@@ -153,7 +153,7 @@ export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, ou
     outline();
     context.strokeStyle = "#000000";
     context.lineJoin = "round";
-    // Each Ring Reaches Further With The Same Share, Darkest At The Edge
+    // Rings Reach Further With Equal Shares, Darkest At The Edge
     context.globalAlpha = base * (1 - (1 - depth.alpha) ** (1 / rings));
     for (let ring = 1; ring <= rings; ring++) {
         context.lineWidth = (depth.reach * 2 * ring) / rings;
@@ -190,6 +190,7 @@ export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box
 const hurryOf = (left: number): number => ease((hurryFor - left) / fadeFor);
 
 const drawClock = (context: CanvasRenderingContext2D, x: number, y: number, left: number): void => {
+    const base = context.globalAlpha;
     const hurry = hurryOf(left);
     const share = Math.min(1, Math.max(0, left / hurryFor));
     context.lineWidth = 5;
@@ -204,23 +205,24 @@ const drawClock = (context: CanvasRenderingContext2D, x: number, y: number, left
         [colours.warning, hurry],
     ] as const) {
         if (alpha <= 0) continue;
-        context.globalAlpha = alpha;
+        context.globalAlpha = base * alpha;
         context.strokeStyle = colour;
         context.beginPath();
         context.arc(x, y, 11, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2);
         context.stroke();
     }
-    context.globalAlpha = 1;
+    context.globalAlpha = base;
 };
 
 const drawTime = (context: CanvasRenderingContext2D, x: number, y: number, left: number): void => {
+    const base = context.globalAlpha;
     const hurry = hurryOf(left);
     const text = timeText(left);
     if (hurry < 1) drawText(context, text, x, y, { size: sizes.title, weight: 700, colour: colours.text, align: "center" });
     if (hurry <= 0) return;
-    context.globalAlpha = hurry;
+    context.globalAlpha = base * hurry;
     drawText(context, text, x, y, { size: sizes.title, weight: 700, colour: colours.warning, align: "center" });
-    context.globalAlpha = 1;
+    context.globalAlpha = base;
 };
 
 // A Fixed Width, So Ticking Digits Never Shift It
@@ -259,6 +261,22 @@ const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePil
         if (score.away) drawText(context, "Away", box.x + box.width - padding - valueWidth - 12, middle, { size: sizes.label, weight: 500, colour: colours.warning, align: "right" });
         context.globalAlpha = 1;
     });
+};
+
+// The Last 3 S Count Down, Then Go Shows Briefly
+export const countFrom = 3;
+export const goFor = 600;
+
+// A Big Count In The Middle, Each Fading In
+export const drawCount = (context: CanvasRenderingContext2D, text: string, age: number): void => {
+    const radius = 112;
+    const shown = ease(age / fadeFor);
+    // Solid Disc Fades In Once, No Game Shows Through
+    context.globalAlpha = text === String(countFrom) ? shown : 1;
+    drawBoxes(context, [{ x: boardWidth / 2 - radius, y: boardHeight / 2 - radius, width: radius * 2, height: radius * 2, radius }], { fill: colours.chrome, depth: depths.panel });
+    context.globalAlpha = shown;
+    drawText(context, text, boardWidth / 2, boardHeight / 2 + 4, { size: text.length > 2 ? sizes.display : 112, weight: 700, colour: colours.accent, align: "center" });
+    context.globalAlpha = 1;
 };
 
 // Lowest Notice Drawn This Frame, So Hints Stack Below It

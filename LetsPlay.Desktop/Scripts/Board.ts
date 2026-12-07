@@ -2,16 +2,20 @@
 import { boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, pillHeight, pressFor, radii, sizes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
 import { lookOf, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
 import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, pushMilliseconds } from "./Games/Runner.ts";
+import { music, play } from "./Sound.ts";
 import type { Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat } from "./Games/Contract.ts";
 import type { Box } from "./Games/Theme.ts";
 import type { Marker } from "./Games/Players.ts";
 import type { Runner } from "./Games/Runner.ts";
 
-// The Little Of A View The Board Reads Itself, The Rest Is The Game's
+// View Fields The Board Reads, The Rest Is The Game's
 export interface BoardView {
     phase?: unknown;
     players?: readonly { slot: number }[];
     marks?: Marks;
+
+    // The Quiet Loop Plays While This Is True
+    music?: boolean;
 }
 
 type BoardState = { effects: Effect[] };
@@ -36,7 +40,7 @@ type Spots = { [key: string]: Position & { ago?: number } };
 export type BoardMessage<Secret = unknown> =
     | ViewMessage<Secret>
     | { t: "effect"; effect: Effect }
-    | { t: "sound"; name: string }
+    | { t: "sound"; name: string; at?: number }
     | { t: "dots"; now: number; dots: Spots };
 
 // What A Page Sends, Moves With Their Time And Snap
@@ -50,10 +54,10 @@ export type PageInput =
 // The Page's Time Of A Move, And The Host's
 type Stamped = { stamp: number; at: number };
 
-// A Runner As The Host Keeps It, Always With The Time Of Its Last Report
+// The Host's Runner, With The Time Of Its Last Report
 type HostRunner = Runner & Stamped & { reportedAt: number };
 
-// A Box Of The Panel, And What A Click On It Sends
+// A Panel Box And What A Click On It Sends
 interface Area {
     x: number;
     y: number;
@@ -79,7 +83,7 @@ export interface Peek {
     others: number;
 }
 
-// What pageOf Builds: The Last View And Secret, Your Own Runner Ahead Of The Host, And What The Panel Remembers
+// What pageOf Builds: Last View, Secret, Predicted Runner, Panel State
 export interface Page<View extends BoardView = BoardView, Secret = unknown> {
     view: View | null;
     secret: Secret | null;
@@ -148,6 +152,7 @@ export interface HostOptions<State extends BoardState, View extends BoardView, S
     you?: number;
     players: Seat[];
     seed: number;
+    long?: boolean;
     lags: Lags;
     send: (slot: number, message: BoardMessage<Secret>, fast?: boolean) => void;
     over: () => void;
@@ -178,7 +183,7 @@ export interface HostBoard {
     stop(): void;
 }
 
-// What createBoard Returns: The Host's Runs The Game, A Friend's Only Receives It
+// Host's Board Runs The Game, A Friend's Only Receives It
 export type Board<View = BoardView, Secret = unknown> = HostBoard | GuestBoard<View, Secret>;
 
 const tickMilliseconds = 1000 / 60;
@@ -200,7 +205,7 @@ export const mostLag = 150;
 // The Quickest Message In 2 S Sets The Clock
 const clockWindow = 2000;
 
-// The Host Sees Its Board A Frame Late Like Everyone, So It Is Judged With The Frame Each Friend's Lag Already Holds
+// The Host Is Judged A Frame Late, Like Every Friend
 const hostFrame = 16;
 const starTurn = 1200;
 const centre = { x: boardWidth / 2, y: boardHeight / 2 };
@@ -212,7 +217,7 @@ const now = () => performance.now();
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
-// Both Coordinates Are Real Numbers, So The Message Is A Point Too
+// Both Coordinates Are Finite, So The Message Is A Point
 const placed = (message: Fields): message is Fields & Point => finite(message.x) && finite(message.y);
 const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null;
 // How Many A Second Since A Time, For The Log
@@ -275,22 +280,6 @@ const beatEvery = (beat: () => void) => {
     };
 };
 
-// Short Tones, No Sound Files
-const tones: { [name: string]: [number, number] | undefined } = { hit: [660, 0.08], miss: [180, 0.12], tag: [520, 0.15], bank: [880, 0.12], crash: [110, 0.4], splash: [400, 0.2], finish: [990, 0.3], win: [784, 0.5] };
-let audio: AudioContext | undefined;
-const play = (name: string) => {
-    const tone = tones[name];
-    if (!tone) return;
-    audio ??= new AudioContext();
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
-    oscillator.frequency.value = tone[0];
-    gain.gain.setValueAtTime(0.12, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + tone[1]);
-    oscillator.connect(gain).connect(audio.destination);
-    oscillator.start();
-    oscillator.stop(audio.currentTime + tone[1]);
-};
 
 // One Page: Draws The View, Steers Its Own Mouse
 const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canvas, you, module, send, nameOf }: PageOptions<State, View, Secret>): Page<View, Secret> => {
@@ -365,7 +354,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
     const onDown = (event: PointerEvent) => {
         const mode = page.control.mode;
         if (event.button === 2) {
-            if (mode === "run" && page.runner && startDash(page.runner, page.now())) page.dash = true;
+            if (mode === "run" && page.runner && !page.control.frozen && startDash(page.runner, page.now())) page.dash = true;
             return;
         }
 
@@ -478,7 +467,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         }
 
         // Asks For The Click That Captures The Mouse
-        if ((page.control.mode === "run" || page.control.mode === "drive") && document.pointerLockElement !== canvas) drawNotice(context, { text: "Click To Capture Your Mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
+        if ((page.control.mode === "run" || page.control.mode === "drive") && document.pointerLockElement !== canvas) drawNotice(context, { text: "Click to capture your mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
 
         page.hits = [];
         const panel = module.panel(page.view, page.secret, you, page.now());
@@ -514,7 +503,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
                 });
             }
 
-            // A Thin Ring Fills Round Your Own Runner While Its Dash Recharges
+            // A Thin Ring Fills Round Your Runner While Dash Recharges
             const charging = slot === you && page.runner ? (page.runner.readyAt - page.now()) / dashCooldown : 0;
             if (charging > 0) {
                 rings.push(() => {
@@ -535,8 +524,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             tags.push({ x: Math.min(Math.max(position.x - tagWidth / 2, gap), boardWidth - gap - tagWidth), y: below + tagHeight > boardHeight - hudHeight ? position.y - size - 12 - tagHeight : below, width: tagWidth, height: tagHeight, radius: radii.pill, tint: slot === you ? colours.tonal : null, name, you: slot === you, alpha });
         }
 
-        // Three Gold Stars Circle The Head Of Whoever Is Stunned, Frozen Or Knocked By A Dash, On A Tilted Ring:
-        // Behind The Runner And Smaller On The Far Side, In Front And Larger On The Near Side, A Turn Every 1.2 S
+        // Tilted Dizzy Stars: Far Behind The Runner, Near In Front
         const drawStars = (front: boolean) => {
             for (const spot of dizzy) {
                 for (let star = 0; star < 3; star++) {
@@ -547,7 +535,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
                 }
             }
         };
-        // Every Shadow First, So None Darkens A Runner, Ring Or Star
+        // Shadows First, So None Darkens A Runner, Ring Or Star
         const solidTags = tags.filter((tag) => tag.alpha >= 1);
         drawShadows(context, solidTags);
         drawMarkerShadows(context, markers);
@@ -709,9 +697,10 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         canvas.removeEventListener("pointerdown", onDown);
         canvas.removeEventListener("contextmenu", noMenu);
         if (document.pointerLockElement === canvas) document.exitPointerLock();
-        // Full Screen Ends With The Game, Or The Lobby Fills The Monitor With No Title Bar
+        // Full Screen Ends With The Game, Never Over The Lobby
         if (document.fullscreenElement === canvas) document.exitFullscreen().catch(() => {});
         canvas.style.cursor = "default";
+        music(false);
     };
     return page;
 };
@@ -738,13 +727,15 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
             if (message.t === "view") {
                 // The Host's View And Secret Arrive Together, Never Apart
                 page.view = patched(isFields(page.view) ? page.view : {}, message.patch) as unknown as View;
+                // With The View, So A Hidden Page Stops It Too
+                music(page.view.music === true);
                 page.secret = message.secret ?? null;
                 // Adopted Here Too, For A Page Joined After The Snap
                 if (finite(message.snap)) page.snap = message.snap;
                 if (finite(message.cursorSnap)) page.cursorSnap = message.cursorSnap;
                 if (finite(message.now)) sync(message.now);
             } else if (message.t === "effect" && message.effect) page.effect(message.effect);
-            else if (message.t === "sound") play(message.name);
+            else if (message.t === "sound") play(message.name, finite(message.at) ? message.at - page.now() : 0);
         },
         dots: (message) => {
             if (message.t !== "dots" || !isPlain(message.dots) || !finite(message.now)) return;
@@ -771,7 +762,7 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
 };
 
 // The Host's Board: Steps The Game, Sends Each Page's Share
-const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, lags: startLags, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
+const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, long, lags: startLags, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
     // Clicks Judged With lags, Contacts With seen, Host Included
     const lags: Lags = {};
     const seen: Lags = {};
@@ -810,7 +801,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     // What Each Friend Last Got, So Only Changes Go
     const sentSecrets: { [slot: number]: string | undefined } = {};
     const sentViews: { [slot: number]: Fields | undefined } = {};
-    let state = module.start(players, { seed, now: startedAt });
+    let state = module.start(players, { seed, now: startedAt, long });
     let view = module.view(state, startedAt);
     let viewJson = "";
     let shown: Fields = {};
@@ -842,7 +833,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             // A Runner Starts Where The Game Says, Never Where Claimed
             const runner = (runners[slot] ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time, stamp: -Infinity, at: time }));
             // A Dash Counts Even On A Dropped Report
-            if (message.dash === true) startDash(runner, time);
+            if (message.dash === true && !control.frozen) startDash(runner, time);
             // Before The Last Snap Or Overtaken, It Drags Runners Back
             if (message.snap !== (snaps[slot] ?? 0) || stamp <= runner.stamp) return;
             const pushing = time - runner.pushAt < pushMilliseconds ? (Math.hypot(runner.pushX, runner.pushY) * pushMilliseconds) / 1000 : 0;
@@ -902,17 +893,17 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             if (effect.kind === "note") note(effect.text);
             else if (effect.kind === "sound" && Number.isInteger(effect.slot)) {
                 // A Player's Own Sound Plays On Their Page Alone
-                if (effect.slot === 0) play(effect.name);
-                else send(effect.slot!, { t: "sound", name: effect.name });
+                if (effect.slot === 0) play(effect.name, (effect.at ?? time) - time);
+                else send(effect.slot!, { t: "sound", name: effect.name, at: effect.at });
             } else if (effect.kind === "sound") {
-                play(effect.name);
-                toAll({ t: "sound", name: effect.name });
+                play(effect.name, (effect.at ?? time) - time);
+                toAll({ t: "sound", name: effect.name, at: effect.at });
             } else if (effect.cursor) {
                 if (effect.kind === "snap") {
                     cursor = Object.assign(newRunner(effect), { reportedAt: time, stamp: -Infinity, at: time });
                     effect.number = ++cursorSnap;
                 }
-                // To The Driver's Page Alone: The Slot Says Who Drives, And No Other Page Moves
+                // Only The Driver's Page Moves, Its Slot Says Who Drives
                 if (Number.isInteger(effect.slot)) effectTo(effect.slot, effect);
             } else if (Number.isInteger(effect.slot)) {
                 const runner = runners[effect.slot];
@@ -930,6 +921,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         if (state.effects) state.effects.length = 0;
         view = module.view(state, time);
         page.view = view;
+        music(view.music === true);
         page.secret = secretOf(0, time);
         if (module.over(state)) {
             ended = true;

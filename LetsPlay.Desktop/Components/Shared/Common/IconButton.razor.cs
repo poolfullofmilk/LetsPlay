@@ -21,6 +21,10 @@ public partial class IconButton
     [Parameter]
     public bool Disabled { get; set; }
 
+    // A Player's Own Colour, Which No Palette Colour Covers
+    [Parameter]
+    public string? Style { get; set; }
+
     // Said While Disabled, Else The Tooltip Hides Then
     [Parameter]
     public string? DisabledText { get; set; }

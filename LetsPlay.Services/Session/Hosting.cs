@@ -148,7 +148,7 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
                     _ => "Refused A Wrong Code",
                 }
             );
-            Say("Someone Entered A Wrong Code, Here Is A New One", NoticeLevel.Warning);
+            Say("Someone entered a wrong code, here is a new one", NoticeLevel.Warning);
             return false;
         }
     }

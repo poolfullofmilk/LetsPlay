@@ -115,6 +115,8 @@
                         @(Party.IsHost ? "End Party" : "Leave Party")
                     </MudButton>
                 }
+
+                <VolumeButton />
             </MudStack>
         </MudElement>
     </MudAppBar>
@@ -130,7 +132,7 @@
                           Class="rounded-panel">
                     <EmptyState Icon="@Icons.Material.Rounded.Error"
                                 Color="Color.Error"
-                                Text="Something Went Wrong On This Page">
+                                Text="Something went wrong on this page">
                         @* Back Home Button *@
                         <MudButton Variant="Variant.Filled"
                                    Color="Color.Info"

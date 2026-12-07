@@ -2,7 +2,7 @@
 import type { Harness, Check, FakeContext } from "../games.ts";
 import type { Effect, GameModule, GameMessage, MiniGameState, Point, Positions, Lags, Rectangle, Seat } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import CashOut, { grace, growth, meanWait, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CashOut.ts";
-import party, { type CursorPartyState, type CursorPartyView, awardsFor, chooseFor, miniGames, passedFor, podiumFor, resultsFor, warmUpFor, warmUpOf } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
+import party, { type CursorPartyState, type CursorPartyView, awardsFor, chooseFor, miniGames, passedFor, podiumFor, resultsFor, warmUpFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import type { CursorTagGame, CursorTagView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorTag.ts";
 import type { CashOutGame, CashOutView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CashOut.ts";
 import type { KingOfTheHillGame } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/KingOfTheHill.ts";
@@ -10,13 +10,13 @@ import type { MazeRaceGame } from "../../LetsPlay.Desktop/Scripts/Games/CursorPa
 import type { PaintGrabGame, PaintGrabView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/PaintGrab.ts";
 import type { Target, TargetKind, TargetRushGame, TargetRushView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TargetRush.ts";
 import { frozenFor, itFactor, itGrowthCap, itSpeedOf, pillarCounts, pillarGap, pillarRadii } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorTag.ts";
-import KingOfTheHill, { breath, bumpSpeed, hillsAt, largest, rush, shoveSpeed, smallest, wanderOf } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/KingOfTheHill.ts";
+import KingOfTheHill, { breath, hillsAt, largest, rush, smallest, wanderOf } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/KingOfTheHill.ts";
 import MazeRace, { barRect, cell, corridorWidths, doorWidth, finishLine, firstFinishLeft, mazeLeft, stunFor, thickness } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MazeRace.ts";
 import { cellSize, columns as paintColumns, gridTop, splashReach } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/PaintGrab.ts";
 import TargetRush, { kinds, missLock, spawnLead, spawnsPerSecond, targetAt } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TargetRush.ts";
 import { between, seeded, whole } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { runnerRadius, runnerSpeed, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { bumpSpeed, runnerRadius, runnerSpeed, shoveSpeed, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { boardHeight, boardWidth, goFor, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 interface GameById {
     targetRush: TargetRushGame;
@@ -144,10 +144,10 @@ const targetRushChecks = (check: Check) => {
     // A Target That Shrank Away Is A Miss
     const shrinking = quietRush(4);
     const halfway = place(shrinking.game, "small", 800, 500, 6000);
-    click(shrinking, 0, 800 + 25, 500, 7000);
-    const halfwayMissed = !halfway.claims && shrinking.game.lockedUntil[0] === 7000 + missLock && targetAt(halfway, 7000).radius < 25;
+    click(shrinking, 0, 800 + 40, 500, 7000);
+    const halfwayMissed = !halfway.claims && shrinking.game.lockedUntil[0] === 7000 + missLock && targetAt(halfway, 7000).radius < 40;
     const vanished = place(shrinking.game, "big", 1200, 500, 6000);
-    click(shrinking, 0, 1200, 500, 8100);
+    click(shrinking, 0, 1200, 500, 6000 + kinds.big.life + 100);
     check("a shrunk target is a miss", halfwayMissed && !vanished.claims && shrinking.game.points[0] === 0);
 
     // The Earliest Reaction Wins, Claims Close After 150 Ms
@@ -160,7 +160,7 @@ const targetRushChecks = (check: Check) => {
     const points = contest.game.points;
     check("the earliest lag corrected reaction wins a contested target", points[1] === 2 && points[0] === 0 && contest.game.lockedUntil[0] === undefined && contest.game.lockedUntil[2] === 7400 + missLock, JSON.stringify(points));
 
-    // Announced 150 Ms Ahead, So Friends See A Target When The Host Does
+    // Announced 150 Ms Ahead, Friends See Targets With The Host
     const early = partyIn("targetRush", 2, 21);
     const announced = new Map<number, number>();
     for (let now = 5000; now < 15000; now += frame) {
@@ -169,7 +169,7 @@ const targetRushChecks = (check: Check) => {
     }
     check("every target reaches the view 150 ms before it shows", announced.size > 5 && [...announced.values()].every((ahead) => ahead > spawnLead - frame * 2), `${announced.size} targets, least ${Math.min(...announced.values()).toFixed(0)} ms ahead`);
 
-    // A Far Friend's Click On A Target Someone Just Won Is A Lost Race, Not A Miss
+    // Late Clicks On Won Targets Are Lost Races, Not Misses
     const far = quietRush(8, 2);
     const raced = place(far.game, "medium", 900, 600, 7000);
     click(far, 0, 900, 600, 7200, 0);
@@ -192,12 +192,13 @@ const targetRushChecks = (check: Check) => {
     const rate = spawned.length / 45 / 4;
     const nearest = (spot: Point) => Math.min(...Object.values(pointers).map((pointer) => Math.hypot(pointer.x - spot.x, pointer.y - spot.y)));
     const random = seeded(99);
-    const baseline = average([...Array(2000)].map(() => nearest({ x: between(random, 52, boardWidth - 52), y: between(random, hudHeight + 52, boardHeight - 52) })));
+    const margin = kinds.medium.radius;
+    const baseline = average([...Array(2000)].map(() => nearest({ x: between(random, margin, boardWidth - margin), y: between(random, hudHeight + margin, boardHeight - hudHeight - margin) })));
     const distances = spawned.map(nearest);
     check("target rush spawns about 0.8 a second per player", Math.abs(rate - spawnsPerSecond) < 0.12, `${rate.toFixed(2)} a second per player`);
     check("spawns land away from pointers", average(distances) > baseline * 1.3 && Math.min(...distances) > 80, `mean ${average(distances).toFixed(0)} px against ${baseline.toFixed(0)} px at random, nearest ${Math.min(...distances).toFixed(0)} px`);
 
-    // About 12% Bombs And 5% Gold
+    // About 10% Bombs And 5% Gold
     const kindsSeen: TargetKind[] = [];
     for (let seed = 1; seed <= 10; seed++) {
         const alone: TargetRushGame = TargetRush.start([0, 1, 2, 3, 4, 5, 6, 7], seeded(seed), 0);
@@ -208,11 +209,11 @@ const targetRushChecks = (check: Check) => {
         }
     }
     const share = (kind: string) => kindsSeen.filter((seen) => seen === kind).length / kindsSeen.length;
-    check("about 12% bombs and 5% gold", Math.abs(share("bomb") - 0.12) < 0.03 && Math.abs(share("gold") - 0.05) < 0.02 && Object.keys(kinds).every((kind) => share(kind) > 0), `bombs ${(share("bomb") * 100).toFixed(1)}%, gold ${(share("gold") * 100).toFixed(1)}%`);
+    check("about 10% bombs and 5% gold", Math.abs(share("bomb") - 0.1) < 0.03 && Math.abs(share("gold") - 0.05) < 0.02 && Object.keys(kinds).every((kind) => share(kind) > 0), `bombs ${(share("bomb") * 100).toFixed(1)}%, gold ${(share("gold") * 100).toFixed(1)}%`);
 };
 
 const tagChecks = (check: Check) => {
-    // Pillars Placed Fresh Every Game: Room To Pass, Clear Of Every Start Spot
+    // Pillars Fresh Every Game, Room To Pass, Clear Of Starts
     let cramped = 0;
     const layouts = new Set<string>();
     for (let seed = 1; seed <= 120; seed++) {
@@ -329,7 +330,7 @@ const spanAt = (walls: Rectangle[], x: number, y: number) => {
 };
 
 const mazeChecks = (check: Check) => {
-    // No Two Mazes Alike: The Way In Moves, 2 To 4 Bars
+    // Mazes Differ: The Way In Moves, 2 To 4 Bars
     const waysIn = new Set<number>();
     const barCounts = new Set<number>();
     const shapes = new Set<string>();
@@ -420,7 +421,7 @@ const mazeChecks = (check: Check) => {
     simulate(race, 5000, 20000 + firstFinishLeft + frame * 2, (now) => ({ 0: now >= 20000 ? finish : spots[0], 1: now >= 30000 ? finish : spots[0], 2: spots[2], 3: spots[0] }));
     const gained = race.players.map((player) => player.gained).join();
     const speedrunner = race.awards.find((award) => award.title === "Speedrunner");
-    check("maze race ranks by finish time, then progress", gained === "4,3,2,1" && speedrunner?.slot === 0 && speedrunner.text === "15.0 s", `${gained}, ${JSON.stringify(speedrunner)}`);
+    check("maze race ranks by finish time, then progress", gained === "4,3,2,1" && speedrunner?.slot === 0 && speedrunner.text === `${((20000 - warmUpFor) / 1000).toFixed(1)} s`, `${gained}, ${JSON.stringify(speedrunner)}`);
     const marks = MazeRace.marks(MazeRace.start([0, 1], seeded(4), 0), 0);
     check("other runners show as ghosts", marks[0].ghost && marks[1].ghost);
 };
@@ -428,12 +429,12 @@ const mazeChecks = (check: Check) => {
 const hillChecks = (check: Check) => {
     const state = partyIn("kingOfTheHill", 3, 13);
     const game = state.game;
-    simulate(state, 5000, 15000, (now) => {
+    simulate(state, warmUpFor, warmUpFor + 10000, (now) => {
         const [hill] = hillsAt(game, now);
         return { 0: { x: hill.x - 40, y: hill.y }, 1: { x: hill.x + 40, y: hill.y }, 2: { x: 60, y: 1040 } };
     });
     check("king of the hill splits 3 points a second among runners inside", Math.abs(game.points[0] - 15) < 0.2 && Math.abs(game.points[1] - 15) < 0.2 && game.points[2] === 0, `${game.points[0].toFixed(2)}, ${game.points[1].toFixed(2)}, ${game.points[2]}`);
-    const shares = [...Array(451).keys()].map((index) => hillsAt(game, 5000 + index * 100)[0].radius / (largest - ((largest - smallest) * index) / 450));
+    const shares = [...Array(451).keys()].map((index) => hillsAt(game, game.goAt + index * 100)[0].radius / (largest - ((largest - smallest) * index) / 450));
     check("the hill shrinks from about 180 to about 90, breathing 12% around that", shares.every((share) => Math.abs(share - 1) <= breath + 0.001) && Math.max(...shares) - Math.min(...shares) > breath, `${Math.min(...shares).toFixed(2)} to ${Math.max(...shares).toFixed(2)}`);
 
     // Overlapping Runners Push Apart, A Dash Shoves Hard And Counts
@@ -453,7 +454,7 @@ const hillChecks = (check: Check) => {
 
     // Bulldozer Counts Shoves That Clear A Hill
     const clear = partyIn("kingOfTheHill", 2, 15);
-    // Places Follow The Hill, It Wanders While The Shove Is Watched
+    // Places Follow The Hill As It Wanders During The Shove
     const pair = (dasher: Point, victim: Point) => ({ 0: { ...dasher, dashing: true }, 1: { ...victim, dashing: false } });
     const around = (state: PartyOf<KingOfTheHillGame>, dasher: number, victim: number) => (now: number) => {
         const [hill] = hillsAt(state.game, now);
@@ -480,7 +481,7 @@ const hillChecks = (check: Check) => {
     tied.game.points[1] = 20.9;
     const tiedPlaces = KingOfTheHill.standings(tied.game);
     check("king of the hill ranks by the points shown, so an equal number ties", tiedPlaces[0].score === tiedPlaces[1].score);
-    // A Fresh Wander Every Game: Edge To Edge, Never Under The Bars, Quicker And Slower, Always Catchable
+    // Fresh Wanders Reach Edges, Avoid Bars, Vary Speed, Stay Catchable
     let outside = 0;
     let fastest = 0;
     let slowest = Infinity;
@@ -651,7 +652,7 @@ const toChoosing = (state: CursorPartyState, from: number, bots: boolean) => {
 };
 
 const partyChecks = (check: Check) => {
-    // Away To The End Places Last And Wins Nothing, However Good The Number
+    // Away To The End Places Last And Wins No Award
     const afk = partyIn("cursorTag", 3, 31);
     party.away(afk, 2, true, 5000);
     simulate(afk, 5000, afk.game.endsAt + frame * 2, () => ({ 0: { x: 300, y: 300 }, 1: { x: 1600, y: 900 }, 2: { x: 960, y: 200 } }));
@@ -693,20 +694,31 @@ const partyChecks = (check: Check) => {
     party.tick(timed, chooseFor, {}, {});
     check("10 s unanswered picks the first offered", waited && timed.phase === "warmUp" && timed.gameId === offered[0]);
 
-    // A 5 S Warm Up Where Nothing Counts
+    // A 4 S Countdown, Runners Held On Their Spots
     const warm = party.start(playersOf(2), { seed: 23, now: 0 });
     warm.offer = ["paintGrab", "targetRush"];
     party.input(warm, warm.chooser!, { kind: "pick", game: "paintGrab" }, 0);
+    const snapped = warm.effects.filter((effect) => effect.kind === "snap").length;
+    const beeps = (warm.effects as LooseEffect[]).filter((effect) => effect.kind === "sound").map((effect) => `${effect.name} ${effect.at}`).join();
     simulate(warm, 0, warmUpFor - 1, () => ({ 0: { x: 500, y: 500 }, 1: { x: 900, y: 500 } }));
     const warmView = party.view(warm, 1000);
     const texts: string[] = [];
     const recorder = recorderOf(texts);
-    party.draw(recorder, warmView, null, { now: 1000, positions: {}, you: 0 });
-    check("a 5 s warm up: runners move, nothing counts, the rule shows", warm.phase === "warmUp" && party.control(warmView, null, 0, 1000).mode === "run" && Object.values((warm.game as PaintGrabGame).counts).every((count) => count === 0) && texts.includes(miniGames.find((miniGame) => miniGame.id === "paintGrab")!.rule));
+    party.draw(recorder, warmView, null, { now: 1500, positions: {}, you: 0 });
+    const counted = texts.includes("3") && texts.includes(miniGames.find((miniGame) => miniGame.id === "paintGrab")!.rule);
+    party.tick(warm, warmUpFor, {}, {});
+    texts.length = 0;
+    party.draw(recorder, party.view(warm, warmUpFor + 100), null, { now: warmUpFor + 100, positions: {}, you: 0 });
+    const went = texts.includes("Go");
+    texts.length = 0;
+    party.draw(recorder, party.view(warm, warmUpFor + goFor), null, { now: warmUpFor + goFor, positions: {}, you: 0 });
+    check("a 4 s countdown: runners snapped and frozen, nothing counts", warm.phase === "play" && snapped === 2 && party.control(warmView, null, 0, 1000).frozen === true && !party.control(party.view(warm, warmUpFor), null, 0, warmUpFor).frozen && Object.values((warm.game as PaintGrabGame).counts).every((count) => count === 0));
+    check("3 2 1 counts down in the middle with beeps, then Go", counted && went && !texts.includes("Go") && beeps === "count 1000,count 2000,count 3000,go 4000", beeps);
     const pointing = partyIn("targetRush", 2, 24);
     check("warm up clicks never count", pointing.game.clicks[0] === 0 && party.control(party.view(pointing, 5000), null, 0, 5000).mode === "point");
 
-    // All Six Once, Last Placed Picks, Sixth Counts Double
+    // The First Six In Order, So Bots Earn Known Awards
+    const firstSix = miniGames.slice(0, 6).map((miniGame) => miniGame.id);
     const whole = party.start(playersOf(3), { seed: 25, now: 0 });
     const phases = new Set<string>();
     const gainedPerGame: number[][] = [];
@@ -714,6 +726,7 @@ const partyChecks = (check: Check) => {
     let now = 0;
     for (; now < 1500000 && !party.over(whole); now += frame) {
         const phase = whole.phase;
+        if (whole.phase === "choosing") whole.offer = firstSix.filter((id) => !whole.played.includes(id)).slice(0, 2);
         party.tick(whole, now, botPositions(whole, [0, 1, 2]), { 0: 0, 1: 30, 2: 60 });
         whole.effects.length = 0;
         botInput(whole, now);
@@ -724,14 +737,41 @@ const partyChecks = (check: Check) => {
             choosersRight &&= whole.players.find((player) => player.slot === whole.chooser)!.score === lowest;
         }
     }
-    const playedOnce = new Set(whole.played).size === 6 && whole.played.length === 6;
+    const playedOnce = whole.played.join() === firstSix.join();
     const doubled = gainedPerGame.length === 6 && gainedPerGame[5].every((gained) => gained % 2 === 0 && gained >= 2) && gainedPerGame.slice(0, 5).every((gains) => gains.every((gained) => gained >= 1 && gained <= 3));
-    check("the party plays all six mini games once", playedOnce && ["choosing", "warmUp", "play", "podium", "awards"].every((phase) => phases.has(phase)), whole.played.join());
+    check("a short party plays six mini games once", playedOnce && whole.total === 6 && ["choosing", "warmUp", "play", "podium", "awards"].every((phase) => phases.has(phase)), whole.played.join());
     check("the last placed player picks the next game", choosersRight);
     check("the sixth mini game counts double", doubled, JSON.stringify(gainedPerGame));
     const titles = whole.awards.map((award) => award.title).join();
-    check("awards go one each, unearned ones left out", titles === "Sharpshooter,Slippery,Daredevil" && whole.awards.find((award) => award.title === "Daredevil")!.slot === 1 && whole.awards.find((award) => award.title === "Sharpshooter")!.slot !== 2, JSON.stringify(whole.awards));
+    check("awards go one each in play order, unearned ones left out", titles === "Sharpshooter,Slippery,Daredevil" && whole.awards.find((award) => award.title === "Daredevil")!.slot === 1 && whole.awards.find((award) => award.title === "Sharpshooter")!.slot !== 2, JSON.stringify(whole.awards));
     check("the party ends after a 10 s podium and the awards", party.over(whole) && podiumFor === 10000 && awardsFor > 0);
+
+    // A Long Party Plays 12 Of 16, Offers Never Played
+    const long = party.start(playersOf(3), { seed: 25, now: 0, long: true });
+    const gainedLong: number[][] = [];
+    let offersRight = true;
+    let seventh = "";
+    for (let tick = 0; tick < 3000000 && !party.over(long); tick += frame) {
+        const phase = long.phase;
+        party.tick(long, tick, botPositions(long, [0, 1, 2]), { 0: 0, 1: 30, 2: 60 });
+        long.effects.length = 0;
+        botInput(long, tick);
+        if (phase === "play" && long.phase !== "play") gainedLong.push(long.players.map((player) => player.gained));
+        if (phase !== "choosing" && long.phase === "choosing") offersRight &&= long.offer.length === 2 && long.offer[0] !== long.offer[1] && long.offer.every((id) => !long.played.includes(id) && miniGames.some((miniGame) => miniGame.id === id));
+        if (long.phase === "choosing" && long.played.length === 6 && !seventh) seventh = partyModule.panel(party.view(long, tick), null, 0, tick)!.text ?? "";
+    }
+    check("there are 16 mini games, a long party plays 12 of them once", miniGames.length === 16 && new Set(miniGames.map((miniGame) => miniGame.id)).size === 16 && long.played.length === 12 && new Set(long.played).size === 12 && seventh === "Mini Game 7 Of 12" && party.over(long), `${long.played.join()} ${seventh}`);
+    check("every choice offers two mini games not played yet", offersRight);
+    check("a long party's twelfth counts double", gainedLong.length === 12 && gainedLong[11].every((gained) => gained % 2 === 0 && gained >= 2) && gainedLong.slice(0, 11).every((gains) => gains.every((gained) => gained >= 1 && gained <= 3)), JSON.stringify(gainedLong));
+    check("a long party keeps one award of each kind", new Set(long.awards.map((award) => award.title)).size === long.awards.length, JSON.stringify(long.awards));
+
+    // Twelve Awards Fit The Board In Two Columns
+    const spots: number[] = [];
+    const measuring: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 20 }) };
+    const spotter = new Proxy(measuring, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string, x: number) => spots.push(x) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+    const crowded: CursorPartyView = { ...party.view(whole, now), phase: "awards", awards: [...Array(12).keys()].map((place) => ({ title: "Closest Call", slot: place % 3, name: names[place % 3], text: "350 ms" })) };
+    party.draw(spotter, crowded, null, { now, positions: {}, you: 0 });
+    check("twelve awards draw in two columns inside the board", spots.length >= 36 && spots.every((x) => x >= 40 && x <= boardWidth - 40) && new Set(spots).size >= 6, JSON.stringify(spots));
 
     // A Late Joiner Watches, Then Starts At The Lowest Score
     const late = partyIn("cashOut", 2, 26);
@@ -894,9 +934,8 @@ const changeChecks = (check: Check) => {
     const startWorth = potAt(0, 2000);
     check("cash out growth makes banking later worth the same on average", Math.abs(growth - Math.exp(1000 / meanWait)) < 1e-12 && [2, 4, 7, 12].every((seconds) => Math.abs(worth(seconds) - 1) < 1e-9) && resultFor === 2000);
 
-    // Warm Ups, The Double Notice And The Rule Lines
-    const warms = miniGames.map((miniGame) => warmUpOf(miniGame as { warmUp?: number }));
-    check("target rush and cash out warm up for 3 s, run games for 5 s", miniGames.every((miniGame, place) => warms[place] === (["targetRush", "cashOut"].includes(miniGame.id) ? 3000 : 5000)) && partyIn("cashOut", 2, 62).game.goAt === 3000 && partyIn("cursorTag", 2, 63).game.goAt === 5000);
+    // Every Countdown Is 4 S, The Double Notice
+    check("every mini game counts down 4 s", partyIn("cashOut", 2, 62).game.goAt === warmUpFor && partyIn("cursorTag", 2, 63).game.goAt === warmUpFor && warmUpFor === 4000);
     const texts: string[] = [];
     const recorder = recorderOf(texts);
     const sixth = party.start(playersOf(3), { seed: 64, now: 0 });
@@ -908,10 +947,10 @@ const changeChecks = (check: Check) => {
     party.input(firstWarm, firstWarm.chooser!, { kind: "pick", game: firstWarm.offer[0] }, 0);
     const firstTexts = texts.splice(0, texts.length);
     party.draw(recorder, party.view(firstWarm, 100), null, { now: 100, positions: {}, you: 0 });
-    check("the sixth game's warm up says it counts double", firstTexts.includes("Warm Up, This One Counts Double") && texts.includes("Warm Up, Nothing Counts Yet") && !texts.includes("Warm Up, This One Counts Double"));
+    check("the last game's countdown says it counts double", firstTexts.includes("This one counts double") && !texts.includes("This one counts double"));
     const tagRule = miniGames.find((miniGame) => miniGame.id === "cursorTag")!.rule;
     const cashRule = miniGames.find((miniGame) => miniGame.id === "cashOut")!.rule;
-    check("the rules name the dash and the last bank bonus", tagRule.includes("Right Click Dashes") && cashRule.includes("+50%") && miniGames.every((miniGame) => miniGame.rule.length <= 70 && miniGame.blurb.length <= 34 && !/[.!]$/.test(miniGame.rule)));
+    check("the rules name the dash and the last bank bonus", tagRule.includes("right click dashes") && cashRule.includes("+50%") && miniGames.every((miniGame) => miniGame.rule.length <= 70 && miniGame.blurb.length <= 34 && !/[.!]$/.test(miniGame.rule)));
 
     // Results After Every Mini Game
     const results = partyIn("cashOut", 3, 50);

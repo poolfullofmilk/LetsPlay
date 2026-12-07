@@ -112,7 +112,7 @@ public partial class App : Application
         if (webView is null)
         {
             MessageBox.Show(
-                "LetsPlay Needs The Microsoft Edge WebView2 Runtime, Part Of Windows 11",
+                "LetsPlay needs the Microsoft Edge WebView2 runtime, part of Windows 11",
                 AppInfo.DisplayName,
                 MessageBoxButton.OK,
                 MessageBoxImage.Error
@@ -228,7 +228,7 @@ public partial class App : Application
         // Windows Asked Already, So It Just Goes
         Updater.Uninstall();
         MessageBox.Show(
-            "LetsPlay Is Uninstalled",
+            "LetsPlay is uninstalled",
             AppInfo.DisplayName,
             MessageBoxButton.OK,
             MessageBoxImage.Information

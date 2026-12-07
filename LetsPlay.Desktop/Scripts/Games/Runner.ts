@@ -1,7 +1,7 @@
-import type { Control, Point, Wall, Zone } from "./Contract.ts";
+import type { Control, Effect, Point, Positions, Wall, Zone } from "./Contract.ts";
 import { boardHeight, boardWidth, hudHeight } from "./Theme.ts";
 
-// A Player's Runner, Or The Shared Cursor, As Page And Host Both Keep It
+// Runner Or Shared Cursor, Kept Alike By Page And Host
 export interface Runner extends Point {
     dashUntil: number;
     readyAt: number;
@@ -14,14 +14,14 @@ export interface Runner extends Point {
     credit?: number;
 }
 
-// What step And accept Move By: A Control, Plus What Only The Caller Knows
+// What step And accept Move By: Control Plus Caller Extras
 export interface Rules extends Partial<Control> {
     radius?: number;
     dashing?: boolean;
     slack?: number;
 }
 
-// Where A Sweep Ended, And Whether A Wall Was In The Way
+// Where A Sweep Ended, And Whether It Touched A Wall
 export interface Swept extends Point {
     touched: boolean;
 }
@@ -61,7 +61,7 @@ export const touchesAny = (point: Point, radius: number, walls?: readonly Wall[]
 const pushOut = (point: Point, radius: number, wall: Wall): Point => {
     if (wall.radius != null) {
         const distance = Math.hypot(point.x - wall.x, point.y - wall.y) || 1;
-        // A Hair Past Touching: Exactly On It, Rounding Left The Runner Inside And Pillars And Corners Held It Still
+        // A Hair Past Touching: Rounding Exact Contact Stuck Runners Inside
         const reach = wall.radius + radius + clear;
         return { x: wall.x + ((point.x - wall.x) / distance) * reach, y: wall.y + ((point.y - wall.y) / distance) * reach };
     }
@@ -171,4 +171,45 @@ export const accept = (previous: Pick<Runner, "x" | "y" | "credit">, claimed: Po
     const moved = sweep(previous, { x: previous.x + towardX * scale, y: previous.y + towardY * scale }, radius, rules.walls);
     previous.credit = Math.max(0, credit - Math.hypot(moved.x - previous.x, moved.y - previous.y) / rate);
     return moved;
+};
+
+// Bumps Between Runners, Any Mini Game Can Use Them
+export const bumpSpeed = 700;
+export const shoveSpeed = 3000;
+export const shoveStun = 600;
+const bumpPause = 250;
+
+// Who Dashed Into Whom
+export interface Shoved {
+    by: number;
+    victim: number;
+}
+
+// Overlapping Runners Push Apart, A Dash Shoves Hard And Stuns
+export const bump = (slots: readonly number[], positions: Positions, pauses: { [pair: string]: number | undefined }, now: number, effects: Effect[], shoveWith = shoveSpeed): Shoved[] => {
+    const shoved: Shoved[] = [];
+    for (const [index, first] of slots.entries()) {
+        for (const second of slots.slice(index + 1)) {
+            const from = positions[first];
+            const to = positions[second];
+            const pair = `${first}:${second}`;
+            if (!from || !to || now < (pauses[pair] ?? 0)) continue;
+            const distance = Math.hypot(to.x - from.x, to.y - from.y);
+            if (distance >= runnerRadius * 2) continue;
+            pauses[pair] = now + bumpPause;
+            const awayX = distance > 0 ? (to.x - from.x) / distance : 1;
+            const awayY = distance > 0 ? (to.y - from.y) / distance : 0;
+            const secondSpeed = from.dashing ? shoveWith : bumpSpeed;
+            const firstSpeed = to.dashing ? shoveWith : bumpSpeed;
+            effects.push({ slot: second, kind: "push", x: awayX * secondSpeed, y: awayY * secondSpeed });
+            effects.push({ slot: first, kind: "push", x: -awayX * firstSpeed, y: -awayY * firstSpeed });
+            // Stunned Under Stars, The Shove Carries Them Its Full Way
+            for (const [by, victim, dashing] of [[first, second, from.dashing], [second, first, to.dashing]] as const) {
+                if (!dashing) continue;
+                effects.push({ slot: victim, kind: "stun", until: now + shoveStun });
+                shoved.push({ by, victim });
+            }
+        }
+    }
+    return shoved;
 };

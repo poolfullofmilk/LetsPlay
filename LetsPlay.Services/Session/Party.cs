@@ -89,7 +89,7 @@ public sealed class Party
         CodeBurned = false;
         if (PartyCode.RoomOf(typed) is null)
         {
-            Say("Enter All 9 Digits Of The Code", NoticeLevel.Warning);
+            Say("Enter all 9 digits of the code", NoticeLevel.Warning);
             return;
         }
 
@@ -128,22 +128,22 @@ public sealed class Party
         }
         catch (OperationCanceledException)
         {
-            Say("Could Not Connect, Check The Internet On Both PCs", NoticeLevel.Warning);
+            Say("Could not connect, check the internet on both PCs", NoticeLevel.Warning);
         }
         catch (NoRoomException)
         {
-            Say("No Open Party With This Code", NoticeLevel.Warning);
+            Say("No open party with this code", NoticeLevel.Warning);
         }
         catch (WrongCodeException)
         {
             // Their App Burns That Code And Shows A New One
             CodeBurned = true;
             s_logger.Warn("Entered A Wrong Code");
-            Say("Wrong Code, Ask The Host For The New One", NoticeLevel.Warning);
+            Say("Wrong code, ask the host for the new one", NoticeLevel.Warning);
         }
         catch (TooManyTriesException)
         {
-            Say("Too Many Tries, Wait A Minute And Try Again", NoticeLevel.Warning);
+            Say("Too many tries, wait a minute and try again", NoticeLevel.Warning);
         }
         catch (OutdatedException)
         {
@@ -152,19 +152,19 @@ public sealed class Party
         }
         catch (TimeoutException)
         {
-            Say("Could Not Connect, Check The Internet On Both PCs", NoticeLevel.Warning);
+            Say("Could not connect, check the internet on both PCs", NoticeLevel.Warning);
         }
         catch (Exception exception) when (exception is RelayClosedException or InvalidDataException)
         {
             // Lock, New Code, Full And A Wrong Guess By Someone Else All Close The Room Mid Join, The Party Goes On
-            Say("This Code Stopped Working, Ask The Host For The Current One", NoticeLevel.Warning);
+            Say("This code stopped working, ask the host for the current one", NoticeLevel.Warning);
         }
         catch (Exception exception) when (Peer.IsNetworkFailure(exception))
         {
             s_logger.Warn(
                 $"Failed To Reach The Relay, {exception.GetBaseException().GetType().Name}"
             );
-            Say("Could Not Reach The Server, Check Your Internet", NoticeLevel.Error);
+            Say("Could not reach the server, check your internet", NoticeLevel.Error);
         }
 
         await EndAsync();
@@ -206,6 +206,16 @@ public sealed class Party
         return CallAsync("letsPlay.choose", game);
     }
 
+    public Task ChooseLengthAsync(bool isLong)
+    {
+        return CallAsync("letsPlay.length", isLong);
+    }
+
+    public Task ChooseLookAsync(int look)
+    {
+        return CallAsync("letsPlay.look", look);
+    }
+
     [JSInvokable]
     public Task Signal(int id, string data)
     {
@@ -237,13 +247,13 @@ public sealed class Party
         Say(
             reason switch
             {
-                "ended" => "The Host Ended The Party",
-                "full" => "The Party Is Full",
-                "mismatch" => "The Host Has Another Version, Update Both To The Newest",
+                "ended" => "The host ended the party",
+                "full" => "The party is full",
+                "mismatch" => "The host has another version, update both to the newest",
                 // Never In, So Nothing Was Lost
                 _ when State == PartyState.Joining =>
-                    "Could Not Connect To The Host, Check The Internet On Both PCs",
-                _ => "Lost The Connection To The Host",
+                    "Could not connect to the host, check the internet on both PCs",
+                _ => "Lost the connection to the host",
             },
             reason is "lost" or "mismatch" ? NoticeLevel.Warning : NoticeLevel.Info
         );
@@ -262,8 +272,8 @@ public sealed class Party
         await LeaveAsync();
         Say(
             hosted
-                ? "The Page Restarted And The Party Ended, Host It Again"
-                : "The Page Restarted, Join Again With The Code",
+                ? "The page restarted and the party ended, host it again"
+                : "The page restarted, join again with the code",
             NoticeLevel.Warning
         );
     }
@@ -288,7 +298,7 @@ public sealed class Party
         }
 
         Say(
-            copied ? "Code Copied, Paste It In Discord" : "Could Not Copy, Read The Code Out",
+            copied ? "Code copied, paste it in Discord" : "Could not copy, read the code out",
             copied ? NoticeLevel.Info : NoticeLevel.Warning
         );
     }
@@ -389,7 +399,7 @@ public sealed class Party
         }
 
         Say(
-            reason == "bye" ? "The Host Ended The Party" : "Lost The Connection To The Host",
+            reason == "bye" ? "The host ended the party" : "Lost the connection to the host",
             reason == "bye" ? NoticeLevel.Info : NoticeLevel.Warning
         );
         await EndAsync();

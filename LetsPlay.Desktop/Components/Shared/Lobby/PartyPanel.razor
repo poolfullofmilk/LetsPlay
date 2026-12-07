@@ -40,7 +40,7 @@
         else
         {
             <MudText Typo="Typo.body1">
-                @($"Hosted By {HostName}")
+                @($"Hosted by {HostName}")
             </MudText>
         }
 
@@ -63,6 +63,34 @@
                     </MudSelectItem>
                 }
             </MudSelect>
+            @if (HasLength)
+            {
+                @* Length Select *@
+                <MudSelect T="bool"
+                           Value="lobby.Long"
+                           ValueChanged="Party.ChooseLengthAsync"
+                           Label="Length"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           ToStringFunc="LengthOf">
+                    @foreach (var (isLong, label, about) in s_lengths)
+                    {
+                        <MudSelectItem Value="isLong">
+                            <MudStack Row
+                                      Justify="Justify.SpaceBetween"
+                                      Spacing="4">
+                                <MudText Typo="Typo.body1">
+                                    @label
+                                </MudText>
+                                <MudText Typo="Typo.body1"
+                                         Class="mud-text-secondary">
+                                    @about
+                                </MudText>
+                            </MudStack>
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+            }
         }
         else
         {
@@ -77,7 +105,7 @@
             </MudStack>
         }
 
-        @if (RuleOf(Lobby?.Game) is { } rule)
+        @if (Rule is { } rule)
         {
             <MudText Typo="Typo.body2"
                      Class="mud-text-secondary">

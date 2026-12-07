@@ -115,8 +115,8 @@ const splash = (game: PaintGrabGame, bucket: Bucket, slot: number, now: number) 
 export default {
     id: "paintGrab",
     title: "Paint Grab",
-    rule: "Paint The Most Cells, Grab The Buckets",
-    blurb: "Paint The Most Cells",
+    rule: "Paint the most cells, grab the buckets",
+    blurb: "Paint the most cells",
     noticeTop: gridTop + gap,
 
     start: (slots, random, goAt, spots) => ({

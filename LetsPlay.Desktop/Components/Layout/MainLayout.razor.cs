@@ -93,7 +93,7 @@ public partial class MainLayout : IDisposable
             return Alone
                 || await ConfirmAsync(
                     "End The Party",
-                    "This Sends Every Friend Home",
+                    "This sends every friend home",
                     "End Party",
                     ends: true
                 );
@@ -103,7 +103,7 @@ public partial class MainLayout : IDisposable
         return !InGame
             || await ConfirmAsync(
                 "Leave The Party",
-                "You Lose Your Seat And Score",
+                "You lose your seat and score",
                 "Leave Party",
                 ends: true
             );
@@ -119,7 +119,7 @@ public partial class MainLayout : IDisposable
 
     private async Task BackToLobbyAsync()
     {
-        if (await ConfirmAsync("Back To Lobby", "The Game Ends For Everyone", "Back To Lobby"))
+        if (await ConfirmAsync("Back To Lobby", "The game ends for everyone", "Back To Lobby"))
         {
             await Party.BackToLobbyAsync();
         }
@@ -171,7 +171,7 @@ public partial class MainLayout : IDisposable
         else if (asked)
         {
             Party.Say(
-                latest is null ? "Could Not Check For Updates" : "LetsPlay Is Up To Date",
+                latest is null ? "Could not check for updates" : "LetsPlay is up to date",
                 latest is null ? NoticeLevel.Warning : NoticeLevel.Info
             );
         }

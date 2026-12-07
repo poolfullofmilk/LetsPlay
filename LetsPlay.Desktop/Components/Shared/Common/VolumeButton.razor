@@ -1,0 +1,53 @@
+@* Volume Button *@
+<MudElement HtmlTag="div"
+            Class="d-flex">
+    <IconButton Icon="@Icon"
+                Text="Volume"
+                Color="@(Muted ? Color.Error : Color.Default)"
+                Placement="Placement.Bottom"
+                OnClick="Toggle" />
+    @* Volume Popover *@
+    <MudPopover Open="_open"
+                AnchorOrigin="Origin.BottomRight"
+                TransformOrigin="Origin.TopRight"
+                Class="pa-4"
+                Style="width:320px">
+        <MudStack Spacing="2">
+            @foreach (var (label, value, changed) in Rows)
+            {
+                <MudStack Row
+                          AlignItems="AlignItems.Center"
+                          Spacing="3">
+                    <MudText Typo="Typo.subtitle2"
+                             Style="width:56px">
+                        @label
+                    </MudText>
+                    @* Volume Slider *@
+                    <MudSlider T="double"
+                               Value="value"
+                               ValueChanged="changed"
+                               Min="0"
+                               Max="1"
+                               Step="0.1"
+                               Color="Color.Info"
+                               Size="Size.Medium"
+                               Variant="Variant.Filled"
+                               Immediate
+                               Class="flex-grow-1"
+                               aria-label="@label" />
+                    <MudText Typo="Typo.body2"
+                             Align="Align.Right"
+                             Class="mud-text-secondary tabular"
+                             Style="width:40px">
+                        @($"{value * 100:0}%")
+                    </MudText>
+                </MudStack>
+            }
+        </MudStack>
+    </MudPopover>
+</MudElement>
+@* Closing Overlay *@
+<MudOverlay Visible="_open"
+            ZIndex="5"
+            OnClick="Toggle"
+            AutoClose />

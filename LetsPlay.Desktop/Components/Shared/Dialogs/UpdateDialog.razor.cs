@@ -57,7 +57,7 @@ public partial class UpdateDialog
                 _percent = percent;
                 _sizeText =
                     report.Total > 0
-                        ? $"{report.Received / 1048576.0:0} MB Of {report.Total / 1048576.0:0} MB"
+                        ? $"{report.Received / 1048576.0:0} MB of {report.Total / 1048576.0:0} MB"
                         : $"{report.Received / 1048576.0:0} MB";
                 StateHasChanged();
             });
@@ -71,7 +71,7 @@ public partial class UpdateDialog
         {
             // An Unverified Download Never Runs, By Hand Neither
             s_logger.Error(exception, "Failed To Verify Update");
-            await FailAsync("The Update Could Not Be Verified And Was Not Installed");
+            await FailAsync("The update could not be verified and was not installed");
         }
         catch (Exception exception)
             when (exception
@@ -83,7 +83,7 @@ public partial class UpdateDialog
             )
         {
             s_logger.Error(exception, "Failed To Update");
-            await FailAsync("The Update Failed, Try Again Later");
+            await FailAsync("The update failed, try again later");
         }
     }
 

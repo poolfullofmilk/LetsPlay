@@ -575,7 +575,7 @@ const talkRules = (check: Check) => {
     const fresh = simulateDrive(17, 5, false).state;
     skipTo(fresh, "talk");
     const cleanItems = game.panel(game.view(fresh, 0), game.secret(fresh, fresh.members[0], 0), fresh.members[0], 0)!.items!;
-    check("a clean claim set says Every Leg Claimed Once", cleanItems.length === 1 && cleanItems[0].label === "Every Leg Claimed Once");
+    check("a clean claim set says Every Leg Claimed Once", cleanItems.length === 1 && cleanItems[0].label === "Every leg claimed once");
     check("the talk lasts 60 s and offers Ready To Vote", panel.action?.label === "Ready To Vote" && phaseLengths.talk === 60000);
     for (const slot of members.slice(1)) game.input(state, slot, { kind: "ready" }, driveEnd + 200);
     game.tick(state, driveEnd + 300, {}, {});
@@ -725,7 +725,7 @@ const newRules = (check: Check) => {
     skip(short);
     check("the game ends instead of a round with fewer than 3 players", short.phase === "final" && short.round === 1);
 
-    // Counts Of Everyone Not Gone: Away Only Means No Mouse For 60 S
+    // Counts Everyone Not Gone, Away Means Only An Idle Mouse
     const counted = game.start(playersOf(5), { seed: 6, now: 0 });
     skipTo(counted, "claims");
     game.leave(counted, 3, counted.endsAt - 1000);
@@ -743,7 +743,7 @@ const newRules = (check: Check) => {
     game.tick(idle, idle.endsAt - 1000, {}, {});
     check("everyone Away ends neither the talk nor the vote early", talkHeld && idle.phase === "vote", idle.phase);
 
-    // One Active Player Ends Nothing For Friends Talking Away From The Mouse
+    // One Active Player Ends Nothing While Friends Talk Away
     const quiet = game.start(playersOf(4), { seed: 9, now: 0 });
     skipTo(quiet, "talk");
     for (const slot of quiet.members.slice(1)) game.away(quiet, slot, true, quiet.endsAt - 9000);
@@ -760,7 +760,7 @@ const newRules = (check: Check) => {
     }
     check("going Away changes the round count the same for a Saboteur as for anyone", shown.saboteur.size === 1 && shown.honest.size === 1 && [...shown.saboteur][0] === [...shown.honest][0], `${[...shown.saboteur]} against ${[...shown.honest]}`);
 
-    // Away At The Start Watches Round 1, Under 3 Here Everyone Stays In
+    // Away At Start Watches Round 1, Under 3 Everyone Plays
     let drawn = 0;
     let thin = 0;
     for (let seed = 1; seed <= 60; seed++) {
@@ -790,7 +790,7 @@ const newRules = (check: Check) => {
     }
     check("at 7 players nobody is Saboteur twice, the last round has one", turns.length === 7 && new Set(turns).size === 7 && sevenRound === 4, `${turns.join(" ")} over ${sevenRound} rounds`);
 
-    // A Freed Seat: Its Owner Comes Back To Their Score, Anyone Else Starts Fresh And Watches
+    // Freed Seat: Owner Keeps Their Score, Anyone Else Starts Watching
     const seat = game.start(playersOf(4), { seed: 11, now: 0 });
     const culprit = seat.saboteurs[0];
     seat.players.find((player) => player.slot === culprit)!.score = 9;

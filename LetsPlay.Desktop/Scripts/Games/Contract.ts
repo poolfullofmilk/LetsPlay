@@ -1,4 +1,4 @@
-// The Game Contract As Types: What Board, Party And Every Game Agree On (Docs/Games.md Says It In Words)
+// The Game Contract As Types, Docs/Games.md Says It In Words
 
 // A Seeded Source Of Numbers From 0 Up To 1
 export type Random = () => number;
@@ -8,7 +8,7 @@ export interface Point {
     y: number;
 }
 
-// Where A Runner Or Pointer Is, As The Host Accepted It
+// Where The Host Accepted A Runner Or Pointer
 export interface Position extends Point {
     dashing?: boolean;
 }
@@ -50,7 +50,7 @@ export interface Seat {
     returning?: boolean;
 }
 
-// What A Game Pushes To state.effects, Emptied By The Board Each Tick
+// What A Game Pushes To state.effects, Emptied Each Tick
 export interface SnapEffect extends Point {
     kind: "snap";
     slot: number;
@@ -79,6 +79,9 @@ export interface SoundEffect {
     name: string;
     slot?: number;
     cursor?: undefined;
+
+    // Host Time To Play It, So Every Page Plays Together
+    at?: number;
 }
 
 // A Host Log Line, Never A Secret Not Yet Shown
@@ -162,7 +165,8 @@ export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
     title: string;
     fewest: number;
     most: number;
-    start(players: Seat[], options: { seed: number; now: number }): State;
+    // Long Is The Host's Length, Games Without One Ignore It
+    start(players: Seat[], options: { seed: number; now: number; long?: boolean }): State;
     input(state: State, slot: number, message: GameMessage, now: number): State;
     tick(state: State, now: number, positions?: Positions, lags?: Lags): State;
     view(state: State, now: number): View;
@@ -202,19 +206,18 @@ export interface MiniGameState {
     // Where Each Runner Starts, For The Games That Have Runners
     starts?: { [slot: number]: Point };
 
-    // Players Sitting Out Right Now, Set By Cursor Party Each Tick
+    // Players Sitting Out Now, Set By Cursor Party Each Tick
     away?: Set<number>;
 }
 
-// One Of Cursor Party's Mini Games
-export interface MiniGame<Game extends MiniGameState, View extends { endsAt: number | null }> {
+// One Of Cursor Party's Mini Games, music False Silences It
+export interface MiniGame<Game extends MiniGameState, View extends { endsAt: number | null; music?: boolean }> {
     id: string;
     title: string;
     rule: string;
     blurb: string;
-    warmUp?: number;
 
-    // Where A Notice Sits When The Game Draws Something Under The Hud
+    // Where A Notice Sits When Something Is Under The Hud
     noticeTop?: number;
     start(slots: number[], random: Random, goAt: number, spots: { [slot: number]: Point }): Game;
     tick(game: Game, now: number, positions: Positions, lags: Lags, effects: Effect[]): void;

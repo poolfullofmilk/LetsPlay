@@ -117,10 +117,10 @@ class FakeAudio {
     currentTime = 0;
     destination = {};
     createOscillator() {
-        return { frequency: { value: 0 }, connect: (node: unknown) => node, start: () => {}, stop: () => {} };
+        return { type: "sine", frequency: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: (node: unknown) => node, start: () => {}, stop: () => {} };
     }
     createGain() {
-        return { gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: (node: unknown) => node };
+        return { gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}, setTargetAtTime: () => {} }, connect: (node: unknown) => node, disconnect: () => {} };
     }
 }
 
@@ -327,12 +327,14 @@ const reset = () => {
 
 // Bots Steer Every Page Round, Clicking Now And Then
 const drawnCanvases = new Map<number, FakeCanvas>();
+const drawnViews = new Map<number, unknown>();
 
 const recordCanvas = <State extends { effects: Effect[] }, View, Secret>(module: GameModule<State, View, Secret>) => {
     const draw = module.draw;
     module.draw = (context, view, secret, page) => {
         const canvas = canvasOf.get(context);
         if (canvas && page.you !== undefined) drawnCanvases.set(page.you, canvas);
+        if (page.you !== undefined) drawnViews.set(page.you, view);
         draw(context, view, secret, page);
     };
 };
@@ -603,8 +605,9 @@ const lavaChecks = async (check: Check) => {
 // A Real Party, Each Page Its Own Party.ts
 interface ShownLobby {
     phase: string;
+    long: boolean;
     you: number;
-    players: { slot: number; name: string; watching: boolean; reconnecting: boolean; ping: number | null }[];
+    players: { slot: number; name: string; look: number; ready: boolean; watching: boolean; reconnecting: boolean; ping: number | null }[];
 }
 
 interface PartyPage {
@@ -697,9 +700,29 @@ const partyChecks = async (check: Check) => {
     const names = host.shown?.players.map((player) => player.name) ?? [];
     check("a second player of the same name shows as Amy 2", names.includes("Amy") && names.includes("Amy 2"), names.join(", "));
 
+    // A Free Look Is Claimed, A Taken One Refused
+    amy.api.look(5);
+    await advance(300);
+    ben.api.look(5);
+    await advance(300);
+    const looked = [host, amy, ben, otherAmy].every((page) => seatOf(page, "Amy")?.look === 5 && seatOf(page, "Ben")?.look === 2);
+    check("a free look is claimed on every page, a taken one is refused", looked, JSON.stringify(host.shown?.players.map((player) => [player.name, player.look])));
+
+    // A New Length Asks Everyone Again, Every Page Shows It
     for (const page of [host, amy, ben, otherAmy]) page.api.ready(true);
+    await advance(500);
+    amy.api.length(true);
+    await advance(300);
+    const onlyHost = host.shown?.long === false && host.shown.players.every((player) => player.ready);
+    host.api.length(true);
+    await advance(500);
+    const pages = [host, amy, ben, otherAmy];
+    check("only the host sets the length, which resets Ready on every page", onlyHost && pages.every((page) => page.shown?.long === true && page.shown.phase === "lobby" && page.shown.players.every((player) => !player.ready)), JSON.stringify(pages.map((page) => [page.shown?.long, page.shown?.players.map((player) => player.ready)])));
+
+    for (const page of pages) page.api.ready(true);
     await advance(5000);
-    check("the game starts on every page", [host, amy, ben, otherAmy].every((page) => page.shown?.phase === "game"));
+    check("the game starts on every page", pages.every((page) => page.shown?.phase === "game"));
+    check("every page plays the long party", [0, 1, 2].every((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total === 12), [0, 1, 2].map((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total).join());
     const bots = botsFor(drawnCanvases);
 
     // Cleo Joins During The Game
@@ -724,7 +747,7 @@ const partyChecks = async (check: Check) => {
     // Dan Runs Another Version
     const dan = await openPage("Dan");
     startPage(dan, false);
-    linkUp(host, dan).friendSide.rewrite = (data) => data.replace('"protocol":2', '"protocol":1');
+    linkUp(host, dan).friendSide.rewrite = (data) => data.replace(/"protocol":\d+/, '"protocol":1');
     await advance(3000);
     check("a friend of another version is told so", dan.lost === "mismatch", `${dan.lost}, ${host.notes.filter((note) => note.includes("Dan")).join("; ")}`);
 

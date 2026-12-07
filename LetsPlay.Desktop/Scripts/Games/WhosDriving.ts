@@ -70,7 +70,7 @@ export interface WhosDrivingViewPlayer extends WhosDrivingPlayer {
     playing: boolean;
 }
 
-// Built Phase By Phase, The Optional Fields Are There Only In The Phases That Show Them
+// Built Per Phase, Optional Fields Only In Phases Showing Them
 export interface WhosDrivingView {
     phase: WhosDrivingPhase;
     round: number;
@@ -180,7 +180,7 @@ const saboteursFor = (count: number): number => (count >= 7 ? 2 : 1);
 
 const unserved = (state: WhosDrivingState): WhosDrivingPlayer[] => state.players.filter((player) => !player.gone && !player.away && !state.served.includes(player.slot));
 
-// Rounds Run Until Everyone Here Has Sabotaged Once; This Round's Saboteurs Count As Served Only Once Revealed, So An Away Saboteur Changes Nothing Shown
+// Rounds Until Everyone Here Sabotaged Once, Served Only When Revealed
 const roundsOf = (state: WhosDrivingState): number => Math.min(maxRounds, Math.max(state.round, state.round - (afterVote.includes(state.phase) ? 0 : 1) + Math.ceil(unserved(state).length / saboteursFor(state.members.length))));
 
 // Everyone Sabotages Once Before Anyone Does Twice
@@ -347,7 +347,7 @@ const planShares = (random: Random, drivers: number[]): { bounds: Bound[]; share
     return best;
 };
 
-// A Share Cut Into Legs, Each Driver's First Lasts 4 S, So No Length Clears A Driver
+// First Legs Last 4 S, So Length Clears No Driver
 const cut = (random: Random, share: number, legs: number): number[] => {
     const lengths: number[] = [];
     let left = share;
@@ -396,7 +396,7 @@ const planLegs = (random: Random, drivers: number[], now: number): WhosDrivingLe
 
 // Route Points, Then The Vote, Where A Tie Catches Nobody
 export const roundPoints = (members: number[], saboteurs: number[], done: boolean, votes: BySlot<number>): { points: { [slot: string]: number }; caught: number | null } => {
-    // Members Only: A Newcomer In A Leaver's Seat Is None, And A Missing Key Would Count As NaN
+    // Members Only, Not Newcomers, Each Starting At 0 Not NaN
     const points = Object.fromEntries(members.map((slot): [number, number] => [slot, 0]));
     for (const slot of members) {
         if (done && !saboteurs.includes(slot)) points[slot] += 2;
@@ -420,10 +420,10 @@ export const roundPoints = (members: number[], saboteurs: number[], done: boolea
 
 const startRound = (state: WhosDrivingState, now: number): void => {
     state.round += 1;
-    // Away Players Watch This Round, Late Joiners Play From Here; Under 3 Here, Away Players Vote Too, So Every Honest Player Has 2 Suspects
+    // Away Players Watch, Late Joiners Play, Under 3 Everyone Plays
     const playing = state.players.filter((player) => !player.gone && !player.away).map((player) => player.slot);
     state.members = playing.length >= 3 ? playing : state.players.filter((player) => !player.gone).map((player) => player.slot);
-    // The Last Round Needs Only Those Not Yet Served, So Nobody Sabotages Twice
+    // The Last Round Takes Only The Unserved, Nobody Sabotages Twice
     state.saboteurs = drawSaboteurs(state, Math.min(saboteursFor(state.members.length), Math.max(1, unserved(state).length)));
     state.roundSeed = newSeed(state.random);
     state.roundRandom = seeded(state.roundSeed);
@@ -523,7 +523,7 @@ const nextPhase: { [phase in keyof typeof phaseLengths]: (state: WhosDrivingStat
 
 const endsEarly = (state: WhosDrivingState): boolean => {
     if (state.phase === "drive") return state.done;
-    // Talking In Discord Needs No Mouse, So Away Members Are Waited For Too, Only Leavers Are Not
+    // Talking Needs No Mouse, So Wait For All But Leavers
     const here = state.members.filter((slot) => !playerOf(state, slot)?.gone);
     if (state.phase === "claims") return here.every((slot) => state.locked.includes(slot));
     if (state.phase === "talk") return here.every((slot) => state.ready.includes(slot));
@@ -578,12 +578,12 @@ const reasonsOf = (view: WhosDrivingView, slot: number): string => {
 
 const hudLines = (view: WhosDrivingView, now?: number): { title: string; rule: string } => {
     const board = boards[view.board];
-    if (view.phase === "roles") return { title: `Round ${view.round} Of ${view.rounds}`, rule: `${board.name}, Touch ${view.route.length} Landmarks In Order` };
+    if (view.phase === "roles") return { title: `Round ${view.round} Of ${view.rounds}`, rule: `${board.name}, touch ${view.route.length} landmarks in order` };
     if (view.phase === "drive") return { title: `Leg ${legIndexAt(view.legs!, now!) + 1} Of ${view.legs!.length}`, rule: `${view.reached} Of ${view.route.length} Landmarks` };
     if (view.phase === "replay") return { title: "Replay", rule: view.done ? "Route Done" : "Route Failed" };
-    if (view.phase === "claims") return { title: "Claims", rule: "Mark The Legs You Drove" };
-    if (view.phase === "talk") return { title: "Talk", rule: view.saboteurCount === 2 ? "Who Are The Saboteurs" : "Who Is The Saboteur" };
-    if (view.phase === "vote") return { title: "Vote", rule: "One Name, Never Your Own" };
+    if (view.phase === "claims") return { title: "Claims", rule: "Mark the legs you drove" };
+    if (view.phase === "talk") return { title: "Talk", rule: view.saboteurCount === 2 ? "Who are the saboteurs" : "Who is the saboteur" };
+    if (view.phase === "vote") return { title: "Vote", rule: "One name, never your own" };
     if (view.phase === "reveal") return { title: "Reveal", rule: `${namesOf(view, view.saboteurs!)} ${view.saboteurs!.length === 2 ? "Were The Saboteurs" : "Was The Saboteur"}` };
     return { title: "Final Standings", rule: "Who's Driving" };
 };
@@ -860,17 +860,17 @@ const drawGlow = (context: CanvasRenderingContext2D): void => {
 
 const roundPanel = (view: WhosDrivingView, secret: WhosDrivingSecret | null, slot: number): Panel | null => {
     if (view.phase === "roles") {
-        if (!secret) return { title: "Watching", text: "You Play From The Next Round", endsAt: view.endsAt };
-        if (!secret.saboteur) return { title: "You Are Honest", text: `Touch ${view.route.length} Landmarks In Order, Avoid Lava And Mud`, endsAt: view.endsAt };
+        if (!secret) return { title: "Watching", text: "You play from the next round", endsAt: view.endsAt };
+        if (!secret.saboteur) return { title: "You Are Honest", text: `Touch ${view.route.length} landmarks in order, avoid lava and mud`, endsAt: view.endsAt };
         return {
             title: secret.partners.length > 0 ? "You Are A Saboteur" : "You Are The Saboteur",
-            text: "Make The Route Fail, Then Lie About Your Legs",
+            text: "Make the route fail, then lie about your legs",
             items: secret.partners.map((slot) => ({ id: `partner${slot}`, label: nameOf(view, slot), detail: "Saboteur Too", slot })),
             endsAt: view.endsAt,
         };
     }
     // Watchers Wait Out The Drive And Replay
-    if (!secret && (view.phase === "drive" || view.phase === "replay")) return { title: "Watching", text: "You Play From The Next Round" };
+    if (!secret && (view.phase === "drive" || view.phase === "replay")) return { title: "Watching", text: "You play from the next round" };
     if (view.phase === "claims") {
         const lockedIn = `${tally(view, view.locked!)} Locked In`;
         if (!secret) return { title: "Claims", text: lockedIn, endsAt: view.endsAt };
@@ -897,7 +897,7 @@ const roundPanel = (view: WhosDrivingView, secret: WhosDrivingSecret | null, slo
         return {
             title: "Talk It Over",
             text: `${tally(view, view.ready!)} Ready`,
-            items: clashes.length > 0 ? clashes : [{ id: "clean", label: "Every Leg Claimed Once", state: "win" }],
+            items: clashes.length > 0 ? clashes : [{ id: "clean", label: "Every leg claimed once", state: "win" }],
             action: secret && !view.ready!.includes(slot) ? { label: "Ready To Vote", message: { kind: "ready" } } : null,
             endsAt: view.endsAt,
         };
@@ -1035,7 +1035,7 @@ export default {
     },
 
     control: (view, secret, slot, now) => {
-        // Roles Let A Click Capture The Mouse Early, Watchers Never Drive
+        // Roles Let A Click Capture Early, Watchers Never Drive
         if (!secret || (view.phase !== "drive" && view.phase !== "roles")) return none;
         const board = boards[view.board];
         return { mode: "drive", active: view.phase === "drive" && Boolean(secret?.driving) && now < secret.until!, speed: cursorSpeed, zones: board.mud, at: board.landmarks[view.start] };
@@ -1066,16 +1066,16 @@ export default {
         const legNumber = view.legs ? legIndexAt(view.legs, page.now) + 1 : 0;
         // Scores Show While The Timeline Does Not
         const scores = view.legs ? null : view.players.filter((player) => !player.gone).map((player) => ({ slot: player.slot, name: player.name, value: player.score, away: player.away }));
-        drawHud(context, { title, rule, endsAt: view.phase === "done" ? null : view.endsAt, now: page.now, scores, you: page.you ?? page.slot, notice: driving ? { text: `You Drive Leg ${legNumber}` } : null });
+        drawHud(context, { title, rule, endsAt: view.phase === "done" ? null : view.endsAt, now: page.now, scores, you: page.you ?? page.slot, notice: driving ? { text: `You drive leg ${legNumber}` } : null });
         // A Soft Reminder Of The Role Through The Round
         if (secret?.saboteur && ["drive", "replay", "claims", "talk", "vote"].includes(view.phase)) {
-            drawNotice(context, { text: secret.partners.length > 0 ? "You Are A Saboteur" : "You Are The Saboteur", soft: true, top: driving ? hudHeight + gap + pillHeight + 8 : undefined });
+            drawNotice(context, { text: secret.partners.length > 0 ? "You are a saboteur" : "You are the saboteur", soft: true, top: driving ? hudHeight + gap + pillHeight + 8 : undefined });
         }
     },
 
     join: (state, player) => {
         let known: WhosDrivingPlayer | null | undefined = playerOf(state, player.slot);
-        // Someone Else In A Freed Seat Starts Fresh, Watching, Never Taking The Leaver's Score Or Role
+        // Someone Else In A Freed Seat Starts Fresh And Watches
         if (known && !player.returning) {
             state.players.splice(state.players.indexOf(known), 1);
             state.members = state.members.filter((slot) => slot !== player.slot);

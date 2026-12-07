@@ -271,7 +271,7 @@ export interface Landmark extends Point {
     icon: IconName;
 }
 
-// One Hand Made Board: Lava Is Round Pools And Rectangular Strips, Mud Slows By Its Factor
+// A Hand Made Board: Lava Pools And Strips, Mud Slows
 export interface Board {
     name: string;
     landmarks: Landmark[];

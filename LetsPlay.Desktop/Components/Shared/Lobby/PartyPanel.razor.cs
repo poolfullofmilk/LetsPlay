@@ -8,6 +8,13 @@ namespace LetsPlay.Desktop.Components.Shared.Lobby;
 
 public partial class PartyPanel : IDisposable
 {
+    // About A Minute A Mini Game, Choosing And Results Included
+    private static readonly (bool Long, string Label, string About)[] s_lengths =
+    [
+        (false, "Short", "About 6 min"),
+        (true, "Long", "About 12 min"),
+    ];
+
     [Inject]
     public required Party Party { get; set; }
 
@@ -22,12 +29,12 @@ public partial class PartyPanel : IDisposable
     private string RoomText =>
         Party.Room switch
         {
-            RoomState.Connecting => "Getting A Code",
-            RoomState.Open => "Friends Join With The Code At The Top",
-            RoomState.Offline => "Cannot Reach The Server, Trying Again",
-            RoomState.Locked => "Locked, Nobody New Can Join",
-            RoomState.Full => "Party Full",
-            RoomState.Outdated => "Update To Let Friends Join",
+            RoomState.Connecting => "Getting a code",
+            RoomState.Open => "Friends join with the code at the top",
+            RoomState.Offline => "Cannot reach the server, trying again",
+            RoomState.Locked => "Locked, nobody new can join",
+            RoomState.Full => "Party full",
+            RoomState.Outdated => "Update to let friends join",
             _ => "",
         };
 
@@ -68,10 +75,10 @@ public partial class PartyPanel : IDisposable
             var why = away switch
             {
                 0 => "",
-                1 => ", 1 Is Away",
-                _ => $", {away} Are Away",
+                1 => ", 1 is away",
+                _ => $", {away} are away",
             };
-            return $"{game.Title} Needs {game.Fewest} To {game.Most} Players{why}";
+            return $"{game.Title} needs {game.Fewest} to {game.Most} players{why}";
         }
     }
 
@@ -81,9 +88,9 @@ public partial class PartyPanel : IDisposable
         && Lobby.Players.Length < game.Fewest;
 
     private string StartText =>
-        Lobby?.StartsIn is { } seconds ? $"Starting In {Math.Ceiling(seconds)} s"
+        Lobby?.StartsIn is { } seconds ? $"Starting in {Math.Ceiling(seconds)} s"
         : Waiting ? WaitingText
-        : "Starts When Everyone Is Ready";
+        : "Starts when everyone is ready";
 
     // How Many More, So Two Friends Ready For A Game Of Three Know Why Nothing Starts
     private string WaitingText
@@ -92,7 +99,7 @@ public partial class PartyPanel : IDisposable
         {
             var game = Lobby!.Games.First(game => game.Id == Lobby.Game);
             var missing = game.Fewest - Lobby.Players.Length;
-            return $"{game.Title} Needs {missing} More {(missing == 1 ? "Player" : "Players")}";
+            return $"{game.Title} needs {missing} more {(missing == 1 ? "player" : "players")}";
         }
     }
 
@@ -106,14 +113,21 @@ public partial class PartyPanel : IDisposable
         _ = InvokeAsync(StateHasChanged);
     }
 
-    private static string? RuleOf(string? id)
-    {
-        return id switch
+    // Only Cursor Party Has A Length
+    private bool HasLength => Lobby?.Game == "cursorParty";
+
+    private string? Rule =>
+        Lobby?.Game switch
         {
-            "cursorParty" => "Six Mini Games, Most Points Wins",
-            "whosDriving" => "Share One Cursor, Spot The Saboteur",
+            "cursorParty" when Lobby.Long => "12 of 16 mini games, most points wins",
+            "cursorParty" => "6 of 16 mini games, most points wins",
+            "whosDriving" => "Share one cursor, spot the saboteur",
             _ => null,
         };
+
+    private static string LengthOf(bool isLong)
+    {
+        return s_lengths.First(length => length.Long == isLong).Label;
     }
 
     private string TitleOf(string? id)

@@ -13,7 +13,10 @@ public sealed record UserSettings(
     // The Build Whose Changes Were Last Shown
     string? SeenCommit = null,
     // Made Once, So Seats Follow This PC, Not A Name
-    string? InstallId = null
+    string? InstallId = null,
+    // Loudness From 0 To 1, In Tenths
+    double EffectsVolume = 0.6,
+    double MusicVolume = 0.3
 )
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();

@@ -2,7 +2,7 @@ import type { Control, MiniGame, MiniGameState, Random } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { colours, drawBoxes, drawText, fitText, gap, radii, sizes } from "../Theme.ts";
 
-// The Last Bank Of A Round Gets Its Bonus When The Round Settles
+// The Last Bank Gets Its Bonus When The Round Settles
 export interface Bank {
     slot: number;
     at: number;
@@ -13,7 +13,7 @@ export interface Bank {
 // A Number For Each Slot
 type BySlot = { [slot: number]: number };
 
-// Rounds, Not A Clock: No endsAt Here, And Nothing Of A Round Before The First One Starts
+// Rounds Not A Clock, Round Fields Unset Before The First
 export interface CashOutGame extends MiniGameState {
     random: Random;
     goAt: number;
@@ -76,9 +76,8 @@ const settle = (game: CashOutGame, now: number) => {
 export default {
     id: "cashOut",
     title: "Cash Out",
-    rule: "Click To Bank Before It Crashes, Last Bank Gets +50%",
-    blurb: "Bank Before The Crash",
-    warmUp: 3000,
+    rule: "Click to bank before it crashes, last bank gets +50%",
+    blurb: "Bank before the crash",
 
     start: (slots, random, goAt) => ({
         random,
@@ -113,7 +112,7 @@ export default {
     click: (game, slot, message, now, effects) => {
         if (game.round === 0 || game.endedAt !== null || !game.slots.includes(slot) || game.banks.some((bank) => bank.slot === slot)) return;
         // A Bank Counts At Its Arrival Minus That Player's Lag
-        // A Click Made Before The Round Began Banks Nothing, It Was Meant For The Screen Before
+        // Clicks Before The Round Meant The Previous Screen, Bank Nothing
         const at = now - Math.min(Math.max(Number(message.lag) || 0, 0), grace);
         if (at < game.roundStart! || at >= game.crashAt!) return;
         game.banks.push({ slot, at, amount: Math.round(potAt(game.roundStart!, at)) });
@@ -137,7 +136,7 @@ export default {
         const middle = 960;
         if (view.round === 0) {
             drawText(context, `Round 1 Of ${rounds}`, middle, 440, { size: sizes.heading, weight: 700, colour: colours.textSoft, align: "center" });
-            drawText(context, "Click Anywhere To Bank", middle, 512, { size: sizes.title, colour: colours.textSoft, align: "center" });
+            drawText(context, "Click anywhere to bank", middle, 512, { size: sizes.title, colour: colours.textSoft, align: "center" });
             return;
         }
         const stopped = view.crashedAt ?? view.endedAt;
@@ -145,7 +144,7 @@ export default {
         const crashed = view.crashedAt !== null && page.now >= view.crashedAt;
         drawText(context, `Round ${view.round} Of ${rounds}`, middle, 216, { size: sizes.title, weight: 700, colour: colours.textSoft, align: "center" });
         drawText(context, String(pot), middle, 416, { size: 192, weight: 700, colour: crashed ? colours.danger : colours.text, align: "center" });
-        const note = crashed ? "Crashed" : view.endedAt !== null ? "Everyone Banked" : "Click To Bank";
+        const note = crashed ? "Crashed" : view.endedAt !== null ? "Everyone Banked" : "Click to bank";
         drawText(context, note, middle, 560, { size: sizes.heading, weight: 700, colour: crashed ? colours.danger : view.endedAt !== null ? colours.good : colours.accent, align: "center" });
         // Banks As Cards In A Row, The Bonus Green
         const width = 200;

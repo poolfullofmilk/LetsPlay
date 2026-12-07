@@ -16,8 +16,53 @@
                 <MudElement @key="player.Slot"
                             HtmlTag="div"
                             Class="player-row">
-                    <MudIcon Icon="@PlayerShapes.Of(player.Shape)"
-                             Style="@($"color:{player.Colour}")" />
+                    @if (player.Slot == Lobby.You)
+                    {
+                        <MudElement HtmlTag="div"
+                                    Class="d-flex mx-auto">
+                            @* Look Button *@
+                            <IconButton Icon="@PlayerShapes.Of(player.Shape)"
+                                        Text="Change Your Look"
+                                        Style="@($"color:{player.Colour}")"
+                                        OnClick="TogglePicking" />
+                            @* Looks Popover *@
+                            <MudPopover Open="_picking"
+                                        AnchorOrigin="Origin.BottomLeft"
+                                        TransformOrigin="Origin.TopLeft"
+                                        Class="pa-2">
+                                <MudStack Spacing="1">
+                                    @foreach (var row in LookRows)
+                                    {
+                                        <MudStack Row
+                                                  Spacing="1">
+                                            @foreach (var (look, index) in row)
+                                            {
+                                                var owner = OwnerOf(index);
+                                                @* Look Choice *@
+                                                <IconButton Icon="@PlayerShapes.Of(look.Shape)"
+                                                            Text="@(owner == player ? "Your Look" : "Take This Look")"
+                                                            Disabled="@(owner is not null && owner != player)"
+                                                            DisabledText="@($"Taken By {owner?.Name}")"
+                                                            Style="@ChoiceStyle(look, owner, player)"
+                                                            OnClick="() => TakeAsync(index)" />
+                                            }
+                                        </MudStack>
+                                    }
+                                </MudStack>
+                            </MudPopover>
+                            @* Closing Overlay *@
+                            <MudOverlay Visible="_picking"
+                                        ZIndex="5"
+                                        OnClick="TogglePicking"
+                                        AutoClose />
+                        </MudElement>
+                    }
+                    else
+                    {
+                        <MudIcon Icon="@PlayerShapes.Of(player.Shape)"
+                                 Style="@($"color:{player.Colour}")"
+                                 Class="mx-auto" />
+                    }
                     <MudStack Row
                               AlignItems="AlignItems.Center"
                               Spacing="3">

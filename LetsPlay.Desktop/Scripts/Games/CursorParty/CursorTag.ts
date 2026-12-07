@@ -3,7 +3,7 @@ import { shuffle, whole } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
 import { boardHeight, boardWidth, colours, drawShadows, hudHeight } from "../Theme.ts";
 
-// A Runner Who Is It, Since When, And Who Passed It On
+// Who Is It, Since When, And Who Passed It On
 interface It {
     slot: number;
     since: number;
@@ -47,11 +47,11 @@ export const noTagBackFor = 2000;
 export const rewindCap = 100;
 const touchDistance = runnerRadius * 2;
 
-// Four To Seven Round Pillars To Juke Around, Placed Fresh Every Game
+// Four To Seven Round Pillars, Placed Fresh Every Game
 export const pillarCounts: [number, number] = [4, 7];
 export const pillarRadii: [number, number] = [48, 88];
 
-// Room Between Pillars And To The Edges For Two Runners Side By Side, And Clear Of Every Start Spot
+// Two Runners Fit Between Pillars And Edges, Starts Stay Clear
 export const pillarGap = 110;
 const spotGap = 90;
 
@@ -96,8 +96,8 @@ const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s
 export default {
     id: "cursorTag",
     title: "Cursor Tag",
-    rule: "Touch To Pass It On, Right Click Dashes, Least Time As It Wins",
-    blurb: "Pass It On, Least Time Wins",
+    rule: "Touch to pass it on, right click dashes, least time as it wins",
+    blurb: "Pass it on, least time wins",
 
     start: (slots, random, goAt, spots) => ({
         random,

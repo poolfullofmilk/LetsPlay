@@ -29,7 +29,15 @@ export const looks: Look[] = [
     { colour: "#a78bfa", shape: "ring" },
 ];
 
-export const lookOf = (slot: number): Look => looks[slot % looks.length];
+// Lobby Claimed Looks By Slot, Else The Seat's Own
+const claimed = new Map<number, number>();
+
+export const useLooks = (bySlot: { [slot: number]: unknown }): void => {
+    claimed.clear();
+    for (const [slot, look] of Object.entries(bySlot)) if (Number.isInteger(look) && looks[look as number]) claimed.set(Number(slot), look as number);
+};
+
+export const lookOf = (slot: number): Look => looks[claimed.get(slot) ?? slot % looks.length];
 
 // One Per Player Beaten Plus One, Ties Beat The Same
 export const placementPoints = (standings: readonly Standing[]): { [slot: number]: number } => {

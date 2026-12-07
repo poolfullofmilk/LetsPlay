@@ -3,7 +3,7 @@ import { between, shuffle, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
 import { boardHeight, boardWidth, colours, hudHeight, radii } from "../Theme.ts";
 
-// A Sliding Gate: Its Fixed End, Its Reach And Its Rhythm
+// A Sliding Gate: Its Fixed End, Reach And Rhythm
 interface Bar extends Point {
     length: number;
     vertical: boolean;
@@ -11,12 +11,12 @@ interface Bar extends Point {
     phase: number;
 }
 
-// Where A Sent Back Runner Lands, Reached Once Past Its Line
+// Where A Sent Back Runner Lands, Once Past Its Line
 interface Checkpoint extends Point {
     line: number;
 }
 
-// A Stretch Of Wall Along A Cell Edge, With How Far Its Ends Stick Out
+// Wall Along A Cell Edge, With Its Ends' Overhang
 interface Piece {
     horizontal: boolean;
     line: number;
@@ -319,8 +319,8 @@ const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s
 export default {
     id: "mazeRace",
     title: "Maze Race",
-    rule: "Reach The Finish, Walls Stun, Bars Send You Back",
-    blurb: "Race Through The Maze",
+    rule: "Reach the finish, walls stun, bars send you back",
+    blurb: "Race through the maze",
 
     start: (slots, random, goAt) => {
         const maze = build(random);

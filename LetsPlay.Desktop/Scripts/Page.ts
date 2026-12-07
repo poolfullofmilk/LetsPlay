@@ -52,8 +52,13 @@ trackDevicePixel();
     watch();
 })();
 
-// Party.js Is A Module And Loads A Moment After The Page (Its Games First): A Party Started In That Moment Waits For It,
-// Where The Call Failed Unseen And Every Friend Then Read Could Not Connect
+// The App Bar's Volumes, Read By Every Sound
+window.letsPlayVolume = (effects, music) => {
+    const share = (value: number) => Math.min(1, Math.max(0, Number(value) || 0));
+    window.letsPlaySound = { effects: share(effects), music: share(music) };
+};
+
+// A Start Waits For Party.js, A Module That Loads Late
 const partyLoaded = new Promise<void>((resolve) => (window.letsPlayLoaded = resolve));
 window.letsPlayStart = async (...details) => {
     await partyLoaded;

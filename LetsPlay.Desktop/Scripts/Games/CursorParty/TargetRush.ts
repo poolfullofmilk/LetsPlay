@@ -5,16 +5,19 @@ import { boardHeight, boardWidth, colours, drawShadows, drawText, ease, hudHeigh
 
 // Size, Points And Life Of Each Kind
 export const kinds = {
-    big: { radius: 72, points: 1, life: 2000 },
-    medium: { radius: 52, points: 2, life: 2000 },
-    small: { radius: 34, points: 3, life: 2000 },
-    gold: { radius: 44, points: 5, life: 3000 },
+    big: { radius: 84, points: 1, life: 2600 },
+    medium: { radius: 64, points: 2, life: 2600 },
+    small: { radius: 46, points: 3, life: 2600 },
+    gold: { radius: 54, points: 5, life: 3600 },
     bomb: { radius: 50, points: -3, life: 2000 },
 };
 
+// Targets Shrink To This Share Of Their Size, Then Vanish
+export const shrinkTo = 0.35;
+
 export type TargetKind = keyof typeof kinds;
 
-// A Target Moves Only When It Has Speeds, And Holds Its Claims From The First Click On It
+// Moves Only With Speeds, Holds Claims From The First Click
 export interface Target extends Point {
     id: number;
     kind: TargetKind;
@@ -63,11 +66,11 @@ export const length = 45000;
 export const spawnsPerSecond = 0.8;
 export const claimWindow = 150;
 
-// A Target Is Announced This Long Before It Shows, So Every Page Draws It At The Same Moment As The Host
+// Targets Announced Ahead So Pages Show Them With The Host
 export const spawnLead = 150;
 export const missLock = 250;
-const goldSpeed = 160;
-const spotTries = 12;
+const goldSpeed = 120;
+const spotTries = 16;
 const popFor = 800;
 const pointer: Control = { mode: "point" };
 
@@ -82,7 +85,7 @@ const fold = (value: number, low: number, high: number) => {
 export const targetAt = (target: Target, time: number) => {
     const { radius, life } = kinds[target.kind];
     const age = time - target.born;
-    const size = age < 0 || age >= life ? 0 : radius * (1 - age / life);
+    const size = age < 0 || age >= life ? 0 : radius * (1 - ((1 - shrinkTo) * age) / life);
     if (!target.speedX && !target.speedY) return { x: target.x, y: target.y, radius: size };
     return {
         x: fold(target.x + (target.speedX! * age) / 1000, radius, boardWidth - radius),
@@ -93,10 +96,10 @@ export const targetAt = (target: Target, time: number) => {
 
 const alive = (target: Target, time: number) => time >= target.born && time < target.born + kinds[target.kind].life;
 
-// The Best Of 12 Spots, Farthest From Pointers And Targets
+// The Best Of 16 Spots, Farthest From Pointers And Targets
 const spawn = (game: TargetRushGame, now: number, positions: Positions) => {
     const roll = game.random();
-    const kind = roll < 0.12 ? "bomb" : roll < 0.17 ? "gold" : (["big", "medium", "small"] as const)[Math.min(2, Math.floor(((roll - 0.17) / 0.83) * 3))];
+    const kind = roll < 0.1 ? "bomb" : roll < 0.15 ? "gold" : (["big", "medium", "small"] as const)[Math.min(2, Math.floor(((roll - 0.15) / 0.85) * 3))];
     const { radius } = kinds[kind];
     const others = [
         ...(game.slots.map((slot) => positions[slot]).filter(Boolean) as Point[]),
@@ -142,7 +145,7 @@ const claim = (target: Target, slot: number, seen: number, now: number) => {
     if (!target.claims.some((entry) => entry.slot === slot)) target.claims.push({ slot, seen });
 };
 
-// A Solid Ball Over Its Shadow, The Owner's Ask Of 7 December 2026 (Rings Before)
+// Solid Ball Over Its Shadow, Rings Until 7 December 2026
 const drawTarget = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string) => {
     context.beginPath();
     context.arc(x, y, radius, 0, Math.PI * 2);
@@ -170,9 +173,8 @@ const drawBomb = (context: CanvasRenderingContext2D, x: number, y: number, radiu
 export default {
     id: "targetRush",
     title: "Target Rush",
-    rule: "Smaller Pays More, Gold 5, Bombs -3, 3 In A Row Doubles The Next",
-    blurb: "Click Targets, Skip Bombs",
-    warmUp: 3000,
+    rule: "Smaller pays more, gold 5, bombs -3, 3 in a row doubles the next",
+    blurb: "Click targets, skip bombs",
 
     start: (slots, random, goAt) => ({
         random,
@@ -205,7 +207,7 @@ export default {
             if (target.kind !== "bomb") award(game, winner.slot, target, now, effects);
             target.done = true;
         }
-        // A Won Target Stays Listed For Its Life, So A Far Friend's Late Click On It Reads As A Lost Race, Not A Miss
+        // Won Targets Stay, So Late Clicks Count As Lost Races
         game.targets = game.targets.filter((target) => (target.claims && !target.done) || now < target.born + kinds[target.kind].life + claimWindow);
         game.pops = game.pops.filter((pop) => now < pop.at + popFor);
     },

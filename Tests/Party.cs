@@ -56,7 +56,7 @@ try
             10
         )
     );
-    Check("Says Why", said.Contains("Someone Entered A Wrong Code, Here Is A New One"));
+    Check("Says Why", said.Contains("Someone entered a wrong code, here is a new one"));
     Check("Keeps Friend One", await TalksAsync(sides[0], "still here"));
 
     // Two Friends At Once Take Turns On The New Code
