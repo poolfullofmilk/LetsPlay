@@ -14,7 +14,7 @@
         <DebugType>embedded</DebugType>
         <Description>Party Games For Friends Far Away</Description>
         <Copyright>Copyright (c) 2026 poolfullofmilk</Copyright>
-        <Version>1.0.1</Version>
+        <Version>1.0.2</Version>
         <AssemblyTitle>LetsPlay</AssemblyTitle>
         <Product>LetsPlay</Product>
         <Company>poolfullofmilk</Company>
@@ -33,6 +33,35 @@
         <PublishReadyToRun>true</PublishReadyToRun>
         <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);NETSDK1244</MSBuildWarningsAsMessages>
     </PropertyGroup>
+    <ItemGroup>
+        <ScriptSource Include="Scripts\**\*.ts;..\tsconfig.json;..\package-lock.json" />
+    </ItemGroup>
+    <Target
+        Name="CompileScripts"
+        BeforeTargets="ResolveProjectStaticWebAssets"
+        Inputs="@(ScriptSource)"
+        Outputs="wwwroot\JS\Party.js"
+    >
+        <!-- TypeScript In Scripts, Strict, Into wwwroot\JS; A Type Error Fails The Build Like A Warning Does -->
+        <Exec
+            Command="npm ci --no-audit --no-fund"
+            WorkingDirectory=".."
+            Condition="!Exists('..\node_modules\typescript')"
+        />
+        <RemoveDir Directories="wwwroot\JS" />
+        <Exec Command="npx tsc -p tsconfig.json" WorkingDirectory=".." />
+        <Touch Files="wwwroot\JS\Party.js" />
+    </Target>
+    <Target
+        Name="IncludeCompiledScripts"
+        DependsOnTargets="CompileScripts"
+        BeforeTargets="ResolveProjectStaticWebAssets"
+    >
+        <!-- Files Made During The Build Are Not In The Project's Own List Yet -->
+        <ItemGroup>
+            <Content Include="wwwroot\JS\**\*.js" Exclude="@(Content)" />
+        </ItemGroup>
+    </Target>
     <Target
         Name="AddCommit"
         BeforeTargets="GetAssemblyAttributes"

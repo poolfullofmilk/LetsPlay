@@ -1,7 +1,39 @@
-import { lookOf, trace } from "../Players.js";
-import { whole } from "../Random.js";
-import { runnerRadius } from "../Runner.js";
-import { boardHeight, boardWidth, colours, edge, gap, hudHeight, radii } from "../Theme.js";
+import type { MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
+import type { Shape } from "../Players.ts";
+import { lookOf, trace } from "../Players.ts";
+import { whole } from "../Random.ts";
+import { runnerRadius } from "../Runner.ts";
+import { boardHeight, boardWidth, colours, edge, gap, hudHeight, radii } from "../Theme.ts";
+
+// A Bucket Sits In The Middle Of Its Cell
+export interface Bucket extends Point {
+    column: number;
+    row: number;
+}
+
+// A Number For Each Slot
+type BySlot = { [slot: number]: number };
+
+// Owners Holds A Slot A Cell, -1 For Nobody
+export interface PaintGrabGame extends MiniGameState {
+    endsAt: number;
+    random: Random;
+    goAt: number;
+    starts: { [slot: number]: Point };
+    owners: number[];
+    wetUntil: number[];
+    counts: BySlot;
+    buckets: Bucket[];
+    nextBucketAt: number;
+}
+
+export interface PaintGrabView {
+    endsAt: number;
+    starts: { [slot: number]: Point };
+    grid: string;
+    buckets: Bucket[];
+    counts: BySlot;
+}
 
 export const length = 45000;
 export const columns = 48;
@@ -18,7 +50,7 @@ export const splashReach = 2;
 const spotTries = 16;
 const shareHeight = 16;
 
-const drawShapeAt = (context, shape, x, y) => {
+const drawShapeAt = (context: CanvasRenderingContext2D, shape: Shape, x: number, y: number) => {
     context.fillStyle = colours.chrome;
     context.beginPath();
     trace(context, shape, x, y, 5);
@@ -31,7 +63,7 @@ const wet = 65;
 const empty = 46;
 
 // Fresh Paint Stays Wet, Nobody Paints Over It Then
-const paint = (game, index, slot, now) => {
+const paint = (game: PaintGrabGame, index: number, slot: number, now: number) => {
     if (game.owners[index] === slot || now < game.wetUntil[index]) return;
     if (game.owners[index] >= 0) game.counts[game.owners[index]] -= 1;
     game.owners[index] = slot;
@@ -40,8 +72,8 @@ const paint = (game, index, slot, now) => {
 };
 
 // The Cells A Runner Overlaps, Four At Most
-const covered = (position) => {
-    const cells = [];
+const covered = (position: Point) => {
+    const cells: number[] = [];
     for (let row = Math.floor((position.y - gridTop - runnerRadius) / cellSize); row <= Math.floor((position.y - gridTop + runnerRadius) / cellSize); row++) {
         for (let column = Math.floor((position.x - runnerRadius) / cellSize); column <= Math.floor((position.x + runnerRadius) / cellSize); column++) {
             if (row < 0 || row >= rows || column < 0 || column >= columns) continue;
@@ -54,10 +86,10 @@ const covered = (position) => {
 };
 
 // The Best Of 16 Spots, Farthest From The Leader's Paint
-const dropBucket = (game) => {
+const dropBucket = (game: PaintGrabGame) => {
     const leader = game.slots.reduce((best, slot) => (game.counts[slot] > game.counts[best] ? slot : best));
     const leaderCells = game.owners.flatMap((owner, index) => (owner === leader ? [index] : []));
-    let best = null;
+    let best: { column: number; row: number } | null = null;
     let bestRoom = -1;
     for (let attempt = 0; attempt < spotTries; attempt++) {
         const column = whole(game.random, splashReach, columns - 1 - splashReach);
@@ -68,11 +100,11 @@ const dropBucket = (game) => {
             bestRoom = room;
         }
     }
-    game.buckets.push({ column: best.column, row: best.row, x: (best.column + 0.5) * cellSize, y: gridTop + (best.row + 0.5) * cellSize });
+    game.buckets.push({ column: best!.column, row: best!.row, x: (best!.column + 0.5) * cellSize, y: gridTop + (best!.row + 0.5) * cellSize });
 };
 
 // A 5 By 5 Splash, Wet Cells Stay
-const splash = (game, bucket, slot, now) => {
+const splash = (game: PaintGrabGame, bucket: Bucket, slot: number, now: number) => {
     for (let row = bucket.row - splashReach; row <= bucket.row + splashReach; row++) {
         for (let column = bucket.column - splashReach; column <= bucket.column + splashReach; column++) {
             if (row >= 0 && row < rows && column >= 0 && column < columns) paint(game, row * columns + column, slot, now);
@@ -93,8 +125,8 @@ export default {
         goAt,
         endsAt: goAt + length,
         starts: spots,
-        owners: new Array(columns * rows).fill(-1),
-        wetUntil: new Array(columns * rows).fill(0),
+        owners: new Array<number>(columns * rows).fill(-1),
+        wetUntil: new Array<number>(columns * rows).fill(0),
         counts: Object.fromEntries(slots.map((slot) => [slot, 0])),
         buckets: [],
         nextBucketAt: goAt + bucketEvery,
@@ -200,4 +232,4 @@ export default {
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.counts[slot] })),
 
     award: () => null,
-};
+} satisfies MiniGame<PaintGrabGame, PaintGrabView>;

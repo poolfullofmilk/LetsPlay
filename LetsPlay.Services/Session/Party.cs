@@ -13,6 +13,9 @@ public sealed class Party
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
 
+    // The Page's Own Lines, Apart From The App's
+    private static readonly Logger s_pageLogger = LogManager.GetLogger("LetsPlay.Page");
+
     // Eight At Most, The Host And Seven Friends
     private const int MostFriends = 7;
 
@@ -63,7 +66,14 @@ public sealed class Party
         hosting.Said += Say;
         _hosting = hosting;
         s_logger.Info("Started A Party");
-        await page.CallAsync("letsPlayStart", _self, true, settings.NameOrDefault);
+        await page.CallAsync(
+            "letsPlayStart",
+            _self,
+            true,
+            settings.NameOrDefault,
+            AppInfo.VersionText,
+            settings.InstallId
+        );
         Set(PartyState.Live);
         _ = hosting.RunAsync(settings.ServerUri, stop);
     }
@@ -96,7 +106,14 @@ public sealed class Party
                 TaskCreationOptions.RunContinuationsAsynchronously
             );
             _shown = shown;
-            await page.CallAsync("letsPlayStart", _self, false, settings.NameOrDefault);
+            await page.CallAsync(
+                "letsPlayStart",
+                _self,
+                false,
+                settings.NameOrDefault,
+                AppInfo.VersionText,
+                settings.InstallId
+            );
             var link = NewLink(channel, isHost: false, settings.ServerUri);
             _ = RunLinkAsync(link);
 
@@ -222,12 +239,13 @@ public sealed class Party
             {
                 "ended" => "The Host Ended The Party",
                 "full" => "The Party Is Full",
+                "mismatch" => "The Host Has Another Version, Update Both To The Newest",
                 // Never In, So Nothing Was Lost
                 _ when State == PartyState.Joining =>
                     "Could Not Connect To The Host, Check The Internet On Both PCs",
                 _ => "Lost The Connection To The Host",
             },
-            reason == "lost" ? NoticeLevel.Warning : NoticeLevel.Info
+            reason is "lost" or "mismatch" ? NoticeLevel.Warning : NoticeLevel.Info
         );
         await EndAsync();
     }
@@ -273,6 +291,20 @@ public sealed class Party
             copied ? "Code Copied, Paste It In Discord" : "Could Not Copy, Read The Code Out",
             copied ? NoticeLevel.Info : NoticeLevel.Warning
         );
+    }
+
+    [JSInvokable]
+    public void Note(string text)
+    {
+        // One Short Line Each, Only While A Party Runs
+        if (State != PartyState.Off && !string.IsNullOrWhiteSpace(text))
+        {
+            s_pageLogger.Info(
+                string.Concat(
+                    text.Take(600).Select(letter => char.IsControl(letter) ? ' ' : letter)
+                )
+            );
+        }
     }
 
     [JSInvokable]

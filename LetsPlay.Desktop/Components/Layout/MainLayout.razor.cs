@@ -31,6 +31,8 @@ public partial class MainLayout : IDisposable
 
     private bool InGame => Party.Lobby?.Phase == "game";
 
+    private bool Alone => (Party.Lobby?.Players.Length ?? 0) <= 1;
+
     // Closing The Window Asks Too, Here Where Dialogs Show
     internal static Func<Task<bool>>? AskToLeave { get; private set; }
 
@@ -85,14 +87,16 @@ public partial class MainLayout : IDisposable
 
     private async Task<bool> AskLeaveAsync()
     {
+        // A Host Alone Sends Nobody Home, So Ends Without Asking
         if (Party.IsHost)
         {
-            return await ConfirmAsync(
-                "End The Party",
-                "This Sends Every Friend Home",
-                "End Party",
-                ends: true
-            );
+            return Alone
+                || await ConfirmAsync(
+                    "End The Party",
+                    "This Sends Every Friend Home",
+                    "End Party",
+                    ends: true
+                );
         }
 
         // A Friend Between Games Leaves Without Asking

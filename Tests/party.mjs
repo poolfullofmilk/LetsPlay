@@ -72,11 +72,11 @@ const dotsRate = async (page) => {
 const rates = await Promise.all(friends.map(dotsRate));
 check("Sends Dots 60 Times A Second", rates.every((rate) => rate >= 45), rates.map((rate) => rate.toFixed(0)).join(", "));
 
-// 5. Minimised, The Host Keeps Its Pace
-onWindow(9401, "ShowWindow($window, 6)");
+// 5. Minimised, The Host Keeps Its Pace, Taking No Focus
+onWindow(9401, "ShowWindow($window, 7)");
 await wait(1500);
 const hidden = await dotsRate(friends[0]);
-onWindow(9401, "ShowWindow($window, 9)");
+onWindow(9401, "ShowWindow($window, 4)");
 check("Keeps Its Pace Minimised", hidden >= 45, `${hidden.toFixed(0)} a second`);
 
 // 6. Who's Driving: The Driver Steers The Cursor Everyone Sees

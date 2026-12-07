@@ -1,34 +1,34 @@
 # LetsPlay, The Games
 
-How a game is built and every rule of Cursor Party and Who's Driving. Read before touching anything under `wwwroot/JS/Games` or `Tests/games.mjs`. Part of `CLAUDE.md`, its rules bind the same way.
+How a game is built and every rule of Cursor Party and Who's Driving. Read before touching anything under `Scripts/Games` or `Tests/games.ts`. Part of `CLAUDE.md`, its rules bind the same way.
 
 ## How A Game Runs
 
-- The host's page runs the game; every other page only draws it. The host's page holds the whole state, steps it 60 times a second (`Board.js`), and sends each page what it may see: the public view to everyone whenever it changed (20 times a second at most, so keep what changes every tick small and send big things like a replay path only in the phase that needs them), each player's secret view to that player alone, and the positions of runners and pointers (`dots`) 60 times a second.
-- Every page draws the board itself from the view it got, on a 1920 x 1080 canvas scaled to its window. No picture of the board ever travels, so it is sharp at any size and costs a few kilobytes a second in Who's Driving and tens in Cursor Party (the whole view goes out when it changes, 20 times a second at most).
-- Your own runner, pointer or cursor moves on your own screen at once (`Runner.js`, the same code the host checks with), and the host corrects it only when it lands more than 20 px from where the host put it.
-- A game module is pure: state in, state out. No DOM, no timers, no `Date`, no `performance`, no `Math.random`: time arrives as `now` (the host's clock in ms) and chance comes from the seeded `random` the module was started with (`Random.js`), so a seed replays a round exactly and `Tests/games.mjs` runs every rule in Node without a browser.
+- The host's page runs the game; every other page only draws it. The host's page holds the whole state and steps it 60 times a second (`Board.ts`) on a worker's beat (`Beat.ts`, the page's own timer only where no worker runs), a fixed 1000 / 60 ms a step whatever the page is drawing, catching up 5 steps at most after a hitch and dropping the rest of that time from the host's clock (`clockNow`), so games read an even `now`. It sends each page what it may see: only what changed in the public view since that page's last (a patch of fields set, fields dropped and changes inside objects), checked 20 times a second, so keep what changes every tick small and send big things like a replay path only in the phase that needs them; each player's secret view to that player alone; and the positions of runners and pointers (`dots`) 60 times a second.
+- Every page draws the board itself from the view it got, on a 1920 x 1080 canvas scaled to its window. No picture of the board ever travels, so it is sharp at any size and costs a few kilobytes a second: over a whole Cursor Party one friend gets 3.9 KB/s of views and effects and 8.8 KB/s of dots with 4 players, 6.2 and 14.9 with 8 (`node Tests/games.ts engine bytes`; whole views cost 14.3 and 23.9 KB/s before patches, 7 December 2026). A page draws on the same number of screen refreshes every frame: each refresh up to 165 Hz, every second or third above it (120 frames a second at 240 and 360 Hz).
+- Your own runner, pointer or cursor moves on your own screen at once (`Runner.ts`, the same code the host checks with), and the host corrects it only when it lands more than 20 px from where the host put it. Everyone else's runner and pointer, and the shared cursor when someone else drives, glide on every page, the host's too: each report carries the time its frame was drawn on the host's clock, the host turns it into the time it would have arrived by that player's quickest trip of the last 2 s, and each spot in a dot carries its age. A page keeps each player's last 8 moves by that time and draws them 50 ms behind its clock, on a straight line between the two moves around that moment, holding the newest when only older ones are left, so neither uneven arrival nor the host's ticks show as a jump. The fixed 50 ms rides out about 20 ms of jitter each way; past that a frame catches up now and then. A page's clock is the host's time from the quickest message of the last 2 s plus half the quickest round trip, so one slow packet moves nothing.
+- A game module is pure: state in, state out. No DOM, no timers, no `Date`, no `performance`, no `Math.random`: time arrives as `now` (the host's clock in ms) and chance comes from the seeded `random` the module was started with (`Random.ts`), so a seed replays a round exactly and `Tests/games.ts` runs every rule in Node without a browser.
 - One seed per round: mazes, spawns, crash moments, legs and boards all come from it.
 
 ## The Files
 
 | File | Holds |
 |---|---|
-| `JS/Games/Random.js` | `seeded(seed)` gives a `random()` like `Math.random`, `between`, `whole`, `pick`, `shuffle` |
-| `JS/Games/Players.js` | The 8 colour and shape pairs (slot 7 violet `#a78bfa`, so the light blue only ever means the accent), `placementPoints`, `drawShape` |
-| `JS/Games/Theme.js` | Board size and every colour, size, radius, depth and timing the games use, the shared helpers (glass pills and panels, the two shadows drawn without `shadowBlur`, score chips, the timer ring that drains and turns amber in the last 10 s, name tags), `drawHud` the floating title, rule, timer and score pills every game draws on top, `drawText` |
-| `JS/Games/Runner.js` | Runner speeds and sizes, `step` (moves a runner or cursor toward a target), `accept` (the host's check of a reported position), `sweep`, `touches` |
-| `JS/Games/CursorParty/CursorParty.js` | The party: six mini games, choosing, warm ups, placement points, podium and awards |
-| `JS/Games/CursorParty/TargetRush.js`, `CursorTag.js`, `MazeRace.js`, `KingOfTheHill.js`, `PaintGrab.js`, `CashOut.js` | One mini game each |
-| `JS/Games/WhosDriving.js` | Who's Driving whole: roles, legs, the drive, replay, claims, talk, vote, reveal, points |
-| `JS/Games/WhosDrivingBoards.js` | The four hand made boards |
-| `Tests/games.mjs` | Every rule below in Node, plus bot matches for Who's Driving's balance |
+| `Scripts/Games/Random.ts` | `seeded(seed)` gives a `random()` like `Math.random`, `between`, `whole`, `pick`, `shuffle` |
+| `Scripts/Games/Players.ts` | The 8 colour and shape pairs (slot 7 violet `#a78bfa`, so the light blue only ever means the accent), `placementPoints`, `drawShape` |
+| `Scripts/Games/Theme.ts` | Board size and every colour, size, radius, depth and timing the games use, the shared helpers (glass pills and panels, the two shadows, even on every side, drawn as soft rings and never with `shadowBlur`, every shadow of a layer before what it lifts, score chips, the timer ring that drains and turns amber in the last 10 s, name tags), `drawHud` the floating title, rule, timer and score pills every game draws on top, `drawText` |
+| `Scripts/Games/Runner.ts` | Runner speeds and sizes, `step` (moves a runner or cursor toward a target), `accept` (the host's check of a reported position), `sweep`, `touches` |
+| `Scripts/Games/CursorParty/CursorParty.ts` | The party: six mini games, choosing, warm ups, placement points, podium and awards |
+| `Scripts/Games/CursorParty/TargetRush.ts`, `CursorTag.ts`, `MazeRace.ts`, `KingOfTheHill.ts`, `PaintGrab.ts`, `CashOut.ts` | One mini game each |
+| `Scripts/Games/WhosDriving.ts` | Who's Driving whole: roles, legs, the drive, replay, claims, talk, vote, reveal, points |
+| `Scripts/Games/WhosDrivingBoards.ts` | The four hand made boards |
+| `Tests/games.ts`, `Tests/Games/*.ts` | Every rule below in Node, plus bot matches for Who's Driving's balance |
 
-All game files are ES modules (`export`), loaded by the page as modules and by `node Tests/games.mjs` directly.
+All game files are ES modules (`export`), loaded by the page as modules and by `node Tests/games.ts` directly.
 
 ## A Game Module
 
-`CursorParty.js` and `WhosDriving.js` each export one default object; `Board.js` knows nothing else about them:
+`CursorParty.ts` and `WhosDriving.ts` each export one default object; `Board.ts` knows nothing else about them:
 
 | Member | What |
 |---|---|
@@ -42,19 +42,20 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 | `control(view, secret, slot, now)` | How that page's mouse works right now (below). Reads only the view and the secret, so every page works it out for itself and the host checks with the same answer |
 | `panel(view, secret, slot, now)` | Buttons and text shown over the board on that page, or `null` (below) |
 | `draw(context, view, secret, page)` | Paints the board on a 2D context in board pixels (1920 x 1080), runners excluded |
-| `join(state, player, now)` | A late joiner: watches until the next mini game or round, then plays starting at the lowest score. A seat freed during a game waits for its owner's name; a newcomer gets a seat nobody played in while one is left (`Party.js`), and in a freed seat takes nothing of the leaver's |
+| `join(state, player, now)` | A late joiner: watches until the next mini game or round, then plays starting at the lowest score. A seat freed during a game waits for the install that left it, and `returning` is true when that install comes back to it (matched on its `InstallId`, never on the name); a newcomer gets a seat nobody played in while one is left (`Party.ts`), and in a freed seat takes nothing of the leaver's |
 | `leave(state, slot, now)` | Gone for good after 30 s without coming back; their score stays on the board |
 | `away(state, slot, away, now)` | 60 s without input marks a player Away: skipped for roles, legs and choosing, still in standings |
 | `over(state)` | True once the podium has been shown long enough |
 
-`state.effects` is an array the module pushes to and `Board.js` empties each tick:
+`state.effects` is an array the module pushes to and `Board.ts` empties each tick:
 
 | Effect | Meaning |
 |---|---|
-| `{ slot, kind: "snap", x, y }` | Put that runner (or, with `cursor: true`, the shared cursor) here, on the host and on their page, and move that player's aim there too; the host's own speed corrections (`correction: true`) leave the aim alone. It goes to that slot's page alone, a cursor snap too, since its slot is who drives. After a game's snap the host drops that page's reports until one comes from within 60 px of it, snapping the page again each time: reports sent before the page saw the snap dragged the runner back (a second lava splash from 40 ms ping, found 7 December 2026) |
-| `{ slot, kind: "push", x, y }` | A shove: a velocity in px/s added to their runner, fading out over 0.3 s |
-| `{ slot, kind: "stun", until }` | Their runner stops until that host time |
+| `{ slot, kind: "snap", x, y }` | Put that runner (or, with `cursor: true`, the shared cursor) here, on the host and on their page, and move that player's aim there too; the host's own speed corrections (`correction: true`) leave the aim alone. It goes to that slot's page alone, a cursor snap too, since its slot is who drives. The board numbers every game snap, one count per runner and one for the cursor (`number` on the effect, its own corrections not counted), and sends the last numbers with each page's view; a page sends the last number it applied in every `run` and `drive` report, 0 before any, and the host drops a report carrying another (a dash on it still counts). Reports sent before the page saw the snap dragged the runner back: a second lava splash from 40 ms ping, found 7 December 2026, held off for a day by a 60 px gate the numbers replaced. One splash per dip at 0, 20, 50 and 80 ms one way (`Tests/Engine.ts`) |
+| `{ slot, kind: "push", x, y }` | A shove: a velocity in px/s added to their runner, fading out over 0.5 s, so it carries a quarter of the speed in px |
+| `{ slot, kind: "stun", until }` | Their runner stops steering until that host time; a shove under way still carries it, on the page and in what the host accepts |
 | `{ kind: "sound", name, slot? }` | A short sound: `hit`, `miss`, `tag`, `bank`, `crash`, `splash`, `finish`, `win`. With a `slot` it plays on that player's page alone (your own hit, miss, bank, stun), without one on every page (crash, finish, tag, win) |
+| `{ kind: "note", text }` | A line for the host's log, such as a round or mini game starting and its result. Never a secret before every page shows it: Who's Driving names the saboteurs only at the reveal |
 
 ### Control
 
@@ -69,7 +70,7 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 
 `control` runs on every page every frame, so it returns what the view already holds rather than building it again. Extra fields: `walls` (`[{ x, y, width, height }]`, solid for `run` and `drive`), `zones` (`[{ x, y, width, height, factor }]`, speed multiplied inside, Who's Driving's mud), `speed` (px/s, default the runner's 900), `at` (`{ x, y }`, where a runner or the cursor starts), `frozen` (true while it may not move).
 
-`Board.js` adds `lag` to every `click` (the ms that player sees behind the host, half their round trip plus a frame, 150 at most, the frame alone for the host, 16, whose page clock runs that frame ahead like every friend's) and checks every `run` and `drive` report with `Runner.accept` before `tick` sees it.
+`Board.ts` adds `lag` to every `click` (the ms that player sees behind the host: half the quickest of their last 8 round trips plus a frame, 150 at most, so one slow ping moves nothing; the frame alone for the host, 16, whose page clock runs that frame ahead like every friend's) and checks every `run` and `drive` report with `Runner.accept` before `tick` sees it. The `lags` a `tick` gets add the 50 ms glide, 150 at most, since every page, the host's too, sees other runners that far behind; a click keeps `lag` alone, its target is not glided.
 
 ### Panels
 
@@ -83,19 +84,19 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 
 ### Drawing
 
-- Use `Theme.js` and its helpers for every colour, font, size and surface, so the same thing looks the same in every game: the board surface `#2a2a2a`, lines white at 10% and 15%, text white at 85% and 60%, the accent `#b1d1fe`, amber `#f5b544` for warnings, red `#f2645a` for danger, green `#5cc98c` for good, Nunito.
+- Use `Theme.ts` and its helpers for every colour, font, size and surface, so the same thing looks the same in every game: the board surface `#2a2a2a`, lines white at 10% and 15%, text white at 85% and 60%, the accent `#b1d1fe`, amber `#f5b544` for warnings, red `#f2645a` for danger, green `#5cc98c` for good, Nunito.
 - Every mini game and Who's Driving phase draws `Theme.drawHud(context, { title, rule, endsAt, now, scores })` at the top: the title left, the one line rule in the middle, the time left right, 48 px in from the sides (`edge`) like a full row of score pills, so none touches the board's rounded corners (the owner's ask of 7 December 2026).
-- Player colours and shapes come from `Players.js` by slot, always together: no player is ever told apart by colour alone.
-- `Board.js` draws runners and pointers after `draw`, each as its shape in its colour with the name under it; a game changes how one looks through `view.marks = { [slot]: { ghost, it, frozen, stunned, knocked, hidden } }`. Three gold stars circle the head of anyone `stunned`, `frozen` or `knocked`, on a tilted ring so they pass behind the runner on the far side and come forward, larger, on the near side (a turn every 1.2 s, the owner's asks of 7 December 2026), and your own stun shows them at once, before the view says so.
-- The host sends each page its view and its secret in one message, 20 times a second when the view changed and at once when that page's secret did, so a panel never reads a new secret against an old view. Dots travel as whole pixels.
+- Player colours and shapes come from `Players.ts` by slot, always together: no player is ever told apart by colour alone.
+- `Board.ts` draws runners and pointers after `draw`, each as its shape in its colour with the name under it; a game changes how one looks through `view.marks = { [slot]: { ghost, it, frozen, stunned, knocked, hidden } }`. Three gold stars circle the head of anyone `stunned`, `frozen` or `knocked`, on a tilted ring so they pass behind the runner on the far side and come forward, larger, on the near side (a turn every 1.2 s, the owner's asks of 7 December 2026), and your own stun shows them at once, before the view says so.
+- The host sends each page what changed in its view with its secret in one message, checked 20 times a second and at once when that page's secret changed, so a panel never reads a new secret against an old view. A page that joins late or comes back gets the whole view the same way, a patch from nothing. Dots travel as whole pixels.
 
 ## Fair Play
 
 - Runner: your mouse steers a runner that chases your pointer at 900 px/s on the board, the same for every mouse and DPI. Nobody teleports.
 - Dash: right click, double speed for 0.3 s, then 4 s before the next; a thin ring fills round your own runner while it recharges.
-- Prediction: your page moves your own runner at once and reports it 30 times a second on the reliable channel. The host replays each report, checks speed and walls (`Runner.accept`), and judges. More than 20 px apart, your runner snaps to the host's.
-- Speed is a time budget kept on the runner: the host's clock earns it 1.1 seconds of travel per second, at most 0.3 s is banked, and every px a report moves spends it. No report rate beats the speed (a 1000 Hz flood covers 1.2 s of runner in 1.2 s plus the 0.3 s bank), and an honest 30 Hz stream with jittered arrival is never clipped.
-- Lag: the host pings every page each second; a click counts at the moment you saw what you clicked, your lag taken off, and contacts are judged with up to 100 ms of rewind. The host sees the board with no lag, so this puts friends level with the host.
+- Prediction: your page moves your own runner at once and reports it up to 60 times a second, evenly whatever the screen, over the unreliable `dots` channel, where a lost report is overtaken by the next; a report with a dash goes on the reliable one. Each report carries its frame's time, and one older than the last that arrived is dropped. The host replays each report, checks speed and walls (`Runner.accept`), and judges. More than 20 px apart, your runner snaps to the host's.
+- Speed is a time budget kept on the runner: the host's clock earns it 1.1 seconds of travel per second, at most 0.3 s is banked, and every px a report moves spends it. No report rate beats the speed (a 1000 Hz flood covers 1.2 s of runner in 1.2 s plus the 0.3 s bank), and an honest 60 Hz stream with jittered arrival is never clipped.
+- Lag: the host pings every page each second; a click counts at the moment you saw what you clicked, your lag taken off, and contacts are judged with up to 100 ms of rewind. The host's own clicks count a frame back, and it sees friends 50 ms behind like every page, so its contacts rewind that far too and everyone is level.
 
 ## Cursor Party
 
@@ -137,8 +138,8 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 
 ### King Of The Hill (45 s, `run`)
 
-- A glowing hill wanders the whole board, from the top bar to the score pills and edge to edge, on a path drawn fresh every game: two waves each way, a slow wide one and a quick small one (`wanderOf`), so it speeds up, slows down and turns (under 630 px/s, a runner's 900 always catches it). It shrinks from radius 240 to 120 and breathes 12% around that. Every page works its place out from the same few numbers in the view. It gives 3 points a second, a share every tick, split evenly among the runners inside it.
-- Runners bump each other: overlapping runners push apart, and a dashing runner shoves hard. Push rivals out to keep the points. A shove counts toward Bulldozer only when it moves a rival out of a hill, and once per dash. Stars circle a rival knocked by a dash for 0.6 s; they can still steer.
+- A glowing hill wanders the whole board, from the top bar to the score pills and edge to edge, on a path drawn fresh every game: two waves each way, a slow wide one and a quick small one (`wanderOf`), so it speeds up, slows down and turns. A third wave paces the path (`rush`): in turns it runs up to half again faster or half slower, so the hill rushes and lingers, from a standstill to 714 px/s over 40 seeds, and a runner's 900 always catches it (under 630 px/s before the owner's ask of 7 December 2026: faster and slower sometimes). It shrinks from radius 180 to 90 and breathes 12% around that (240 to 120 until the same ask: too large). Every page works its place out from the same few numbers in the view. It gives 3 points a second, a share every tick, split evenly among the runners inside it.
+- Runners bump each other: overlapping runners push apart at 700 px/s, and a dashing runner shoves at 3000 px/s and stuns the rival for 0.6 s under circling stars: no steering, so the shove carries them its full 750 px, off any hill. Push rivals out to keep the points. A shove counts toward Bulldozer only when it moves a rival out of a hill, and once per dash. History, all the owner's asks of 7 December 2026: a shove of 1800 px/s barely moved anyone, so it went to 3000; a rival steering back still held it to 300 px while stars claimed a stun, so the stun became real.
 - Two hills from 6 players, half the board each and mirrored, so they never overlap.
 - Ranked by the points shown (rounded down), so an equal number is a tie.
 
@@ -184,6 +185,6 @@ Why it works: honest claims never clash. A Saboteur has to lie about legs, and e
 
 ### Setup
 
-- A shuffle bag gives everyone the Saboteur role once before anyone gets it again; a player who leaves and returns under the same name keeps their place in it and their score, while anyone else in that seat starts fresh at the lowest score and watches the round. Rounds run until everyone still here has served once.
+- A shuffle bag gives everyone the Saboteur role once before anyone gets it again; a player who leaves and comes back from the same PC (`returning`) keeps their place in it and their score, while anyone else in that seat, a namesake too, starts fresh at the lowest score and watches the round. Rounds run until everyone still here has served once.
 - 4 hand made boards (Park, Harbour, Volcano, City), each with 6 or more landmarks, mud and lava; each round takes a board and a random route of 4 landmarks from the seed, chosen by estimated path time (a coarse grid shortest path around lava, mud counting double, worked out once per board): 11 to 20 s in total, no hop under 1.5 s. Watchers see a small `Watching` panel during the drive and replay.
-- Balance targets, tuned with bots in `Tests/games.mjs`: honest teams finish about 85% of routes with no sabotage and about 45% with a Saboteur.
+- Balance targets, tuned with bots in `Tests/Games/WhosDriving.ts`: honest teams finish about 85% of routes with no sabotage and about 45% with a Saboteur.

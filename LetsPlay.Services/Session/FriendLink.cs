@@ -101,6 +101,11 @@ public sealed class FriendLink(int id, SecureChannel channel, bool isHost, Uri s
 
             return "stopped";
         }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // Stopped Mid Wait, Which Is No Failure
+            return "stopped";
+        }
         finally
         {
             channel.Dispose();

@@ -1,4 +1,5 @@
-import { drawMarker } from "./Players.js";
+import type { ScorePill } from "./Contract.ts";
+import { drawMarker } from "./Players.ts";
 
 // The Board Every Page Draws, Scaled To Its Window
 export const boardWidth = 1920;
@@ -42,23 +43,60 @@ export const tagHeight = 36;
 const pillTop = (hudHeight - pillHeight) / 2;
 const padding = 20;
 
-// Two Depths Only
+// Two Depths Only, Even On Every Side
 export const depths = {
-    slight: { y: 2, blur: 8, spread: 0, colour: "rgba(0, 0, 0, 0.25)" },
-    panel: { y: 8, blur: 24, spread: -10, colour: "rgba(0, 0, 0, 0.60)" },
+    slight: { reach: 24, alpha: 0.18 },
+    panel: { reach: 40, alpha: 0.22 },
 };
+
+export type Depth = typeof depths.slight;
+
+// A Rounded Box On The Board, Tinted Over The Glass When tint Is Set
+export interface Box {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    radius: number;
+    tint?: string | null;
+}
+
+export interface TextStyle {
+    size?: number;
+    weight?: number;
+    colour?: string;
+    align?: CanvasTextAlign;
+    baseline?: CanvasTextBaseline;
+}
+
+export interface Notice {
+    text: string;
+    top?: number;
+    soft?: boolean;
+}
+
+// What drawHud Shows, Every Part Left Out When Missing
+export interface Hud {
+    title?: string | null;
+    rule?: string | null;
+    endsAt?: number | null;
+    now?: number | null;
+    scores?: ScorePill[] | null;
+    you?: number;
+    notice?: Notice | null;
+}
 
 // Fades Take 150 Ms, Presses 120 Ms, Eased Out
 export const fadeFor = 150;
 export const pressFor = 120;
-export const ease = (share) => 1 - (1 - Math.min(1, Math.max(0, share))) ** 3;
+export const ease = (share: number): number => 1 - (1 - Math.min(1, Math.max(0, share))) ** 3;
 
 // Timer Drains And Turns Amber In The Last 10 S
 export const hurryFor = 10000;
 
-export const font = (size, weight = 400) => `${weight} ${size}px Nunito, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+export const font = (size: number, weight = 400): string => `${weight} ${size}px Nunito, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
 
-export const drawText = (context, text, x, y, { size = sizes.label, weight = 400, colour = colours.text, align = "left", baseline = "middle" } = {}) => {
+export const drawText = (context: CanvasRenderingContext2D, text: string, x: number, y: number, { size = sizes.label, weight = 400, colour = colours.text, align = "left", baseline = "middle" }: TextStyle = {}): void => {
     context.font = font(size, weight);
     context.fillStyle = colour;
     context.textAlign = align;
@@ -66,13 +104,13 @@ export const drawText = (context, text, x, y, { size = sizes.label, weight = 400
     context.fillText(text, x, y);
 };
 
-export const textWidth = (context, text, size, weight = 400) => {
+export const textWidth = (context: CanvasRenderingContext2D, text: string | number, size: number, weight = 400): number => {
     context.font = font(size, weight);
     return context.measureText(String(text)).width;
 };
 
 // Cut With An Ellipsis To Fit, Nothing Under Two Letters
-export const fitText = (context, text, width, size, weight = 400) => {
+export const fitText = (context: CanvasRenderingContext2D, text: string | number, width: number, size: number, weight = 400): string => {
     let fitted = String(text);
     if (textWidth(context, fitted, size, weight) <= width) return fitted;
     // Cut By Code Points, Never Inside An Emoji
@@ -82,13 +120,13 @@ export const fitText = (context, text, width, size, weight = 400) => {
 };
 
 // Seconds Left As 0:42, Never Below Zero
-export const timeText = (milliseconds) => {
+export const timeText = (milliseconds: number): string => {
     const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
 // The Plain Surface With A Faint Grid, Under Every Game
-export const drawSurface = (context, gridSize = 120) => {
+export const drawSurface = (context: CanvasRenderingContext2D, gridSize = 120): void => {
     context.fillStyle = colours.surface;
     context.fillRect(0, 0, boardWidth, boardHeight);
     context.strokeStyle = "rgba(255, 255, 255, 0.04)";
@@ -105,48 +143,34 @@ export const drawSurface = (context, gridSize = 120) => {
     context.stroke();
 };
 
-// Depth As Three Soft Layers, Never A Blur
-const softLayers = {
-    slight: [
-        [0, 0.12],
-        [4, 0.08],
-        [8, 0.05],
-    ],
-    panel: [
-        [24, 0.2],
-        [40, 0.12],
-        [56, 0.06],
-    ],
-};
+// Depth As Soft Rings Round The Outline, Never A Blur
+const rings = 6;
 
-export const drawShadowOf = (context, depth, outline) => {
+export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, outline: () => void): void => {
     const base = context.globalAlpha;
     context.save();
-    context.translate(0, depth.y);
     context.beginPath();
-    outline(depth.spread);
-    context.fillStyle = "#000000";
+    outline();
     context.strokeStyle = "#000000";
     context.lineJoin = "round";
-    for (const [width, alpha] of depth === depths.panel ? softLayers.panel : softLayers.slight) {
-        context.globalAlpha = base * alpha;
-        if (width) {
-            context.lineWidth = width;
-            context.stroke();
-        } else context.fill();
+    // Each Ring Reaches Further With The Same Share, Darkest At The Edge
+    context.globalAlpha = base * (1 - (1 - depth.alpha) ** (1 / rings));
+    for (let ring = 1; ring <= rings; ring++) {
+        context.lineWidth = (depth.reach * 2 * ring) / rings;
+        context.stroke();
     }
     context.restore();
 };
 
-export const drawShadows = (context, boxes, depth = depths.slight) => {
+export const drawShadows = (context: CanvasRenderingContext2D, boxes: readonly Box[], depth: Depth = depths.slight): void => {
     if (!boxes.length) return;
-    drawShadowOf(context, depth, (spread) => {
-        for (const box of boxes) context.roundRect(box.x - spread, box.y - spread, box.width + spread * 2, box.height + spread * 2, Math.max(0, box.radius + spread));
+    drawShadowOf(context, depth, () => {
+        for (const box of boxes) context.roundRect(box.x, box.y, box.width, box.height, box.radius);
     });
 };
 
 // Floating Boxes: Shadow Once, Glass Once, Then Tints
-export const drawBoxes = (context, boxes, { fill = colours.glass, depth = depths.slight } = {}) => {
+export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box[], { fill = colours.glass, depth = depths.slight }: { fill?: string; depth?: Depth | null } = {}): void => {
     if (!boxes.length) return;
     if (depth) drawShadows(context, boxes, depth);
     context.fillStyle = fill;
@@ -163,9 +187,9 @@ export const drawBoxes = (context, boxes, { fill = colours.glass, depth = depths
 };
 
 // Ring Drains Over The Last 10 S, Blue To Amber
-const hurryOf = (left) => ease((hurryFor - left) / fadeFor);
+const hurryOf = (left: number): number => ease((hurryFor - left) / fadeFor);
 
-const drawClock = (context, x, y, left) => {
+const drawClock = (context: CanvasRenderingContext2D, x: number, y: number, left: number): void => {
     const hurry = hurryOf(left);
     const share = Math.min(1, Math.max(0, left / hurryFor));
     context.lineWidth = 5;
@@ -178,7 +202,7 @@ const drawClock = (context, x, y, left) => {
     for (const [colour, alpha] of [
         [colours.accent, 1 - hurry],
         [colours.warning, hurry],
-    ]) {
+    ] as const) {
         if (alpha <= 0) continue;
         context.globalAlpha = alpha;
         context.strokeStyle = colour;
@@ -189,7 +213,7 @@ const drawClock = (context, x, y, left) => {
     context.globalAlpha = 1;
 };
 
-const drawTime = (context, x, y, left) => {
+const drawTime = (context: CanvasRenderingContext2D, x: number, y: number, left: number): void => {
     const hurry = hurryOf(left);
     const text = timeText(left);
     if (hurry < 1) drawText(context, text, x, y, { size: sizes.title, weight: 700, colour: colours.text, align: "center" });
@@ -200,17 +224,17 @@ const drawTime = (context, x, y, left) => {
 };
 
 // A Fixed Width, So Ticking Digits Never Shift It
-export const timerWidth = (context) => padding * 2 + 22 + 12 + textWidth(context, "00:00", sizes.title, 700);
+export const timerWidth = (context: CanvasRenderingContext2D): number => padding * 2 + 22 + 12 + textWidth(context, "00:00", sizes.title, 700);
 
 // The Timer Inside A Box Already Drawn
-export const drawTimerIn = (context, box, left) => {
+export const drawTimerIn = (context: CanvasRenderingContext2D, box: Box, left: number): void => {
     const middle = box.y + box.height / 2;
     drawClock(context, box.x + padding + 11, middle, left);
     drawTime(context, box.x + padding + 34 + (box.width - padding * 2 - 34) / 2, middle, left);
 };
 
 // Bottom Row: Each Player's Shape, Name And Score, You Tinted
-const drawScores = (context, scores, you) => {
+const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePill[], you?: number): void => {
     const count = scores.length;
     const width = Math.min(320, (boardWidth - edge * 2 - (count - 1) * gap) / count);
     const top = boardHeight - pillTop - pillHeight;
@@ -241,7 +265,7 @@ const drawScores = (context, scores, you) => {
 export const noticeLog = { bottom: 0 };
 
 // One Line Under The Top Row, Light Blue Or Soft
-export const drawNotice = (context, notice) => {
+export const drawNotice = (context: CanvasRenderingContext2D, notice: Notice): void => {
     const width = textWidth(context, notice.text, sizes.body, 700) + padding * 2 + 16;
     const box = { x: (boardWidth - width) / 2, y: notice.top ?? hudHeight + gap, width, height: pillHeight, radius: radii.pill, tint: notice.soft ? null : colours.tonal };
     noticeLog.bottom = Math.max(noticeLog.bottom, box.y + box.height);
@@ -250,15 +274,15 @@ export const drawNotice = (context, notice) => {
 };
 
 // Floating Glass: Title Left, Rule Centred, Time Right, Scores Below
-export const drawHud = (context, { title, rule, endsAt, now, scores, you, notice }) => {
-    const boxes = [];
+export const drawHud = (context: CanvasRenderingContext2D, { title, rule, endsAt, now, scores, you, notice }: Hud): void => {
+    const boxes: Box[] = [];
     const titleWidth = title ? textWidth(context, title, sizes.title, 700) + padding * 2 : 0;
     const titleBox = title && { x: edge, y: pillTop, width: titleWidth, height: pillHeight, radius: radii.pill };
     if (titleBox) boxes.push(titleBox);
     const timed = endsAt != null && now != null;
     const timerBox = timed && { x: boardWidth - edge - timerWidth(context), y: pillTop, width: timerWidth(context), height: pillHeight, radius: radii.pill };
     if (timerBox) boxes.push(timerBox);
-    let ruleBox = null;
+    let ruleBox: Box | null = null;
     let ruleText = "";
     if (rule) {
         // Centred On The Board, Pushed Clear Of Title And Timer

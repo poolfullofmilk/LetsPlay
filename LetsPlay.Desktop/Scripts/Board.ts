@@ -1,0 +1,1018 @@
+// The Board: The Host Runs Games, Every Page Draws Them
+import { boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, pillHeight, pressFor, radii, sizes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
+import { lookOf, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
+import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, pushMilliseconds } from "./Games/Runner.ts";
+import type { Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat } from "./Games/Contract.ts";
+import type { Box } from "./Games/Theme.ts";
+import type { Marker } from "./Games/Players.ts";
+import type { Runner } from "./Games/Runner.ts";
+
+// The Little Of A View The Board Reads Itself, The Rest Is The Game's
+export interface BoardView {
+    phase?: unknown;
+    players?: readonly { slot: number }[];
+    marks?: Marks;
+}
+
+type BoardState = { effects: Effect[] };
+
+// A Friend's Message Or A View, Unknown Until Checked
+type Fields = { [field: string]: unknown };
+
+// What Changed Since A Page's Last View
+export interface Patch {
+    set?: Fields;
+    drop?: string[];
+    into?: { [field: string]: Patch };
+}
+
+// What Changed, With The Page's Secret And Snap Numbers
+export type ViewMessage<Secret = unknown> = { t: "view"; patch: Patch; secret: Secret | null; now: number; snap: number; cursorSnap: number };
+
+// Positions By Slot Or cursor, Dots Add Their Age
+type Spots = { [key: string]: Position & { ago?: number } };
+
+// What The Host Sends A Page
+export type BoardMessage<Secret = unknown> =
+    | ViewMessage<Secret>
+    | { t: "effect"; effect: Effect }
+    | { t: "sound"; name: string }
+    | { t: "dots"; now: number; dots: Spots };
+
+// What A Page Sends, Moves With Their Time And Snap
+export type PageInput =
+    | { kind: "point"; x: number; y: number; at: number }
+    | { kind: "run"; x: number; y: number; dash: boolean; snap: number; at: number }
+    | { kind: "drive"; x: number; y: number; snap: number; at: number }
+    | { kind: "click"; x: number; y: number }
+    | GameMessage;
+
+// The Page's Time Of A Move, And The Host's
+type Stamped = { stamp: number; at: number };
+
+// A Runner As The Host Keeps It, Always With The Time Of Its Last Report
+type HostRunner = Runner & Stamped & { reportedAt: number };
+
+// A Box Of The Panel, And What A Click On It Sends
+interface Area {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    radius?: number;
+}
+
+interface Hit extends Area {
+    message: GameMessage;
+    key: string;
+}
+
+type Tag = Box & { name: string; you: boolean; alpha: number };
+
+export interface Peek {
+    phase: unknown;
+    mode: Control["mode"];
+    active: boolean;
+    locked: boolean;
+    cursor: Point | null;
+    dots: number;
+    others: number;
+}
+
+// What pageOf Builds: The Last View And Secret, Your Own Runner Ahead Of The Host, And What The Panel Remembers
+export interface Page<View extends BoardView = BoardView, Secret = unknown> {
+    view: View | null;
+    secret: Secret | null;
+    dots: Positions;
+    cursor: Point | null;
+    offset: number | null;
+    lag: number;
+    pointer: Point;
+    runner: Runner | null;
+    driving: Runner | null;
+    dash: boolean;
+
+    // Last Snap Numbers Seen, Its Runner's And The Cursor's
+    snap: number;
+    cursorSnap: number;
+
+    // Reports Earned, One Each 1000 / 60 Ms
+    reports: number;
+    lastFrame: number;
+    moved: boolean;
+    hits: Hit[];
+    control: Control;
+    dotsCount: number;
+    frames: number;
+    slowestFrame: number;
+    countedAt: number;
+    paused: boolean;
+    panelTitle?: string | null;
+    panelSince?: number;
+    hoverKey?: string | null;
+    hoverSince?: number;
+    pressKey?: string;
+    pressAt?: number;
+    now: () => number;
+
+    // Keeps Others' Spots From Dots, Places Them Each Frame
+    hear: (time: number, spots: Spots) => void;
+    placeAt: (seenAt: number) => void;
+    place: () => void;
+    effect: (effect: Effect) => void;
+    peek: () => Peek;
+    measure: () => string;
+    stop: () => void;
+}
+
+interface PageOptions<State extends BoardState, View extends BoardView, Secret> {
+    module: GameModule<State, View, Secret>;
+    canvas: HTMLCanvasElement;
+    you: number;
+
+    // Fast Goes Over Dots, Lost Moves Overtaken By The Next
+    send: (message: PageInput, fast?: boolean) => void;
+    nameOf: (slot: number) => string | null | undefined;
+}
+
+export interface GuestOptions<State extends BoardState, View extends BoardView, Secret> extends PageOptions<State, View, Secret> {
+    host: false;
+}
+
+export interface HostOptions<State extends BoardState, View extends BoardView, Secret> {
+    host: true;
+    module: GameModule<State, View, Secret>;
+    canvas: HTMLCanvasElement;
+
+    // The Host Is Always Slot 0, Whatever Is Passed
+    you?: number;
+    players: Seat[];
+    seed: number;
+    lags: Lags;
+    send: (slot: number, message: BoardMessage<Secret>, fast?: boolean) => void;
+    over: () => void;
+    note: (text: string) => void;
+    nameOf: (slot: number) => string | null | undefined;
+}
+
+export type BoardOptions<State extends BoardState, View extends BoardView, Secret> = HostOptions<State, View, Secret> | GuestOptions<State, View, Secret>;
+
+export interface GuestBoard<View = BoardView, Secret = unknown> {
+    receive(message: BoardMessage<Secret>): void;
+    dots(message: BoardMessage<Secret>): void;
+    lag(slot: number, milliseconds: unknown): void;
+    peek(): Peek;
+    measure(): string;
+    stop(): void;
+}
+
+export interface HostBoard {
+    input(slot: number, message: unknown): void;
+    join(player: Seat): void;
+    leave(slot: number): void;
+    away(slot: number, away: boolean): void;
+    lag(slot: number, milliseconds: unknown): void;
+    peek(): Peek;
+    measure(): string;
+    resend(slot: number): void;
+    stop(): void;
+}
+
+// What createBoard Returns: The Host's Runs The Game, A Friend's Only Receives It
+export type Board<View = BoardView, Secret = unknown> = HostBoard | GuestBoard<View, Secret>;
+
+const tickMilliseconds = 1000 / 60;
+
+// After A Hitch At Most 5 Ticks, The Rest Dropped
+const catchUp = 5;
+const viewEvery = 50;
+
+// Fast Screens Draw Every Second Or Third Refresh, Evenly
+const drawEvery = 8;
+const snapDistance = 20;
+
+// Others Drawn 50 Ms Behind, On The Host's Page Too
+export const glide = 50;
+
+// The Most A Click Is Taken Back For Lag
+export const mostLag = 150;
+
+// The Quickest Message In 2 S Sets The Clock
+const clockWindow = 2000;
+
+// The Host Sees Its Board A Frame Late Like Everyone, So It Is Judged With The Frame Each Friend's Lag Already Holds
+const hostFrame = 16;
+const starTurn = 1200;
+const centre = { x: boardWidth / 2, y: boardHeight / 2 };
+
+// Runners And The Cursor Stay Below The Hud
+const hudWall = { x: 0, y: -boardHeight, width: boardWidth, height: boardHeight + hudHeight };
+const fenced = (control: Control) => ({ ...control, walls: [...(control.walls ?? []), hudWall] });
+const now = () => performance.now();
+
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+// Both Coordinates Are Real Numbers, So The Message Is A Point Too
+const placed = (message: Fields): message is Fields & Point => finite(message.x) && finite(message.y);
+const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null;
+// How Many A Second Since A Time, For The Log
+const rate = (count: number, since: number) => Math.round((count * 1000) / Math.max(1, now() - since));
+const onBoard = (point: Point): Point => ({ x: Math.min(Math.max(point.x, 0), boardWidth), y: Math.min(Math.max(point.y, 0), boardHeight) });
+const isPlain = (value: unknown): value is Fields => isFields(value) && !Array.isArray(value);
+
+// Least Of The Last 2 S, Slow Ones Move Nothing
+const leastOf = () => {
+    const recent: { at: number; value: number }[] = [];
+    return (value: number) => {
+        const at = now();
+        recent.push({ at, value });
+        while (recent[0].at < at - clockWindow) recent.shift();
+        return Math.min(...recent.map((sample) => sample.value));
+    };
+};
+
+// Only What Changed, Objects Compared Field By Field
+const patchOf = (before: Fields, after: Fields): Patch => {
+    const patch: Patch = {};
+    for (const [field, value] of Object.entries(after)) {
+        const old = before[field];
+        if (JSON.stringify(old) === JSON.stringify(value)) continue;
+        if (isPlain(old) && isPlain(value)) (patch.into ??= {})[field] = patchOf(old, value);
+        else (patch.set ??= {})[field] = value;
+    }
+    for (const field of Object.keys(before)) if (!(field in after)) (patch.drop ??= []).push(field);
+    return patch;
+};
+
+// The Last View Plus What Changed, The Rest Kept
+export const patched = (before: Fields, patch: Patch): Fields => {
+    const after: Fields = { ...before, ...patch.set };
+    for (const field of patch.drop ?? []) delete after[field];
+    for (const [field, inner] of Object.entries(patch.into ?? {})) {
+        const old = before[field];
+        after[field] = patched(isPlain(old) ? old : {}, inner);
+    }
+    return after;
+};
+
+// A Worker's Beat The Page Cannot Hold Back, Else setInterval
+const beatEvery = (beat: () => void) => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let worker: Worker | undefined;
+    const ownTimer = () => (timer ??= setInterval(beat, tickMilliseconds));
+    if (typeof Worker === "undefined") ownTimer();
+    else {
+        worker = new Worker(new URL("./Beat.js", import.meta.url), { type: "module" });
+        worker.onmessage = beat;
+        worker.onerror = () => {
+            worker?.terminate();
+            ownTimer();
+        };
+    }
+    return () => {
+        worker?.terminate();
+        clearInterval(timer);
+    };
+};
+
+// Short Tones, No Sound Files
+const tones: { [name: string]: [number, number] | undefined } = { hit: [660, 0.08], miss: [180, 0.12], tag: [520, 0.15], bank: [880, 0.12], crash: [110, 0.4], splash: [400, 0.2], finish: [990, 0.3], win: [784, 0.5] };
+let audio: AudioContext | undefined;
+const play = (name: string) => {
+    const tone = tones[name];
+    if (!tone) return;
+    audio ??= new AudioContext();
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.frequency.value = tone[0];
+    gain.gain.setValueAtTime(0.12, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + tone[1]);
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start();
+    oscillator.stop(audio.currentTime + tone[1]);
+};
+
+// One Page: Draws The View, Steers Its Own Mouse
+const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canvas, you, module, send, nameOf }: PageOptions<State, View, Secret>): Page<View, Secret> => {
+    const context = canvas.getContext("2d")!;
+    // Its Functions Are Set Below, Before Anything Calls Them
+    const page = { view: null, secret: null, dots: {}, cursor: null, offset: null, lag: 0, pointer: { ...centre }, runner: null, driving: null, dash: false, snap: 0, cursorSnap: 0, reports: 0, lastFrame: now(), moved: false, hits: [] as Hit[], control: { mode: "none" }, dotsCount: 0, frames: 0, slowestFrame: 0, countedAt: now(), paused: false, place: () => {} } as Page<View, Secret>;
+    page.now = () => now() + (page.offset ?? 0);
+
+    // Others' Last Spots By Their Own Time, Dots May Overtake
+    const trails = new Map<string, (Position & { at: number })[]>();
+    let newestDot = -Infinity;
+    page.hear = (time, spots) => {
+        for (const [key, spot] of Object.entries(spots)) {
+            if (key === String(you) || !spot || !finite(spot.x) || !finite(spot.y)) continue;
+            const at = time - (finite(spot.ago) ? spot.ago : 0);
+            const trail = trails.get(key) ?? [];
+            trails.set(key, trail);
+            // The Same Move Comes In Every Dot Until The Next
+            if (trail.some((sample) => Math.abs(sample.at - at) < 1)) continue;
+            let index = trail.length;
+            while (index > 0 && trail[index - 1].at > at) index--;
+            trail.splice(index, 0, { x: spot.x, y: spot.y, dashing: spot.dashing, at });
+            if (trail.length > 8) trail.shift();
+        }
+        // The Newest Dot Says Who Is Still There
+        if (time < newestDot) return;
+        newestDot = time;
+        for (const key of trails.keys()) if (!spots[key]) trails.delete(key);
+    };
+
+    // Others At seenAt, Between Two Moves, Never Guessed
+    page.placeAt = (seenAt) => {
+        // Ponytail: Fixed Glide Rides Out 20 Ms Of Jitter
+        const placed: { [key: string]: Position } = {};
+        for (const [key, trail] of trails) {
+            const after = trail.findIndex((sample) => sample.at > seenAt);
+            const newer = after === -1 ? trail[trail.length - 1] : trail[after];
+            const older = after > 0 ? trail[after - 1] : null;
+            const share = older ? (seenAt - older.at) / (newer.at - older.at) : 1;
+            const from = older ?? newer;
+            placed[key] = { x: from.x + (newer.x - from.x) * share, y: from.y + (newer.y - from.y) * share, dashing: newer.dashing };
+        }
+        const { cursor, ...dots } = placed;
+        page.dots = dots;
+        page.cursor = cursor ?? null;
+    };
+
+    const fit = () => {
+        // The Board Keeps 16:9, Letterboxed When Full Screen
+        const rect = canvas.getBoundingClientRect();
+        const scale = Math.min(rect.width / boardWidth, rect.height / boardHeight) || 1;
+        return { left: rect.left + (rect.width - boardWidth * scale) / 2, top: rect.top + (rect.height - boardHeight * scale) / 2, scale };
+    };
+
+    const toBoard = (event: PointerEvent) => {
+        const box = fit();
+        return onBoard({ x: (event.clientX - box.left) / box.scale, y: (event.clientY - box.top) / box.scale });
+    };
+
+    const onMove = (event: PointerEvent) => {
+        if (document.pointerLockElement === canvas) {
+            // Locked, The Mouse Moves A Pointer Kept On The Board
+            const { scale } = fit();
+            page.pointer = onBoard({ x: page.pointer.x + event.movementX / scale, y: page.pointer.y + event.movementY / scale });
+        } else {
+            page.pointer = toBoard(event);
+        }
+
+        page.moved = true;
+    };
+
+    const onDown = (event: PointerEvent) => {
+        const mode = page.control.mode;
+        if (event.button === 2) {
+            if (mode === "run" && page.runner && startDash(page.runner, page.now())) page.dash = true;
+            return;
+        }
+
+        if (event.button !== 0) return;
+        const at = document.pointerLockElement === canvas ? page.pointer : toBoard(event);
+        const hit = page.hits.find((box) => at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height);
+        if (hit) {
+            Object.assign(page, { pressKey: hit.key, pressAt: now() });
+            return send(hit.message);
+        }
+
+        if (mode === "point") send({ kind: "click", x: at.x, y: at.y });
+        if ((mode === "run" || mode === "drive") && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {});
+    };
+
+    const noMenu = (event: Event) => event.preventDefault();
+
+    // A Hidden Page's Pause Is No Slow Frame
+    const onVisibility = () => (page.paused = true);
+    document.addEventListener("visibilitychange", onVisibility);
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("contextmenu", noMenu);
+
+    page.effect = (effect: Effect) => {
+        // Every Report Carries The Last Snap Number It Saw
+        if (effect.kind === "snap" && finite(effect.number)) {
+            if (effect.cursor) page.cursorSnap = effect.number;
+            else page.snap = effect.number;
+        }
+
+        const target = effect.cursor ? page.driving : page.runner;
+        if (!target) return;
+        if (effect.kind === "snap") {
+            Object.assign(target, { x: effect.x, y: effect.y });
+
+            // A Game's Snap Moves Your Aim, A Correction Does Not
+            if (!effect.correction) page.pointer = { x: effect.x, y: effect.y };
+        } else if (!effect.cursor && effect.kind === "push") shove(target, effect.x, effect.y, page.now());
+        else if (!effect.cursor && effect.kind === "stun") target.stunUntil = effect.until;
+    };
+
+    const steer = (milliseconds: number, time: number) => {
+        // The Host's Own Rules, Run Here At Once
+        const control = (page.control = page.view ? module.control(page.view, page.secret, you, page.now()) : { mode: "none" });
+        const mode = control.mode;
+        if (mode !== "run" && mode !== "drive" && document.pointerLockElement === canvas) document.exitPointerLock();
+        canvas.style.cursor = mode === "none" ? "default" : "none";
+        // Up To 60 Reports A Second, Evenly On Any Screen
+        page.reports = Math.min(1, page.reports + milliseconds / tickMilliseconds);
+        // Each Stamped With Its Frame's Time On The Host's Clock
+        const at = Math.round(time + (page.offset ?? 0));
+        if (mode === "run") {
+            page.runner ??= newRunner(control.at ?? centre);
+            step(page.runner, page.pointer, milliseconds, page.now(), fenced(control));
+            report({ kind: "run", x: page.runner.x, y: page.runner.y, dash: page.dash, snap: page.snap, at });
+        } else {
+            page.runner = null;
+        }
+
+        if (mode === "drive" && control.active) {
+            if (!page.driving) {
+                // Taking Over Where The Cursor Is, No Jump
+                page.driving = newRunner(page.cursor ?? control.at ?? centre);
+                page.pointer = { x: page.driving.x, y: page.driving.y };
+            }
+
+            step(page.driving, page.pointer, milliseconds, page.now(), fenced(control));
+            report({ kind: "drive", x: page.driving.x, y: page.driving.y, snap: page.cursorSnap, at });
+        } else {
+            page.driving = null;
+        }
+
+        if (mode === "point" && page.moved) report({ kind: "point", x: page.pointer.x, y: page.pointer.y, at });
+    };
+
+    const report = (message: PageInput) => {
+        // Half Earned Is Enough, So 60 Hz Reports Every Frame
+        if (page.reports < 0.5) return;
+        page.reports--;
+        // A Dash Must Arrive, Plain Moves May Be Lost
+        send(message, !page.dash);
+        page.moved = false;
+        page.dash = false;
+    };
+
+    const draw = () => {
+        const { scale } = fit();
+        const width = Math.max(1, Math.round(boardWidth * scale * devicePixelRatio));
+        const height = Math.max(1, Math.round(boardHeight * scale * devicePixelRatio));
+        if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+        context.setTransform(width / boardWidth, 0, 0, height / boardHeight, 0, 0);
+        context.fillStyle = colours.surface;
+        context.fillRect(0, 0, boardWidth, boardHeight);
+        if (!page.view) return drawText(context, "Starting", boardWidth / 2, boardHeight / 2, { size: sizes.heading, weight: 700, colour: colours.textSoft, align: "center" });
+        const positions = { ...page.dots };
+        if (page.runner) positions[you] = { x: page.runner.x, y: page.runner.y, dashing: page.now() < page.runner.dashUntil };
+        if (page.control.mode === "point") positions[you] = { ...page.pointer };
+        positions.cursor = page.driving ? { x: page.driving.x, y: page.driving.y } : page.cursor;
+        noticeLog.bottom = 0;
+        module.draw(context, page.view, page.secret, { now: page.now(), positions, you });
+        drawPlayers(positions);
+        if (page.runner || page.driving) {
+            // A Faint Ring Where Your Runner Is Heading
+            context.beginPath();
+            context.arc(page.pointer.x, page.pointer.y, 8, 0, Math.PI * 2);
+            context.lineWidth = 3;
+            context.strokeStyle = colours.textFaint;
+            context.stroke();
+        }
+
+        // Asks For The Click That Captures The Mouse
+        if ((page.control.mode === "run" || page.control.mode === "drive") && document.pointerLockElement !== canvas) drawNotice(context, { text: "Click To Capture Your Mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
+
+        page.hits = [];
+        const panel = module.panel(page.view, page.secret, you, page.now());
+        if (panel) drawPanel(panel);
+        else page.panelTitle = null;
+    };
+
+    const drawPlayers = (positions: { [key: string]: Position | null | undefined }) => {
+        const pointing = page.control.mode === "point";
+        const size = pointing ? 12 : runnerRadius;
+        const markers: Marker[] = [];
+        const tags: Tag[] = [];
+        const dizzy: { x: number; y: number; alpha: number }[] = [];
+        // Trails And Rings Wait Until Every Shadow Is Down
+        const rings: (() => void)[] = [];
+        for (const [key, position] of Object.entries(positions)) {
+            const slot = Number(key);
+            if (!Number.isInteger(slot) || !position) continue;
+            const mark: Mark = page.view!.marks?.[slot] ?? {};
+            if (mark.hidden) continue;
+            // Your Own Stun Shows At Once, Others' With The View
+            const stunned = mark.stunned || mark.frozen || (slot === you && page.runner && page.now() < page.runner.stunUntil);
+            const alpha = mark.ghost && slot !== you ? 0.35 : stunned ? 0.6 : 1;
+            if (stunned || mark.knocked) dizzy.push({ x: position.x, y: position.y, alpha: mark.ghost && slot !== you ? 0.5 : 1 });
+            if (position.dashing) rings.push(() => drawShape(context, lookOf(slot).shape, position.x, position.y, size * 1.6, lookOf(slot).colour, 0.25));
+            if (mark.it) {
+                rings.push(() => {
+                    context.beginPath();
+                    context.arc(position.x, position.y, size + 10, 0, Math.PI * 2);
+                    context.lineWidth = 5;
+                    context.strokeStyle = colours.danger;
+                    context.stroke();
+                });
+            }
+
+            // A Thin Ring Fills Round Your Own Runner While Its Dash Recharges
+            const charging = slot === you && page.runner ? (page.runner.readyAt - page.now()) / dashCooldown : 0;
+            if (charging > 0) {
+                rings.push(() => {
+                    context.beginPath();
+                    context.arc(position.x, position.y, size + 6, -Math.PI / 2, -Math.PI / 2 + (1 - charging) * Math.PI * 2);
+                    context.lineWidth = 3;
+                    context.strokeStyle = colours.textFaint;
+                    context.stroke();
+                });
+            }
+
+            markers.push({ slot, x: position.x, y: position.y, size, alpha });
+            const name = fitText(context, nameOf(slot) ?? "", 240, sizes.label, 500);
+            if (!name) continue;
+            const tagWidth = textWidth(context, name, sizes.label, 500) + 24;
+            // Flip Above Near The Score Row
+            const below = position.y + size + 12;
+            tags.push({ x: Math.min(Math.max(position.x - tagWidth / 2, gap), boardWidth - gap - tagWidth), y: below + tagHeight > boardHeight - hudHeight ? position.y - size - 12 - tagHeight : below, width: tagWidth, height: tagHeight, radius: radii.pill, tint: slot === you ? colours.tonal : null, name, you: slot === you, alpha });
+        }
+
+        // Three Gold Stars Circle The Head Of Whoever Is Stunned, Frozen Or Knocked By A Dash, On A Tilted Ring:
+        // Behind The Runner And Smaller On The Far Side, In Front And Larger On The Near Side, A Turn Every 1.2 S
+        const drawStars = (front: boolean) => {
+            for (const spot of dizzy) {
+                for (let star = 0; star < 3; star++) {
+                    const angle = (page.now() / starTurn + star / 3) * Math.PI * 2;
+                    const depth = Math.sin(angle);
+                    if (depth >= 0 !== front) continue;
+                    drawShape(context, "star", spot.x + Math.cos(angle) * (size + 10), spot.y - size * 0.45 + depth * size * 0.42, 7 + depth * 2, colours.warning, spot.alpha * (0.8 + depth * 0.2));
+                }
+            }
+        };
+        // Every Shadow First, So None Darkens A Runner, Ring Or Star
+        const solidTags = tags.filter((tag) => tag.alpha >= 1);
+        drawShadows(context, solidTags);
+        drawMarkerShadows(context, markers);
+        for (const ring of rings) ring();
+        drawStars(false);
+        for (const marker of markers) drawMarker(context, marker.slot, marker.x, marker.y, marker.size, marker.alpha ?? 1);
+        drawStars(true);
+        // Name Tags Under Each, Faded Ones Without A Shadow
+        drawBoxes(context, solidTags, { depth: null });
+        for (const tag of tags) {
+            context.globalAlpha = tag.alpha;
+            if (tag.alpha < 1) drawBoxes(context, [tag], { depth: null });
+            drawText(context, tag.name, tag.x + tag.width / 2, tag.y + tagHeight / 2, { size: sizes.label, weight: 500, colour: tag.you ? colours.accent : colours.text, align: "center" });
+            context.globalAlpha = 1;
+        }
+    };
+
+    // Row Fills And Text By State, Tonal At 20%
+    const states: { [state: string]: string[] | undefined } = {
+        on: [colours.tonal, colours.accent],
+        red: [colours.dangerTonal, colours.danger],
+        orange: [colours.warningTonal, colours.warning],
+        win: [colours.goodTonal, colours.good],
+        off: [colours.line, colours.textFaint],
+    };
+
+    const drawPanel = (panel: Panel) => {
+        // Fading Card Over The Board With Clickable Rows
+        const time = now();
+        if (panel.title !== page.panelTitle) {
+            page.panelTitle = panel.title;
+            page.panelSince = time;
+        }
+
+        const items = panel.items ?? [];
+        const columns = items.length > 6 ? 2 : 1;
+        const perColumn = Math.ceil(items.length / columns);
+        const width = columns === 2 ? 1120 : 800;
+        const inside = 32;
+        const rowHeight = 56;
+        const rowGap = 12;
+        const height = inside * 2 + pillHeight + (panel.text ? 44 : 0) + (items.length ? 24 + perColumn * (rowHeight + rowGap) - rowGap : 0) + (panel.action ? 24 + pillHeight : 0);
+        const left = (boardWidth - width) / 2;
+        const top = Math.max(hudHeight + gap, (boardHeight - height) / 2);
+        context.globalAlpha = ease((time - page.panelSince!) / fadeFor);
+        drawBoxes(context, [{ x: left, y: top, width, height, radius: radii.panel }], { fill: colours.popover, depth: depths.panel });
+        let y = top + inside;
+        const timed = panel.endsAt != null;
+        const timer = timed ? timerWidth(context) : 0;
+        drawText(context, fitText(context, panel.title ?? "", width - inside * 2 - timer - gap, sizes.heading, 700), left + inside, y + pillHeight / 2, { size: sizes.heading, weight: 700 });
+        if (timed) {
+            const box = { x: left + width - inside - timer, y, width: timer, height: pillHeight, radius: radii.pill };
+            drawBoxes(context, [box], { depth: null });
+            drawTimerIn(context, box, panel.endsAt! - page.now());
+        }
+
+        y += pillHeight;
+        if (panel.text) {
+            drawText(context, fitText(context, panel.text, width - inside * 2, sizes.body), left + inside, y + 8 + 18, { size: sizes.body, colour: colours.textSoft });
+            y += 44;
+        }
+
+        y += 24;
+        const columnWidth = (width - inside * 2 - gap * (columns - 1)) / columns;
+        items.forEach((item, index) => {
+            const column = Math.floor(index / perColumn);
+            const box = { x: left + inside + column * (columnWidth + gap), y: y + (index % perColumn) * (rowHeight + rowGap), width: columnWidth, height: rowHeight };
+            const [fill, ink] = states[item.state as string] ?? [colours.line, colours.text];
+            context.fillStyle = fill;
+            context.beginPath();
+            context.roundRect(box.x, box.y, box.width, box.height, radii.inner);
+            context.fill();
+            shade(box, item.message ? `item ${item.id ?? index}` : null);
+            let textLeft = box.x + 20;
+            if (Number.isInteger(item.slot)) {
+                drawMarker(context, item.slot!, box.x + 32, box.y + rowHeight / 2, 12);
+                textLeft = box.x + 60;
+            }
+
+            const detailWidth = item.detail ? textWidth(context, item.detail, sizes.label) : 0;
+            drawText(context, fitText(context, item.label ?? "", box.x + box.width - 20 - detailWidth - 16 - textLeft, sizes.body, 500), textLeft, box.y + rowHeight / 2, { size: sizes.body, weight: 500, colour: ink });
+            if (item.detail) drawText(context, item.detail, box.x + box.width - 20, box.y + rowHeight / 2, { size: sizes.label, colour: colours.textSoft, align: "right" });
+            if (item.message) page.hits.push({ ...box, message: item.message, key: `item ${item.id ?? index}` });
+        });
+
+        if (panel.action) {
+            const label = panel.action.label ?? "";
+            const buttonWidth = Math.max(200, textWidth(context, label, sizes.body, 500) + 64);
+            const box = { x: left + width - inside - buttonWidth, y: top + height - inside - pillHeight, width: buttonWidth, height: pillHeight, radius: radii.pill };
+            drawBoxes(context, [box], { fill: colours.accent });
+            shade(box, "action");
+            drawText(context, label, box.x + buttonWidth / 2, box.y + pillHeight / 2, { size: sizes.body, weight: 500, colour: colours.chrome, align: "center" });
+            page.hits.push({ ...box, message: panel.action.message, key: "action" });
+        }
+
+        context.globalAlpha = 1;
+    };
+
+    // Hover Darkens Over 150 Ms, Press For 120 Ms
+    const shade = (box: Area, key: string | null) => {
+        if (!key) return;
+        const time = now();
+        const over = page.pointer.x >= box.x && page.pointer.x <= box.x + box.width && page.pointer.y >= box.y && page.pointer.y <= box.y + box.height;
+        if (over && page.hoverKey !== key) Object.assign(page, { hoverKey: key, hoverSince: time });
+        if (!over && page.hoverKey === key) page.hoverKey = null;
+        const hover = over ? ease((time - page.hoverSince!) / fadeFor) : 0;
+        const press = page.pressKey === key ? 1 - ease((time - page.pressAt!) / pressFor) : 0;
+        if (hover + press <= 0) return;
+        const before = context.globalAlpha;
+        context.globalAlpha = before * Math.min(1, hover + press);
+        context.fillStyle = colours.hover;
+        context.beginPath();
+        context.roundRect(box.x, box.y, box.width, box.height, box.radius ?? radii.inner);
+        context.fill();
+        if (press > 0) {
+            context.globalAlpha = before * press;
+            context.fill();
+        }
+
+        context.globalAlpha = before;
+    };
+
+    // The Screen's Refresh Is The Quickest Of The Last 30
+    const refreshes: number[] = [];
+    let lastRefresh = 0;
+    let waited = 0;
+    let frame = requestAnimationFrame(function loop(time) {
+        frame = requestAnimationFrame(loop);
+        if (time - lastRefresh >= 1) refreshes.push(time - lastRefresh);
+        if (refreshes.length > 30) refreshes.shift();
+        lastRefresh = time;
+
+        // Fast Screens Skip The Same Number Of Refreshes Each Frame
+        if (++waited < Math.max(1, Math.round(drawEvery / Math.min(...refreshes, drawEvery)))) return;
+        waited = 0;
+        const milliseconds = time - page.lastFrame;
+        page.lastFrame = time;
+        page.frames++;
+        if (!page.paused) page.slowestFrame = Math.max(page.slowestFrame, milliseconds);
+        page.paused = false;
+        page.place();
+        steer(milliseconds, time);
+        draw();
+    });
+
+    // What Tests Read, Nothing A Friend Could Not See
+    page.peek = () => ({ phase: page.view?.phase ?? null, mode: page.control.mode, active: Boolean(page.control.active), locked: document.pointerLockElement === canvas, cursor: page.driving ? { x: page.driving.x, y: page.driving.y } : page.cursor, dots: page.dotsCount, others: Object.keys(page.dots).length });
+
+    page.measure = () => {
+        const text = `${rate(page.frames, page.countedAt)} Frames A Second (Slowest ${Math.round(page.slowestFrame)} ms)`;
+        Object.assign(page, { frames: 0, slowestFrame: 0, countedAt: now() });
+        return text;
+    };
+
+    page.stop = () => {
+        cancelAnimationFrame(frame);
+        document.removeEventListener("visibilitychange", onVisibility);
+        canvas.removeEventListener("pointermove", onMove);
+        canvas.removeEventListener("pointerdown", onDown);
+        canvas.removeEventListener("contextmenu", noMenu);
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+        // Full Screen Ends With The Game, Or The Lobby Fills The Monitor With No Title Bar
+        if (document.fullscreenElement === canvas) document.exitFullscreen().catch(() => {});
+        canvas.style.cursor = "default";
+    };
+    return page;
+};
+
+// A Friend's Board: Draws The Host's View, Reports Moves
+const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, you, send, nameOf }: GuestOptions<State, View, Secret>): GuestBoard<View, Secret> => {
+    const page = pageOf({ canvas, you, module, send, nameOf });
+    const counted = { dots: 0, longestWait: 0, lastDots: now(), since: now() };
+
+    // The Quickest Message In 2 S, Slow Ones Move Nothing
+    const quickest = leastOf();
+    let ahead: number | null = null;
+    const sync = (hostTime: number) => {
+        ahead = -quickest(now() - hostTime);
+        // The Host's Clock: Quickest Arrival Plus Half A Round Trip
+        page.offset = ahead + page.lag;
+    };
+
+    // Others Drawn A Glide Behind The Newest Dot
+    page.place = () => ahead !== null && page.placeAt(now() + ahead - glide);
+
+    return {
+        receive: (message) => {
+            if (message.t === "view") {
+                // The Host's View And Secret Arrive Together, Never Apart
+                page.view = patched(isFields(page.view) ? page.view : {}, message.patch) as unknown as View;
+                page.secret = message.secret ?? null;
+                // Adopted Here Too, For A Page Joined After The Snap
+                if (finite(message.snap)) page.snap = message.snap;
+                if (finite(message.cursorSnap)) page.cursorSnap = message.cursorSnap;
+                if (finite(message.now)) sync(message.now);
+            } else if (message.t === "effect" && message.effect) page.effect(message.effect);
+            else if (message.t === "sound") play(message.name);
+        },
+        dots: (message) => {
+            if (message.t !== "dots" || !isPlain(message.dots) || !finite(message.now)) return;
+            page.hear(message.now, message.dots);
+            page.dotsCount++;
+            counted.dots++;
+            counted.longestWait = Math.max(counted.longestWait, now() - counted.lastDots);
+            counted.lastDots = now();
+            sync(message.now);
+        },
+        lag: (slot, milliseconds) => {
+            if (slot !== you || !finite(milliseconds)) return;
+            page.lag = milliseconds;
+            if (ahead !== null) page.offset = ahead + milliseconds;
+        },
+        peek: () => page.peek(),
+        measure: () => {
+            const text = `${page.measure()}, ${rate(counted.dots, counted.since)} Dots A Second (Longest Wait ${Math.round(counted.longestWait)} ms)`;
+            Object.assign(counted, { dots: 0, longestWait: 0, since: now() });
+            return text;
+        },
+        stop: () => page.stop(),
+    };
+};
+
+// The Host's Board: Steps The Game, Sends Each Page's Share
+const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, lags: startLags, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
+    // Clicks Judged With lags, Contacts With seen, Host Included
+    const lags: Lags = {};
+    const seen: Lags = {};
+    const setLag = (slot: number, milliseconds: number) => {
+        lags[slot] = milliseconds;
+        seen[slot] = Math.min(mostLag, milliseconds + glide);
+    };
+    setLag(0, hostFrame);
+    for (const [slot, lag] of Object.entries(startLags)) if (Number(slot) !== 0 && finite(lag)) setLag(Number(slot), lag);
+
+    // The Host's Clock: Real Time Less What Hitches Dropped
+    const startedAt = now();
+    let stepped = 0;
+    let dropped = 0;
+    const clockNow = () => now() - dropped;
+
+    const runners: { [slot: number]: HostRunner | undefined } = {};
+    const pointers: { [slot: number]: (Point & Stamped) | undefined } = {};
+    let cursor: HostRunner | null = null;
+    let positions: Spots = {};
+
+    // When Each Position Was Taken, On The Host's Clock
+    let takenAt: { [key: string]: number } = {};
+
+    // A Move's Host Time: Its Own Plus The Quickest Trip
+    const trips = new Map<number, (late: number) => number>();
+    const hostTimeOf = (slot: number, stamp: number, time: number) => {
+        if (!trips.has(slot)) trips.set(slot, leastOf());
+        return stamp + trips.get(slot)!(time - stamp);
+    };
+
+    // Raised On Every Game Snap, Older Reports Are Dropped
+    const snaps: { [slot: number]: number | undefined } = {};
+    let cursorSnap = 0;
+
+    // What Each Friend Last Got, So Only Changes Go
+    const sentSecrets: { [slot: number]: string | undefined } = {};
+    const sentViews: { [slot: number]: Fields | undefined } = {};
+    let state = module.start(players, { seed, now: startedAt });
+    let view = module.view(state, startedAt);
+    let viewJson = "";
+    let shown: Fields = {};
+    let viewAt = -Infinity;
+    let ended = false;
+    const ticked = { count: 0, slowest: 0, last: now(), since: now() };
+    const slots = () => (view.players ?? players).map((player) => player.slot);
+    const secretOf = (slot: number, time: number) => module.secret(state, slot, time);
+    const page = pageOf({ canvas, you: 0, module, send: (message) => input(0, message), nameOf });
+    page.offset = hostFrame;
+    page.place = () => page.placeAt(clockNow() - glide);
+
+    const toAll = (message: BoardMessage<Secret>, fast = false) => {
+        for (const slot of slots()) if (slot !== 0) send(slot, message, fast);
+    };
+
+    const input = (slot: number, message: unknown) => {
+        // A Friend's Message Is Checked Before The Game Sees It
+        if (!isFields(message) || JSON.stringify(message).length > 2000) return;
+        const time = clockNow();
+        const control = module.control(view, secretOf(slot, time), slot, time);
+        // A Move Older Than The Last Is Dropped
+        const stamp = finite(message.at) ? message.at : time;
+        if (message.kind === "point") {
+            if (control.mode !== "point" || !placed(message) || stamp <= (pointers[slot]?.stamp ?? -Infinity)) return;
+            pointers[slot] = { ...onBoard(message), stamp, at: hostTimeOf(slot, stamp, time) };
+        } else if (message.kind === "run") {
+            if (control.mode !== "run" || !placed(message)) return;
+            // A Runner Starts Where The Game Says, Never Where Claimed
+            const runner = (runners[slot] ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time, stamp: -Infinity, at: time }));
+            // A Dash Counts Even On A Dropped Report
+            if (message.dash === true) startDash(runner, time);
+            // Before The Last Snap Or Overtaken, It Drags Runners Back
+            if (message.snap !== (snaps[slot] ?? 0) || stamp <= runner.stamp) return;
+            const pushing = time - runner.pushAt < pushMilliseconds ? (Math.hypot(runner.pushX, runner.pushY) * pushMilliseconds) / 1000 : 0;
+            // Stunned Still Moves While A Shove Carries It
+            const frozen = control.frozen || (time < runner.stunUntil && !pushing);
+            const accepted = accept(runner, onBoard(message), time - runner.reportedAt, { ...fenced(control), frozen, dashing: time < runner.dashUntil, slack: pushing });
+            Object.assign(runner, { x: accepted.x, y: accepted.y, reportedAt: time, stamp, at: hostTimeOf(slot, stamp, time) });
+            if (Math.hypot(accepted.x - message.x, accepted.y - message.y) > snapDistance) effectTo(slot, { slot, kind: "snap", correction: true, x: accepted.x, y: accepted.y });
+        } else if (message.kind === "drive") {
+            if (control.mode !== "drive" || !control.active || !placed(message) || message.snap !== cursorSnap) return;
+            cursor ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time, stamp: -Infinity, at: time });
+            if (stamp <= cursor.stamp) return;
+            const accepted = accept(cursor, onBoard(message), time - cursor.reportedAt, fenced(control));
+            Object.assign(cursor, { x: accepted.x, y: accepted.y, reportedAt: time, stamp, at: hostTimeOf(slot, stamp, time) });
+        } else if (message.kind === "click") {
+            if (control.mode === "point" && placed(message)) state = module.input(state, slot, { kind: "click", ...onBoard(message), lag: lags[slot] ?? 0 }, time);
+        } else {
+            state = module.input(state, slot, message, time);
+        }
+    };
+
+    const effectTo = (slot: number, effect: Effect) => {
+        if (slot === 0) page.effect(effect);
+        else send(slot, { t: "effect", effect });
+    };
+
+    // One Fixed Tick Of The Game
+    const step = (time: number) => {
+        ticked.count++;
+        positions = {};
+        takenAt = {};
+        let driven = false;
+        for (const slot of slots()) {
+            const mode = module.control(view, secretOf(slot, time), slot, time).mode;
+            const runner = runners[slot];
+            const pointer = pointers[slot];
+            if (mode === "run" && runner) {
+                positions[slot] = { x: runner.x, y: runner.y, dashing: time < runner.dashUntil || undefined };
+                takenAt[slot] = runner.at;
+            } else if (mode === "point" && pointer) {
+                positions[slot] = { x: pointer.x, y: pointer.y };
+                takenAt[slot] = pointer.at;
+            }
+            if (mode !== "run") delete runners[slot];
+            if (mode !== "point") delete pointers[slot];
+            driven ||= mode === "drive";
+        }
+
+        // The Shared Cursor Only Lives While A Drive Lasts
+        if (!driven) cursor = null;
+        if (cursor) {
+            positions.cursor = { x: cursor.x, y: cursor.y };
+            takenAt.cursor = cursor.at;
+        }
+        state = module.tick(state, time, positions, seen);
+        for (const effect of state.effects ?? []) {
+            if (effect.kind === "note") note(effect.text);
+            else if (effect.kind === "sound" && Number.isInteger(effect.slot)) {
+                // A Player's Own Sound Plays On Their Page Alone
+                if (effect.slot === 0) play(effect.name);
+                else send(effect.slot!, { t: "sound", name: effect.name });
+            } else if (effect.kind === "sound") {
+                play(effect.name);
+                toAll({ t: "sound", name: effect.name });
+            } else if (effect.cursor) {
+                if (effect.kind === "snap") {
+                    cursor = Object.assign(newRunner(effect), { reportedAt: time, stamp: -Infinity, at: time });
+                    effect.number = ++cursorSnap;
+                }
+                // To The Driver's Page Alone: The Slot Says Who Drives, And No Other Page Moves
+                if (Number.isInteger(effect.slot)) effectTo(effect.slot, effect);
+            } else if (Number.isInteger(effect.slot)) {
+                const runner = runners[effect.slot];
+                if (effect.kind === "snap") {
+                    effect.number = snaps[effect.slot] = (snaps[effect.slot] ?? 0) + 1;
+                    // A New Move Now, So Every Page Sees The Jump
+                    if (runner) Object.assign(runner, { x: effect.x, y: effect.y, at: time });
+                }
+                if (runner && effect.kind === "push") shove(runner, effect.x, effect.y, time);
+                if (runner && effect.kind === "stun") runner.stunUntil = effect.until;
+                effectTo(effect.slot, effect);
+            }
+        }
+
+        if (state.effects) state.effects.length = 0;
+        view = module.view(state, time);
+        page.view = view;
+        page.secret = secretOf(0, time);
+        if (module.over(state)) {
+            ended = true;
+            over();
+        }
+    };
+
+    // Checked 20 Times A Second, Or When A Secret Changed
+    const sendOut = (time: number) => {
+        const secrets = new Map<number, string>();
+        for (const slot of slots()) if (slot !== 0) secrets.set(slot, JSON.stringify(secretOf(slot, time) ?? null));
+        const waiting = [...secrets].some(([slot, secret]) => secret !== sentSecrets[slot] || !sentViews[slot]);
+        let fresh = false;
+        if (waiting || time - viewAt >= viewEvery) {
+            viewAt = time;
+            const json = JSON.stringify(view);
+            fresh = json !== viewJson;
+            if (fresh) {
+                viewJson = json;
+                shown = JSON.parse(json);
+            }
+        }
+
+        // Pages Mostly Share A Last View, So Patches Are Shared
+        const patches = new Map<Fields, Patch>();
+        for (const [slot, secret] of secrets) {
+            const last = sentViews[slot];
+            if (!fresh && last && secret === sentSecrets[slot]) continue;
+            const patch = (last && patches.get(last)) ?? patchOf(last ?? {}, shown);
+            if (last) patches.set(last, patch);
+            sentViews[slot] = shown;
+            sentSecrets[slot] = secret;
+            send(slot, { t: "view", patch, secret: JSON.parse(secret), now: time, snap: snaps[slot] ?? 0, cursorSnap });
+        }
+
+        // Whole Pixels And Each Spot's Age Go On The Wire
+        const dots: Spots = Object.fromEntries(Object.entries(positions).map(([key, spot]) => [key, { ...spot, x: Math.round(spot.x), y: Math.round(spot.y), ago: Math.round(time - (takenAt[key] ?? time)) }]));
+        page.hear(time, dots);
+        toAll({ t: "dots", now: time, dots }, true);
+    };
+
+    // Each Beat Steps Due Ticks, 5 At Most, Then Sends
+    const beat = () => {
+        if (ended) return;
+        const wall = now();
+        ticked.slowest = Math.max(ticked.slowest, wall - ticked.last);
+        ticked.last = wall;
+        let due = Math.floor((clockNow() - startedAt) / tickMilliseconds) - stepped;
+        if (due > catchUp) {
+            dropped += (due - catchUp) * tickMilliseconds;
+            page.offset = hostFrame - dropped;
+            due = catchUp;
+        }
+
+        if (due <= 0) return;
+        for (let left = due; left > 0 && !ended; left--) step(startedAt + ++stepped * tickMilliseconds);
+        if (!ended) sendOut(startedAt + stepped * tickMilliseconds);
+    };
+
+    const stopBeat = beatEvery(beat);
+    return {
+        input,
+        join: (player) => (state = module.join(state, player, clockNow())),
+        leave: (slot) => (state = module.leave(state, slot, clockNow())),
+        away: (slot, away) => (state = module.away(state, slot, away, clockNow())),
+        lag: (slot, milliseconds) => slot !== 0 && finite(milliseconds) && setLag(slot, milliseconds),
+        peek: () => page.peek(),
+        measure: () => {
+            const text = `${page.measure()}, ${rate(ticked.count, ticked.since)} Ticks A Second (Slowest ${Math.round(ticked.slowest)} ms)`;
+            Object.assign(ticked, { count: 0, slowest: 0, since: now() });
+            return text;
+        },
+        resend: (slot) => {
+            // A Late Or Returning Friend Gets Everything Next Beat
+            delete sentSecrets[slot];
+            delete sentViews[slot];
+        },
+        stop: () => {
+            ended = true;
+            stopBeat();
+            page.stop();
+        },
+    };
+};
+
+export const createBoard = <State extends BoardState, View extends BoardView, Secret>(options: BoardOptions<State, View, Secret>): Board<View, Secret> => (options.host ? hostBoard(options) : guestBoard(options));

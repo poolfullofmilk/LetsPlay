@@ -1,5 +1,7 @@
+import type { Random } from "./Contract.ts";
+
 // Mulberry32, The Same Numbers From The Same Seed Everywhere
-export const seeded = (seed) => {
+export const seeded = (seed: number): Random => {
     let value = seed >>> 0;
     return () => {
         value = (value + 0x6d2b79f5) >>> 0;
@@ -9,14 +11,14 @@ export const seeded = (seed) => {
     };
 };
 
-export const between = (random, low, high) => low + random() * (high - low);
+export const between = (random: Random, low: number, high: number): number => low + random() * (high - low);
 
 // Both Ends Included
-export const whole = (random, low, high) => low + Math.floor(random() * (high - low + 1));
+export const whole = (random: Random, low: number, high: number): number => low + Math.floor(random() * (high - low + 1));
 
-export const pick = (random, list) => list[Math.floor(random() * list.length)];
+export const pick = <Item>(random: Random, list: readonly Item[]): Item => list[Math.floor(random() * list.length)];
 
-export const shuffle = (random, list) => {
+export const shuffle = <Item>(random: Random, list: readonly Item[]): Item[] => {
     const mixed = [...list];
     for (let index = mixed.length - 1; index > 0; index--) {
         const other = Math.floor(random() * (index + 1));
@@ -26,4 +28,4 @@ export const shuffle = (random, list) => {
 };
 
 // A Fresh Seed For A Round, Never Zero
-export const newSeed = (random) => 1 + Math.floor(random() * 4294967294);
+export const newSeed = (random: Random): number => 1 + Math.floor(random() * 4294967294);

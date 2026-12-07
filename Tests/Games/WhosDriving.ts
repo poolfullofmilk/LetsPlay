@@ -1,42 +1,49 @@
 // Who's Driving, Every Rule Plus Bot Drives For Balance
-import { between, seeded } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Random.js";
-import { accept, newRunner, step, zoneFactor } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Runner.js";
-import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Theme.js";
-import game, { cursorRadius, cursorSpeed, hopSeconds, phaseLengths, replayLengthOf, roundPoints, routeBand, routeSeconds } from "../../LetsPlay.Desktop/wwwroot/JS/Games/WhosDriving.js";
-import { boards, landmarkRadius } from "../../LetsPlay.Desktop/wwwroot/JS/Games/WhosDrivingBoards.js";
+import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { accept, newRunner, step, zoneFactor } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import gameModule, { cursorRadius, cursorSpeed, hopSeconds, phaseLengths, replayLengthOf, roundPoints, routeBand, routeSeconds } from "../../LetsPlay.Desktop/Scripts/Games/WhosDriving.ts";
+import { boards, landmarkRadius } from "../../LetsPlay.Desktop/Scripts/Games/WhosDrivingBoards.ts";
+import type { Board } from "../../LetsPlay.Desktop/Scripts/Games/WhosDrivingBoards.ts";
+import type { GameModule, Point, Random, Seat, Wall } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import type { Runner } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import type { WhosDrivingLeg, WhosDrivingLegSpan, WhosDrivingSecret, WhosDrivingState, WhosDrivingView } from "../../LetsPlay.Desktop/Scripts/Games/WhosDriving.ts";
+import type { Check, FakeContext, Harness } from "../games.ts";
+
+const game: GameModule<WhosDrivingState, WhosDrivingView, WhosDrivingSecret> = gameModule;
 
 const frame = 1000 / 60;
 const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
-const playersOf = (count) => [...Array(count).keys()].map((slot) => ({ slot, name: names[slot] }));
+const playersOf = (count: number): Seat[] => [...Array(count).keys()].map((slot) => ({ slot, name: names[slot] }));
 const afterDrive = ["replay", "claims", "talk", "vote", "reveal"];
 
 // Ends The Current Phase As If Its Time Ran Out
-const skip = (state) => game.tick(state, state.endsAt, {}, {});
+const skip = (state: WhosDrivingState) => game.tick(state, state.endsAt, {}, {});
 
-const skipTo = (state, phase) => {
+const skipTo = (state: WhosDrivingState, phase: string) => {
     for (let guard = 0; state.phase !== phase && guard < 400; guard++) skip(state);
     return state;
 };
 
-const sameJson = (first, second) => {
+const sameJson = (first: unknown, second: unknown): boolean => {
     if (typeof first !== typeof second) return false;
-    if (first === null || second === null || typeof first !== "object") return first === second;
+    if (first === null || second === null || typeof first !== "object" || typeof second !== "object") return first === second;
     if (Array.isArray(first) !== Array.isArray(second)) return false;
     const firstKeys = Object.keys(first);
     const secondKeys = Object.keys(second);
-    return firstKeys.length === secondKeys.length && firstKeys.every((key) => key in second && sameJson(first[key], second[key]));
+    return firstKeys.length === secondKeys.length && firstKeys.every((key) => key in second && sameJson((first as Record<string, unknown>)[key], (second as Record<string, unknown>)[key]));
 };
 
-const survivesJson = (view) => sameJson(view, JSON.parse(JSON.stringify(view)));
+const survivesJson = (view: WhosDrivingView) => sameJson(view, JSON.parse(JSON.stringify(view)));
 
-const legsOf = (legs, slot) => legs.filter((leg) => leg.slot === slot);
-const lengthOf = (leg) => leg.end - leg.start;
+const legsOf = (legs: WhosDrivingLeg[], slot: number) => legs.filter((leg) => leg.slot === slot);
+const lengthOf = (leg: WhosDrivingLegSpan) => leg.end - leg.start;
 
 // Bots Plan Over A Grid, Clear Of Lava Where Possible
 const cellSize = 16;
 const columns = Math.ceil(boardWidth / cellSize);
 const rows = Math.ceil(boardHeight / cellSize);
-const neighbours = [
+const neighbours: [number, number, number][] = [
     [1, 0, 1],
     [-1, 0, 1],
     [0, 1, 1],
@@ -46,30 +53,36 @@ const neighbours = [
     [-1, 1, Math.SQRT2],
     [-1, -1, Math.SQRT2],
 ];
-const costCache = new Map();
-const fieldCache = new Map();
+const costCache = new Map<number, Float64Array>();
+const fieldCache = new Map<string, Float64Array>();
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-const nearestOn = (pool, position) => {
+const nearestOn = (pool: Wall, position: Point): Point => {
     if (pool.radius == null) return { x: clamp(position.x, pool.x, pool.x + pool.width), y: clamp(position.y, pool.y, pool.y + pool.height) };
     const distance = Math.hypot(position.x - pool.x, position.y - pool.y) || 1;
     return { x: pool.x + ((position.x - pool.x) / distance) * pool.radius, y: pool.y + ((position.y - pool.y) / distance) * pool.radius };
 };
 
-const nearestLava = (board, position) => {
-    let best = null;
+interface Nearest extends Point {
+    distance: number;
+}
+
+const nearestLava = (board: Board, position: Point): Nearest => {
+    let best: Nearest | null = null;
     for (const pool of board.lava) {
         const point = nearestOn(pool, position);
         const inside = pool.radius == null ? point.x === position.x && point.y === position.y : Math.hypot(position.x - pool.x, position.y - pool.y) < pool.radius;
         const distance = inside ? 0 : Math.hypot(point.x - position.x, point.y - position.y);
         if (!best || distance < best.distance) best = { x: point.x, y: point.y, distance };
     }
-    return best;
+    // Every Board Has Lava
+    return best!;
 };
 
-const costsOf = (boardIndex) => {
-    if (costCache.has(boardIndex)) return costCache.get(boardIndex);
+const costsOf = (boardIndex: number): Float64Array => {
+    const cached = costCache.get(boardIndex);
+    if (cached) return cached;
     const board = boards[boardIndex];
     const costs = new Float64Array(columns * rows);
     for (let row = 0; row < rows; row++) {
@@ -86,7 +99,9 @@ const costsOf = (boardIndex) => {
     return costs;
 };
 
-const heapPush = (heap, priority, value) => {
+type Heap = [number, number][];
+
+const heapPush = (heap: Heap, priority: number, value: number) => {
     heap.push([priority, value]);
     for (let index = heap.length - 1; index > 0; ) {
         const parent = (index - 1) >> 1;
@@ -96,9 +111,9 @@ const heapPush = (heap, priority, value) => {
     }
 };
 
-const heapPop = (heap) => {
+const heapPop = (heap: Heap) => {
     const top = heap[0];
-    const last = heap.pop();
+    const last = heap.pop()!;
     if (heap.length > 0) {
         heap[0] = last;
         for (let index = 0; ; ) {
@@ -115,15 +130,16 @@ const heapPop = (heap) => {
     return top;
 };
 
-const cellOf = (position) => clamp(Math.floor(position.y / cellSize), 0, rows - 1) * columns + clamp(Math.floor(position.x / cellSize), 0, columns - 1);
+const cellOf = (position: Point) => clamp(Math.floor(position.y / cellSize), 0, rows - 1) * columns + clamp(Math.floor(position.x / cellSize), 0, columns - 1);
 
 // Travel Cost From Every Cell To One Landmark
-const fieldTo = (boardIndex, landmarkIndex) => {
+const fieldTo = (boardIndex: number, landmarkIndex: number): Float64Array => {
     const key = `${boardIndex} ${landmarkIndex}`;
-    if (fieldCache.has(key)) return fieldCache.get(key);
+    const cached = fieldCache.get(key);
+    if (cached) return cached;
     const costs = costsOf(boardIndex);
     const distances = new Float64Array(columns * rows).fill(Infinity);
-    const heap = [];
+    const heap: Heap = [];
     const target = cellOf(boards[boardIndex].landmarks[landmarkIndex]);
     distances[target] = 0;
     heapPush(heap, 0, target);
@@ -150,7 +166,7 @@ const fieldTo = (boardIndex, landmarkIndex) => {
 };
 
 // Follows The Field Downhill A Little Ahead Of The Cursor
-const aheadOf = (distances, position, cells) => {
+const aheadOf = (distances: Float64Array, position: Point, cells: number): Point => {
     let cell = cellOf(position);
     for (let count = 0; count < cells; count++) {
         const column = cell % columns;
@@ -169,7 +185,7 @@ const aheadOf = (distances, position, cells) => {
     return { x: ((cell % columns) + 0.5) * cellSize, y: (Math.floor(cell / columns) + 0.5) * cellSize };
 };
 
-const gaussian = (random) => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+const gaussian = (random: Random) => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
 
 // Human Flaws: Slow To Notice, Drifting Hand, Wobbly Aim, Overshoot
 const tuning = {
@@ -186,9 +202,30 @@ const tuning = {
     dipChance: 0.7,
     dipReach: 380,
     stallSpeed: 260,
-};
+} as const;
 
-const newBot = (random, saboteur) => ({
+interface Bot {
+    saboteur: boolean;
+    reaction: number;
+    noise: number;
+    overshoot: number;
+    careful: number;
+    driving: boolean;
+    hand: Point;
+    offsetX: number;
+    offsetY: number;
+    driftX: number;
+    driftY: number;
+    waitUntil: number;
+    seenReached: number;
+    plan: "drive" | "dip" | "stall";
+    planAt: number;
+    side: number;
+}
+
+type Aim = Point & { slow?: boolean };
+
+const newBot = (random: Random, saboteur: boolean): Bot => ({
     saboteur,
     reaction: between(random, ...tuning.reaction),
     noise: between(random, ...tuning.noise),
@@ -204,9 +241,10 @@ const newBot = (random, saboteur) => ({
     seenReached: 0,
     plan: "drive",
     planAt: 0,
+    side: 0,
 });
 
-const wait = (bot, random, now, milliseconds, drifting) => {
+const wait = (bot: Bot, random: Random, now: number, milliseconds: number, drifting: boolean) => {
     bot.waitUntil = now + milliseconds;
     const angle = random() * Math.PI * 2;
     const speed = drifting ? between(random, ...tuning.drift) : 0;
@@ -215,7 +253,7 @@ const wait = (bot, random, now, milliseconds, drifting) => {
 };
 
 // True When A Straight Run Keeps Clear Of Lava
-const clearLine = (board, from, to) => {
+const clearLine = (board: Board, from: Point, to: Point) => {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
     for (let travelled = 0; travelled <= length; travelled += 12) {
         const point = { x: from.x + ((to.x - from.x) * travelled) / (length || 1), y: from.y + ((to.y - from.y) * travelled) / (length || 1) };
@@ -224,7 +262,7 @@ const clearLine = (board, from, to) => {
     return true;
 };
 
-const honestAim = (bot, board, state, cursor) => {
+const honestAim = (bot: Bot, board: Board, state: WhosDrivingState, cursor: Point): Aim => {
     const next = board.landmarks[state.route[state.reached]];
     const distance = Math.hypot(next.x - cursor.x, next.y - cursor.y) || 1;
     const through = { x: next.x + ((next.x - cursor.x) / distance) * bot.overshoot, y: next.y + ((next.y - cursor.y) / distance) * bot.overshoot };
@@ -234,7 +272,7 @@ const honestAim = (bot, board, state, cursor) => {
 };
 
 // The Saboteur Looks Honest, Then Slips Into Lava Or Dawdles
-const sabotageAim = (bot, board, state, cursor, now) => {
+const sabotageAim = (bot: Bot, board: Board, state: WhosDrivingState, cursor: Point, now: number): Aim => {
     const honest = honestAim(bot, board, state, cursor);
     const next = board.landmarks[state.route[state.reached]];
     const nearNext = Math.hypot(next.x - cursor.x, next.y - cursor.y) < landmarkRadius + 110;
@@ -247,7 +285,7 @@ const sabotageAim = (bot, board, state, cursor, now) => {
     return { x: cursor.x + Math.cos(angle) * 60, y: cursor.y + Math.sin(angle) * 60, slow: true };
 };
 
-const steerBot = (bot, board, state, cursor, random, now, sabotage) => {
+const steerBot = (bot: Bot, board: Board, state: WhosDrivingState, cursor: Point, random: Random, now: number, sabotage: boolean) => {
     if (!bot.driving) {
         bot.driving = true;
         bot.hand = { x: cursor.x, y: cursor.y };
@@ -283,7 +321,7 @@ const steerBot = (bot, board, state, cursor, random, now, sabotage) => {
 };
 
 // One Whole Drive With Bots At 60 Ticks A Second
-const simulateDrive = (seed, count, sabotage, watch) => {
+const simulateDrive = (seed: number, count: number, sabotage: boolean, watch?: (state: WhosDrivingState, now: number, driver: number) => void) => {
     const players = playersOf(count);
     const state = game.start(players, { seed, now: 0 });
     let now = state.endsAt;
@@ -326,9 +364,9 @@ const simulateDrive = (seed, count, sabotage, watch) => {
     return { done: state.done, board: state.board, count, splashes, state, now };
 };
 
-const legRules = (check) => {
+const legRules = (check: Check) => {
     const problems = { sum: 0, bounds: 0, count: 0, fair: 0, everyone: 0, saboteur: 0, away: 0, repeat: 0, pass: 0, first: 0 };
-    const counts = new Set();
+    const counts = new Set<number>();
     let drives = 0;
     for (let seed = 1; seed <= 200; seed++) {
         for (let count = 3; count <= 8; count++) {
@@ -341,7 +379,7 @@ const legRules = (check) => {
                 const drivers = state.members.filter((slot) => !(withAway && slot === away));
                 const legs = state.legs;
                 counts.add(legs.length);
-                if (legs[0].start !== 6000 || legs.at(-1).end !== 6000 + phaseLengths.drive || legs.some((leg, index) => index > 0 && leg.start !== legs[index - 1].end)) problems.sum += 1;
+                if (legs[0].start !== 6000 || legs.at(-1)!.end !== 6000 + phaseLengths.drive || legs.some((leg, index) => index > 0 && leg.start !== legs[index - 1].end)) problems.sum += 1;
                 if (legs.some((leg) => lengthOf(leg) < 3000 || lengthOf(leg) > 6000)) problems.bounds += 1;
                 if (legs.length < 8 || legs.length > 14) problems.count += 1;
                 const even = phaseLengths.drive / drivers.length;
@@ -373,13 +411,13 @@ const legRules = (check) => {
     check("every driver's first leg comes before anyone's second, Saboteurs' 4 s leg in it", problems.pass === 0, `${problems.pass} out of order`);
 };
 
-const bagRules = (check) => {
+const bagRules = (check: Check) => {
     let fair = true;
     let saboteurCounts = true;
     for (let count = 3; count <= 8; count++) {
         for (let seed = 1; seed <= 20; seed++) {
             const state = game.start(playersOf(count), { seed, now: 0 });
-            const picks = [];
+            const picks: number[] = [];
             let recorded = 0;
             for (let guard = 0; guard < 4000 && state.phase !== "done"; guard++) {
                 if (state.phase === "roles" && recorded < state.round) {
@@ -401,11 +439,11 @@ const bagRules = (check) => {
 
     const state = game.start(playersOf(7), { seed: 11, now: 0 });
     const [first, second] = state.saboteurs;
-    const secrets = playersOf(7).map((player) => game.secret(state, player.slot, 0));
+    const secrets = playersOf(7).map((player) => game.secret(state, player.slot, 0)!);
     const partnersSeen = secrets[first].partners.join() === String(second) && secrets[second].partners.join() === String(first);
     const othersBlind = secrets.every((secret, slot) => state.saboteurs.includes(slot) || (!secret.saboteur && secret.partners.length === 0));
     check("the 2 Saboteurs see each other and nobody else does", partnersSeen && othersBlind);
-    const views = [];
+    const views: string[] = [];
     for (const phase of ["roles", "drive", "replay", "claims", "talk", "vote"]) {
         skipTo(state, phase);
         views.push(JSON.stringify(game.view(state, state.endsAt - 1)));
@@ -413,7 +451,7 @@ const bagRules = (check) => {
     check("no role shows in the view before the reveal", views.every((json) => !json.includes("saboteurs") && !json.includes("drivers")));
 };
 
-const driveRules = (check) => {
+const driveRules = (check: Check) => {
     let hidden = true;
     let onlyDriver = true;
     let rulesRight = true;
@@ -432,11 +470,11 @@ const driveRules = (check) => {
             // The View Must Not Change Whoever Drives Each Leg
             const shuffled = { ...state, legs: state.legs.map((leg) => ({ ...leg, slot: (leg.slot + 1) % count })) };
             if (JSON.stringify(game.view(shuffled, now)) !== json) hidden = false;
-            if (view.legs.some((leg) => "slot" in leg) || "path" in view) slotless = false;
+            if (view.legs!.some((leg) => "slot" in leg) || "path" in view) slotless = false;
             const controls = playersOf(count).map((player) => game.control(view, game.secret(state, player.slot, now), player.slot, now));
             if (controls.some((control, slot) => control.mode !== "drive" || control.active !== (slot === driver))) onlyDriver = false;
             const board = boards[state.board];
-            if (controls.some((control) => control.mode === "drive" && (control.speed !== 700 || control.zones !== board.mud || control.zones.some((zone) => zone.factor !== 0.5)))) rulesRight = false;
+            if (controls.some((control) => control.mode === "drive" && (control.speed !== 700 || control.zones !== board.mud || control.zones!.some((zone) => zone.factor !== 0.5)))) rulesRight = false;
         });
     }
     check("the driver never shows in the view, whoever drives", hidden && slotless);
@@ -446,7 +484,7 @@ const driveRules = (check) => {
 
     // Mud Halves The Speed Through The Zones
     const board = boards[0];
-    const zone = board.mud.find((mud) => mud.width >= 260);
+    const zone = board.mud.find((mud) => mud.width >= 260)!;
     const rules = { speed: cursorSpeed, zones: board.mud };
     const inMud = newRunner({ x: zone.x + 20, y: zone.y + zone.height / 2 });
     for (let tick = 0; tick < 30; tick++) step(inMud, { x: zone.x + zone.width + 400, y: inMud.y }, frame, tick * frame, rules);
@@ -455,7 +493,7 @@ const driveRules = (check) => {
     check("mud halves the cursor's speed", Math.abs(inMud.x - zone.x - 20 - 175) < 4 && Math.abs(open.x - 200 - 350) < 4, `${(inMud.x - zone.x - 20).toFixed(0)} px in mud, ${(open.x - 200).toFixed(0)} px open, in 0.5 s`);
 };
 
-const lavaRules = (check) => {
+const lavaRules = (check: Check) => {
     const state = game.start(playersOf(4), { seed: 5, now: 0 });
     skip(state);
     const board = boards[state.board];
@@ -465,7 +503,7 @@ const lavaRules = (check) => {
     check("the drive starts with the cursor snapped to the start", startSnap?.cursor === true && startSnap.x === start.x && startSnap.y === start.y);
     state.effects.length = 0;
     let now = state.legs[0].start;
-    const move = (point) => {
+    const move = (point: Point) => {
         now += frame;
         state.effects.length = 0;
         game.tick(state, now, { cursor: { x: point.x, y: point.y } }, {});
@@ -476,7 +514,7 @@ const lavaRules = (check) => {
     move(stops[1]);
     const skipped = state.reached === 0;
     const firstSplash = move(inLava).find((effect) => effect.kind === "snap");
-    const driver = state.legs.find((leg) => now >= leg.start && now < leg.end).slot;
+    const driver = state.legs.find((leg) => now >= leg.start && now < leg.end)!.slot;
     const backToStart = firstSplash?.cursor === true && firstSplash.x === start.x && firstSplash.y === start.y && firstSplash.slot === driver;
     move(stops[0]);
     const touchedFirst = state.reached === 1;
@@ -489,7 +527,7 @@ const lavaRules = (check) => {
     move(stops[1]);
     move(stops[2]);
     move(stops[3]);
-    check("the 4th landmark finishes the route and ends the drive early", state.done && state.phase === "replay" && state.legs.at(-1).end === now, `${state.legs.length} legs driven`);
+    check("the 4th landmark finishes the route and ends the drive early", state.done && state.phase === "replay" && state.legs.at(-1)!.end === now, `${state.legs.length} legs driven`);
     // Just Short Of The Reach Does Not Count
     const near = game.start(playersOf(3), { seed: 9, now: 0 });
     skip(near);
@@ -501,11 +539,11 @@ const lavaRules = (check) => {
 };
 
 // Bots Drive, Then Claims, Talk And Vote By Hand
-const talkRules = (check) => {
+const talkRules = (check: Check) => {
     const { state, now: driveEnd } = simulateDrive(17, 5, false);
     const members = state.members;
     skipTo(state, "claims");
-    const truth = members.every((slot) => JSON.stringify(game.secret(state, slot, driveEnd).claims) === JSON.stringify(state.legs.flatMap((leg, index) => (leg.slot === slot ? [index] : []))));
+    const truth = members.every((slot) => JSON.stringify(game.secret(state, slot, driveEnd)!.claims) === JSON.stringify(state.legs.flatMap((leg, index) => (leg.slot === slot ? [index] : []))));
     check("claims start filled with the truth", truth);
     const before = JSON.stringify(game.view(state, driveEnd));
     const [liar, victim, quiet] = members;
@@ -521,22 +559,22 @@ const talkRules = (check) => {
     game.input(state, liar, { kind: "lock" }, driveEnd);
     game.input(state, liar, { kind: "claim", leg: victimLeg }, driveEnd);
     check("a locked claim stays put", state.claims[liar].includes(victimLeg));
-    const lockedPanel = game.panel(game.view(state, driveEnd), game.secret(state, liar, driveEnd), liar, driveEnd);
-    check("a locked panel offers nothing to click", lockedPanel.action === null && lockedPanel.items.every((item) => !item.message));
+    const lockedPanel = game.panel(game.view(state, driveEnd), game.secret(state, liar, driveEnd), liar, driveEnd)!;
+    check("a locked panel offers nothing to click", lockedPanel.action === null && lockedPanel.items!.every((item) => !item.message));
     for (const slot of members) game.input(state, slot, { kind: "lock" }, driveEnd);
     game.tick(state, driveEnd + 100, {}, {});
     check("Lock In from everyone ends the claims early", state.phase === "talk" && state.endsAt === driveEnd + 100 + phaseLengths.talk);
     const talkView = game.view(state, driveEnd + 100);
-    const panel = game.panel(talkView, game.secret(state, quiet, driveEnd + 100), quiet, driveEnd + 100);
-    const clash = panel.items.find((item) => item.id === `leg${victimLeg}`);
-    const unclaimed = panel.items.find((item) => item.id === `leg${quietLeg}`);
-    check("all claims show at once in the talk", members.every((slot) => Array.isArray(talkView.claims[slot])));
-    check("a leg claimed twice turns red", clash.state === "red" && clash.detail.includes(names[liar]) && clash.detail.includes(names[victim]));
+    const panel = game.panel(talkView, game.secret(state, quiet, driveEnd + 100), quiet, driveEnd + 100)!;
+    const clash = panel.items!.find((item) => item.id === `leg${victimLeg}`)!;
+    const unclaimed = panel.items!.find((item) => item.id === `leg${quietLeg}`);
+    check("all claims show at once in the talk", members.every((slot) => Array.isArray(talkView.claims![slot])));
+    check("a leg claimed twice turns red", clash.state === "red" && clash.detail!.includes(names[liar]) && clash.detail!.includes(names[victim]));
     check("an unclaimed leg turns orange", unclaimed?.state === "orange" || state.claims[liar].includes(quietLeg));
-    check("the talk lists only legs claimed twice or by nobody", panel.items.length === 1 + (unclaimed ? 1 : 0) && panel.items.every((item) => item.state === "red" || item.state === "orange"));
+    check("the talk lists only legs claimed twice or by nobody", panel.items!.length === 1 + (unclaimed ? 1 : 0) && panel.items!.every((item) => item.state === "red" || item.state === "orange"));
     const fresh = simulateDrive(17, 5, false).state;
     skipTo(fresh, "talk");
-    const cleanItems = game.panel(game.view(fresh, 0), game.secret(fresh, fresh.members[0], 0), fresh.members[0], 0).items;
+    const cleanItems = game.panel(game.view(fresh, 0), game.secret(fresh, fresh.members[0], 0), fresh.members[0], 0)!.items!;
     check("a clean claim set says Every Leg Claimed Once", cleanItems.length === 1 && cleanItems[0].label === "Every Leg Claimed Once");
     check("the talk lasts 60 s and offers Ready To Vote", panel.action?.label === "Ready To Vote" && phaseLengths.talk === 60000);
     for (const slot of members.slice(1)) game.input(state, slot, { kind: "ready" }, driveEnd + 200);
@@ -552,10 +590,10 @@ const talkRules = (check) => {
     game.input(state, members[0], { kind: "vote", slot: members[1] }, voteAt);
     game.input(state, members[1], { kind: "vote", slot: members[0] }, voteAt);
     const voteView = game.view(state, voteAt);
-    const votePanel = game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt);
-    check("a vote for yourself is refused, and never offered", selfIgnored && votePanel.items.every((item) => item.slot !== members[2]) && votePanel.items.length === members.length - 1);
-    check("the vote panel counts only present players", game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt).text === `${`2 Of ${members.length}`} Voted`, game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt).text);
-    check("votes stay private while voting", !("votes" in voteView) && voteView.voted.length === 2 && game.secret(state, members[0], voteAt).vote === members[1]);
+    const votePanel = game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt)!;
+    check("a vote for yourself is refused, and never offered", selfIgnored && votePanel.items!.every((item) => item.slot !== members[2]) && votePanel.items!.length === members.length - 1);
+    check("the vote panel counts only present players", game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt)!.text === `${`2 Of ${members.length}`} Voted`, game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt)!.text ?? undefined);
+    check("votes stay private while voting", !("votes" in voteView) && voteView.voted!.length === 2 && game.secret(state, members[0], voteAt)!.vote === members[1]);
     const voteEnds = state.endsAt;
     for (const slot of members) if (!(slot in state.votes)) game.input(state, slot, { kind: "vote", slot: slot === members[0] ? members[1] : members[0] }, voteAt + 50);
     game.tick(state, voteAt + 100, {}, {});
@@ -564,12 +602,22 @@ const talkRules = (check) => {
     state.endsAt = voteEnds;
     state.votes = { [members[0]]: members[1], [members[1]]: members[0] };
     skip(state);
-    check("the vote lasts 20 s, then the reveal 10 s", voteEnds === driveEnd + 500 + phaseLengths.vote && state.phase === "reveal" && state.endsAt - voteEnds === phaseLengths.reveal);
+    check("the vote lasts 20 s, then the reveal 10 s", voteEnds === driveEnd + 500 + phaseLengths.vote && (state.phase as string) === "reveal" && state.endsAt - voteEnds === phaseLengths.reveal);
     check("a tie in the vote catches nobody", state.caught === null);
 };
 
-const pointRules = (check) => {
-    const cases = [
+interface PointCase {
+    name: string;
+    members: number[];
+    saboteurs: number[];
+    done: boolean;
+    votes: { [slot: number]: number };
+    expected: { [slot: number]: number };
+    caught: number | null;
+}
+
+const pointRules = (check: Check) => {
+    const cases: PointCase[] = [
         { name: "route done, Saboteur caught", members: [0, 1, 2, 3], saboteurs: [2], done: true, votes: { 0: 2, 1: 2, 2: 0, 3: 1 }, expected: { 0: 3, 1: 3, 2: 0, 3: 2 }, caught: 2 },
         { name: "route failed, wrong player voted out", members: [0, 1, 2, 3], saboteurs: [2], done: false, votes: { 0: 1, 1: 0, 2: 0, 3: 0 }, expected: { 0: 0, 1: 0, 2: 5, 3: 0 }, caught: null },
         { name: "a tie catches nobody", members: [0, 1, 2, 3], saboteurs: [2], done: true, votes: { 0: 2, 1: 2, 2: 0, 3: 0 }, expected: { 0: 2, 1: 2, 2: 2, 3: 2 }, caught: null },
@@ -593,7 +641,7 @@ const pointRules = (check) => {
     check("the reveal adds the round's points to the scores", state.players.every((player, slot) => player.score === before[slot] + expected[slot]) && state.caught === saboteur);
 };
 
-const phaseRules = (check) => {
+const phaseRules = (check: Check) => {
     const state = game.start(playersOf(4), { seed: 31, now: 1000 });
     check("4 players plan 4 rounds, one Saboteur each", game.view(state, 1000).rounds === 4 && state.round === 1);
     const seen = [{ phase: "roles", length: state.endsAt - 1000 }];
@@ -606,24 +654,24 @@ const phaseRules = (check) => {
         .slice(0, 8)
         .map((entry) => entry.phase)
         .join(" ");
-    const lasted = (phase) => [...new Set(seen.filter((entry) => entry.phase === phase).map((entry) => entry.length))].join();
+    const lasted = (phase: string) => [...new Set(seen.filter((entry) => entry.phase === phase).map((entry) => entry.length))].join();
     check("a round runs roles, drive, replay, claims, talk, vote, reveal", order === "roles drive replay claims talk vote reveal roles", order);
     const lengths = ["roles", "drive", "replay", "claims", "talk", "vote", "reveal", "final"].map(lasted).join(" ");
     check("phases last 5, 45, 10, 30, 60, 20, 10 s, final 10 s", lengths === "5000 45000 10000 30000 60000 20000 10000 10000", lengths);
-    check("4 rounds, then final standings, then over", seen.filter((entry) => entry.phase === "roles").length === 4 && seen.at(-2).phase === "final" && game.over(state));
+    check("4 rounds, then final standings, then over", seen.filter((entry) => entry.phase === "roles").length === 4 && seen.at(-2)!.phase === "final" && game.over(state));
     const fresh = game.start(playersOf(3), { seed: 2, now: 0 });
     check("not over while playing", !game.over(fresh));
 };
 
-const peopleRules = (check) => {
+const peopleRules = (check: Check) => {
     const state = game.start(playersOf(4), { seed: 41, now: 0 });
     state.players[0].score = 7;
     state.players[1].score = 3;
     state.players[2].score = 5;
     state.players[3].score = 4;
     game.join(state, { slot: 4, name: "Ari" }, 100);
-    const joiner = state.players.find((player) => player.slot === 4);
-    const watching = game.secret(state, 4, 100) === null && game.panel(game.view(state, 100), null, 4, 100).title === "Watching";
+    const joiner = state.players.find((player) => player.slot === 4)!;
+    const watching = game.secret(state, 4, 100) === null && game.panel(game.view(state, 100), null, 4, 100)!.title === "Watching";
     check("a late joiner watches this round at the lowest score", watching && joiner.score === 3);
     game.leave(state, 1, 200);
     game.away(state, 2, true, 200);
@@ -635,7 +683,7 @@ const peopleRules = (check) => {
 };
 
 // Leaving, Ending, Counting, Routes And Replay
-const newRules = (check) => {
+const newRules = (check: Check) => {
     // A Leaver's Legs Go To Others
     const state = game.start(playersOf(4), { seed: 5, now: 0 });
     skip(state);
@@ -652,7 +700,7 @@ const newRules = (check) => {
     check("an Away player's later legs go to present players too", awayState.legs.every((other) => other.end <= awayState.legs[1].start + 50 || other.slot !== away));
 
     // Rounds Run Until Everyone Has Sabotaged
-    const rounds = {};
+    const rounds: { [count: number]: string } = {};
     for (let count = 3; count <= 8; count++) {
         const played = game.start(playersOf(count), { seed: 70 + count, now: 0 });
         const served = new Set(played.saboteurs);
@@ -683,7 +731,7 @@ const newRules = (check) => {
     game.leave(counted, 3, counted.endsAt - 1000);
     game.away(counted, 4, true, counted.endsAt - 1000);
     for (const slot of [0, 1]) game.input(counted, slot, { kind: "lock" }, counted.endsAt - 900);
-    check("Lock In counts Away players too, never leavers", game.panel(game.view(counted, 0), game.secret(counted, 2, 0), 2, 0).text === "2 Of 4 Locked In");
+    check("Lock In counts Away players too, never leavers", game.panel(game.view(counted, 0), game.secret(counted, 2, 0), 2, 0)!.text === "2 Of 4 Locked In");
 
     // Everyone Away Mid Talk, Nothing Ends Early
     const idle = game.start(playersOf(4), { seed: 7, now: 0 });
@@ -704,7 +752,7 @@ const newRules = (check) => {
     check("one Ready player never ends the talk for Away friends", quiet.phase === "talk", quiet.phase);
 
     // The Round Count Tells Nothing About An Away Player's Role
-    const shown = { saboteur: new Set(), honest: new Set() };
+    const shown = { saboteur: new Set<number | undefined>(), honest: new Set<number | undefined>() };
     for (let seed = 1; seed <= 60; seed++) {
         const leak = game.start(playersOf(4), { seed, now: 0 });
         game.away(leak, 1, true, 100);
@@ -745,10 +793,10 @@ const newRules = (check) => {
     // A Freed Seat: Its Owner Comes Back To Their Score, Anyone Else Starts Fresh And Watches
     const seat = game.start(playersOf(4), { seed: 11, now: 0 });
     const culprit = seat.saboteurs[0];
-    seat.players.find((player) => player.slot === culprit).score = 9;
+    seat.players.find((player) => player.slot === culprit)!.score = 9;
     game.leave(seat, culprit, 100);
     game.join(seat, { slot: culprit, name: "Newbie" }, 200);
-    const newcomer = seat.players.find((player) => player.slot === culprit);
+    const newcomer = seat.players.find((player) => player.slot === culprit)!;
     check("a newcomer in a freed seat takes no score or role and watches", newcomer.name === "Newbie" && newcomer.score === 0 && !seat.members.includes(culprit) && game.secret(seat, culprit, 300) === null);
     skipTo(seat, "reveal");
     check("the leaver's round gives that newcomer no points and never a broken score", seat.players.every((player) => Number.isFinite(player.score)) && newcomer.score === 0 && !seat.served.includes(culprit), JSON.stringify(seat.players.map((player) => player.score)));
@@ -760,10 +808,15 @@ const newRules = (check) => {
     game.away(lastRound, lastRound.saboteurs[0], true, lastRound.endsAt - 4000);
     check("the round count never drops under the round being played", lastRound.round === 3 && game.view(lastRound, 0).rounds === 3, `round ${lastRound.round} of ${game.view(lastRound, 0).rounds}`);
     const back = game.start(playersOf(4), { seed: 11, now: 0 });
-    back.players.find((player) => player.slot === culprit).score = 9;
+    back.players.find((player) => player.slot === culprit)!.score = 9;
     game.leave(back, culprit, 100);
-    game.join(back, { slot: culprit, name: names[culprit] }, 200);
-    check("the same name back in its seat keeps score and role", back.players.find((player) => player.slot === culprit).score === 9 && game.secret(back, culprit, 300)?.saboteur === true);
+    game.join(back, { slot: culprit, name: names[culprit], returning: true }, 200);
+    check("the same PC back in its seat keeps score and role", back.players.find((player) => player.slot === culprit)!.score === 9 && game.secret(back, culprit, 300)?.saboteur === true);
+    const namesake = game.start(playersOf(4), { seed: 11, now: 0 });
+    namesake.players.find((player) => player.slot === culprit)!.score = 9;
+    game.leave(namesake, culprit, 100);
+    game.join(namesake, { slot: culprit, name: names[culprit] }, 200);
+    check("the same name from another PC starts fresh", namesake.players.find((player) => player.slot === culprit)!.score === 0 && game.secret(namesake, culprit, 300) === null);
 
     // Roles Let A Click Capture The Mouse
     const roles = game.start(playersOf(4), { seed: 8, now: 0 });
@@ -786,7 +839,7 @@ const newRules = (check) => {
     const bag = game.start(playersOf(5), { seed: 14, now: 0 });
     const place = bag.bag.indexOf(2);
     game.leave(bag, 2, 10);
-    game.join(bag, { slot: 2, name: "Robin" }, 20);
+    game.join(bag, { slot: 2, name: "Robin", returning: true }, 20);
     check("a player who comes back keeps their bag place", bag.bag.indexOf(2) === place);
 
     // Routes By Estimated Time
@@ -802,37 +855,37 @@ const newRules = (check) => {
         if (route.route.some((stop, index) => hopSeconds[route.board][stops[index]][stop] < 1.5)) hopsFine = false;
     }
     check("routes take 11 to 20 s by path time, no hop under 1.5 s", inBand === total && hopsFine, `${inBand} of ${total}`);
-    check("hop seconds never undercut the straight line", boards.every((board, index) => board.landmarks.every((from, a) => board.landmarks.every((to, b) => a === b || hopSeconds[index][a][b] >= Math.max(0, Math.hypot(from.x - to.x, from.y - to.y) / cursorSpeed - 0.1)))));
+    check("hop seconds never undercut the straight line", boards.every((board, index) => board.landmarks.every((from, fromIndex) => board.landmarks.every((to, toIndex) => fromIndex === toIndex || hopSeconds[index][fromIndex][toIndex] >= Math.max(0, Math.hypot(from.x - to.x, from.y - to.y) / cursorSpeed - 0.1)))));
 
     // Final Standings Show Shared Places
     const final = game.start(playersOf(4), { seed: 15, now: 0 });
     [5, 5, 3, 1].forEach((score, slot) => (final.players[slot].score = score));
     skipTo(final, "final");
-    const standings = game.panel(game.view(final, 0), game.secret(final, 0, 0), 0, 0).items;
-    check("final standings show places, ties share one, every winner marked", standings.map((item) => item.detail.split(",")[0]).join(" ") === "1st 1st 3rd 4th" && standings.filter((item) => item.state === "win").length === 2);
+    const standings = game.panel(game.view(final, 0), game.secret(final, 0, 0), 0, 0)!.items!;
+    check("final standings show places, ties share one, every winner marked", standings.map((item) => item.detail!.split(",")[0]).join(" ") === "1st 1st 3rd 4th" && standings.filter((item) => item.state === "win").length === 2);
 
     // Reveal Rows Say Why
     const reveal = game.start(playersOf(4), { seed: 23, now: 0 });
     skipTo(reveal, "vote");
     skip(reveal);
-    const rows = game.panel(game.view(reveal, 0), game.secret(reveal, 0, 0), 0, 0).items;
-    const saboteurRow = rows.find((item) => item.slot === reveal.saboteurs[0]);
-    check("reveal rows show route, hiding and the total", /^Route (Done|Failed) \+\d, (Hid|Caught) \+[02], Total \d+$/.test(saboteurRow.detail) && rows.every((item) => /^Route (Done|Failed) \+\d/.test(item.detail)), saboteurRow.detail);
+    const rows = game.panel(game.view(reveal, 0), game.secret(reveal, 0, 0), 0, 0)!.items!;
+    const saboteurRow = rows.find((item) => item.slot === reveal.saboteurs[0])!;
+    check("reveal rows show route, hiding and the total", /^Route (Done|Failed) \+\d, (Hid|Caught) \+[02], Total \d+$/.test(saboteurRow.detail!) && rows.every((item) => /^Route (Done|Failed) \+\d/.test(item.detail!)), saboteurRow.detail!);
     const spanRow = (() => {
         const claim = game.start(playersOf(4), { seed: 3, now: 0 });
         skipTo(claim, "claims");
-        return game.panel(game.view(claim, 0), game.secret(claim, 0, 0), 0, 0).items[0].detail;
+        return game.panel(game.view(claim, 0), game.secret(claim, 0, 0), 0, 0)!.items![0].detail!;
     })();
     check("claim rows show the leg's time span", /^\d+ To \d+ s$/.test(spanRow), spanRow);
 };
 
 // Every Phase Drawn On Every Page, Views Plain JSON
-const drawRules = (check, fakeContext) => {
-    const failures = [];
-    const jsonFailures = [];
-    const pathWrong = [];
+const drawRules = (check: Check, fakeContext: () => FakeContext) => {
+    const failures: string[] = [];
+    const jsonFailures: string[] = [];
+    const pathWrong: string[] = [];
     let calls = 0;
-    const drawAll = (current, now) => {
+    const drawAll = (current: WhosDrivingState, now: number) => {
         const view = game.view(current, now);
         if (!survivesJson(view)) jsonFailures.push(current.phase);
         if ("path" in view !== afterDrive.includes(current.phase)) pathWrong.push(current.phase);
@@ -846,7 +899,7 @@ const drawRules = (check, fakeContext) => {
                 game.draw(context, view, secret, { slot, now, players: current.players.map((player) => ({ slot: player.slot, name: player.name })), positions: { cursor } });
                 calls += context.calls.count;
             } catch (error) {
-                failures.push(`${current.phase} ${slot}: ${error.message}`);
+                failures.push(`${current.phase} ${slot}: ${(error as Error).message}`);
             }
         }
     };
@@ -869,16 +922,16 @@ const drawRules = (check, fakeContext) => {
 };
 
 // Flood Fill Over Cells Leaving A 100 Px Gap
-const roomy = (board) => {
-    const open = (cell) => {
+const roomy = (board: Board) => {
+    const open = (cell: number) => {
         const point = { x: ((cell % columns) + 0.5) * cellSize, y: (Math.floor(cell / columns) + 0.5) * cellSize };
         return point.y > hudHeight + 40 && point.y < boardHeight - 40 && point.x > 40 && point.x < boardWidth - 40 && nearestLava(board, point).distance >= cursorRadius + 40;
     };
     const first = cellOf(board.landmarks[0]);
-    const seen = new Set([first]);
+    const seen = new Set<number>([first]);
     const waiting = [first];
     while (waiting.length > 0) {
-        const cell = waiting.pop();
+        const cell = waiting.pop()!;
         const column = cell % columns;
         for (const [stepColumn, stepRow] of neighbours.slice(0, 4)) {
             const next = cell + stepRow * columns + stepColumn;
@@ -890,7 +943,7 @@ const roomy = (board) => {
     return board.landmarks.every((landmark) => seen.has(cellOf(landmark)));
 };
 
-const boardRules = (check) => {
+const boardRules = (check: Check) => {
     const named = boards.every((board) => board.landmarks.length >= 6 && board.landmarks.every((landmark) => landmark.name && landmark.icon));
     const lavaFree = boards.every((board) => board.landmarks.every((landmark) => nearestLava(board, landmark).distance > landmarkRadius + cursorRadius + 20));
     const inside = boards.every((board) => board.landmarks.every((landmark) => landmark.x > 120 && landmark.x < boardWidth - 120 && landmark.y > hudHeight + 100 && landmark.y < boardHeight - 160));
@@ -899,7 +952,7 @@ const boardRules = (check) => {
     check("each board has mud at 0.5 and lava", boards.every((board) => board.mud.length > 0 && board.lava.length > 0 && board.mud.every((zone) => zone.factor === 0.5)));
     check("landmarks sit clear of lava and the edges", lavaFree && inside);
     check("every landmark reaches every other through gaps 100 px wide", boards.every((board) => roomy(board)), boards.filter((board) => !roomy(board)).map((board) => board.name).join(" "));
-    const routes = new Set();
+    const routes = new Set<string>();
     for (let seed = 1; seed <= 60; seed++) {
         const state = game.start(playersOf(4), { seed, now: 0 });
         routes.add(`${state.board} ${state.start} ${state.route.join(" ")}`);
@@ -909,11 +962,11 @@ const boardRules = (check) => {
 };
 
 // Seeded Bot Drives: Honest About 85%, Sabotaged About 45%
-const balanceRules = (check) => {
+const balanceRules = (check: Check) => {
     const drives = 360;
-    const tally = (sabotage) => {
+    const tally = (sabotage: boolean) => {
         const byBoard = boards.map(() => [0, 0]);
-        const byCount = {};
+        const byCount: { [count: number]: number[] } = {};
         let done = 0;
         let splashes = 0;
         for (let index = 0; index < drives; index++) {
@@ -926,7 +979,7 @@ const balanceRules = (check) => {
             byCount[result.count][0] += result.done ? 1 : 0;
             byCount[result.count][1] += 1;
         }
-        const percent = (pair) => `${Math.round((pair[0] / pair[1]) * 100)}%`;
+        const percent = (pair: number[]) => `${Math.round((pair[0] / pair[1]) * 100)}%`;
         return {
             rate: done / drives,
             detail: `${boards.map((board, index) => `${board.name} ${percent(byBoard[index])}`).join(", ")}; ${Object.entries(byCount)
@@ -942,7 +995,7 @@ const balanceRules = (check) => {
     check("with a Saboteur they finish about 45%", Math.abs(sabotaged.rate - 0.45) <= 0.07, `${(sabotaged.rate * 100).toFixed(1)}% over ${drives} drives`);
 };
 
-export async function run({ check, fakeContext }) {
+export async function run({ check, fakeContext }: Harness) {
     legRules(check);
     bagRules(check);
     driveRules(check);

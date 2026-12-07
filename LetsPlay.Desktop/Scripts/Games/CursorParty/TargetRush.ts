@@ -1,6 +1,7 @@
-import { lookOf } from "../Players.js";
-import { between } from "../Random.js";
-import { boardHeight, boardWidth, colours, drawShadows, drawText, ease, hudHeight, sizes } from "../Theme.js";
+import type { Control, Effect, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
+import { lookOf } from "../Players.ts";
+import { between } from "../Random.ts";
+import { boardHeight, boardWidth, colours, drawShadows, drawText, ease, hudHeight, sizes } from "../Theme.ts";
 
 // Size, Points And Life Of Each Kind
 export const kinds = {
@@ -10,6 +11,53 @@ export const kinds = {
     gold: { radius: 44, points: 5, life: 3000 },
     bomb: { radius: 50, points: -3, life: 2000 },
 };
+
+export type TargetKind = keyof typeof kinds;
+
+// A Target Moves Only When It Has Speeds, And Holds Its Claims From The First Click On It
+export interface Target extends Point {
+    id: number;
+    kind: TargetKind;
+    born: number;
+    speedX?: number;
+    speedY?: number;
+    claimedAt?: number;
+    claims?: { slot: number; seen: number }[];
+    done?: boolean;
+}
+
+// The Points Or Miss That Rises Where A Click Landed
+export interface Pop extends Point {
+    text: string;
+    at: number;
+    slot: number;
+}
+
+// A Number For Each Slot
+type BySlot = { [slot: number]: number };
+
+export interface TargetRushGame extends MiniGameState {
+    endsAt: number;
+    random: Random;
+    goAt: number;
+    nextSpawnAt: number;
+    nextId: number;
+    targets: Target[];
+    pops: Pop[];
+    points: BySlot;
+    hits: BySlot;
+    clicks: BySlot;
+    misses: BySlot;
+    streaks: BySlot;
+    lockedUntil: BySlot;
+}
+
+export interface TargetRushView {
+    endsAt: number;
+    targets: Target[];
+    pops: Pop[];
+    points: BySlot;
+}
 
 export const length = 45000;
 export const spawnsPerSecond = 0.8;
@@ -21,40 +69,40 @@ export const missLock = 250;
 const goldSpeed = 160;
 const spotTries = 12;
 const popFor = 800;
-const pointer = { mode: "point" };
+const pointer: Control = { mode: "point" };
 
 // Bounces Between Two Edges, Worked Out For Any Moment
-const fold = (value, low, high) => {
+const fold = (value: number, low: number, high: number) => {
     const span = high - low;
     const travelled = (((value - low) % (span * 2)) + span * 2) % (span * 2);
     return low + (travelled <= span ? travelled : span * 2 - travelled);
 };
 
 // Where A Target Is And How Big At A Moment
-export const targetAt = (target, time) => {
+export const targetAt = (target: Target, time: number) => {
     const { radius, life } = kinds[target.kind];
     const age = time - target.born;
     const size = age < 0 || age >= life ? 0 : radius * (1 - age / life);
     if (!target.speedX && !target.speedY) return { x: target.x, y: target.y, radius: size };
     return {
-        x: fold(target.x + (target.speedX * age) / 1000, radius, boardWidth - radius),
-        y: fold(target.y + (target.speedY * age) / 1000, hudHeight + radius, boardHeight - hudHeight - radius),
+        x: fold(target.x + (target.speedX! * age) / 1000, radius, boardWidth - radius),
+        y: fold(target.y + (target.speedY! * age) / 1000, hudHeight + radius, boardHeight - hudHeight - radius),
         radius: size,
     };
 };
 
-const alive = (target, time) => time >= target.born && time < target.born + kinds[target.kind].life;
+const alive = (target: Target, time: number) => time >= target.born && time < target.born + kinds[target.kind].life;
 
 // The Best Of 12 Spots, Farthest From Pointers And Targets
-const spawn = (game, now, positions) => {
+const spawn = (game: TargetRushGame, now: number, positions: Positions) => {
     const roll = game.random();
-    const kind = roll < 0.12 ? "bomb" : roll < 0.17 ? "gold" : ["big", "medium", "small"][Math.min(2, Math.floor(((roll - 0.17) / 0.83) * 3))];
+    const kind = roll < 0.12 ? "bomb" : roll < 0.17 ? "gold" : (["big", "medium", "small"] as const)[Math.min(2, Math.floor(((roll - 0.17) / 0.83) * 3))];
     const { radius } = kinds[kind];
     const others = [
-        ...game.slots.map((slot) => positions[slot]).filter(Boolean),
+        ...(game.slots.map((slot) => positions[slot]).filter(Boolean) as Point[]),
         ...game.targets.filter((target) => !target.claimedAt && now < target.born + kinds[target.kind].life).map((target) => targetAt(target, Math.max(now, target.born))),
     ];
-    let best = null;
+    let best: Point | null = null;
     let bestRoom = -1;
     for (let attempt = 0; attempt < spotTries; attempt++) {
         const spot = { x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) };
@@ -64,7 +112,7 @@ const spawn = (game, now, positions) => {
             bestRoom = room;
         }
     }
-    const target = { id: game.nextId++, kind, x: Math.round(best.x), y: Math.round(best.y), born: Math.round(now) + spawnLead };
+    const target: Target = { id: game.nextId++, kind, x: Math.round(best!.x), y: Math.round(best!.y), born: Math.round(now) + spawnLead };
     if (kind === "gold") {
         const angle = game.random() * Math.PI * 2;
         target.speedX = Math.round(Math.cos(angle) * goldSpeed);
@@ -74,19 +122,19 @@ const spawn = (game, now, positions) => {
 };
 
 // Three Hits In A Row Double The Next
-const award = (game, slot, target, now, effects) => {
+const award = (game: TargetRushGame, slot: number, target: Target, now: number, effects: Effect[]) => {
     const streak = game.streaks[slot];
     const doubled = streak >= 3;
     const gained = kinds[target.kind].points * (doubled ? 2 : 1);
     game.points[slot] += gained;
     game.hits[slot] += 1;
     game.streaks[slot] = doubled ? 0 : streak + 1;
-    const spot = targetAt(target, target.claims[0].seen);
+    const spot = targetAt(target, target.claims![0].seen);
     game.pops.push({ x: Math.round(spot.x), y: Math.round(spot.y), text: `+${gained}`, at: Math.round(now), slot });
     effects.push({ kind: "sound", name: "hit", slot });
 };
 
-const claim = (target, slot, seen, now) => {
+const claim = (target: Target, slot: number, seen: number, now: number) => {
     if (!target.claims) {
         target.claimedAt = now;
         target.claims = [];
@@ -95,14 +143,14 @@ const claim = (target, slot, seen, now) => {
 };
 
 // A Solid Ball Over Its Shadow, The Owner's Ask Of 7 December 2026 (Rings Before)
-const drawTarget = (context, x, y, radius, colour) => {
+const drawTarget = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string) => {
     context.beginPath();
     context.arc(x, y, radius, 0, Math.PI * 2);
     context.fillStyle = colour;
     context.fill();
 };
 
-const drawBomb = (context, x, y, radius) => {
+const drawBomb = (context: CanvasRenderingContext2D, x: number, y: number, radius: number) => {
     context.beginPath();
     for (let corner = 0; corner < 24; corner++) {
         const angle = (corner * Math.PI) / 12;
@@ -152,7 +200,7 @@ export default {
         }
         // A Claimed Target Goes To The Earliest Reaction
         for (const target of game.targets) {
-            if (!target.claims || target.done || now < target.claimedAt + claimWindow) continue;
+            if (!target.claims || target.done || now < target.claimedAt! + claimWindow) continue;
             const winner = target.claims.reduce((best, entry) => (entry.seen < best.seen ? entry : best));
             if (target.kind !== "bomb") award(game, winner.slot, target, now, effects);
             target.done = true;
@@ -171,7 +219,7 @@ export default {
         const target = game.targets.findLast((candidate) => {
             if (!alive(candidate, seen) || (candidate.claimedAt && seen > candidate.claimedAt + claimWindow)) return false;
             const spot = targetAt(candidate, seen);
-            return Math.hypot(message.x - spot.x, message.y - spot.y) < spot.radius;
+            return Math.hypot((message.x as number) - spot.x, (message.y as number) - spot.y) < spot.radius;
         });
         if (target?.done) return;
         if (target && target.kind !== "bomb") {
@@ -186,7 +234,7 @@ export default {
             game.points[slot] += kinds.bomb.points;
             claim(target, slot, seen, now);
         }
-        game.pops.push({ x: Math.round(message.x), y: Math.round(message.y), text: target ? String(kinds.bomb.points) : "Miss", at: Math.round(now), slot });
+        game.pops.push({ x: Math.round(message.x as number), y: Math.round(message.y as number), text: target ? String(kinds.bomb.points) : "Miss", at: Math.round(now), slot });
         effects.push({ kind: "sound", name: "miss", slot });
     },
 
@@ -240,4 +288,4 @@ export default {
                 return { slot, value: accuracy, weight: resolved, text: `${Math.round(accuracy * 100)}%` };
             }),
     }),
-};
+} satisfies MiniGame<TargetRushGame, TargetRushView>;

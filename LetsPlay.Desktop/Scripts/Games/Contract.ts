@@ -1,0 +1,230 @@
+// The Game Contract As Types: What Board, Party And Every Game Agree On (Docs/Games.md Says It In Words)
+
+// A Seeded Source Of Numbers From 0 Up To 1
+export type Random = () => number;
+
+export interface Point {
+    x: number;
+    y: number;
+}
+
+// Where A Runner Or Pointer Is, As The Host Accepted It
+export interface Position extends Point {
+    dashing?: boolean;
+}
+
+// By Slot, Plus The Shared Cursor While Someone Drives
+export type Positions = { [slot: number]: Position | undefined; cursor?: Point | null };
+
+// What Each Player Sees Behind The Host, In Milliseconds
+export type Lags = { [slot: number]: number | undefined };
+
+// A Wall Is A Rectangle Or A Round Pillar
+export interface Rectangle extends Point {
+    width: number;
+    height: number;
+    radius?: undefined;
+}
+
+export interface Pillar extends Point {
+    radius: number;
+}
+
+export type Wall = Rectangle | Pillar;
+
+// Speed Multiplied Inside, Who's Driving's Mud
+export interface Zone extends Point {
+    width: number;
+    height: number;
+    factor: number;
+}
+
+export interface Seat {
+    slot: number;
+    name: string;
+
+    // Away And Not Ready When The Game Starts
+    away?: boolean;
+
+    // The Same Install Back In The Seat It Left
+    returning?: boolean;
+}
+
+// What A Game Pushes To state.effects, Emptied By The Board Each Tick
+export interface SnapEffect extends Point {
+    kind: "snap";
+    slot: number;
+    cursor?: boolean;
+    correction?: boolean;
+
+    // Set By The Board, So Older Reports Are Dropped
+    number?: number;
+}
+
+export interface PushEffect extends Point {
+    kind: "push";
+    slot: number;
+    cursor?: undefined;
+}
+
+export interface StunEffect {
+    kind: "stun";
+    slot: number;
+    until: number;
+    cursor?: undefined;
+}
+
+export interface SoundEffect {
+    kind: "sound";
+    name: string;
+    slot?: number;
+    cursor?: undefined;
+}
+
+// A Host Log Line, Never A Secret Not Yet Shown
+export interface NoteEffect {
+    kind: "note";
+    text: string;
+    slot?: undefined;
+    cursor?: undefined;
+}
+
+export type Effect = SnapEffect | PushEffect | StunEffect | SoundEffect | NoteEffect;
+
+// How A Page's Mouse Works Right Now
+export interface Control {
+    mode: "none" | "point" | "run" | "drive";
+    walls?: Wall[];
+    zones?: Zone[];
+    speed?: number;
+    at?: Point;
+    frozen?: boolean;
+    active?: boolean;
+}
+
+// How The Board Draws One Player
+export interface Mark {
+    ghost?: boolean;
+    it?: boolean;
+    frozen?: boolean;
+    stunned?: boolean;
+    knocked?: boolean;
+    hidden?: boolean;
+}
+
+export type Marks = { [slot: number]: Mark | undefined };
+
+// Any Object Under 2000 Characters From A Page, Unchecked
+export interface GameMessage {
+    kind?: unknown;
+    [field: string]: unknown;
+}
+
+export interface PanelItem {
+    id: string;
+    label: string;
+    detail?: string | null;
+    slot?: number;
+    state?: "on" | "off" | "red" | "orange" | "win";
+    message?: GameMessage;
+}
+
+export interface Panel {
+    title: string;
+    text?: string | null;
+    items?: PanelItem[];
+    action?: { label: string; message: GameMessage } | null;
+    endsAt?: number | null;
+}
+
+// What draw Gets Beside The View
+export interface DrawPage {
+    now: number;
+    positions?: Positions;
+    you?: number;
+    slot?: number;
+
+    // Cursor Party Hands Its Players To A Mini Game's Draw
+    players?: Seat[];
+}
+
+// A Row Of The Score Pills
+export interface ScorePill {
+    slot: number;
+    name?: string;
+    value: string | number;
+    away?: boolean;
+}
+
+// One Of The Two Games Board.ts Runs
+export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
+    id: string;
+    title: string;
+    fewest: number;
+    most: number;
+    start(players: Seat[], options: { seed: number; now: number }): State;
+    input(state: State, slot: number, message: GameMessage, now: number): State;
+    tick(state: State, now: number, positions?: Positions, lags?: Lags): State;
+    view(state: State, now: number): View;
+    secret(state: State, slot: number, now: number): Secret | null;
+    control(view: View, secret: Secret | null, slot: number, now: number): Control;
+    panel(view: View, secret: Secret | null, slot: number, now?: number): Panel | null;
+    draw(context: CanvasRenderingContext2D, view: View, secret: Secret | null, page: DrawPage): void;
+    join(state: State, player: Seat, now?: number): State;
+    leave(state: State, slot: number, now: number): State;
+    away(state: State, slot: number, away: boolean, now: number): State;
+    over(state: State): boolean;
+}
+
+export interface Standing {
+    slot: number;
+    score: number;
+}
+
+// One Award Goes To The Best Entry, Lowest Or Highest
+export interface AwardEntry {
+    slot: number;
+    value: number;
+    weight?: number;
+    text: string;
+}
+
+export interface Award {
+    title: string;
+    lowest: boolean;
+    entries: AwardEntry[];
+}
+
+// What Cursor Party Sets On Every Running Mini Game
+export interface MiniGameState {
+    slots: number[];
+
+    // Where Each Runner Starts, For The Games That Have Runners
+    starts?: { [slot: number]: Point };
+
+    // Players Sitting Out Right Now, Set By Cursor Party Each Tick
+    away?: Set<number>;
+}
+
+// One Of Cursor Party's Mini Games
+export interface MiniGame<Game extends MiniGameState, View extends { endsAt: number | null }> {
+    id: string;
+    title: string;
+    rule: string;
+    blurb: string;
+    warmUp?: number;
+
+    // Where A Notice Sits When The Game Draws Something Under The Hud
+    noticeTop?: number;
+    start(slots: number[], random: Random, goAt: number, spots: { [slot: number]: Point }): Game;
+    tick(game: Game, now: number, positions: Positions, lags: Lags, effects: Effect[]): void;
+    click?(game: Game, slot: number, message: GameMessage, now: number, effects: Effect[]): void;
+    view(game: Game, now: number): View;
+    marks?(game: Game, now: number): Marks;
+    control(view: View, slot: number, now: number): Control;
+    draw(context: CanvasRenderingContext2D, view: View, page: DrawPage): void;
+    scoreOf(view: View, slot: number, now: number): string;
+    done(game: Game, now: number): boolean;
+    standings(game: Game): Standing[];
+    award(game: Game): Award | null;
+}

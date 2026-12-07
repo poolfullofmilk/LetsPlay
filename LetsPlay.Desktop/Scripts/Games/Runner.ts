@@ -1,4 +1,30 @@
-import { boardHeight, boardWidth, hudHeight } from "./Theme.js";
+import type { Control, Point, Wall, Zone } from "./Contract.ts";
+import { boardHeight, boardWidth, hudHeight } from "./Theme.ts";
+
+// A Player's Runner, Or The Shared Cursor, As Page And Host Both Keep It
+export interface Runner extends Point {
+    dashUntil: number;
+    readyAt: number;
+    pushX: number;
+    pushY: number;
+    pushAt: number;
+    stunUntil: number;
+
+    // Travel Time Banked By accept
+    credit?: number;
+}
+
+// What step And accept Move By: A Control, Plus What Only The Caller Knows
+export interface Rules extends Partial<Control> {
+    radius?: number;
+    dashing?: boolean;
+    slack?: number;
+}
+
+// Where A Sweep Ended, And Whether A Wall Was In The Way
+export interface Swept extends Point {
+    touched: boolean;
+}
 
 // Equal For Every Mouse And DPI, In Board Pixels
 export const runnerRadius = 16;
@@ -6,7 +32,7 @@ export const runnerSpeed = 900;
 export const dashFactor = 2;
 export const dashMilliseconds = 300;
 export const dashCooldown = 4000;
-export const pushMilliseconds = 300;
+export const pushMilliseconds = 500;
 
 // Travel Time Earned And Banked
 export const creditSeconds = 0.3;
@@ -16,23 +42,23 @@ export const creditRate = 1.1;
 const stepLength = runnerRadius / 2;
 const clear = 0.001;
 
-const inBoard = (point, radius) => ({
+const inBoard = (point: Point, radius: number): Point => ({
     x: Math.min(boardWidth - radius, Math.max(radius, point.x)),
     y: Math.min(boardHeight - radius, Math.max(hudHeight + radius, point.y)),
 });
 
 // A Wall Is A Rectangle Or A Round Pillar
-export const touches = (point, radius, wall) => {
+export const touches = (point: Point, radius: number, wall: Wall): boolean => {
     if (wall.radius != null) return Math.hypot(point.x - wall.x, point.y - wall.y) < wall.radius + radius;
     const nearestX = Math.max(wall.x, Math.min(point.x, wall.x + wall.width));
     const nearestY = Math.max(wall.y, Math.min(point.y, wall.y + wall.height));
     return Math.hypot(point.x - nearestX, point.y - nearestY) < radius;
 };
 
-export const touchesAny = (point, radius, walls) => (walls ?? []).some((wall) => touches(point, radius, wall));
+export const touchesAny = (point: Point, radius: number, walls?: readonly Wall[]): boolean => (walls ?? []).some((wall) => touches(point, radius, wall));
 
 // Pushed Out Of A Wall The Shortest Way, Runners Slide
-const pushOut = (point, radius, wall) => {
+const pushOut = (point: Point, radius: number, wall: Wall): Point => {
     if (wall.radius != null) {
         const distance = Math.hypot(point.x - wall.x, point.y - wall.y) || 1;
         // A Hair Past Touching: Exactly On It, Rounding Left The Runner Inside And Pillars And Corners Held It Still
@@ -54,7 +80,7 @@ const pushOut = (point, radius, wall) => {
 };
 
 // Moves From A Toward B, Sliding On Walls
-export const sweep = (from, to, radius, walls) => {
+export const sweep = (from: Point, to: Point, radius: number, walls?: readonly Wall[]): Swept => {
     const distance = Math.hypot(to.x - from.x, to.y - from.y);
     const steps = Math.max(1, Math.ceil(distance / stepLength));
     const stepX = (to.x - from.x) / steps;
@@ -77,7 +103,7 @@ export const sweep = (from, to, radius, walls) => {
 };
 
 // The Slowest Zone It Stands In Sets Its Speed
-export const zoneFactor = (point, zones) => {
+export const zoneFactor = (point: Point, zones?: readonly Zone[]): number => {
     let factor = 1;
     for (const zone of zones ?? []) {
         if (point.x >= zone.x && point.x <= zone.x + zone.width && point.y >= zone.y && point.y <= zone.y + zone.height) factor = Math.min(factor, zone.factor);
@@ -85,29 +111,32 @@ export const zoneFactor = (point, zones) => {
     return factor;
 };
 
-export const newRunner = (at) => ({ x: at.x, y: at.y, dashUntil: 0, readyAt: 0, pushX: 0, pushY: 0, pushAt: 0, stunUntil: 0 });
+export const newRunner = (at: Point): Runner => ({ x: at.x, y: at.y, dashUntil: 0, readyAt: 0, pushX: 0, pushY: 0, pushAt: 0, stunUntil: 0 });
 
 // Starts A Dash After Its Cooldown, Page And Host Alike
-export const startDash = (runner, now) => {
+export const startDash = (runner: Runner, now: number): boolean => {
     if (now < runner.readyAt) return false;
     runner.dashUntil = now + dashMilliseconds;
     runner.readyAt = now + dashCooldown;
     return true;
 };
 
-export const shove = (runner, velocityX, velocityY, now) => {
+export const shove = (runner: Runner, velocityX: number, velocityY: number, now: number): void => {
     runner.pushX = velocityX;
     runner.pushY = velocityY;
     runner.pushAt = now;
 };
 
 // One Frame Chasing The Pointer, By The Host's Rules
-export const step = (runner, target, milliseconds, now, rules = {}) => {
+export const step = (runner: Runner, target: Point, milliseconds: number, now: number, rules: Rules = {}): { touched: boolean } => {
     const radius = rules.radius ?? runnerRadius;
-    if (rules.frozen || now < runner.stunUntil) return { touched: false };
+    // A Stun Takes The Steering, A Shove Still Carries
+    const stunned = now < runner.stunUntil;
+    const pushLeft = 1 - (now - runner.pushAt) / pushMilliseconds;
+    if (rules.frozen || (stunned && pushLeft <= 0)) return { touched: false };
     const seconds = Math.min(milliseconds, 100) / 1000;
     const dashing = now < runner.dashUntil;
-    const speed = (rules.speed ?? runnerSpeed) * (dashing ? dashFactor : 1) * zoneFactor(runner, rules.zones);
+    const speed = stunned ? 0 : (rules.speed ?? runnerSpeed) * (dashing ? dashFactor : 1) * zoneFactor(runner, rules.zones);
     const towardX = target.x - runner.x;
     const towardY = target.y - runner.y;
     const distance = Math.hypot(towardX, towardY);
@@ -115,7 +144,6 @@ export const step = (runner, target, milliseconds, now, rules = {}) => {
     let moveX = distance > 0 ? (towardX / distance) * reach : 0;
     let moveY = distance > 0 ? (towardY / distance) * reach : 0;
     // A Shove Fades Out Over Its Time
-    const pushLeft = 1 - (now - runner.pushAt) / pushMilliseconds;
     if (pushLeft > 0) {
         moveX += runner.pushX * pushLeft * seconds;
         moveY += runner.pushY * pushLeft * seconds;
@@ -127,7 +155,7 @@ export const step = (runner, target, milliseconds, now, rules = {}) => {
 };
 
 // The Host's Check Of A Reported Position: Speed, Then Walls
-export const accept = (previous, claimed, milliseconds, rules = {}) => {
+export const accept = (previous: Pick<Runner, "x" | "y" | "credit">, claimed: Point, milliseconds: number, rules: Rules = {}): Swept => {
     const radius = rules.radius ?? runnerRadius;
     if (rules.frozen) return { x: previous.x, y: previous.y, touched: false };
     const seconds = Math.min(Math.max(milliseconds, 0), 250) / 1000;

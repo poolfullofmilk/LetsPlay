@@ -1,7 +1,24 @@
-import { depths, drawShadowOf } from "./Theme.js";
+import type { Standing } from "./Contract.ts";
+import { depths, drawShadowOf } from "./Theme.ts";
+
+export type Shape = "circle" | "square" | "triangle" | "diamond" | "star" | "hexagon" | "plus" | "ring";
+
+export interface Look {
+    colour: string;
+    shape: Shape;
+}
+
+// One Shape drawMarkers Draws, Solid Unless alpha Says Less
+export interface Marker {
+    slot: number;
+    x: number;
+    y: number;
+    size: number;
+    alpha?: number;
+}
 
 // Eight Colour And Shape Pairs, Never Colour Alone
-export const looks = [
+export const looks: Look[] = [
     { colour: "#e69f00", shape: "circle" },
     { colour: "#56b4e9", shape: "square" },
     { colour: "#009e73", shape: "triangle" },
@@ -12,19 +29,26 @@ export const looks = [
     { colour: "#a78bfa", shape: "ring" },
 ];
 
-export const lookOf = (slot) => looks[slot % looks.length];
+export const lookOf = (slot: number): Look => looks[slot % looks.length];
 
 // One Per Player Beaten Plus One, Ties Beat The Same
-export const placementPoints = (standings) => {
-    const points = {};
+export const placementPoints = (standings: readonly Standing[]): { [slot: number]: number } => {
+    const points: { [slot: number]: number } = {};
     for (const standing of standings) {
         points[standing.slot] = 1 + standings.filter((other) => other.score < standing.score).length;
     }
     return points;
 };
 
+// Highest First, For A Line In The Log
+export const standingsText = (players: readonly { name: string; score: number }[]): string =>
+    [...players]
+        .sort((first, second) => second.score - first.score)
+        .map((player) => `${player.name} ${player.score}`)
+        .join(", ");
+
 // Adds The Outline To The Current Path
-export const trace = (context, shape, x, y, size) => {
+export const trace = (context: CanvasRenderingContext2D, shape: Shape, x: number, y: number, size: number): void => {
     if (shape === "circle") {
         context.moveTo(x + size, y);
         context.arc(x, y, size, 0, Math.PI * 2);
@@ -75,7 +99,7 @@ export const trace = (context, shape, x, y, size) => {
 };
 
 // Soft Corners: Filled, Then Stroked Round In The Same Colour
-export const drawShape = (context, shape, x, y, size, colour, alpha = 1) => {
+export const drawShape = (context: CanvasRenderingContext2D, shape: Shape, x: number, y: number, size: number, colour: string, alpha = 1): void => {
     const before = context.globalAlpha;
     context.globalAlpha = before * alpha;
     context.beginPath();
@@ -91,18 +115,21 @@ export const drawShape = (context, shape, x, y, size, colour, alpha = 1) => {
     context.globalAlpha = before;
 };
 
-export const drawMarker = (context, slot, x, y, size, alpha = 1) => {
+export const drawMarker = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, size: number, alpha = 1): void => {
     const look = lookOf(slot);
     drawShape(context, look.shape, x, y, size, look.colour, alpha);
 };
 
 // Many Markers Under One Shadow, Faded Ones Without
-export const drawMarkers = (context, markers) => {
+export const drawMarkerShadows = (context: CanvasRenderingContext2D, markers: readonly Marker[]): void => {
     const solid = markers.filter((marker) => (marker.alpha ?? 1) >= 1);
-    if (solid.length) {
-        drawShadowOf(context, depths.slight, () => {
-            for (const marker of solid) trace(context, lookOf(marker.slot).shape, marker.x, marker.y, marker.size);
-        });
-    }
+    if (!solid.length) return;
+    drawShadowOf(context, depths.slight, () => {
+        for (const marker of solid) trace(context, lookOf(marker.slot).shape, marker.x, marker.y, marker.size);
+    });
+};
+
+export const drawMarkers = (context: CanvasRenderingContext2D, markers: readonly Marker[]): void => {
+    drawMarkerShadows(context, markers);
     for (const marker of markers) drawMarker(context, marker.slot, marker.x, marker.y, marker.size, marker.alpha ?? 1);
 };

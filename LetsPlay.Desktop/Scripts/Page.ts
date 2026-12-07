@@ -8,7 +8,7 @@ window.addEventListener(
     "keydown",
     (event) => {
         if (event.key !== "Escape") return;
-        const activator = document.querySelector('.mud-menu :is(button, .mud-menu-activator)[aria-expanded="true"]');
+        const activator = document.querySelector<HTMLElement>('.mud-menu :is(button, .mud-menu-activator)[aria-expanded="true"]');
         if (!activator) return;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -30,7 +30,7 @@ trackDevicePixel();
 // Tooltips Stay Inside The Window, Their Arrow On The Button
 (() => {
     const margin = 8;
-    const keepInside = (tip) => {
+    const keepInside = (tip: HTMLElement) => {
         // Layout Sizes, So The Opening Scale Never Misleads
         const left = parseFloat(tip.style.left);
         if (Number.isNaN(left)) return;
@@ -54,7 +54,7 @@ trackDevicePixel();
 
 // Party.js Is A Module And Loads A Moment After The Page (Its Games First): A Party Started In That Moment Waits For It,
 // Where The Call Failed Unseen And Every Friend Then Read Could Not Connect
-const partyLoaded = new Promise((resolve) => (window.letsPlayLoaded = resolve));
+const partyLoaded = new Promise<void>((resolve) => (window.letsPlayLoaded = resolve));
 window.letsPlayStart = async (...details) => {
     await partyLoaded;
     window.letsPlay.start(...details);

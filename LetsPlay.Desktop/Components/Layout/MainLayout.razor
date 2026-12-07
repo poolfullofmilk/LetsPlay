@@ -52,7 +52,7 @@
                 </MudMenu>
             </MudStack>
 
-            @* Party Code, Centred, In The Lobby And In A Game Alike *@
+            @* Party Code Row *@
             @if (Party.State == PartyState.Live && Party.IsHost && Party.Room == RoomState.Open && Party.Code is { } code)
             {
                 <MudStack @key="code"

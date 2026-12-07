@@ -1,0 +1,22 @@
+{
+  // The Page's Scripts: Strict TypeScript, Written So Node Runs The Sources As They Are For The Checks
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "rootDir": "LetsPlay.Desktop/Scripts",
+    "outDir": "LetsPlay.Desktop/wwwroot/JS",
+    "strict": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "removeComments": false,
+    "newLine": "crlf",
+    "skipLibCheck": true
+  },
+  "include": ["LetsPlay.Desktop/Scripts/**/*.ts"]
+}

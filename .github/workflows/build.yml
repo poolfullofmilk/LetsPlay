@@ -32,6 +32,15 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
+      # Setup Node V7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+
+      # The TypeScript Compiler, Exactly The Locked Version
+      - name: Restore The Compiler
+        run: npm ci --no-audit --no-fund
+
       # Exactly The Packages In The Lock Files
       - name: Restore
         run: dotnet restore LetsPlay.slnx --locked-mode
@@ -39,14 +48,18 @@ jobs:
       - name: Build
         run: dotnet build LetsPlay.slnx -c Release -warnaserror --no-restore
 
-      # Setup Node V7
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 24
-
-      # Every Game Rule, Checked Without A Screen
+      # Every Game Rule, Checked Without A Screen, The Checks Typed Too
       - name: Test The Games
-        run: node Tests/games.mjs
+        run: |
+          npx tsc -p Tests/tsconfig.json
+          if ($LASTEXITCODE) { exit 1 }
+          node Tests/games.ts
+
+      # No any And No ts- Comment, Which The Compiler Allows
+      - name: Check The Script Rules
+        run: |
+          $found = Get-ChildItem LetsPlay.Desktop/Scripts, Tests -Recurse -Filter *.ts | Select-String -CaseSensitive -Pattern '[:<|,(]\s*any\b|\bas\s+any\b|\bany\[\]|@ts-(ignore|nocheck|expect-error)'
+          if ($found) { $found; exit 1 }
 
       # The Messages Visual Studio Lists, Which A Build Never Prints
       - name: Check Analyzers And Style

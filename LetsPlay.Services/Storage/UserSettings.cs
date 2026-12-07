@@ -11,7 +11,9 @@ public sealed record UserSettings(
     WindowBounds? Window = null,
     string? Name = null,
     // The Build Whose Changes Were Last Shown
-    string? SeenCommit = null
+    string? SeenCommit = null,
+    // Made Once, So Seats Follow This PC, Not A Name
+    string? InstallId = null
 )
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
@@ -33,6 +35,19 @@ public sealed record UserSettings(
     public string NameOrDefault => PlayerName.Clean(Name) ?? PlayerName.Default;
 
     public static UserSettings Load()
+    {
+        var settings = Read();
+        if (settings.InstallId is not null)
+        {
+            return settings;
+        }
+
+        settings = settings with { InstallId = Guid.NewGuid().ToString("N") };
+        settings.Save();
+        return settings;
+    }
+
+    private static UserSettings Read()
     {
         try
         {

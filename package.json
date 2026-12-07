@@ -1,0 +1,14 @@
+{
+  "name": "letsplay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p Tests/tsconfig.json",
+    "test": "node Tests/games.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "7.0.2"
+  }
+}

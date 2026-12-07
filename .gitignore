@@ -367,3 +367,7 @@ FodyWeavers.xsd
 
 # Visual Studio's Own Launch Profiles, Never Shared
 **/Properties/launchSettings.json
+
+# Compiled From LetsPlay.Desktop/Scripts By The Build
+LetsPlay.Desktop/wwwroot/JS/
+node_modules/

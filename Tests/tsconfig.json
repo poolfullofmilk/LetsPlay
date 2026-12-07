@@ -1,0 +1,10 @@
+{
+  // The Checks: Strict Like The Page, Never Emitted, Run By Node As They Are
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "..",
+    "types": ["node"]
+  },
+  "include": ["*.ts", "Games/*.ts"]
+}

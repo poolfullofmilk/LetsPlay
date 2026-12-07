@@ -1,13 +1,58 @@
-import { between } from "../Random.js";
-import { runnerRadius } from "../Runner.js";
-import { boardHeight, boardWidth, colours, hudHeight } from "../Theme.js";
+import type { Effect, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
+import { between } from "../Random.ts";
+import { runnerRadius } from "../Runner.ts";
+import { boardHeight, boardWidth, colours, hudHeight } from "../Theme.ts";
+
+// One Wave Of A Wander: Its Period And Where It Starts
+type Wave = [period: number, start: number];
+
+interface Wander {
+    x: [Wave, Wave];
+    y: [Wave, Wave];
+    size: Wave;
+    pace: Wave;
+}
+
+interface Hill extends Point {
+    radius: number;
+}
+
+interface Shove {
+    by: number;
+    victim: number;
+    until: number;
+}
+
+export interface KingOfTheHillGame extends MiniGameState {
+    endsAt: number;
+    goAt: number;
+    starts: { [slot: number]: Point };
+    hills: number;
+    wander: Wander;
+    knocked: { [slot: number]: number | undefined };
+    lastAt: number;
+    points: { [slot: number]: number };
+    pushes: { [slot: number]: number };
+    pauses: { [pair: string]: number | undefined };
+    shoves: Shove[];
+    shoveAt: { [slot: number]: number | undefined };
+}
+
+export interface KingOfTheHillView {
+    endsAt: number;
+    goAt: number;
+    starts: { [slot: number]: Point };
+    hills: number;
+    wander: Wander;
+    points: { [slot: number]: number | undefined };
+}
 
 export const length = 45000;
-export const largest = 240;
-export const smallest = 120;
+export const largest = 180;
+export const smallest = 90;
 export const pointsPerSecond = 3;
-export const bumpSpeed = 500;
-export const shoveSpeed = 1800;
+export const bumpSpeed = 700;
+export const shoveSpeed = 3000;
 const bumpPause = 250;
 const shoveWatch = 600;
 const dashSpacing = 1000;
@@ -15,24 +60,30 @@ const dashSpacing = 1000;
 // The Hill Breathes By This Share Around Its Shrinking Size
 export const breath = 0.12;
 
+// In Turns The Hill Rushes And Lingers By This Share
+export const rush = 0.5;
+
 // A Wander Is Two Waves Each Way, A Slow Wide One And A Quick Small One, So The Hill Speeds Up, Slows, Turns
 // And Reaches Every Edge; Its Periods And Starts Are Drawn Fresh Every Game
 const wide = 0.65;
-const wave = (time, [period, start]) => Math.sin((time / period + start) * Math.PI * 2);
-const drawWave = (random, low, high) => [Math.round(between(random, low, high)), Math.round(random() * 100) / 100];
-export const wanderOf = (random) => ({
+const wave = (time: number, [period, start]: Wave) => Math.sin((time / period + start) * Math.PI * 2);
+const drawWave = (random: Random, low: number, high: number): Wave => [Math.round(between(random, low, high)), Math.round(random() * 100) / 100];
+export const wanderOf = (random: Random): Wander => ({
     x: [drawWave(random, 15000, 21000), drawWave(random, 7500, 10500)],
     y: [drawWave(random, 10000, 13000), drawWave(random, 4500, 6000)],
     size: drawWave(random, 5000, 8000),
+    pace: drawWave(random, 8000, 12000),
 });
 
 // Where Every Hill Is At A Moment, The Same On Every Page: From The Top Bar To The Score Pills, Edge To Edge
-export const hillsAt = (game, time) => {
+export const hillsAt = (game: Pick<KingOfTheHillView, "goAt" | "hills" | "wander">, time: number) => {
     const played = Math.min(Math.max(time - game.goAt, 0), length);
-    const { x, y, size } = game.wander;
+    const { x, y, size, pace } = game.wander;
     const radius = (largest - ((largest - smallest) * played) / length) * (1 + breath * wave(played, size));
-    const across = wide * wave(played, x[0]) + (1 - wide) * wave(played, x[1]);
-    const down = wide * wave(played, y[0]) + (1 - wide) * wave(played, y[1]);
+    // Its Path Runs Half Again Faster Or Half Slower
+    const moved = played + ((rush * pace[0]) / (Math.PI * 2)) * wave(played, pace);
+    const across = wide * wave(moved, x[0]) + (1 - wide) * wave(moved, x[1]);
+    const down = wide * wave(moved, y[0]) + (1 - wide) * wave(moved, y[1]);
     const reachY = (boardHeight - hudHeight * 2) / 2 - radius;
     // Two Hills Take Half The Board Each, Mirrored, So They Never Overlap
     const halves = game.hills === 2 ? [boardWidth / 4, (boardWidth * 3) / 4] : [boardWidth / 2];
@@ -43,14 +94,21 @@ export const hillsAt = (game, time) => {
     });
 };
 
-const within = (point, hill) => Math.hypot(point.x - hill.x, point.y - hill.y) <= hill.radius;
+const within = (point: Point, hill: Hill) => Math.hypot(point.x - hill.x, point.y - hill.y) <= hill.radius;
 
-const watchShove = (game, by, victim, now, positions, effects) => {
+const watchShove = (game: KingOfTheHillGame, by: number, victim: number, now: number, positions: Positions, effects: Effect[]) => {
     // Only A Rival On A Hill, One Watch Per Dash
-    if (now < (game.shoveAt[by] ?? 0) || !hillsAt(game, now).some((hill) => within(positions[victim], hill))) return;
+    if (now < (game.shoveAt[by] ?? 0) || !hillsAt(game, now).some((hill) => within(positions[victim]!, hill))) return;
     game.shoveAt[by] = now + dashSpacing;
     game.shoves.push({ by, victim, until: now + shoveWatch });
     effects.push({ kind: "sound", name: "hit", slot: by });
+};
+
+// Stunned Under Stars: No Steering While The Shove Carries Them
+const knock = (game: KingOfTheHillGame, by: number, victim: number, now: number, positions: Positions, effects: Effect[]) => {
+    game.knocked[victim] = now + shoveWatch;
+    effects.push({ slot: victim, kind: "stun", until: now + shoveWatch });
+    watchShove(game, by, victim, now, positions, effects);
 };
 
 export default {
@@ -101,10 +159,8 @@ export default {
                 effects.push({ slot: second, kind: "push", x: awayX * secondSpeed, y: awayY * secondSpeed });
                 effects.push({ slot: first, kind: "push", x: -awayX * firstSpeed, y: -awayY * firstSpeed });
                 // A Dash Knocks The Rival Off Balance, And Counts If It Clears The Hill
-                if (from.dashing) game.knocked[second] = now + shoveWatch;
-                if (to.dashing) game.knocked[first] = now + shoveWatch;
-                if (from.dashing) watchShove(game, first, second, now, positions, effects);
-                if (to.dashing) watchShove(game, second, first, now, positions, effects);
+                if (from.dashing) knock(game, first, second, now, positions, effects);
+                if (to.dashing) knock(game, second, first, now, positions, effects);
             }
         }
         for (const shove of game.shoves) {
@@ -161,4 +217,4 @@ export default {
         lowest: false,
         entries: game.slots.filter((slot) => game.pushes[slot] > 0).map((slot) => ({ slot, value: game.pushes[slot], text: game.pushes[slot] === 1 ? "1 Push" : `${game.pushes[slot]} Pushes` })),
     }),
-};
+} satisfies MiniGame<KingOfTheHillGame, KingOfTheHillView>;

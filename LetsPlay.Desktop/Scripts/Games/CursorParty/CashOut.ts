@@ -1,5 +1,42 @@
-import { drawMarkers } from "../Players.js";
-import { colours, drawBoxes, drawText, fitText, gap, radii, sizes } from "../Theme.js";
+import type { Control, MiniGame, MiniGameState, Random } from "../Contract.ts";
+import { drawMarkers } from "../Players.ts";
+import { colours, drawBoxes, drawText, fitText, gap, radii, sizes } from "../Theme.ts";
+
+// The Last Bank Of A Round Gets Its Bonus When The Round Settles
+export interface Bank {
+    slot: number;
+    at: number;
+    amount: number;
+    bonus?: number;
+}
+
+// A Number For Each Slot
+type BySlot = { [slot: number]: number };
+
+// Rounds, Not A Clock: No endsAt Here, And Nothing Of A Round Before The First One Starts
+export interface CashOutGame extends MiniGameState {
+    random: Random;
+    goAt: number;
+    round: number;
+    roundStart: number | null;
+    crashAt: number | null;
+    crashed: boolean;
+    banks: Bank[];
+    endedAt: number | null;
+    nextAt: number;
+    totals: BySlot;
+    biggest: BySlot;
+}
+
+export interface CashOutView {
+    endsAt: null;
+    round: number;
+    roundStart: number | null;
+    crashedAt: number | null;
+    endedAt: number | null;
+    banks: { slot: number; amount: number; bonus: number }[];
+    totals: BySlot;
+}
 
 export const rounds = 5;
 export const safeFor = 2000;
@@ -9,12 +46,12 @@ export const startPot = 100;
 export const grace = 150;
 export const bonus = 0.5;
 export const resultFor = 2000;
-const pointer = { mode: "point" };
+const pointer: Control = { mode: "point" };
 
-export const potAt = (roundStart, time) => startPot * growth ** (Math.max(0, time - roundStart) / 1000);
+export const potAt = (roundStart: number, time: number) => startPot * growth ** (Math.max(0, time - roundStart) / 1000);
 
 // Safe For 2 S, Then The Same Chance Every Moment
-const startRound = (game, now) => {
+const startRound = (game: CashOutGame, now: number) => {
     game.round += 1;
     game.roundStart = now;
     game.crashAt = now + safeFor - Math.log(1 - game.random()) * meanWait;
@@ -24,8 +61,8 @@ const startRound = (game, now) => {
 };
 
 // The Last Bank Before The Crash Gets Half Again
-const settle = (game, now) => {
-    const last = game.banks.reduce((latest, bank) => (!latest || bank.at >= latest.at ? bank : latest), null);
+const settle = (game: CashOutGame, now: number) => {
+    const last = game.banks.reduce<Bank | null>((latest, bank) => (!latest || bank.at >= latest.at ? bank : latest), null);
     if (last) last.bonus = Math.round(last.amount * bonus);
     for (const bank of game.banks) {
         const amount = bank.amount + (bank.bonus ?? 0);
@@ -60,14 +97,14 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         if (game.round > 0 && game.endedAt === null) {
-            if (!game.crashed && now >= game.crashAt) {
+            if (!game.crashed && now >= game.crashAt!) {
                 game.crashed = true;
                 effects.push({ kind: "sound", name: "crash" });
             }
             // Banks Still On Their Way Get 150 Ms
             // Away Players Never Hold A Round Up
             const everyone = game.slots.every((slot) => game.away?.has(slot) || game.banks.some((bank) => bank.slot === slot));
-            if (everyone || now >= game.crashAt + grace) settle(game, now);
+            if (everyone || now >= game.crashAt! + grace) settle(game, now);
             return;
         }
         if (game.round < rounds && now >= game.nextAt) startRound(game, now);
@@ -78,8 +115,8 @@ export default {
         // A Bank Counts At Its Arrival Minus That Player's Lag
         // A Click Made Before The Round Began Banks Nothing, It Was Meant For The Screen Before
         const at = now - Math.min(Math.max(Number(message.lag) || 0, 0), grace);
-        if (at < game.roundStart || at >= game.crashAt) return;
-        game.banks.push({ slot, at, amount: Math.round(potAt(game.roundStart, at)) });
+        if (at < game.roundStart! || at >= game.crashAt!) return;
+        game.banks.push({ slot, at, amount: Math.round(potAt(game.roundStart!, at)) });
         effects.push({ kind: "sound", name: "bank", slot });
     },
 
@@ -104,7 +141,7 @@ export default {
             return;
         }
         const stopped = view.crashedAt ?? view.endedAt;
-        const pot = Math.round(potAt(view.roundStart, stopped === null ? page.now : Math.min(page.now, stopped)));
+        const pot = Math.round(potAt(view.roundStart!, stopped === null ? page.now : Math.min(page.now, stopped)));
         const crashed = view.crashedAt !== null && page.now >= view.crashedAt;
         drawText(context, `Round ${view.round} Of ${rounds}`, middle, 216, { size: sizes.title, weight: 700, colour: colours.textSoft, align: "center" });
         drawText(context, String(pot), middle, 416, { size: 192, weight: 700, colour: crashed ? colours.danger : colours.text, align: "center" });
@@ -138,4 +175,4 @@ export default {
         lowest: false,
         entries: game.slots.filter((slot) => game.biggest[slot] > 0).map((slot) => ({ slot, value: game.biggest[slot], text: String(game.biggest[slot]) })),
     }),
-};
+} satisfies MiniGame<CashOutGame, CashOutView>;

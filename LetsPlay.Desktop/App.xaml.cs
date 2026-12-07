@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Windows;
 using LetsPlay.Data.Helpers;
 using LetsPlay.Desktop.Install;
@@ -8,6 +9,7 @@ using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 using MudBlazor;
 using MudBlazor.Services;
 using NLog;
@@ -106,7 +108,8 @@ public partial class App : Application
         }
 
         // Part Of Windows 11, Only A Stripped Windows Lacks It
-        if (!HasWebView())
+        var webView = WebViewVersion();
+        if (webView is null)
         {
             MessageBox.Show(
                 "LetsPlay Needs The Microsoft Edge WebView2 Runtime, Part Of Windows 11",
@@ -134,6 +137,11 @@ public partial class App : Application
 
         s_logger.Info(
             $"Started {AppInfo.DisplayName} {AppInfo.VersionText} On {AppInfo.WindowsText}, .NET {Environment.Version}{(AppInfo.SandboxRoot is null ? "" : ", Sandboxed")}"
+        );
+
+        // What This PC Brings, So A Report Reads Against It
+        s_logger.Info(
+            $"Found {ProcessorText()}, {Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0)} GB Of Memory And WebView2 {webView}"
         );
 
         var services = new ServiceCollection();
@@ -229,17 +237,38 @@ public partial class App : Application
         Shutdown();
     }
 
-    private static bool HasWebView()
+    private static string? WebViewVersion()
     {
         try
         {
-            return !string.IsNullOrEmpty(
+            return
                 CoreWebView2Environment.GetAvailableBrowserVersionString()
-            );
+                    is { Length: > 0 } version
+                ? version
+                : null;
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            return false;
+            return null;
+        }
+    }
+
+    private static string ProcessorText()
+    {
+        try
+        {
+            // Windows' Name, And One Key Per Logical Processor
+            using var processors = Registry.LocalMachine.OpenSubKey(
+                @"HARDWARE\DESCRIPTION\System\CentralProcessor"
+            );
+            using var first = processors?.OpenSubKey("0");
+            var name = (first?.GetValue("ProcessorNameString") as string)?.Trim();
+            return $"{name ?? "An Unknown Processor"} With {processors?.SubKeyCount ?? Environment.ProcessorCount} Threads";
+        }
+        catch (Exception exception) when (exception is SecurityException or IOException)
+        {
+            // Only Logged, Never Worth A Failed Start
+            return $"An Unknown Processor With {Environment.ProcessorCount} Threads";
         }
     }
 

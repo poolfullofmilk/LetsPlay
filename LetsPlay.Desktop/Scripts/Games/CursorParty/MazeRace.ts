@@ -1,6 +1,67 @@
-import { between, shuffle, whole } from "../Random.js";
-import { runnerRadius, touches, touchesAny } from "../Runner.js";
-import { boardHeight, boardWidth, colours, hudHeight, radii } from "../Theme.js";
+import type { MiniGame, MiniGameState, Point, Random, Rectangle } from "../Contract.ts";
+import { between, shuffle, whole } from "../Random.ts";
+import { runnerRadius, touches, touchesAny } from "../Runner.ts";
+import { boardHeight, boardWidth, colours, hudHeight, radii } from "../Theme.ts";
+
+// A Sliding Gate: Its Fixed End, Its Reach And Its Rhythm
+interface Bar extends Point {
+    length: number;
+    vertical: boolean;
+    period: number;
+    phase: number;
+}
+
+// Where A Sent Back Runner Lands, Reached Once Past Its Line
+interface Checkpoint extends Point {
+    line: number;
+}
+
+// A Stretch Of Wall Along A Cell Edge, With How Far Its Ends Stick Out
+interface Piece {
+    horizontal: boolean;
+    line: number;
+    from: number;
+    to: number;
+    wall: number;
+    before: number;
+    after: number;
+}
+
+interface Maze {
+    walls: Rectangle[];
+    doors: Rectangle[];
+    bars: Bar[];
+    checkpoints: Checkpoint[];
+    distances: Int32Array;
+    startDistance: number;
+}
+
+interface MazeRunner {
+    checkpoint: number;
+    finished: number | null;
+    returnAt: number | null;
+    stunnedUntil: number;
+    safeUntil: number;
+    last: Point;
+}
+
+export interface MazeRaceGame extends MiniGameState, Maze {
+    endsAt: number;
+    goAt: number;
+    starts: { [slot: number]: Point };
+    runners: { [slot: number]: MazeRunner };
+}
+
+export interface MazeRaceView {
+    endsAt: number;
+    walls: Rectangle[];
+    doors: Rectangle[];
+    bars: Bar[];
+    checkpoints: Checkpoint[];
+    starts: { [slot: number]: Point | undefined };
+    reached: { [slot: number]: number | undefined };
+    finished: { [slot: number]: number | undefined };
+}
 
 export const length = 90000;
 export const cell = 112;
@@ -28,12 +89,12 @@ const steps = [
     [0, -1],
 ];
 
-const cellIndex = (column, row) => row * columns + column;
-const thirdOf = (column) => Math.min(2, Math.floor(column / thirdColumns));
-const edgeKey = (first, second) => (first < second ? `${first}:${second}` : `${second}:${first}`);
-const rowMiddle = (row) => hudHeight + (row + 0.5) * cell;
+const cellIndex = (column: number, row: number) => row * columns + column;
+const thirdOf = (column: number) => Math.min(2, Math.floor(column / thirdColumns));
+const edgeKey = (first: number, second: number) => (first < second ? `${first}:${second}` : `${second}:${first}`);
+const rowMiddle = (row: number) => hudHeight + (row + 0.5) * cell;
 
-const neighbours = (index) => {
+const neighbours = (index: number) => {
     const column = index % columns;
     const row = Math.floor(index / columns);
     return steps
@@ -43,12 +104,12 @@ const neighbours = (index) => {
 };
 
 // A Perfect Maze Inside One Third, Carved Depth First
-const carve = (random, open, third) => {
+const carve = (random: Random, open: Set<string>, third: number) => {
     const begin = cellIndex(third * thirdColumns + whole(random, 0, thirdColumns - 1), whole(random, 0, rows - 1));
     const visited = new Set([begin]);
     const stack = [begin];
     while (stack.length) {
-        const current = stack.at(-1);
+        const current = stack.at(-1)!;
         const choices = neighbours(current).filter((next) => thirdOf(next % columns) === third && !visited.has(next));
         if (!choices.length) {
             stack.pop();
@@ -61,11 +122,11 @@ const carve = (random, open, third) => {
     }
 };
 
-const cellPath = (open, from, to) => {
+const cellPath = (open: Set<string>, from: number, to: number) => {
     const previous = new Map([[from, -1]]);
     const queue = [from];
     while (queue.length && !previous.has(to)) {
-        const current = queue.shift();
+        const current = queue.shift()!;
         for (const next of neighbours(current)) {
             if (open.has(edgeKey(current, next)) && !previous.has(next)) {
                 previous.set(next, current);
@@ -73,13 +134,13 @@ const cellPath = (open, from, to) => {
             }
         }
     }
-    const path = [];
-    for (let current = to; current !== -1; current = previous.get(current)) path.unshift(current);
+    const path: number[] = [];
+    for (let current = to; current !== -1; current = previous.get(current)!) path.unshift(current);
     return path;
 };
 
 // A Gate That Slides Fully Into The Walls And Back
-export const barRect = (bar, time) => {
+export const barRect = (bar: Bar, time: number): Rectangle | null => {
     const offset = bar.length * 1.25 * Math.sin(((time - bar.phase) / bar.period) * Math.PI * 2);
     const from = Math.max(0, offset);
     const to = Math.min(bar.length, bar.length + offset);
@@ -87,16 +148,16 @@ export const barRect = (bar, time) => {
     return bar.vertical ? { x: bar.x - barThickness / 2, y: bar.y + from, width: barThickness, height: to - from } : { x: bar.x + from, y: bar.y - barThickness / 2, width: to - from, height: barThickness };
 };
 
-const rectOf = (piece) =>
+const rectOf = (piece: Piece): Rectangle =>
     piece.horizontal
         ? { x: piece.from - piece.before, y: piece.line - piece.wall / 2, width: piece.to - piece.from + piece.before + piece.after, height: piece.wall }
         : { x: piece.line - piece.wall / 2, y: piece.from - piece.before, width: piece.wall, height: piece.to - piece.from + piece.before + piece.after };
 
 // Wall Pieces On Cell Edges, Merged, Forks Leave A Door
-const buildWalls = (open, forkKeys, startRow, exitRow) => {
-    const pieces = [];
-    const doors = [];
-    const add = (horizontal, line, from, wall, key) => {
+const buildWalls = (open: Set<string>, forkKeys: (string | null)[], startRow: number, exitRow: number) => {
+    const pieces: Piece[] = [];
+    const doors: Rectangle[] = [];
+    const add = (horizontal: boolean, line: number, from: number, wall: number, key: string | null) => {
         const half = wall / 2;
         if (!forkKeys.includes(key)) {
             pieces.push({ horizontal, line, from, to: from + cell, wall, before: half, after: half });
@@ -112,7 +173,7 @@ const buildWalls = (open, forkKeys, startRow, exitRow) => {
         for (let row = 0; row < rows; row++) {
             const inside = column > 0 && column < columns;
             const key = inside ? edgeKey(cellIndex(column - 1, row), cellIndex(column, row)) : null;
-            const passage = column === 0 ? row === startRow : column === columns ? row === exitRow : open.has(key);
+            const passage = column === 0 ? row === startRow : column === columns ? row === exitRow : open.has(key!);
             if (!passage) add(false, mazeLeft + column * cell, hudHeight + row * cell, wall, key);
         }
     }
@@ -122,8 +183,8 @@ const buildWalls = (open, forkKeys, startRow, exitRow) => {
             if (!key || !open.has(key)) add(true, hudHeight + row * cell, mazeLeft + column * cell, thickness[thirdOf(column)], key);
         }
     }
-    pieces.sort((first, second) => first.horizontal - second.horizontal || first.line - second.line || first.from - second.from);
-    const merged = [];
+    pieces.sort((first, second) => Number(first.horizontal) - Number(second.horizontal) || first.line - second.line || first.from - second.from);
+    const merged: Piece[] = [];
     for (const piece of pieces) {
         const last = merged.at(-1);
         if (last && last.horizontal === piece.horizontal && last.line === piece.line && last.wall === piece.wall && last.to === piece.from && last.after && piece.before) {
@@ -134,16 +195,16 @@ const buildWalls = (open, forkKeys, startRow, exitRow) => {
     return { walls: merged.map(rectOf), doors };
 };
 
-const gridPoint = (index) => ({ x: (index % gridColumns) * gridStep + gridStep / 2, y: hudHeight + Math.floor(index / gridColumns) * gridStep + gridStep / 2 });
+const gridPoint = (index: number) => ({ x: (index % gridColumns) * gridStep + gridStep / 2, y: hudHeight + Math.floor(index / gridColumns) * gridStep + gridStep / 2 });
 
-const gridIndexOf = (point) => {
+const gridIndexOf = (point: Point) => {
     const column = Math.min(gridColumns - 1, Math.max(0, Math.floor(point.x / gridStep)));
     const row = Math.min(gridRows - 1, Math.max(0, Math.floor((point.y - hudHeight) / gridStep)));
     return row * gridColumns + column;
 };
 
 // Steps Left To The Finish Wherever A Runner Fits
-const distancesToFinish = (walls) => {
+const distancesToFinish = (walls: Rectangle[]) => {
     const free = new Uint8Array(gridColumns * gridRows);
     for (let index = 0; index < free.length; index++) {
         const point = gridPoint(index);
@@ -185,9 +246,9 @@ const distancesToFinish = (walls) => {
 };
 
 // One Seeded Maze, Rebuilt Until Forks, Bars And Solved
-export const build = (random) => {
+export const build = (random: Random): Maze => {
     for (;;) {
-        const open = new Set();
+        const open = new Set<string>();
         for (const third of [0, 1, 2]) carve(random, open, third);
         // The Way In Moves Too, Never A Corner Row
         const startRow = whole(random, 1, rows - 2);
@@ -198,11 +259,11 @@ export const build = (random) => {
         const order = new Map(path.map((index, place) => [index, place]));
         // A Short Narrow Door Or The Long Wide Way
         const forks = [0, 1].map((third) => {
-            const choices = [];
+            const choices: string[] = [];
             for (const index of path) {
                 if (thirdOf(index % columns) !== third) continue;
                 for (const next of neighbours(index)) {
-                    if (next > index && thirdOf(next % columns) === third && order.has(next) && !open.has(edgeKey(index, next)) && Math.abs(order.get(next) - order.get(index)) >= 6) choices.push(edgeKey(index, next));
+                    if (next > index && thirdOf(next % columns) === third && order.has(next) && !open.has(edgeKey(index, next)) && Math.abs(order.get(next)! - order.get(index)!) >= 6) choices.push(edgeKey(index, next));
                 }
             }
             return choices.length ? choices[Math.floor(random() * choices.length)] : null;
@@ -241,7 +302,7 @@ export const build = (random) => {
 };
 
 // Share Of The Way Done, Nearest Spot A Runner Fits
-const progressOf = (game, point) => {
+const progressOf = (game: MazeRaceGame, point: Point) => {
     const middle = gridIndexOf(point);
     let best = -1;
     for (let rowShift = -2; rowShift <= 2; rowShift++) {
@@ -253,7 +314,7 @@ const progressOf = (game, point) => {
     return best < 0 ? 0 : Math.max(0, Math.min(1, 1 - best / game.startDistance));
 };
 
-const seconds = (milliseconds) => `${(milliseconds / 1000).toFixed(1)} s`;
+const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s`;
 
 export default {
     id: "mazeRace",
@@ -275,7 +336,7 @@ export default {
     },
 
     tick: (game, now, positions, lags, effects) => {
-        const bars = game.bars.map((bar) => barRect(bar, now)).filter(Boolean);
+        const bars = game.bars.map((bar) => barRect(bar, now)).filter(Boolean) as Rectangle[];
         for (const slot of game.slots) {
             const runner = game.runners[slot];
             const position = positions[slot];
@@ -325,7 +386,7 @@ export default {
         checkpoints: game.checkpoints,
         starts: game.starts,
         reached: Object.fromEntries(game.slots.map((slot) => [slot, game.runners[slot].checkpoint])),
-        finished: Object.fromEntries(game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => [slot, Math.round(game.runners[slot].finished)])),
+        finished: Object.fromEntries(game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => [slot, Math.round(game.runners[slot].finished!)])),
     }),
 
     // Other Runners Show As Faded Ghosts And Never Collide
@@ -334,7 +395,7 @@ export default {
     // Walls Block On The Page, The Host Stuns On Contact
     control: (view, slot, now) => ({
         mode: "run",
-        walls: [...view.walls, ...view.bars.map((bar) => barRect(bar, now)).filter(Boolean)],
+        walls: [...view.walls, ...view.bars.map((bar) => barRect(bar, now)).filter(Boolean) as Rectangle[]],
         at: view.starts[slot] ?? view.checkpoints[0],
         frozen: view.finished[slot] !== undefined,
     }),
@@ -385,6 +446,6 @@ export default {
     award: (game) => ({
         title: "Speedrunner",
         lowest: true,
-        entries: game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => ({ slot, value: game.runners[slot].finished, text: seconds(game.runners[slot].finished) })),
+        entries: game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => ({ slot, value: game.runners[slot].finished!, text: seconds(game.runners[slot].finished!) })),
     }),
-};
+} satisfies MiniGame<MazeRaceGame, MazeRaceView>;

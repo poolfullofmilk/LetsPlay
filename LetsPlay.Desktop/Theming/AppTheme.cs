@@ -39,10 +39,9 @@ public static class AppTheme
     private const string LineStrong = "rgba(255,255,255, 0.15)";
     private const string LineFaint = "rgba(255,255,255, 0.10)";
 
-    // Two Depths, Each A Contact Shadow Under A Wide One
-    private const string SlightShadow = "0 1px 3px rgba(0,0,0, 0.08), 0 3px 12px rgba(0,0,0, 0.12)";
-    private const string PanelShadow =
-        "0 2px 6px -2px rgba(0,0,0, 0.18), 0 12px 40px -14px rgba(0,0,0, 0.5)";
+    // Two Depths, Even On Every Side Like The Board's
+    private const string SlightShadow = "0 0 16px rgba(0,0,0, 0.3)";
+    private const string PanelShadow = "0 0 40px rgba(0,0,0, 0.4)";
 
     public static readonly MudTheme Custom = new()
     {

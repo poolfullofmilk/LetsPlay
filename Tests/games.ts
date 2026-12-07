@@ -2,27 +2,36 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { lookOf, looks, placementPoints } from "../LetsPlay.Desktop/wwwroot/JS/Games/Players.js";
-import { seeded, shuffle, whole } from "../LetsPlay.Desktop/wwwroot/JS/Games/Random.js";
-import { accept, creditSeconds, dashCooldown, newRunner, runnerRadius, runnerSpeed, startDash, step, sweep } from "../LetsPlay.Desktop/wwwroot/JS/Games/Runner.js";
+import { lookOf, looks, placementPoints } from "../LetsPlay.Desktop/Scripts/Games/Players.ts";
+import { seeded, shuffle, whole } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { accept, creditSeconds, dashCooldown, newRunner, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+
+// What Each Game's Checks Get From Here
+export type Check = (name: string, passed: boolean, detail?: string) => void;
+export type FakeContext = CanvasRenderingContext2D & { calls: { count: number } };
+export interface Harness {
+    check: Check;
+    fakeContext: () => FakeContext;
+}
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 const [only] = process.argv.slice(2);
-const results = [];
-const check = (name, passed, detail = "") => {
+const results: string[] = [];
+const check: Check = (name, passed, detail = "") => {
     const line = `${passed ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`;
     results.push(line);
     if (!passed || !only) console.log(line);
 };
 
 // A Canvas Context Taking Every Call, So Drawing Never Throws
-const fakeContext = () => {
+const fakeContext = (): FakeContext => {
     const calls = { count: 0 };
-    const target = { measureText: (text) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), calls };
+    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), calls };
+    // Only What A Canvas Needs, So The Type Is Asserted
     return new Proxy(target, {
         get: (object, name) => (name in object ? object[name] : () => calls.count++),
         set: (object, name, value) => ((object[name] = value), true),
-    });
+    }) as unknown as FakeContext;
 };
 
 // The Shared Pieces Every Game Leans On
@@ -53,6 +62,16 @@ const sharedChecks = () => {
     const dashed = startDash(dasher, 0);
     const again = startDash(dasher, 1000);
     for (let frame = 0; frame < 18; frame++) step(dasher, { x: 1800, y: 500 }, 1000 / 60, frame * (1000 / 60));
+    // A Stun Takes The Steering, A Shove Still Carries
+    const knocked = newRunner({ x: 500, y: 500 });
+    const held = newRunner({ x: 500, y: 500 });
+    knocked.stunUntil = held.stunUntil = 600;
+    shove(knocked, 3000, 0, 0);
+    for (let frame = 0; frame < 36; frame++) {
+        step(knocked, { x: 200, y: 500 }, 1000 / 60, frame * (1000 / 60));
+        step(held, { x: 200, y: 500 }, 1000 / 60, frame * (1000 / 60));
+    }
+    check("a stun takes the steering, a shove still carries", knocked.x > 1150 && held.x === 500, `shoved to ${knocked.x.toFixed(0)}, held at ${held.x}`);
     check("a dash doubles speed, then waits 4 s", dashed && !again && dasher.x - 200 > runnerSpeed * 0.3 * 1.9 && startDash(dasher, dashCooldown), `${(dasher.x - 200).toFixed(0)} px in 0.3 s`);
 
     // Walls Block, Pillars Push Round
@@ -72,7 +91,7 @@ const sharedChecks = () => {
     check("the host cuts a teleport short", cheat.x < 500 + runnerSpeed * creditSeconds + 2, `reached ${cheat.x.toFixed(0)}`);
 
     // No Report Rate Beats The Speed
-    const flood = (hertz, seconds) => {
+    const flood = (hertz: number, seconds: number) => {
         const flooder = newRunner({ x: 100, y: 500 });
         let last = 0;
         for (let time = 1000 / hertz; time <= seconds * 1000; time += 1000 / hertz) {
@@ -82,7 +101,7 @@ const sharedChecks = () => {
         }
         return flooder.x - 100;
     };
-    const ceiling = (seconds) => runnerSpeed * (seconds * 1.1 + creditSeconds) + 1;
+    const ceiling = (seconds: number) => runnerSpeed * (seconds * 1.1 + creditSeconds) + 1;
     const floods = [30, 60, 120, 1000].map((hertz) => flood(hertz, 1.2));
     check("no report rate beats the speed", floods.every((travelled) => travelled <= ceiling(1.2)), `${floods.map((travelled) => travelled.toFixed(0)).join(", ")} px in 1.2 s, legit ${runnerSpeed * 1.2}`);
     const jitter = seeded(5);
@@ -107,17 +126,21 @@ const sharedChecks = () => {
 
 sharedChecks();
 
-// Each Game's Own Checks, One File Each
-for (const file of readdirSync(path.join(folder, "Games")).filter((name) => name.endsWith(".mjs"))) {
-    if (only && !file.toLowerCase().includes(only.toLowerCase())) continue;
-    const started = performance.now();
+// Each Game's Own Checks, One File Each, Then The Engine
+const files = readdirSync(path.join(folder, "Games"))
+    .filter((name) => name.endsWith(".ts"))
+    .map((name) => path.join(folder, "Games", name));
+for (const file of [...files, path.join(folder, "Engine.ts")]) {
+    const name = path.basename(file);
+    if (only && !name.toLowerCase().includes(only.toLowerCase())) continue;
+    const started = Date.now();
     try {
-        const module = await import(pathToFileURL(path.join(folder, "Games", file)).href);
+        const module: { run: (harness: Harness) => Promise<void> } = await import(pathToFileURL(file).href);
         await module.run({ check, fakeContext });
     } catch (error) {
-        check(`${file} ran to the end`, false, error.stack);
+        check(`${name} ran to the end`, false, error instanceof Error ? error.stack : String(error));
     }
-    console.log(`${file} took ${((performance.now() - started) / 1000).toFixed(1)} s`);
+    console.log(`${name} took ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
 
 const passed = results.filter((line) => line.startsWith("PASS")).length;

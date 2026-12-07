@@ -6,34 +6,57 @@
 
 ## The Games
 
-`node Tests/games.mjs` runs every game rule without a screen: 209 checks, 15 shared (runners, report rates and drawing), 95 Cursor Party (`Tests/Games/CursorParty.mjs`) and 99 Who's Driving (`Tests/Games/WhosDriving.mjs`, with the balance runs: honest teams finish about 87% of routes, with a Saboteur about 50%). `node Tests/games.mjs cursor` or `whos` runs one game.
+`node Tests/games.ts` runs every game rule without a screen: 227 checks, 16 shared (runners, report rates and drawing), 95 Cursor Party (`Tests/Games/CursorParty.ts`), 100 Who's Driving (`Tests/Games/WhosDriving.ts`, with the balance runs: honest teams finish about 87% of routes, with a Saboteur about 50%) and 16 for the engine. `node Tests/games.ts cursor`, `whos` or `engine` runs one part. `npm run check` types the page and these checks (`Tests/tsconfig.json`, never emitted), and CI also searches every script for `any` and `@ts-` comments, which the compiler allows.
+
+## The Engine
+
+`Tests/Engine.ts` runs the real `Board.ts` and `Party.ts` on a fake clock, canvas and links, with set delays and jitter. `node Tests/games.ts engine bytes` adds the bytes a second to one friend over a whole Cursor Party, `notes` prints the host's log lines. Run on the laptop's code first (4 of 14 passed), then on Part B (7 December 2026, the gaming PC):
+
+- A glided runner's largest step between frames went from 45 px to 15.2 (15 is one even frame at runner speed) with dots 20 to 60 ms late.
+- A friend's runner seen by the host and another friend, every move 10 to 20 ms late both ways: steps of 30 px every other frame with reports at 30 a second, 15.6 and 15.8 px at most with stamped reports at 60. At 0 to 25 ms of jitter each way the friend's page catches up 42 px now and then, the limit of the fixed 50 ms glide.
+- Frames on a 60, 144, 165, 240 and 360 Hz screen: 60, 144, 165, 120 and 120 a second, each gap the same.
+- One 300 ms late dot moved the page clock 26.1 ms, now 0; one 300 ms ping among 20 ms ones pushed lag from 26 to 150, now nothing.
+- The host steps 16.7 ms each (was whatever `setInterval` gave), 5 at once after a 300 ms hitch.
+- One lava splash per dip at 0, 20, 50 and 80 ms one way; a never connecting link tried once more; a second Amy shows as `Amy 2`; a late joiner's first view holds view and secret (716 bytes); a friend back keeps the seat; another protocol is told `mismatch`.
+- Bytes a second to one friend: 4 players 14.3 KB/s views and 9.7 dots before patches, 3.9 and 8.8 now; 8 players 23.9 and 16.8 before, 6.2 and 14.9 now. A report is about 90 bytes, so a friend sends about 5 KB/s at 60 a second.
 
 ## The Whole App On Copies
 
 ```powershell
-dotnet ../LetsRelay/LetsRelay/bin/Debug/net11.0/LetsRelay.dll --urls http://localhost:5181 --Apps:LetsPlay:Latest=0.1
+dotnet ../LetsRelay/LetsRelay/bin/Debug/net11.0/LetsRelay.dll --contentRoot . --urls http://localhost:5181 --Apps:LetsPlay:Latest=0.1
 powershell -File Tests/Start-Copies.ps1 -Friends 3 -Server ws://localhost:5181/letsplay
 node Tests/party.mjs <screenshot folder> 3 whosDriving
 node Tests/rejoin.mjs <screenshot folder>
 ```
 
-`Start-Copies.ps1` builds Debug and starts a host and its friends, each in a sandbox under `%Temp%\LetsPlay Tests` with its own name, tiled on the main monitor, unfocused, DevTools on ports 9401 and up. A tile never goes below the window's least size (960 by 600 at the monitor's scale); the tiles overlap instead, since a smaller tile grew to the right and down onto the next monitor (four copies at 125% on a 1080p screen reached x 2160 until 7 December 2026). Leave out `-Server` to use the Azure relay; `-ForceTurn` makes every copy relay only, through Cloudflare TURN.
+`Start-Copies.ps1` builds Debug (`-NoBuild` skips it, and since the copies read `wwwroot/JS` from disk, a script change needs a build first) and starts a host and its friends, each in a sandbox under `%Temp%\LetsPlay Tests` with its own name, tiled on the main monitor or the one `-Display` names by its short name (`DISPLAY2`), unfocused, DevTools on ports 9401 and up. A tile never goes below the window's least size (960 by 600 at the monitor's scale); the tiles overlap instead, since a smaller tile grew to the right and down onto the next monitor (four copies at 125% on a 1080p screen reached x 2160 until 7 December 2026). Leave out `-Server` to use the Azure relay; `-ForceTurn` makes every copy relay only, through Cloudflare TURN.
 
 `party.mjs` checks the code, every friend joining at once, each route and ping in the lobby, the game starting on every page, dots at 60 a second, the pace with the host minimised, a friend leaving and the host ending the party. With `whosDriving` it also checks the driver moving the cursor everyone sees and pointer lock (11 checks), with `cursorParty` a mini game picked and warmed up and every friend showing on the host (10 checks). Both pass on the local relay, Cursor Party also through Azure (6 December 2026: dots 63 a second, 63 with the host minimised, pings 0 to 1 ms on one PC). The pointer lock step brings the driver's window to the front for a moment, since WebView2 refuses pointer lock to a page without native focus. A fourth argument names the route every friend must show: with copies started `-ForceTurn` and `Relayed`, both games pass through Cloudflare (6 December 2026: pings 16 to 20 ms, dots 63 a second, 63 minimised), and the live relay hands each link its own fresh credentials.
 
-Every click of `cdp.mjs` (`clickText`) first moves the real mouse onto its button: a click from script is no input, and since game reports stopped counting as input, every copy went Away 60 s in and Who's Driving skipped its claims, talk and vote (7 December 2026).
+Every click of `cdp.mjs` (`clickText`) first moves the mouse onto its button through DevTools input inside the page, never the real mouse: a click from script is no input, and since game reports stopped counting as input, every copy went Away 60 s in and Who's Driving skipped its claims, talk and vote (7 December 2026).
 
-`party.mjs` confirms the dialogs a leaving friend and the host meet in a game (Leave Party and End Party each ask first), and the route chip reads Direct or Relayed.
+On the gaming PC on 7 December 2026, local relay, right monitor, four copies:
 
-`rejoin.mjs` needs the same four copies (a second argument of `1` when they run `-ForceTurn`, so the restarted friend matches): it kills Ben's copy during a mini game, restarts it in its sandbox and rejoins with the code, then checks the seat held meanwhile, the same seat back with no duplicate, the running game shown again, and Cleo joining late, watching, then playing the next mini game (11 checks, all pass through TURN, the rejoin in 3.9 s). It found two bugs, both fixed in `Party.js`: anyone joining during a game stayed on Joining, since the board was made before the page showed the party; and a friend back before the host noticed the old link drop got a second seat, so a same-name player silent for 3 s now counts as gone.
+- Before the smoothness work: Who's Driving 11 of 11 (dots 60 a second, 60 with the host minimised, the cursor moved 391 px for everyone).
+- Through Cloudflare TURN on the Azure relay (`-ForceTurn`, `Relayed`): Cursor Party 10 of 10 (pings 19 to 20 ms, dots 60, 60 minimised), `rejoin.mjs` 11 of 11, back in 4.1 s. The minute lines read pings 17 ms (14 to 22), 76 frames, 60 ticks (the slowest 58 ms) and 60 dots a second (the longest wait 72 ms). Smoothness by eye is the owner's to judge.
+- After it (stamped reports at 60 a second, even frames): Cursor Party 10 of 10, `rejoin.mjs` 11 of 11 (4.4 s), Who's Driving 11 of 11 (dots 61, 61 minimised). The minute line on the 243 Hz monitor reads 120 frames a second, the slowest 12 to 13 ms, where it read 78 with the slowest 19 to 94 ms.
+- The relay restarted mid game with `Latest=9.9`: three friends kept 60 dots a second and all four players for 32 s over WebRTC.
+- A fifth copy, relay only on the local relay, which hands out no TURN: the host logged `Found The Link To A Joining Friend New After 16s (ICE New, Gathering Complete, Signaling Stable), Trying Once More`, the friend `Found The Link To The Host Made Again, It Was New (...)`, and read Could Not Connect, Check The Internet On Both PCs at 45 s.
+- Twenty late joins during a Cursor Party: 18 got in within 0.3 to 1.3 s, all direct, the 20th met the relay's own limit (Too Many Tries after 19 joins in under 2 minutes, by design), and the 9th click never reached the app; 8 quick joins straight after all got in. No WebRTC failure in 26 joins.
+
+`party.mjs` confirms the dialogs a leaving friend and the host meet in a game (Leave Party and End Party each ask first), and the route chip reads Direct or Relayed. A host alone ends at once: on 7 December 2026 four copies played 80 s of Cursor Party on the gaming PC, End Party asked with friends in, then the host hosted alone and ended with no dialog. The same run read the new log lines on host and friend: seats, each route in full (`Direct Over UDP (host To host)`), the page's check (`AMD Radeon RX 9070 XT ... D3D11`, 1440x2560 at 243 Hz, a 16 ms timer every 15.9 ms), a mini game with its places, and the minute line (pings 0 to 5 ms, 77 frames, 62 ticks and 62 dots a second, the slowest 18 to 19 ms). Measured at the very start of a party with four copies joining, the same check read a 16 ms timer every 34.5 to 76.9 ms, so it waits 5 s for a calm page.
+
+`rejoin.mjs` needs the same four copies (a second argument of `1` when they run `-ForceTurn`, so the restarted friend matches): it kills Ben's copy during a mini game, restarts it in its sandbox and rejoins with the code, then checks the seat held meanwhile, the same seat back with no duplicate, the running game shown again, and Cleo joining late, watching, then playing the next mini game (11 checks, all pass through TURN, the rejoin in 3.9 s). It found two bugs, both fixed in `Party.ts`: anyone joining during a game stayed on Joining, since the board was made before the page showed the party; and a friend back before the host noticed the old link drop got a second seat, so seats now match on the install (`InstallId`), never the name.
 
 On 7 December 2026 (v1.1, the Azure relay, four copies on one PC): Cursor Party 10 of 10 (dots 64 a second, 63 minimised), `rejoin.mjs` 11 of 11, Who's Driving 11 of 11 on the last two runs (dots 63, 61 and 63 minimised) after 10 of 11 on four earlier ones. Their one miss was the pace with the host minimised, 36 to 47 a second against the 45 asked, with dots at 37 to 58, while Cursor Party held 63 every time. A profile of the host's page in a Who's Driving game shows it 78 to 89% idle and sending 62 to 65 a second in roles and in the drive, so the dips belong to four copies drawing a first board on one busy PC, not to the game.
 
-`rejoin.mjs` started the moment the copies answered found a start race the same day: `Party.js` is a module and loads a moment after the page, so Host Party clicked in that moment called a `letsPlay.start` that did not exist yet, the failure was only logged, and every friend then read Could Not Connect. The app now starts a party through `letsPlayStart` in `Page.js`, which waits for the module; two runs with no wait pass 11 of 11. One late joiner in about fifteen still failed to connect over WebRTC for no reason found here (the relay let them in, the page never linked); a second try got in.
+`rejoin.mjs` started the moment the copies answered found a start race the same day: `Party.ts` is a module and loads a moment after the page, so Host Party clicked in that moment called a `letsPlay.start` that did not exist yet, the failure was only logged, and every friend then read Could Not Connect. The app now starts a party through `letsPlayStart` in `Page.ts`, which waits for the module; two runs with no wait pass 11 of 11. One late joiner in about fifteen then failed to connect over WebRTC; a link never up in 15 s is now made once more, and 26 joins on the gaming PC met no such failure.
 
 Closing the window during a party is checked by hand with a posted `WM_CLOSE`: the End The Party dialog shows with its red button, Cancel keeps the window and the party, End Party closes it, and a second close while the dialog shows ends anyway.
 
 Two bot runs play whole games on the copies with real mouse events, one page each: a Cursor Party of six mini games and a Who's Driving round, with no page error in either (7 December 2026).
+
+The even shadows were compared before and after on a page that draws pillars, runners with name tags, an It ring and a panel, at full size and zoomed in, then in the app's lobby, the choosing panel and a mini game on two copies (7 December 2026).
 
 ## The Demo
 

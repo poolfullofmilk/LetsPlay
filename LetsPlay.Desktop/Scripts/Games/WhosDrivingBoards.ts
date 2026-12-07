@@ -1,14 +1,15 @@
-import { colours } from "./Theme.js";
+import type { Pillar, Point, Rectangle, Wall, Zone } from "./Contract.ts";
+import { colours } from "./Theme.ts";
 
 export const landmarkRadius = 48;
 
-const mud = (x, y, width, height) => ({ x, y, width, height, factor: 0.5 });
-const pool = (x, y, radius) => ({ x, y, radius });
-const strip = (x, y, width, height) => ({ x, y, width, height });
+const mud = (x: number, y: number, width: number, height: number): Zone => ({ x, y, width, height, factor: 0.5 });
+const pool = (x: number, y: number, radius: number): Pillar => ({ x, y, radius });
+const strip = (x: number, y: number, width: number, height: number): Rectangle => ({ x, y, width, height });
 
 // A Lava Stream As Pools Along A Line
-const stream = (points, radius, spacing = radius * 0.7) => {
-    const pools = [];
+const stream = (points: [number, number][], radius: number, spacing = radius * 0.7): Pillar[] => {
+    const pools: Pillar[] = [];
     for (let index = 1; index < points.length; index++) {
         const [fromX, fromY] = points[index - 1];
         const [toX, toY] = points[index];
@@ -19,8 +20,8 @@ const stream = (points, radius, spacing = radius * 0.7) => {
 };
 
 // An Oval Spiral Growing Outward Clockwise, As Points
-const spiral = (centreX, centreY, stretch, start, growth, turns) => {
-    const points = [];
+const spiral = (centreX: number, centreY: number, stretch: number, start: number, growth: number, turns: number): [number, number][] => {
+    const points: [number, number][] = [];
     for (let step = 0; step <= turns * 20; step++) {
         const angle = (step * Math.PI) / 10;
         const reach = start + growth * angle;
@@ -29,20 +30,20 @@ const spiral = (centreX, centreY, stretch, start, growth, turns) => {
     return points;
 };
 
-const line = (context, ...points) => {
+const line = (context: CanvasRenderingContext2D, ...points: number[]): void => {
     context.beginPath();
     context.moveTo(points[0], points[1]);
     for (let index = 2; index < points.length; index += 2) context.lineTo(points[index], points[index + 1]);
     context.stroke();
 };
 
-const ring = (context, x, y, radius, from = 0, to = Math.PI * 2) => {
+const ring = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, from = 0, to = Math.PI * 2): void => {
     context.beginPath();
     context.arc(x, y, radius, from, to);
     context.stroke();
 };
 
-const dot = (context, x, y, radius) => {
+const dot = (context: CanvasRenderingContext2D, x: number, y: number, radius: number): void => {
     context.beginPath();
     context.arc(x, y, radius, 0, Math.PI * 2);
     context.fill();
@@ -222,9 +223,11 @@ const icons = {
         ring(context, 0, -5, 6);
         ring(context, 0, 7, 6);
     },
-};
+} satisfies { [name: string]: (context: CanvasRenderingContext2D) => void };
 
-export const drawIcon = (context, icon, x, y, colour) => {
+export type IconName = keyof typeof icons;
+
+export const drawIcon = (context: CanvasRenderingContext2D, icon: IconName, x: number, y: number, colour: string): void => {
     context.save();
     context.translate(x, y);
     context.lineWidth = 4;
@@ -236,7 +239,7 @@ export const drawIcon = (context, icon, x, y, colour) => {
 };
 
 // Scenery Helpers, Faint So Lava, Mud And Landmarks Stand Out
-const faint = (context, colour, alpha, width) => {
+const faint = (context: CanvasRenderingContext2D, colour: string, alpha: number, width: number): void => {
     context.strokeStyle = colour;
     context.fillStyle = colour;
     context.globalAlpha = alpha;
@@ -245,11 +248,11 @@ const faint = (context, colour, alpha, width) => {
     context.lineJoin = "round";
 };
 
-const trees = (context, spots) => {
+const trees = (context: CanvasRenderingContext2D, spots: [number, number, number][]): void => {
     for (const [x, y, radius] of spots) dot(context, x, y, radius);
 };
 
-const blocks = (context, rectangles) => {
+const blocks = (context: CanvasRenderingContext2D, rectangles: [number, number, number, number][]): void => {
     for (const [x, y, width, height] of rectangles) {
         context.beginPath();
         context.roundRect(x, y, width, height, 10);
@@ -257,13 +260,27 @@ const blocks = (context, rectangles) => {
     }
 };
 
-const waves = (context, top, bottom, left, right) => {
+const waves = (context: CanvasRenderingContext2D, top: number, bottom: number, left: number, right: number): void => {
     for (let y = top; y < bottom; y += 44) {
         for (let x = left + ((y / 44) % 2) * 40; x < right; x += 90) line(context, x, y, x + 14, y - 6, x + 28, y);
     }
 };
 
-export const boards = [
+export interface Landmark extends Point {
+    name: string;
+    icon: IconName;
+}
+
+// One Hand Made Board: Lava Is Round Pools And Rectangular Strips, Mud Slows By Its Factor
+export interface Board {
+    name: string;
+    landmarks: Landmark[];
+    mud: Zone[];
+    lava: Wall[];
+    scenery: (context: CanvasRenderingContext2D) => void;
+}
+
+export const boards: Board[] = [
     {
         name: "Park",
         landmarks: [
