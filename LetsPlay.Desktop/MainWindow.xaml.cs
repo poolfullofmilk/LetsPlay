@@ -213,6 +213,13 @@ public partial class MainWindow : Window
         (Width, Height) = (_windowedSize.Width, _windowedSize.Height);
     }
 
+    // An Update, A Newer Install Or The Uninstall Asked: Goodbye Without A Question
+    public void EndNow()
+    {
+        _asking = true;
+        Close();
+    }
+
     protected override void OnClosing(CancelEventArgs eventArgs)
     {
         // Asked Like End Party, Then Goodbye First, So Friends Know At Once

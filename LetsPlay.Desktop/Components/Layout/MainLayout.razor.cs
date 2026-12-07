@@ -1,6 +1,8 @@
 using LetsPlay.Data.Enums;
 using LetsPlay.Data.Helpers;
+using LetsPlay.Data.ViewModels;
 using LetsPlay.Desktop.Components.Shared.Dialogs;
+using LetsPlay.Desktop.Install;
 using LetsPlay.Desktop.Interop;
 using LetsPlay.Services.Session;
 using Microsoft.AspNetCore.Components;
@@ -39,6 +41,7 @@ public partial class MainLayout : IDisposable
 
         // Only A Reloaded Page Starts With A Party On
         _ = Party.EndAfterReloadAsync();
+        _ = CheckForUpdatesAsync(false);
     }
 
     private void OnChanged()
@@ -120,6 +123,35 @@ public partial class MainLayout : IDisposable
     private Task FullScreenAsync()
     {
         return JavaScript.CallAsync("letsPlay.fullScreen");
+    }
+
+    private async Task CheckForUpdatesAsync(bool asked)
+    {
+        // At Every Start And From The Menu; A Newer Release Is Offered, Never Over A Party
+        var latest = await Updater.CheckAsync();
+        if (latest is not null && latest.Version > AppInfo.Version)
+        {
+            if (asked || Party.State == PartyState.Off)
+            {
+                await InvokeAsync(() => OfferUpdateAsync(DialogService, latest));
+            }
+        }
+        else if (asked)
+        {
+            Party.Say(
+                latest is null ? "Could Not Check For Updates" : "LetsPlay Is Up To Date",
+                latest is null ? NoticeLevel.Warning : NoticeLevel.Info
+            );
+        }
+    }
+
+    internal static Task OfferUpdateAsync(IDialogService dialogs, ReleaseInfo release)
+    {
+        return dialogs.ShowAsync<UpdateDialog>(
+            (string?)null,
+            new DialogParameters<UpdateDialog> { { shown => shown.Release, release } },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true }
+        );
     }
 
     private static void OpenLogs()

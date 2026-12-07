@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using LetsPlay.Data.Helpers;
+using LetsPlay.Desktop.Install;
 using LetsPlay.Desktop.Theming;
 using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
@@ -18,6 +19,7 @@ public partial class App : Application
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
 
     private EventWaitHandle? _showSignal;
+    private EventWaitHandle? _exitSignal;
 
     [ModuleInitializer]
     internal static void SetUpLogging()
@@ -54,6 +56,20 @@ public partial class App : Application
         }
 #endif
 
+        if (eventArgs.Args.Contains(Updater.UninstallArgument) && Updater.CanInstall)
+        {
+            Uninstall();
+            return;
+        }
+
+        // The Version Being Replaced Exits Before Its Exe Is Touched; A Download Installs Itself And Starts From There
+        var previousVersion = Updater.WaitForPreviousVersion(eventArgs.Args);
+        if (Updater.MoveToInstallFolder(eventArgs.Args))
+        {
+            Shutdown();
+            return;
+        }
+
         // A Crash Off The Window's Thread Ends LetsPlay, Logged First
         AppDomain.CurrentDomain.UnhandledException += (_, exceptionArgs) =>
         {
@@ -68,7 +84,7 @@ public partial class App : Application
             _showSignal = new EventWaitHandle(
                 false,
                 EventResetMode.AutoReset,
-                AppInfo.SignalName("Show"),
+                AppInfo.SignalName(Updater.ShowSignal),
                 out isFirstInstance
             );
         }
@@ -116,8 +132,6 @@ public partial class App : Application
 
         _ = Task.Run(() => SecureChannel.SelfTest());
 
-        // Each Release Unpacks Itself, The Old Copies Go
-        _ = Task.Run(OldUnpacks.Remove);
         s_logger.Info(
             $"Started {AppInfo.DisplayName} {AppInfo.VersionText} On {AppInfo.WindowsText}, .NET {Environment.Version}{(AppInfo.SandboxRoot is null ? "" : ", Sandboxed")}"
         );
@@ -148,7 +162,21 @@ public partial class App : Application
 
         var party = new Party();
         services.AddSingleton(party);
-        var window = new MainWindow(services.BuildServiceProvider(), party);
+        MainWindow window;
+        try
+        {
+            window = new MainWindow(services.BuildServiceProvider(), party);
+        }
+        catch (Exception exception)
+            when (File.Exists(previousVersion) && previousVersion != Environment.ProcessPath)
+        {
+            // A Failed Update Hands Back To The Version It Replaced
+            s_logger.Fatal(exception, "Failed To Start");
+            Updater.Launch(previousVersion);
+            Shutdown(1);
+            return;
+        }
+
         MainWindow = window;
         ThreadPool.RegisterWaitForSingleObject(
             _showSignal,
@@ -157,7 +185,48 @@ public partial class App : Application
             Timeout.Infinite,
             executeOnlyOnce: false
         );
+
+        // A Newer Install Or The Uninstall Asks It To Exit
+        _exitSignal = new EventWaitHandle(
+            false,
+            EventResetMode.AutoReset,
+            AppInfo.SignalName(Updater.ExitSignal, everyVersion: true)
+        );
+        ThreadPool.RegisterWaitForSingleObject(
+            _exitSignal,
+            (_, _) => Dispatcher.InvokeAsync(window.EndNow),
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: true
+        );
         window.Show();
+
+        // Started Well: Shortcuts And The Apps Entry Point Here, Older Exes And Unpacked Copies Go
+        var download = Updater.DownloadOf(eventArgs.Args);
+        _ = Task.Run(() =>
+        {
+            WindowsRegistration.Apply(isInstall: download is not null);
+            Updater.DeleteOtherVersions();
+            Updater.DeleteOldUnpackedVersions();
+            if (download is not null)
+            {
+                Updater.DeleteDownload(download);
+            }
+        });
+    }
+
+    private void Uninstall()
+    {
+        // Windows Asked Already, So It Just Goes
+        Updater.Uninstall();
+        MessageBox.Show(
+            "LetsPlay Is Uninstalled",
+            AppInfo.DisplayName,
+            MessageBoxButton.OK,
+            MessageBoxImage.Information
+        );
+        Updater.DeleteInstallAfterExit();
+        Shutdown();
     }
 
     private static bool HasWebView()

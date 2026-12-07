@@ -428,7 +428,7 @@ public sealed class Party
         Changed?.Invoke();
     }
 
-    private void Say(string text, NoticeLevel level)
+    public void Say(string text, NoticeLevel level)
     {
         // What The Person Saw, So A Report Can Be Answered
         s_logger.Info($"Said \"{text}\"");

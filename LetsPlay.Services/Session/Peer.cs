@@ -306,7 +306,7 @@ public sealed class Peer : IAsyncDisposable
         socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(20);
 
         // The Relay Turns Away Every Version But The Newest
-        socket.Options.SetRequestHeader("App-Version", AppInfo.Version.ToString(2));
+        socket.Options.SetRequestHeader("App-Version", AppInfo.VersionText.TrimStart('v'));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(s_connectLimit);
         try

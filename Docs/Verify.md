@@ -38,3 +38,11 @@ Two bot runs play whole games on the copies with real mouse events, one page eac
 ## The Demo
 
 `Demo.webp` at the repository root is the README's one picture: a host and three friends, played by bots on four sandboxed copies, from Host Party through all six mini games, a round of Who's Driving and End Party. The host's page is filmed over the DevTools protocol (`Page.startScreencast`, JPEG 90, 1280 wide) only while a highlight runs, a few seconds of each phase; the film is then shortened (nothing rests longer than 0.45 s), played 1.5 times faster, sampled at 12 frames a second and written as an animated WebP with Pillow, the last frame held 2.2 s. Two aids exist only in the filmed page: a soft white pointer that follows the lobby clicks, and the Click To Capture Your Mouse notice kept off the board, since bots steer with plain mouse moves where a person clicks once. Make it fresh for a release whose screens changed.
+
+## Install And Updates
+
+Checked by hand with Release exes on the work laptop on 7 December 2026 (`Docs/Release.md` says how each part works):
+
+- A `LetsPlay_v1.0.0.exe` test build started from a download folder installed itself to `%LocalAppData%\Programs\LetsPlay\LetsPlay.exe`, wrote the Start menu shortcut (in `01 Apps`, which exists here), the Desktop shortcut and the Apps entry (`DisplayVersion` 1.0, the uninstall line), deleted the download and every older unpacked copy, and checked for updates.
+- `LetsPlay_v1.0.1.exe` started while that install ran took over: the old copy exited on the `Exit` signal, the new exe took the name, the old one was deleted and the Apps entry read 1.0.1.
+- The Debug self test holds a known signature of the update key and fails on a changed byte, a missing or broken signature and a wrong version.

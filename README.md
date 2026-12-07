@@ -8,9 +8,10 @@
 - Plays Who's Driving, one shared cursor and a secret Saboteur among you
 - Connects straight between the PCs, through a relay only when a network needs it
 - Keeps a friend's seat and score when their connection drops for a moment
+- Installs itself on the first run and keeps itself up to date
 
 ## Quick start
-1. Everyone downloads the exe from the [latest release](https://github.com/poolfullofmilk/LetsPlay/releases/latest)
+1. Everyone downloads the exe from the [latest release](https://github.com/poolfullofmilk/LetsPlay/releases/latest) and runs it once, LetsPlay is in the Start menu after
 2. The host clicks Host Party and reads out the code
 3. Friends type it under Join A Party, everyone clicks Ready
 
@@ -20,4 +21,5 @@
 
 ## Technical details
 - .NET 11, WPF, Blazor and MudBlazor in one self-contained exe, with WebRTC inside WebView2
+- Updates are checked against GitHub's checksum and the author's signature before they run
 - MIT, see [LICENSE.txt](LICENSE.txt) and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)

@@ -39,6 +39,10 @@
                         <MudMenuItem Icon="@Icons.Material.Rounded.Description"
                                      Label="Open Logs Folder"
                                      OnClick="OpenLogs" />
+                        @* Check For Updates *@
+                        <MudMenuItem Icon="@Icons.Material.Rounded.SystemUpdateAlt"
+                                     Label="Check For Updates"
+                                     OnClick="() => CheckForUpdatesAsync(true)" />
                         <MudDivider />
                         @* About *@
                         <MudMenuItem Icon="@AppTheme.InfoIcon"

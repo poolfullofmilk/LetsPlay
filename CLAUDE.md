@@ -5,13 +5,13 @@ Party games for friends far away. One person hosts and reads out a 9 digit code 
 | Project | Holds |
 |---|---|
 | `LetsPlay.Data` (`net11.0`) | `Helpers` (`AppInfo` the name, version, folders, relay, test switches and sandbox, `PartyCode` the code made, read aloud and parsed, `IceList` the ICE servers the page may use, `PlayerName` the cleaned name, each with a Debug self test), `ViewModels` (`WindowBounds`, `Party/LobbyView`, `PlayerView`, `GameView`, `IceServer`), `Enums` (`PartyState`, `RoomState`, `NoticeLevel`) |
-| `LetsPlay.Services` (`net11.0`) | `Session` (`Party` the whole party for the app and the page's calls back, `Hosting` the host's room loop, `Joining` a friend proving the code, `FriendLink` one friend's private relay link carrying WebRTC signals, `Peer` the relay socket, `SecureChannel` J-PAKE and sealed messages with a Debug self test, `PageScript`), `Storage` (`UserSettings`, `OldUnpacks`) |
-| `LetsPlay.Desktop` (`net11.0-windows10.0.26100.0`) | `App` (startup, logging, single instance, the WebView2 check), `MainWindow` (the page host, browser lockdown, Chromium flags, full screen, focus), `Components` (`Layout/MainLayout` the app bar, `Pages/Home` the start screen, lobby and board, `Shared/Lobby/PlayersPanel`, `PartyPanel`), `Theming`, `Interop`, `wwwroot` (`JS/Party.js` links, lobby, pings and seats, `JS/Board.js` the game engine every page runs, `JS/Games` the games, `CSS`) |
+| `LetsPlay.Services` (`net11.0`) | `Session` (`Party` the whole party for the app and the page's calls back, `Hosting` the host's room loop, `Joining` a friend proving the code, `FriendLink` one friend's private relay link carrying WebRTC signals, `Peer` the relay socket, `SecureChannel` J-PAKE and sealed messages with a Debug self test, `PageScript`), `Storage` (`UserSettings`) |
+| `LetsPlay.Desktop` (`net11.0-windows10.0.26100.0`) | `App` (startup, logging, single instance, the WebView2 check, install and uninstall at start), `Install` (`Updater` the update check, the signed download and the swap, moving into the install folder, taking over and uninstall, `WindowsRegistration` the shortcuts and the Apps entry), `MainWindow` (the page host, browser lockdown, Chromium flags, full screen, focus), `Components` (`Layout/MainLayout` the app bar, `Pages/Home` the start screen, lobby and board, `Shared/Lobby/PlayersPanel`, `PartyPanel`), `Theming`, `Interop`, `wwwroot` (`JS/Party.js` links, lobby, pings and seats, `JS/Board.js` the game engine every page runs, `JS/Games` the games, `CSS`) |
 | `Tests` | `Party.cs` the session layer against a local relay, `games.mjs` and `Games/*.mjs` the game rules, `party.mjs` and `rejoin.mjs` with `Start-Copies.ps1` the whole app on sandboxed copies, `cdp.mjs` |
 
 ## Read The Project Memory
 
-Every round starts with this file and every file in `Docs`, whole: `Games.md` (the game contract and every rule of both games), `Security.md` and `Verify.md`. The shared rules in `C:\Users\yusuf\.claude\CLAUDE.md` bind on top; this file wins where the two differ.
+Every round starts with this file and every file in `Docs`, whole: `Games.md` (the game contract and every rule of both games), `Security.md`, `Verify.md` and `Release.md` (publish, install, updates, and what was tried and dropped). The shared rules in `C:\Users\yusuf\.claude\CLAUDE.md` bind on top; this file wins where the two differ.
 
 ## Every Round
 
@@ -20,7 +20,7 @@ Every round starts with this file and every file in `Docs`, whole: `Games.md` (t
 3. Run every check of the shared `CLAUDE.md` on the three projects, plus `node Tests/games.mjs`.
 4. A change to the session layer runs `dotnet run Tests/Party.cs` (21 checks); a change to the page, the board or a game runs the copies test with both games (`Docs/Verify.md`, 11 and 10 checks), and a change to `Party.js` also `rejoin.mjs` (11 checks).
 5. Update `Docs` and this file for what changed.
-6. Release only when the owner says publish, as the shared `CLAUDE.md` says.
+6. Release only when the owner says publish, by the steps of `Docs/Release.md`: a signed, Verified commit under the owner's account, the next patch version, the exe signed with the update key, the previous release and every other workflow run deleted.
 
 ## Build, Run And Publish
 
@@ -41,6 +41,8 @@ dotnet ../LetsRelay/LetsRelay/bin/Debug/net11.0/LetsRelay.dll --urls http://loca
 | What | Where |
 |---|---|
 | Settings (`UserSettings`: `Name`, `Window`, `Server`) | `%AppData%\LetsPlay\settings.json`, written whole then swapped in; missing or damaged means defaults. `Server` is hidden, for one's own relay |
+| The installed exe | `%LocalAppData%\Programs\LetsPlay\LetsPlay.exe`, wherever the download was first run from (`Docs/Release.md`) |
+| The update signing key | `~/.letsplay/update-signing.pem`, outside every repository: never commit, upload or print it |
 | WebView2 profile | `%LocalAppData%\LetsPlay\WebView2` |
 | Logs | `%LocalAppData%\LetsPlay\Logs`, one file a day; every message a person sees is logged as `Said "..."` |
 
@@ -53,7 +55,9 @@ A Debug build uses `LetsPlay Debug`. `LETSPLAY_ROOT` moves every folder under a 
 - The party's rules: one code for 2 to 8 players; a wrong code burns it and shows a fresh one, friends already in stay; Lock closes the door, Open gives a fresh code; a friend back within 30 s keeps their seat and score (the same name, once their old link is reconnecting or silent for 3 s); 60 s without mouse or key input marks Away (game reports do not count), and a Ready player is never Away when the game starts; a late joiner watches until the next mini game or round, in a seat nobody played in while one is left; Back To Lobby ends a game and keeps every seat; changing the game resets everyone's Ready.
 - `Docs/Games.md` binds every game change, and `Board.js` knows nothing about a game beyond its contract.
 - Layouts are drawn fresh every game from the seed, the owner's ask of 7 December 2026: the maze (already so), Cursor Tag's pillars, the hill's wander and size. A layout is always checked or built to be fair (solvable, room to pass, catchable) before it is used, and travels in the view so every page draws the same.
-- Copies of different versions never share a party: a release that changes the page, the board or a game (v1.1 did) needs every player on it, and each version has its own single instance signal, so a new download opens beside an old window (they share the WebView2 folder, which works while `BrowserArguments` stays the same; the update panel asks to close the old one). The relay's `Latest` for LetsPlay is the owner's to raise with a release.
+- Copies of different versions never share a party: a release that changes the page, the board or a game (v1.1 did) needs every player on it, and each version has its own `Show` signal, so a new download opens beside an old window (they share the WebView2 folder, which works while `BrowserArguments` stays the same), while `Exit` is heard by every version. The relay's `Latest` for LetsPlay is the owner's to raise with a release.
+- LetsPlay installs, updates and uninstalls itself like LetsClip, the owner's ask of 7 December 2026 (`Docs/Release.md`): no tray, no start with Windows, updates offered and never forced over a party, every update proved by GitHub's checksum, the owner's signature and its own version.
+- Work done on the work laptop goes to `master` only under the owner's `poolfullofmilk` account and signed (`Docs/Release.md`, Releasing, step 3). Laptop sessions test on the laptop's own left screen, `\\.\DISPLAY1`, never the right one.
 - One simple animation, consistent, like LetsWatch and LetsClip (the owner's ask of 7 December 2026): nothing pops in. Pages, the board, panels, player rows, app bar buttons and dialogs only fade in, 150 ms eased out (`fade-in`, `--fade`; MudBlazor's dialog zoom went), hovers and presses take 120 ms (`--quick`), and the canvas keeps the same two times (`Theme.js`). A quick load shows no spinner or skeleton (both wait 300 ms), and Windows' reduce animations turns the fades off.
 - The party code sits centred in the app bar for the host, in the lobby and in a game, with Copy Code beside it, which says whether it copied (the owner's ask of 7 December 2026); Your Party keeps who can join, New Code and Lock. End Party and Leave Party confirm with a red button, like the buttons that ask, and closing the window during a party asks the same first (v1.0 asked nothing), leaving full screen and the captured mouse so the dialog shows; a second close while it asks ends anyway, so a stuck page never keeps the window. The board's corner pills keep 48 px from the sides (`Theme.edge`), clear of its rounded corners.
 - .NET starts a party in the page through `letsPlayStart` (`Page.js`), never `letsPlay.start`: `Party.js` is a module that loads a moment after the page, and a party started in that moment failed unseen until 7 December 2026.
