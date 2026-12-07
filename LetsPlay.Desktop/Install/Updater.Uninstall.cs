@@ -26,8 +26,8 @@ public static partial class Updater
             return;
         }
 
-        // The Install Folder And What This Exe Unpacked
-        List<string> folders = [AppInfo.InstallDirectory];
+        // The Install Folder, The Logs And Browser Profile Again (The Browser Lets Go A Moment After The App) And What This Exe Unpacked
+        List<string> folders = [AppInfo.InstallDirectory, AppInfo.LocalDirectory];
         var unpacked = new DirectoryInfo(
             Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)
         ).Parent;
