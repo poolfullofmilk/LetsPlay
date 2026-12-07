@@ -12,22 +12,27 @@ if (-not $NoBuild) {
 }
 
 # Tiled On The Main Monitor, In Physical Pixels
-Add-Type -Namespace StartCopies -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);'
+Add-Type -Namespace StartCopies -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value); [DllImport("user32.dll")] public static extern uint GetDpiForSystem();'
 [StartCopies.Dpi]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
 $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $count = $Friends + 1
 $columns = [Math]::Ceiling([Math]::Sqrt($count))
 $rows = [Math]::Ceiling($count / $columns)
-$width = [int]($area.Width / $columns)
-$height = [int]($area.Height / $rows)
+
+# Never Below The Window's Least Size, 960 By 600: Tiles Overlap Rather Than Spill Onto Another Monitor
+$scale = [StartCopies.Dpi]::GetDpiForSystem() / 96
+$width = [Math]::Max([int]($area.Width / $columns), [int](960 * $scale))
+$height = [Math]::Max([int]($area.Height / $rows), [int](600 * $scale))
+$stepX = if ($columns -gt 1) { [Math]::Max(0, [int](($area.Width - $width) / ($columns - 1))) } else { 0 }
+$stepY = if ($rows -gt 1) { [Math]::Max(0, [int](($area.Height - $height) / ($rows - 1))) } else { 0 }
 $names = "Host", "Amy", "Ben", "Cleo", "Dan", "Eve", "Finn", "Gus"
 for ($index = 0; $index -lt $count; $index++) {
     $sandbox = "$work\sandbox-$index"
     $folder = "$sandbox\AppData\LetsPlay Debug"
     New-Item -ItemType Directory -Force $folder | Out-Null
-    $left = $area.Left + ($index % $columns) * $width
-    $top = $area.Top + [Math]::Floor($index / $columns) * $height
+    $left = $area.Left + ($index % $columns) * $stepX
+    $top = $area.Top + [Math]::Floor($index / $columns) * $stepY
     $settings = [ordered]@{ Name = $names[$index]; Window = [ordered]@{ Left = $left; Top = $top; Right = $left + $width; Bottom = $top + $height; IsMaximized = $false } }
     if ($Server) { $settings.Server = $Server }
     [System.IO.File]::WriteAllText("$folder\settings.json", ($settings | ConvertTo-Json))

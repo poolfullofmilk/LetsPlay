@@ -1,5 +1,6 @@
+import { between } from "../Random.js";
 import { runnerRadius } from "../Runner.js";
-import { colours } from "../Theme.js";
+import { boardHeight, boardWidth, colours, hudHeight } from "../Theme.js";
 
 export const length = 45000;
 export const largest = 240;
@@ -8,21 +9,37 @@ export const pointsPerSecond = 3;
 export const bumpSpeed = 500;
 export const shoveSpeed = 1800;
 const bumpPause = 250;
-export const loopFor = 9000;
 const shoveWatch = 600;
 const dashSpacing = 1000;
 
-// Hills Stay Clear Of The Bars
-export const hillMiddleY = 540;
-export const hillReachY = 228;
+// The Hill Breathes By This Share Around Its Shrinking Size
+export const breath = 0.12;
 
-// Hills Ride One Loop, Opposite Each Other, Shrinking
+// A Wander Is Two Waves Each Way, A Slow Wide One And A Quick Small One, So The Hill Speeds Up, Slows, Turns
+// And Reaches Every Edge; Its Periods And Starts Are Drawn Fresh Every Game
+const wide = 0.65;
+const wave = (time, [period, start]) => Math.sin((time / period + start) * Math.PI * 2);
+const drawWave = (random, low, high) => [Math.round(between(random, low, high)), Math.round(random() * 100) / 100];
+export const wanderOf = (random) => ({
+    x: [drawWave(random, 15000, 21000), drawWave(random, 7500, 10500)],
+    y: [drawWave(random, 10000, 13000), drawWave(random, 4500, 6000)],
+    size: drawWave(random, 5000, 8000),
+});
+
+// Where Every Hill Is At A Moment, The Same On Every Page: From The Top Bar To The Score Pills, Edge To Edge
 export const hillsAt = (game, time) => {
     const played = Math.min(Math.max(time - game.goAt, 0), length);
-    const radius = largest - ((largest - smallest) * played) / length;
-    return [...Array(game.hills).keys()].map((index) => {
-        const angle = game.phase + game.turn * (played / loopFor) * Math.PI * 2 + index * Math.PI;
-        return { x: 960 + Math.cos(angle) * 560, y: hillMiddleY + Math.sin(angle) * hillReachY, radius };
+    const { x, y, size } = game.wander;
+    const radius = (largest - ((largest - smallest) * played) / length) * (1 + breath * wave(played, size));
+    const across = wide * wave(played, x[0]) + (1 - wide) * wave(played, x[1]);
+    const down = wide * wave(played, y[0]) + (1 - wide) * wave(played, y[1]);
+    const reachY = (boardHeight - hudHeight * 2) / 2 - radius;
+    // Two Hills Take Half The Board Each, Mirrored, So They Never Overlap
+    const halves = game.hills === 2 ? [boardWidth / 4, (boardWidth * 3) / 4] : [boardWidth / 2];
+    const reachX = boardWidth / 2 / halves.length - radius;
+    return halves.map((middle, index) => {
+        const side = index ? -1 : 1;
+        return { x: middle + side * across * reachX, y: boardHeight / 2 + side * down * reachY, radius };
     });
 };
 
@@ -48,8 +65,8 @@ export default {
         endsAt: goAt + length,
         starts: spots,
         hills: slots.length >= 6 ? 2 : 1,
-        phase: Math.round(random() * 628) / 100,
-        turn: random() < 0.5 ? -1 : 1,
+        wander: wanderOf(random),
+        knocked: {},
         lastAt: goAt,
         points: Object.fromEntries(slots.map((slot) => [slot, 0])),
         pushes: Object.fromEntries(slots.map((slot) => [slot, 0])),
@@ -83,7 +100,9 @@ export default {
                 const firstSpeed = to.dashing ? shoveSpeed : bumpSpeed;
                 effects.push({ slot: second, kind: "push", x: awayX * secondSpeed, y: awayY * secondSpeed });
                 effects.push({ slot: first, kind: "push", x: -awayX * firstSpeed, y: -awayY * firstSpeed });
-                // A Shove Counts If It Clears The Hill
+                // A Dash Knocks The Rival Off Balance, And Counts If It Clears The Hill
+                if (from.dashing) game.knocked[second] = now + shoveWatch;
+                if (to.dashing) game.knocked[first] = now + shoveWatch;
                 if (from.dashing) watchShove(game, first, second, now, positions, effects);
                 if (to.dashing) watchShove(game, second, first, now, positions, effects);
             }
@@ -103,10 +122,12 @@ export default {
         goAt: game.goAt,
         starts: game.starts,
         hills: game.hills,
-        phase: game.phase,
-        turn: game.turn,
+        wander: game.wander,
         points: Object.fromEntries(game.slots.map((slot) => [slot, Math.round(game.points[slot] * 10) / 10])),
     }),
+
+    // Stars Circle A Rival Knocked Off Balance By A Dash
+    marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
 

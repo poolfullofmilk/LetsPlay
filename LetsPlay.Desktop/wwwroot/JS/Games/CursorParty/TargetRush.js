@@ -14,6 +14,9 @@ export const kinds = {
 export const length = 45000;
 export const spawnsPerSecond = 0.8;
 export const claimWindow = 150;
+
+// A Target Is Announced This Long Before It Shows, So Every Page Draws It At The Same Moment As The Host
+export const spawnLead = 150;
 export const missLock = 250;
 const goldSpeed = 160;
 const spotTries = 12;
@@ -49,7 +52,7 @@ const spawn = (game, now, positions) => {
     const { radius } = kinds[kind];
     const others = [
         ...game.slots.map((slot) => positions[slot]).filter(Boolean),
-        ...game.targets.filter((target) => !target.claimedAt && alive(target, now)).map((target) => targetAt(target, now)),
+        ...game.targets.filter((target) => !target.claimedAt && now < target.born + kinds[target.kind].life).map((target) => targetAt(target, Math.max(now, target.born))),
     ];
     let best = null;
     let bestRoom = -1;
@@ -61,7 +64,7 @@ const spawn = (game, now, positions) => {
             bestRoom = room;
         }
     }
-    const target = { id: game.nextId++, kind, x: Math.round(best.x), y: Math.round(best.y), born: Math.round(now) };
+    const target = { id: game.nextId++, kind, x: Math.round(best.x), y: Math.round(best.y), born: Math.round(now) + spawnLead };
     if (kind === "gold") {
         const angle = game.random() * Math.PI * 2;
         target.speedX = Math.round(Math.cos(angle) * goldSpeed);
@@ -91,17 +94,12 @@ const claim = (target, slot, seen, now) => {
     if (!target.claims.some((entry) => entry.slot === slot)) target.claims.push({ slot, seen });
 };
 
+// A Solid Ball Over Its Shadow, The Owner's Ask Of 7 December 2026 (Rings Before)
 const drawTarget = (context, x, y, radius, colour) => {
-    for (const [share, fill] of [
-        [1, colour],
-        [0.66, colours.surface],
-        [0.36, colour],
-    ]) {
-        context.beginPath();
-        context.arc(x, y, radius * share, 0, Math.PI * 2);
-        context.fillStyle = fill;
-        context.fill();
-    }
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = colour;
+    context.fill();
 };
 
 const drawBomb = (context, x, y, radius) => {
@@ -124,7 +122,7 @@ const drawBomb = (context, x, y, radius) => {
 export default {
     id: "targetRush",
     title: "Target Rush",
-    rule: "Click Small Targets, Skip Bombs, 3 Hits Double",
+    rule: "Smaller Pays More, Gold 5, Bombs -3, 3 In A Row Doubles The Next",
     blurb: "Click Targets, Skip Bombs",
     warmUp: 3000,
 
@@ -146,7 +144,7 @@ export default {
     }),
 
     tick: (game, now, positions, lags, effects) => {
-        while (game.nextSpawnAt <= now && game.nextSpawnAt < game.endsAt) {
+        while (game.nextSpawnAt <= now && game.nextSpawnAt + spawnLead < game.endsAt) {
             spawn(game, now, positions);
             // Away Players Add No Targets
             const present = game.slots.filter((slot) => !game.away?.has(slot)).length;
@@ -159,7 +157,8 @@ export default {
             if (target.kind !== "bomb") award(game, winner.slot, target, now, effects);
             target.done = true;
         }
-        game.targets = game.targets.filter((target) => !target.done && (target.claims || now < target.born + kinds[target.kind].life + claimWindow));
+        // A Won Target Stays Listed For Its Life, So A Far Friend's Late Click On It Reads As A Lost Race, Not A Miss
+        game.targets = game.targets.filter((target) => (target.claims && !target.done) || now < target.born + kinds[target.kind].life + claimWindow);
         game.pops = game.pops.filter((pop) => now < pop.at + popFor);
     },
 
@@ -170,10 +169,11 @@ export default {
         game.clicks[slot] += 1;
         // The Target On Top At The Moment They Saw It
         const target = game.targets.findLast((candidate) => {
-            if (!alive(candidate, seen) || (candidate.claimedAt && now > candidate.claimedAt + claimWindow)) return false;
+            if (!alive(candidate, seen) || (candidate.claimedAt && seen > candidate.claimedAt + claimWindow)) return false;
             const spot = targetAt(candidate, seen);
             return Math.hypot(message.x - spot.x, message.y - spot.y) < spot.radius;
         });
+        if (target?.done) return;
         if (target && target.kind !== "bomb") {
             claim(target, slot, seen, now);
             return;

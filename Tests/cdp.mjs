@@ -44,7 +44,12 @@ export async function connect(address, url = "") {
         }
         throw new Error(`${port}: timed out on ${expression}`);
     };
-    const clickText = (selector, text) =>
-        evaluate(`(() => { const hit = [...document.querySelectorAll(${JSON.stringify(selector)})].find((each) => each.textContent.trim() === ${JSON.stringify(text)}); if (!hit) return false; hit.click(); return true; })()`);
+    // A Real Mouse Move Onto It First: Clicks From Script Are No Input, So Players Would Go Away After 60 S
+    const find = (selector, text) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find((each) => each.textContent.trim() === ${JSON.stringify(text)})`;
+    const clickText = async (selector, text) => {
+        const at = await evaluate(`(() => { const box = ${find(selector, text)}?.getBoundingClientRect(); return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+        if (at) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x + Math.random() * 2, y: at.y, button: "none" });
+        return evaluate(`(() => { const hit = ${find(selector, text)}; if (!hit) return false; hit.click(); return true; })()`);
+    };
     return { send, on, evaluate, shot, until, clickText, close: () => socket.close() };
 }

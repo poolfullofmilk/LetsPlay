@@ -55,8 +55,8 @@ public partial class Home : IDisposable
     {
         await Party.JoinAsync(JavaScript, _typed ?? "");
 
-        // A Burned Code Is Useless, Start The Field Fresh
-        if (Party.CodeBurned)
+        // A Burned Or Used Code Is Done, Start The Field Fresh For The Next Party
+        if (Party.CodeBurned || Party.State == PartyState.Live)
         {
             _typed = null;
         }

@@ -16,4 +16,8 @@ public partial class ConfirmDialog
 
     [Parameter]
     public required string Yes { get; set; }
+
+    // Ends The Party, So Red Like The Button That Asked
+    [Parameter]
+    public bool Ends { get; set; }
 }

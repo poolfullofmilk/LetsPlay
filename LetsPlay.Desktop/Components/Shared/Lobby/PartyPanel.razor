@@ -3,20 +3,19 @@
               Class="pb-4">
         @if (Party.IsHost)
         {
-            @if (Party.Room == RoomState.Open && Party.Code is { } code)
-            {
-                <MudStack Row
-                          AlignItems="AlignItems.Center"
-                          Spacing="1">
-                    <MudText Typo="Typo.h5"
-                             Class="tabular mud-typography-nowrap">
-                        @PartyCode.Format(code)
-                    </MudText>
-                    <MudSpacer />
-                    @* Copy Button *@
-                    <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
-                                Text="Copy Code"
-                                OnClick="CopyAsync" />
+            @* Who Can Join, The Code Itself Sits Centred In The App Bar *@
+            <MudStack @key="Party.Room"
+                      Row
+                      AlignItems="AlignItems.Center"
+                      Spacing="2"
+                      Class="fade-in">
+                <MudText Typo="Typo.body1"
+                         Color="@RoomColor">
+                    @RoomText
+                </MudText>
+                <MudSpacer />
+                @if (Party.Room == RoomState.Open)
+                {
                     @* New Code Button *@
                     <IconButton Icon="@Icons.Material.Rounded.Refresh"
                                 Text="New Code"
@@ -25,40 +24,18 @@
                     <IconButton Icon="@Icons.Material.Rounded.Lock"
                                 Text="Lock Party"
                                 OnClick="Party.Lock" />
-                </MudStack>
-                <MudText Typo="Typo.body2"
-                         Class="mud-text-secondary">
-                    Read It To Friends, They Join With It
-                </MudText>
-            }
-            else if (Party.Room == RoomState.Connecting)
-            {
-                <MudSkeleton Animation="Animation.Wave"
-                             Width="220px"
-                             Height="42px" />
-            }
-            else
-            {
-                <MudStack Row
-                          AlignItems="AlignItems.Center"
-                          Spacing="2">
-                    <MudText Typo="Typo.body1"
-                             Color="@RoomColor">
-                        @RoomText
-                    </MudText>
-                    <MudSpacer />
+                }
+                else if (OpenText is { } openText)
+                {
                     @* Open Button *@
-                    @if (OpenText is { } openText)
-                    {
-                        <MudButton Variant="Variant.Filled"
-                                   Color="Color.Info"
-                                   Size="Size.Small"
-                                   OnClick="Party.Open">
-                            @openText
-                        </MudButton>
-                    }
-                </MudStack>
-            }
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Info"
+                               Size="Size.Small"
+                               OnClick="Party.Open">
+                        @openText
+                    </MudButton>
+                }
+            </MudStack>
         }
         else
         {

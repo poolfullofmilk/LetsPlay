@@ -327,7 +327,7 @@ const simulateDrive = (seed, count, sabotage, watch) => {
 };
 
 const legRules = (check) => {
-    const problems = { sum: 0, bounds: 0, count: 0, fair: 0, everyone: 0, saboteur: 0, away: 0, repeat: 0, pass: 0 };
+    const problems = { sum: 0, bounds: 0, count: 0, fair: 0, everyone: 0, saboteur: 0, away: 0, repeat: 0, pass: 0, first: 0 };
     const counts = new Set();
     let drives = 0;
     for (let seed = 1; seed <= 200; seed++) {
@@ -356,6 +356,7 @@ const legRules = (check) => {
                 const lastFirst = Math.max(...firsts);
                 if (seconds.length > 0 && Math.min(...seconds) < lastFirst) problems.pass += 1;
                 if (state.saboteurs.filter((slot) => drivers.includes(slot)).some((slot) => lengthOf(legs[legs.findIndex((leg) => leg.slot === slot)]) < 4000)) problems.pass += 1;
+                if (drivers.some((slot) => lengthOf(legs[legs.findIndex((leg) => leg.slot === slot)]) < 4000)) problems.first += 1;
             }
         }
     }
@@ -366,6 +367,7 @@ const legRules = (check) => {
     check("everyone drives a fair share, within 0.6 s", problems.fair === 0, `${problems.fair} unfair`);
     check("every driver gets at least one leg", problems.everyone === 0, `${problems.everyone} missed`);
     check("each Saboteur gets a leg of 4 s or more", problems.saboteur === 0, `${problems.saboteur} missed`);
+    check("every driver's first leg lasts 4 s or more, so no short leg clears a driver", problems.first === 0, `${problems.first} short`);
     check("Away players get no legs", problems.away === 0, `${problems.away} drove`);
     check("nobody drives two legs in a row", problems.repeat === 0, `${problems.repeat} repeats`);
     check("every driver's first leg comes before anyone's second, Saboteurs' 4 s leg in it", problems.pass === 0, `${problems.pass} out of order`);
@@ -675,13 +677,93 @@ const newRules = (check) => {
     skip(short);
     check("the game ends instead of a round with fewer than 3 players", short.phase === "final" && short.round === 1);
 
-    // Counts Of Present Players Only
+    // Counts Of Everyone Not Gone: Away Only Means No Mouse For 60 S
     const counted = game.start(playersOf(5), { seed: 6, now: 0 });
     skipTo(counted, "claims");
     game.leave(counted, 3, counted.endsAt - 1000);
     game.away(counted, 4, true, counted.endsAt - 1000);
     for (const slot of [0, 1]) game.input(counted, slot, { kind: "lock" }, counted.endsAt - 900);
-    check("Lock In counts only present players", game.panel(game.view(counted, 0), game.secret(counted, 2, 0), 2, 0).text === "2 Of 3 Locked In");
+    check("Lock In counts Away players too, never leavers", game.panel(game.view(counted, 0), game.secret(counted, 2, 0), 2, 0).text === "2 Of 4 Locked In");
+
+    // Everyone Away Mid Talk, Nothing Ends Early
+    const idle = game.start(playersOf(4), { seed: 7, now: 0 });
+    skipTo(idle, "talk");
+    for (const slot of idle.members) game.away(idle, slot, true, idle.endsAt - 4000);
+    game.tick(idle, idle.endsAt - 3000, {}, {});
+    const talkHeld = idle.phase === "talk";
+    skip(idle);
+    game.tick(idle, idle.endsAt - 1000, {}, {});
+    check("everyone Away ends neither the talk nor the vote early", talkHeld && idle.phase === "vote", idle.phase);
+
+    // One Active Player Ends Nothing For Friends Talking Away From The Mouse
+    const quiet = game.start(playersOf(4), { seed: 9, now: 0 });
+    skipTo(quiet, "talk");
+    for (const slot of quiet.members.slice(1)) game.away(quiet, slot, true, quiet.endsAt - 9000);
+    game.input(quiet, quiet.members[0], { kind: "ready" }, quiet.endsAt - 8000);
+    game.tick(quiet, quiet.endsAt - 7000, {}, {});
+    check("one Ready player never ends the talk for Away friends", quiet.phase === "talk", quiet.phase);
+
+    // The Round Count Tells Nothing About An Away Player's Role
+    const shown = { saboteur: new Set(), honest: new Set() };
+    for (let seed = 1; seed <= 60; seed++) {
+        const leak = game.start(playersOf(4), { seed, now: 0 });
+        game.away(leak, 1, true, 100);
+        shown[leak.saboteurs.includes(1) ? "saboteur" : "honest"].add(game.view(leak, 200).rounds);
+    }
+    check("going Away changes the round count the same for a Saboteur as for anyone", shown.saboteur.size === 1 && shown.honest.size === 1 && [...shown.saboteur][0] === [...shown.honest][0], `${[...shown.saboteur]} against ${[...shown.honest]}`);
+
+    // Away At The Start Watches Round 1, Under 3 Here Everyone Stays In
+    let drawn = 0;
+    let thin = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+        const idleStart = game.start(playersOf(4).map((player) => ({ ...player, away: player.slot === 2 })), { seed, now: 0 });
+        if (idleStart.members.includes(2) || idleStart.saboteurs.includes(2)) drawn += 1;
+        const few = game.start(playersOf(3).map((player) => ({ ...player, away: player.slot === 2 })), { seed, now: 0 });
+        if (few.members.length !== 3 || few.saboteurs.includes(2)) thin += 1;
+    }
+    check("a friend Away at the start watches round 1 and is never its Saboteur", drawn === 0, `${drawn} drawn`);
+    check("with under 3 players here Away ones stay in the vote, and the Saboteur is someone here", thin === 0, `${thin} wrong`);
+
+    // Watchers Are Never Asked For Their Mouse
+    const viewer = game.start(playersOf(4), { seed: 8, now: 0 });
+    game.join(viewer, { slot: 4, name: "Jo" }, 10);
+    check("a late joiner watching is never asked to capture the mouse", game.control(game.view(viewer, 20), game.secret(viewer, 4, 20), 4, 20).mode === "none");
+
+    // 7 Players, 4 Rounds, 7 Saboteur Turns
+    const sevens = game.start(playersOf(7), { seed: 77, now: 0 });
+    const turns = [...sevens.saboteurs];
+    let sevenRound = 1;
+    for (let guard = 0; guard < 4000 && sevens.phase !== "done"; guard++) {
+        skip(sevens);
+        if (sevens.phase === "roles" && sevens.round > sevenRound) {
+            sevenRound = sevens.round;
+            turns.push(...sevens.saboteurs);
+        }
+    }
+    check("at 7 players nobody is Saboteur twice, the last round has one", turns.length === 7 && new Set(turns).size === 7 && sevenRound === 4, `${turns.join(" ")} over ${sevenRound} rounds`);
+
+    // A Freed Seat: Its Owner Comes Back To Their Score, Anyone Else Starts Fresh And Watches
+    const seat = game.start(playersOf(4), { seed: 11, now: 0 });
+    const culprit = seat.saboteurs[0];
+    seat.players.find((player) => player.slot === culprit).score = 9;
+    game.leave(seat, culprit, 100);
+    game.join(seat, { slot: culprit, name: "Newbie" }, 200);
+    const newcomer = seat.players.find((player) => player.slot === culprit);
+    check("a newcomer in a freed seat takes no score or role and watches", newcomer.name === "Newbie" && newcomer.score === 0 && !seat.members.includes(culprit) && game.secret(seat, culprit, 300) === null);
+    skipTo(seat, "reveal");
+    check("the leaver's round gives that newcomer no points and never a broken score", seat.players.every((player) => Number.isFinite(player.score)) && newcomer.score === 0 && !seat.served.includes(culprit), JSON.stringify(seat.players.map((player) => player.score)));
+    const lastRound = game.start(playersOf(3), { seed: 5, now: 0 });
+    skipTo(lastRound, "reveal");
+    skip(lastRound);
+    skipTo(lastRound, "reveal");
+    skip(lastRound);
+    game.away(lastRound, lastRound.saboteurs[0], true, lastRound.endsAt - 4000);
+    check("the round count never drops under the round being played", lastRound.round === 3 && game.view(lastRound, 0).rounds === 3, `round ${lastRound.round} of ${game.view(lastRound, 0).rounds}`);
+    const back = game.start(playersOf(4), { seed: 11, now: 0 });
+    back.players.find((player) => player.slot === culprit).score = 9;
+    game.leave(back, culprit, 100);
+    game.join(back, { slot: culprit, name: names[culprit] }, 200);
+    check("the same name back in its seat keeps score and role", back.players.find((player) => player.slot === culprit).score === 9 && game.secret(back, culprit, 300)?.saboteur === true);
 
     // Roles Let A Click Capture The Mouse
     const roles = game.start(playersOf(4), { seed: 8, now: 0 });

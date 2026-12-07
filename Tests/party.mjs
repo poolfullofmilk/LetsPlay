@@ -37,7 +37,7 @@ const portOf = (page) => 9401 + pages.indexOf(page);
 // 1. The Host Opens A Party
 await host.until(`!!window.letsPlay && [...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Host Party")`, 30);
 await host.clickText("button", "Host Party");
-const code = await host.until(`document.querySelector(".mud-typography-h5.tabular")?.textContent.trim()`, 30);
+const code = await host.until(`document.querySelector(".app-bar .tabular")?.textContent.trim()`, 30);
 check("Shows A Code", /^\d{3} \d{3} \d{3}$/.test(code), code);
 
 // 2. Friends Join At Once, Let In One By One

@@ -5,7 +5,7 @@ How a game is built and every rule of Cursor Party and Who's Driving. Read befor
 ## How A Game Runs
 
 - The host's page runs the game; every other page only draws it. The host's page holds the whole state, steps it 60 times a second (`Board.js`), and sends each page what it may see: the public view to everyone whenever it changed (20 times a second at most, so keep what changes every tick small and send big things like a replay path only in the phase that needs them), each player's secret view to that player alone, and the positions of runners and pointers (`dots`) 60 times a second.
-- Every page draws the board itself from the view it got, on a 1920 x 1080 canvas scaled to its window. No picture of the board ever travels, so it is sharp at any size and costs a few kilobytes a second.
+- Every page draws the board itself from the view it got, on a 1920 x 1080 canvas scaled to its window. No picture of the board ever travels, so it is sharp at any size and costs a few kilobytes a second in Who's Driving and tens in Cursor Party (the whole view goes out when it changes, 20 times a second at most).
 - Your own runner, pointer or cursor moves on your own screen at once (`Runner.js`, the same code the host checks with), and the host corrects it only when it lands more than 20 px from where the host put it.
 - A game module is pure: state in, state out. No DOM, no timers, no `Date`, no `performance`, no `Math.random`: time arrives as `now` (the host's clock in ms) and chance comes from the seeded `random` the module was started with (`Random.js`), so a seed replays a round exactly and `Tests/games.mjs` runs every rule in Node without a browser.
 - One seed per round: mazes, spawns, crash moments, legs and boards all come from it.
@@ -34,7 +34,7 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 |---|---|
 | `id`, `title` | `"cursorParty"`, `"Cursor Party"` |
 | `fewest`, `most` | Players allowed, 2 to 8 and 3 to 8 |
-| `start(players, { seed, now })` | A new state. `players` is `[{ slot, name }]` in slot order, the host is slot 0 |
+| `start(players, { seed, now })` | A new state. `players` is `[{ slot, name, away }]` in slot order, the host is slot 0; `away` is true for someone Away and not Ready when the game starts, who watches the first round (a Ready player is never Away at the start, waiting for slower friends benches nobody) |
 | `input(state, slot, message, now)` | A message from that player's page (below); returns the state |
 | `tick(state, now, positions, lags)` | Steps the game; `positions` is `{ [slot]: { x, y, dashing } }` for every player whose control is `point` or `run`, as the host accepted them, plus `cursor: { x, y }` while someone drives; `lags` is `{ [slot]: ms }`, what each player sees behind the host; returns the state |
 | `view(state, now)` | What every page may see, JSON only, never a secret (no roles, no drivers, no crash moment) |
@@ -42,7 +42,7 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 | `control(view, secret, slot, now)` | How that page's mouse works right now (below). Reads only the view and the secret, so every page works it out for itself and the host checks with the same answer |
 | `panel(view, secret, slot, now)` | Buttons and text shown over the board on that page, or `null` (below) |
 | `draw(context, view, secret, page)` | Paints the board on a 2D context in board pixels (1920 x 1080), runners excluded |
-| `join(state, player, now)` | A late joiner: watches until the next mini game or round, then plays starting at the lowest score |
+| `join(state, player, now)` | A late joiner: watches until the next mini game or round, then plays starting at the lowest score. A seat freed during a game waits for its owner's name; a newcomer gets a seat nobody played in while one is left (`Party.js`), and in a freed seat takes nothing of the leaver's |
 | `leave(state, slot, now)` | Gone for good after 30 s without coming back; their score stays on the board |
 | `away(state, slot, away, now)` | 60 s without input marks a player Away: skipped for roles, legs and choosing, still in standings |
 | `over(state)` | True once the podium has been shown long enough |
@@ -51,7 +51,7 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 
 | Effect | Meaning |
 |---|---|
-| `{ slot, kind: "snap", x, y }` | Put that runner (or, with `cursor: true`, the shared cursor) here, on the host and on their page, and move that player's aim there too; the host's own speed corrections (`correction: true`) leave the aim alone |
+| `{ slot, kind: "snap", x, y }` | Put that runner (or, with `cursor: true`, the shared cursor) here, on the host and on their page, and move that player's aim there too; the host's own speed corrections (`correction: true`) leave the aim alone. It goes to that slot's page alone, a cursor snap too, since its slot is who drives. After a game's snap the host drops that page's reports until one comes from within 60 px of it, snapping the page again each time: reports sent before the page saw the snap dragged the runner back (a second lava splash from 40 ms ping, found 7 December 2026) |
 | `{ slot, kind: "push", x, y }` | A shove: a velocity in px/s added to their runner, fading out over 0.3 s |
 | `{ slot, kind: "stun", until }` | Their runner stops until that host time |
 | `{ kind: "sound", name, slot? }` | A short sound: `hit`, `miss`, `tag`, `bank`, `crash`, `splash`, `finish`, `win`. With a `slot` it plays on that player's page alone (your own hit, miss, bank, stun), without one on every page (crash, finish, tag, win) |
@@ -64,12 +64,12 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 |---|---|---|
 | `none` | The normal pointer, for panels | Only panel messages |
 | `point` | Your pointer shows as your shape to everyone; left clicks count | `{ kind: "point", x, y }` 30 times a second while it moves, `{ kind: "click", x, y }`; the host works out what was under it at the moment that player saw it |
-| `run` | Your mouse steers your runner; a left click locks the pointer to the board (the board asks for it with Click To Capture Your Mouse until then, below any notice the game shows), Escape frees it; right click dashes | `{ kind: "run", x, y, dash }` 30 times a second, `dash` true on the report that starts one |
+| `run` | Your mouse steers your runner; a left click locks the pointer to the board (the board asks for it with Click To Capture Your Mouse until then, below any notice the game shows), Escape frees it; right click dashes | `{ kind: "run", x, y, dash }` 30 times a second (2 ms of slack on the 33 ms, or a 60 Hz screen reports 20), `dash` true on the report that starts one |
 | `drive` | A left click locks the pointer (asked for the same way), Escape frees it; with `active: true` your mouse steers the shared cursor | `{ kind: "drive", x, y }` 30 times a second, only while active |
 
 `control` runs on every page every frame, so it returns what the view already holds rather than building it again. Extra fields: `walls` (`[{ x, y, width, height }]`, solid for `run` and `drive`), `zones` (`[{ x, y, width, height, factor }]`, speed multiplied inside, Who's Driving's mud), `speed` (px/s, default the runner's 900), `at` (`{ x, y }`, where a runner or the cursor starts), `frozen` (true while it may not move).
 
-`Board.js` adds `lag` to every `click` (the ms that player sees behind the host, half their round trip plus a frame, 150 at most, 0 for the host) and checks every `run` and `drive` report with `Runner.accept` before `tick` sees it.
+`Board.js` adds `lag` to every `click` (the ms that player sees behind the host, half their round trip plus a frame, 150 at most, the frame alone for the host, 16, whose page clock runs that frame ahead like every friend's) and checks every `run` and `drive` report with `Runner.accept` before `tick` sees it.
 
 ### Panels
 
@@ -84,14 +84,15 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 ### Drawing
 
 - Use `Theme.js` and its helpers for every colour, font, size and surface, so the same thing looks the same in every game: the board surface `#2a2a2a`, lines white at 10% and 15%, text white at 85% and 60%, the accent `#b1d1fe`, amber `#f5b544` for warnings, red `#f2645a` for danger, green `#5cc98c` for good, Nunito.
-- Every mini game and Who's Driving phase draws `Theme.drawHud(context, { title, rule, endsAt, now, scores })` at the top: the title left, the one line rule in the middle, the time left right.
+- Every mini game and Who's Driving phase draws `Theme.drawHud(context, { title, rule, endsAt, now, scores })` at the top: the title left, the one line rule in the middle, the time left right, 48 px in from the sides (`edge`) like a full row of score pills, so none touches the board's rounded corners (the owner's ask of 7 December 2026).
 - Player colours and shapes come from `Players.js` by slot, always together: no player is ever told apart by colour alone.
-- `Board.js` draws runners and pointers after `draw`, each as its shape in its colour with the name under it; a game changes how one looks through `view.marks = { [slot]: { ghost, it, frozen, stunned, hidden } }`.
+- `Board.js` draws runners and pointers after `draw`, each as its shape in its colour with the name under it; a game changes how one looks through `view.marks = { [slot]: { ghost, it, frozen, stunned, knocked, hidden } }`. Three gold stars circle the head of anyone `stunned`, `frozen` or `knocked`, on a tilted ring so they pass behind the runner on the far side and come forward, larger, on the near side (a turn every 1.2 s, the owner's asks of 7 December 2026), and your own stun shows them at once, before the view says so.
+- The host sends each page its view and its secret in one message, 20 times a second when the view changed and at once when that page's secret did, so a panel never reads a new secret against an old view. Dots travel as whole pixels.
 
 ## Fair Play
 
 - Runner: your mouse steers a runner that chases your pointer at 900 px/s on the board, the same for every mouse and DPI. Nobody teleports.
-- Dash: right click, double speed for 0.3 s, then 4 s before the next.
+- Dash: right click, double speed for 0.3 s, then 4 s before the next; a thin ring fills round your own runner while it recharges.
 - Prediction: your page moves your own runner at once and reports it 30 times a second on the reliable channel. The host replays each report, checks speed and walls (`Runner.accept`), and judges. More than 20 px apart, your runner snaps to the host's.
 - Speed is a time budget kept on the runner: the host's clock earns it 1.1 seconds of travel per second, at most 0.3 s is banked, and every px a report moves spends it. No report rate beats the speed (a 1000 Hz flood covers 1.2 s of runner in 1.2 s plus the 0.3 s bank), and an honest 30 Hz stream with jittered arrival is never clipped.
 - Lag: the host pings every page each second; a click counts at the moment you saw what you clicked, your lag taken off, and contacts are judged with up to 100 ms of rewind. The host sees the board with no lag, so this puts friends level with the host.
@@ -102,10 +103,10 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 
 - Six mini games, each played once. Before each, the last placed player (Away players skipped, ties broken at random) picks the next from 2 offered. Everyone sees the two offered games with a short line each, only the chooser can click one, and the others see `Sam Is Choosing`; 10 s unanswered picks the first offered. The first pick goes to a random player; the sixth game has no choice. A chooser who leaves or goes Away passes the choice on at once, with at least 5 s left.
 - Each mini game opens with a warm up (5 s for the run games, 3 s for Target Rush and Cash Out, which have nothing to move): runners and pointers move freely, the rule shows on top, nothing counts. The sixth game's warm up says it counts double.
-- Away players sit out the running mini game: their position is ignored (they paint, tag, hold and trigger nothing, add no targets, and Cash Out never waits for them), and they are still ranked, so they place last unless they return. Coming back takes part again at once.
+- Away players sit out the running mini game: their position is ignored (they paint, tag, hold and trigger nothing, add no targets, and Cash Out never waits for them). Whoever is still Away when it ends places below everyone who played, whatever their number (an Away runner is never tagged, so 0 s as It used to win Cursor Tag), and wins no award. Coming back takes part again at once.
 - After every mini game a results panel shows for 4 s: placements (tied players share one), points gained and totals; the sixth shows it counted double. Then the next choice, or the podium after the sixth.
 - Placement points after each: 1 for each player you beat, plus 1 (with 8 players 8 down to 1). Ties share: tied players beat the same players. The sixth mini game counts double.
-- End: a podium for 10 s, tied players standing level, then Awards for 10 s, titles only, no points, each to one player with its number: Sharpshooter (best Target Rush accuracy over hits and misses, 5 at least; a click that lost the 150 ms race is neither; a tie goes to more clicks), Slippery (least time as It), Bulldozer (most pushes in King of the Hill), Daredevil (biggest single Cash Out bank), Speedrunner (fastest Maze Race finish). An award nobody earned is left out, a tie is broken at random.
+- End: a podium for 10 s, tied players standing level and everyone level with the third named on its block, then Awards for 10 s, titles only, no points, each to one player with its number: Sharpshooter (best Target Rush accuracy over hits and misses, 5 at least; a click that lost the 150 ms race is neither; a tie goes to more clicks), Slippery (least time as It), Bulldozer (most pushes in King of the Hill), Daredevil (biggest single Cash Out bank), Speedrunner (fastest Maze Race finish). An award nobody earned is left out, a tie is broken at random, and an award keeps its winner's name whoever sits in that seat later.
 - A late joiner watches until the next mini game, then starts at the lowest score. A player who leaves during a mini game gets no placement points for it and keeps their score.
 
 ### Target Rush (45 s, `point`)
@@ -113,31 +114,32 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 - Targets pop up and shrink to nothing over 2 s: big ones (radius 72) 1 point, medium (52) 2, small (34) 3, and a gold one (radius 44, 3 s, drifting at 160 px/s and bouncing off the edges) 5.
 - Spiky red bombs (radius 50, 2 s) cost 3. Look before you click.
 - Three hits in a row double the next hit, then the count starts again; a miss (a click on nothing or on a bomb) breaks the streak and locks your clicks for 250 ms, so spamming loses.
+- Each target is announced 150 ms before it shows (`spawnLead`), so every page draws it at the same moment as the host's; without that the host won 58 to 76% of equal races.
 - About 0.8 spawns a second per player: about 12% bombs and 5% gold, the rest split between the sizes; each spawn takes the best of 12 random spots by distance to every pointer and target, so camping the middle fails. Targets and bombs stay above the score pills (y at most the board height minus the HUD height minus the radius); Away players add no spawns. Pops carry the player's slot and draw in that player's colour; your own hit and miss sounds play on your page alone.
-- The first click wins a target, judged by reaction time: a click counts at its arrival minus that player's lag, a target stays claimable for 150 ms after its first claim, and the earliest reaction among the claims wins it. A target that shrank away is a miss.
+- The first click wins a target, judged by reaction time: a click counts at its arrival minus that player's lag, a target stays claimable for 150 ms after its first claim, and the earliest reaction among the claims wins it. The 150 ms count from the moment each player saw it, and a won target stays known for its life, so a far friend's click on a target someone just won is a lost race, neither hit nor miss. A target that shrank away is a miss.
 - Ranked by points. Accuracy (hits over clicks) feeds Sharpshooter.
 
 ### Cursor Tag (60 s, `run`)
 
 - One It, two from 6 players. Touching another runner passes It to them (the nearest one in reach, not the lowest slot). Time as It counts against you: ranked by least time as It. An It who leaves or goes Away passes It to the nearest present runner.
 - It runs 15% faster, plus 5% more for every 10 s the same player stays It (25% more at most, reset on a tag), but a new It is frozen for 1 s. No tag backs on your tagger for 2 s.
-- 5 round pillars to juke around, solid for everyone. Dash to escape or to lunge.
+- 4 to 7 round pillars to juke around (radius 48 to 88), solid for everyone and placed fresh every game: 110 px at least between any two and to every edge, so two runners pass side by side, and clear of every start spot. Dash to escape or to lunge. Stars circle a frozen It.
 - Contacts judged with It's lag rewound, 100 ms at most. King of the Hill bumps and Paint Grab buckets use the positions as they are.
 
 ### Maze Race (90 s at most, `run`)
 
-- One seeded maze for everyone, checked solvable for the runner's size before it is used. Wide corridors in the first third, narrower in the second, the narrowest in the last third with sweeping bars that cross the corridors.
+- One seeded maze for everyone, new every game and checked solvable for the runner's size before it is used: each third is carved afresh, the way in sits on any row but the corners, the doors between thirds and the way out on any row, and 2 to 4 bars sweep. Wide corridors in the first third, narrower in the second, the narrowest in the last third with sweeping bars that cross the corridors.
 - Walls and bars are solid. Touching a wall (within 1 px) stuns you in place for 0.5 s, with a 0.3 s grace after it so you can step away. Touching a sweeping bar stuns for 0.5 s and then sends you back to the last of 3 checkpoints reached (the start counts as the first).
 - The first finish cuts the time left to 20 s at most; the race still ends when everyone present finished, or after 90 s.
 - 2 forks: a short narrow path or a long wide one.
-- Other runners show as faded ghosts; runners never collide.
+- Other runners show as faded ghosts; runners never collide. Stars circle a stunned runner.
 - Ranked by finish time, then by progress along the path for those who did not finish. Finish times feed Speedrunner.
 
 ### King Of The Hill (45 s, `run`)
 
-- A glowing hill drifts along a 9 s loop (the loop stays clear of the top bar and the score pills) and shrinks from radius 240 to 120. It gives 3 points a second, a share every tick, split evenly among the runners inside it.
-- Runners bump each other: overlapping runners push apart, and a dashing runner shoves hard. Push rivals out to keep the points. A shove counts toward Bulldozer only when it moves a rival out of a hill, and once per dash.
-- Two hills from 6 players.
+- A glowing hill wanders the whole board, from the top bar to the score pills and edge to edge, on a path drawn fresh every game: two waves each way, a slow wide one and a quick small one (`wanderOf`), so it speeds up, slows down and turns (under 630 px/s, a runner's 900 always catches it). It shrinks from radius 240 to 120 and breathes 12% around that. Every page works its place out from the same few numbers in the view. It gives 3 points a second, a share every tick, split evenly among the runners inside it.
+- Runners bump each other: overlapping runners push apart, and a dashing runner shoves hard. Push rivals out to keep the points. A shove counts toward Bulldozer only when it moves a rival out of a hill, and once per dash. Stars circle a rival knocked by a dash for 0.6 s; they can still steer.
+- Two hills from 6 players, half the board each and mirrored, so they never overlap.
 - Ranked by the points shown (rounded down), so an equal number is a tie.
 
 ### Paint Grab (45 s, `run`)
@@ -152,25 +154,25 @@ All game files are ES modules (`export`), loaded by the page as modules and by `
 - A pot grows faster and faster (100 points at the start, about 1.28 times more each second, e^0.25: waiting is worth the same on average as the crash hazard, so the choice is only about risk). Click to bank it and leave the round. At a hidden moment it crashes, and everyone still in gets 0.
 - The first 2 s never crash; after them every moment carries the same chance (a crash in 4 s on average), so no timing trick works.
 - The last player to bank before the crash gets +50% on that bank; a round ends early once everyone banked.
-- Names pop up with their amount as players bank; the result of a round shows for 2 s. An Away player never holds a round up. A bank counts at its arrival minus that player's lag; the host waits 150 ms after the crash for banks still on their way.
+- Names pop up with their amount as players bank; the result of a round shows for 2 s. An Away player never holds a round up. A bank counts at its arrival minus that player's lag, and a click from before the round began banks nothing (it used to bank 100); the host waits 150 ms after the crash for banks still on their way.
 - Points only, no money theme. Ranked by the total. The biggest single bank feeds Daredevil.
 
 ## Who's Driving
 
-3 to 8 players, up to 3 minutes a round; the game ends once everyone still here has been a Saboteur once (3 to 6 players one round each, 4 rounds from 7, at most 8), or when fewer than 3 players are left. One shared cursor. Control passes in secret between all players. One of them is the Saboteur.
+3 to 8 players, up to 3 minutes a round; the game ends once everyone still here has been a Saboteur once (3 to 6 players one round each, 4 rounds from 7, at most 8), or when fewer than 3 players are left. The round count shown takes this round's Saboteurs as served only once the reveal has named them, so someone going Away changes it the same whatever their role. One shared cursor. Control passes in secret between all players. One of them is the Saboteur.
 
 ### A Round
 
-1. Roles (5 s): each page shows its own role privately; a click captures the mouse early (control is `drive` but not active). From 7 players there are 2 Saboteurs, who see each other.
+1. Roles (5 s): each page shows its own role privately; a click captures the mouse early (control is `drive` but not active, and `none` for a watcher). From 7 players there are 2 Saboteurs, who see each other; the last round draws only as many as have not served, so at 7 players it has one and nobody sabotages twice. The Saboteur's card says `Make The Route Fail, Then Lie About Your Legs`. Away players watch the round; with fewer than 3 players here they stay in it and may vote, so every honest player has 2 suspects, and the Saboteur is drawn from those here.
 2. The drive (45 s, `drive`): a click locks the pointer on every page. Your mouse moves the shared cursor only while you hold control; its speed caps at 700 px/s, so a handover mid move wobbles and honest mistakes happen.
-   - The drive splits into about 10 legs of 3 to 6 s; each leg goes to one random player, with fair shares of time; everyone gets at least one leg, every driver's first leg comes before anyone's second, and each Saboteur's first is one of 4 s or more. Away players get none, and a player who leaves or goes Away mid drive hands their current and later legs to present players. A route done early drops the legs never driven.
+   - The drive splits into about 10 legs of 3 to 6 s; each leg goes to one random player, with fair shares of time; everyone gets at least one leg, every driver's first leg comes before anyone's second, and every driver's first is one of 4 s or more (only the Saboteurs' were, so a shorter first leg proved its driver honest in most rounds). Away players get none, and a player who leaves or goes Away mid drive hands their current and later legs to present players. A route done early drops the legs never driven.
    - Everyone sees the leg number and a timeline of legs. Only the current driver sees a private `You Drive Leg N` glow; a Saboteur also sees a soft reminder of the role through the round, and their page draws the cursor from their own mouse with no lag. Calling it out in Discord is part of the game, true or not.
    - The team's goal: touch 4 landmarks in order. Mud halves the speed. Lava sends the cursor back to the last landmark touched (the start before the first).
    - The Saboteur wants the route to fail without getting caught.
 3. Replay (a quarter of the drive plus 1 s, 10 s at most): the path plays again at 4x or faster, coloured by leg.
-4. Claims (30 s): each player marks the legs they drove (rows show the leg's span, `12 To 16 s`), pre filled with the truth and editable; Lock In ends it early once everyone locked in. All claims show at once: a leg claimed twice turns red, an unclaimed leg orange.
+4. Claims (30 s): each player marks the legs they drove (rows show the leg's span, `12 To 16 s`), pre filled with the truth and editable, under `Mark The Legs You Drove`, or `Hide Your Legs, Untick Or Claim Others` for a Saboteur; Lock In ends it early once everyone locked in. All claims show at once: a leg claimed twice turns red, an unclaimed leg orange.
 5. Talk (60 s, in Discord): the panel lists only legs claimed twice or by nobody (or `Every Leg Claimed Once`) so the map stays visible; everyone pressing Ready To Vote ends it early.
-6. Vote (20 s, ends early once every present member voted): in private, one name each, never your own; every `N Of M` count (locked in, ready, voted) counts only present players.
+6. Vote (20 s, ends early once every member voted): in private, one name each, never your own. Claims, talk and vote wait for every member who has not left, Away or not, and every `N Of M` count (locked in, ready, voted) counts them: Away only means no mouse for 60 s, and a table talking in Discord went Away together, so claims, talk and vote ended at once with no votes and handed the Saboteur +5, or one active player's Ready and vote ended both for everyone (found 7 December 2026). Each phase has its time limit, so someone truly gone costs that at most.
 7. Reveal (10 s): the replay recolours by the real drivers and the Saboteur unmasks; each row says why (`Failed +3, Hid +2, 12`: route, hiding or voting right, then the total). Final Standings show places, ties share one (1st, 1st, 3rd) and every winner is marked.
 
 ### Points
@@ -182,6 +184,6 @@ Why it works: honest claims never clash. A Saboteur has to lie about legs, and e
 
 ### Setup
 
-- A shuffle bag gives everyone the Saboteur role once before anyone gets it again; a player who leaves and returns keeps their place in it. Rounds run until everyone still here has served once.
+- A shuffle bag gives everyone the Saboteur role once before anyone gets it again; a player who leaves and returns under the same name keeps their place in it and their score, while anyone else in that seat starts fresh at the lowest score and watches the round. Rounds run until everyone still here has served once.
 - 4 hand made boards (Park, Harbour, Volcano, City), each with 6 or more landmarks, mud and lava; each round takes a board and a random route of 4 landmarks from the seed, chosen by estimated path time (a coarse grid shortest path around lava, mud counting double, worked out once per board): 11 to 20 s in total, no hop under 1.5 s. Watchers see a small `Watching` panel during the drive and replay.
 - Balance targets, tuned with bots in `Tests/games.mjs`: honest teams finish about 85% of routes with no sabotage and about 45% with a Saboteur.

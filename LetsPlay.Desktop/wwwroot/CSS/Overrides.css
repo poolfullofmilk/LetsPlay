@@ -174,8 +174,12 @@
     }
 }
 
-/* Panels Only Fade, Moving Could Add Scrollbars */
-.fade-in {
+/* Nothing Pops In: Pages, The Board, Panels, Rows, App Bar Buttons And Dialogs Only Fade, Moving Could Add Scrollbars */
+.fade-in,
+.page-gutter > *,
+.player-row,
+.app-bar .mud-button-root,
+.mud-dialog {
     animation: fade-in var(--fade);
 }
 
@@ -185,8 +189,9 @@
     }
 }
 
-/* Quick Loads Show No Spinner, A Pressed Button's Does */
-.mud-progress-circular:not(.button-spinner) .mud-progress-circular-svg {
+/* Quick Loads Show No Spinner Or Skeleton, A Pressed Button's Spinner Does */
+.mud-progress-circular:not(.button-spinner) .mud-progress-circular-svg,
+.mud-skeleton {
     animation: fade-in var(--fade) 300ms backwards;
 }
 
@@ -194,12 +199,17 @@
 @media (prefers-reduced-motion: reduce) {
     .appear,
     .mud-alert,
-    .fade-in {
+    .fade-in,
+    .page-gutter > *,
+    .player-row,
+    .app-bar .mud-button-root,
+    .mud-dialog {
         animation: none;
     }
 
     /* Still Hidden 300 Ms, Then Shown Without A Fade */
-    .mud-progress-circular:not(.button-spinner) .mud-progress-circular-svg {
+    .mud-progress-circular:not(.button-spinner) .mud-progress-circular-svg,
+    .mud-skeleton {
         animation-duration: 1ms;
     }
 }

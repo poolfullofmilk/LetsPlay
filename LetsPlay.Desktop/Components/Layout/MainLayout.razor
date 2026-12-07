@@ -12,59 +12,51 @@
 <MudLayout>
     <MudAppBar Elevation="4"
                Style="background-color:color-mix(in srgb, var(--mud-palette-appbar-background) var(--glass-opacity), transparent); backdrop-filter:var(--glass-blur)">
-        <MudStack Row
-                  AlignItems="AlignItems.Center"
-                  Class="mud-width-full px-2"
-                  Spacing="2">
-            <MudText Typo="Typo.h6"
-                     Class="mud-typography-nowrap mr-2">
-                @AppInfo.DisplayName
-            </MudText>
+        <MudElement HtmlTag="div"
+                    Class="app-bar mud-width-full px-2">
+            <MudStack Row
+                      AlignItems="AlignItems.Center"
+                      Spacing="2">
+                <MudText Typo="Typo.h6"
+                         Class="mud-typography-nowrap mr-2">
+                    @AppInfo.DisplayName
+                </MudText>
 
-            @* More Menu *@
-            <MudMenu @ref="_moreMenu"
-                     Dense
-                     AnchorOrigin="Origin.BottomLeft"
-                     TransformOrigin="Origin.TopLeft">
-                <ActivatorContent>
-                    @* More Button *@
-                    <IconButton Icon="@Icons.Material.Rounded.MoreVert"
-                                Text="More"
-                                Placement="Placement.Bottom"
-                                OnClick="OpenMoreAsync" />
-                </ActivatorContent>
-                <ChildContent>
-                    @* Open Logs *@
-                    <MudMenuItem Icon="@Icons.Material.Rounded.Description"
-                                 Label="Open Logs Folder"
-                                 OnClick="OpenLogs" />
-                    <MudDivider />
-                    @* About *@
-                    <MudMenuItem Icon="@AppTheme.InfoIcon"
-                                 Label="About"
-                                 OnClick="ShowAboutAsync" />
-                </ChildContent>
-            </MudMenu>
+                @* More Menu *@
+                <MudMenu @ref="_moreMenu"
+                         Dense
+                         AnchorOrigin="Origin.BottomLeft"
+                         TransformOrigin="Origin.TopLeft">
+                    <ActivatorContent>
+                        @* More Button *@
+                        <IconButton Icon="@Icons.Material.Rounded.MoreVert"
+                                    Text="More"
+                                    Placement="Placement.Bottom"
+                                    OnClick="OpenMoreAsync" />
+                    </ActivatorContent>
+                    <ChildContent>
+                        @* Open Logs *@
+                        <MudMenuItem Icon="@Icons.Material.Rounded.Description"
+                                     Label="Open Logs Folder"
+                                     OnClick="OpenLogs" />
+                        <MudDivider />
+                        @* About *@
+                        <MudMenuItem Icon="@AppTheme.InfoIcon"
+                                     Label="About"
+                                     OnClick="ShowAboutAsync" />
+                    </ChildContent>
+                </MudMenu>
+            </MudStack>
 
-            <MudSpacer />
-
-            @if (Party.State == PartyState.Joining)
+            @* Party Code, Centred, In The Lobby And In A Game Alike *@
+            @if (Party.State == PartyState.Live && Party.IsHost && Party.Room == RoomState.Open && Party.Code is { } code)
             {
-                @* Cancel Button *@
-                <MudButton Variant="Variant.Text"
-                           Color="Color.Error"
-                           Size="Size.Small"
-                           OnClick="Party.LeaveAsync">
-                    Cancel
-                </MudButton>
-            }
-
-            @if (Party.State == PartyState.Live)
-            {
-                @* Party Code *@
-                @if (InGame && Party.IsHost && Party.Room == RoomState.Open && Party.Code is { } code)
-                {
-                    <MudText Typo="Typo.subtitle2"
+                <MudStack @key="code"
+                          Row
+                          AlignItems="AlignItems.Center"
+                          Spacing="1"
+                          Class="fade-in">
+                    <MudText Typo="Typo.h6"
                              Class="tabular mud-typography-nowrap">
                         @PartyCode.Format(code)
                     </MudText>
@@ -72,37 +64,55 @@
                     <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
                                 Text="Copy Code"
                                 Placement="Placement.Bottom"
-                                OnClick="() => CopyAsync(code)" />
-                }
+                                OnClick="() => Party.CopyCodeAsync(JavaScript)" />
+                </MudStack>
+            }
 
-                @* Full Screen Button *@
-                @if (InGame)
+            <MudStack Row
+                      AlignItems="AlignItems.Center"
+                      Spacing="2">
+                @if (Party.State == PartyState.Joining)
                 {
-                    <IconButton Icon="@Icons.Material.Rounded.Fullscreen"
-                                Text="Full Screen"
-                                Placement="Placement.Bottom"
-                                OnClick="FullScreenAsync" />
-                }
-
-                @* Back To Lobby Button *@
-                @if (InGame && Party.IsHost)
-                {
+                    @* Cancel Button *@
                     <MudButton Variant="Variant.Text"
+                               Color="Color.Error"
                                Size="Size.Small"
-                               OnClick="BackToLobbyAsync">
-                        Back To Lobby
+                               OnClick="Party.LeaveAsync">
+                        Cancel
                     </MudButton>
                 }
 
-                @* Leave Button *@
-                <MudButton Variant="Variant.Text"
-                           Color="Color.Error"
-                           Size="Size.Small"
-                           OnClick="LeaveAsync">
-                    @(Party.IsHost ? "End Party" : "Leave Party")
-                </MudButton>
-            }
-        </MudStack>
+                @if (Party.State == PartyState.Live)
+                {
+                    @* Full Screen Button *@
+                    @if (InGame)
+                    {
+                        <IconButton Icon="@Icons.Material.Rounded.Fullscreen"
+                                    Text="Full Screen"
+                                    Placement="Placement.Bottom"
+                                    OnClick="FullScreenAsync" />
+                    }
+
+                    @* Back To Lobby Button *@
+                    @if (InGame && Party.IsHost)
+                    {
+                        <MudButton Variant="Variant.Text"
+                                   Size="Size.Small"
+                                   OnClick="BackToLobbyAsync">
+                            Back To Lobby
+                        </MudButton>
+                    }
+
+                    @* Leave Button *@
+                    <MudButton Variant="Variant.Text"
+                               Color="Color.Error"
+                               Size="Size.Small"
+                               OnClick="LeaveAsync">
+                        @(Party.IsHost ? "End Party" : "Leave Party")
+                    </MudButton>
+                }
+            </MudStack>
+        </MudElement>
     </MudAppBar>
 
     @* Main Content *@

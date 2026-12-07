@@ -28,10 +28,17 @@ public partial class MainLayout : IDisposable
 
     private bool InGame => Party.Lobby?.Phase == "game";
 
+    // Closing The Window Asks Too, Here Where Dialogs Show
+    internal static Func<Task<bool>>? AskToLeave { get; private set; }
+
     protected override void OnInitialized()
     {
         Party.Changed += OnChanged;
         Party.Said += OnSaid;
+        AskToLeave = AskLeaveAsync;
+
+        // Only A Reloaded Page Starts With A Party On
+        _ = Party.EndAfterReloadAsync();
     }
 
     private void OnChanged()
@@ -56,12 +63,7 @@ public partial class MainLayout : IDisposable
         return _moreMenu?.ToggleMenuAsync(EventArgs.Empty) ?? Task.CompletedTask;
     }
 
-    private Task CopyAsync(string code)
-    {
-        return JavaScript.CallAsync("letsPlay.copy", code);
-    }
-
-    private async Task<bool> ConfirmAsync(string title, string text, string yes)
+    private async Task<bool> ConfirmAsync(string title, string text, string yes, bool ends = false)
     {
         var dialog = await DialogService.ShowAsync<ConfirmDialog>(
             (string?)null,
@@ -70,26 +72,38 @@ public partial class MainLayout : IDisposable
                 { shown => shown.Title, title },
                 { shown => shown.Text, text },
                 { shown => shown.Yes, yes },
+                { shown => shown.Ends, ends },
             },
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true }
         );
         return (await dialog.Result)?.Canceled == false;
     }
 
-    private async Task LeaveAsync()
+    private async Task<bool> AskLeaveAsync()
     {
-        // A Friend Between Games Leaves Without Asking
         if (Party.IsHost)
         {
-            if (await ConfirmAsync("End The Party", "This Sends Every Friend Home", "End Party"))
-            {
-                await Party.LeaveAsync();
-            }
+            return await ConfirmAsync(
+                "End The Party",
+                "This Sends Every Friend Home",
+                "End Party",
+                ends: true
+            );
         }
-        else if (
-            !InGame
-            || await ConfirmAsync("Leave The Party", "You Lose Your Seat And Score", "Leave Party")
-        )
+
+        // A Friend Between Games Leaves Without Asking
+        return !InGame
+            || await ConfirmAsync(
+                "Leave The Party",
+                "You Lose Your Seat And Score",
+                "Leave Party",
+                ends: true
+            );
+    }
+
+    private async Task LeaveAsync()
+    {
+        if (await AskLeaveAsync())
         {
             await Party.LeaveAsync();
         }
@@ -125,6 +139,7 @@ public partial class MainLayout : IDisposable
     {
         Party.Changed -= OnChanged;
         Party.Said -= OnSaid;
+        AskToLeave = null;
         GC.SuppressFinalize(this);
     }
 }

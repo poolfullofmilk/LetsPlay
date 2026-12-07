@@ -1,6 +1,6 @@
 # LetsPlay
 
-![Who's Driving](WhosDriving.png)
+![Demo](Demo.webp)
 
 ## Features
 - Hosts a party of 2 to 8 with one 9 digit code, nothing to sign up for

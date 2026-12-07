@@ -69,7 +69,8 @@ const wire = (peer, channel) => {
     };
     channel.onclose = () => watch(peer);
     channel.onmessage = ({ data }) => {
-        if (typeof data !== "string" || data.length > 65536) return;
+        // A Party Just Ended Still Hears Its Links For 300 Ms
+        if (!party || typeof data !== "string" || data.length > 65536) return;
         let message;
         try {
             message = JSON.parse(data);
@@ -122,6 +123,8 @@ const watch = (peer) => {
     if (!player || player.reconnecting === !up) return;
     player.reconnecting = !up;
     player.heldUntil = up ? 0 : now() + holdSeat;
+    // A Dropped Link Sits Out Like Away, Or It Stood Still For 30 S, Still It, Still On The Hill
+    party.board?.away(player.slot, !up || player.away);
     checkStart();
     changed();
 };
@@ -181,8 +184,11 @@ const welcome = (peer, typed) => {
         if (held.peerId !== peer.id) drop(held.peerId, true, false);
         player = held;
         Object.assign(player, { peerId: peer.id, reconnecting: false, heldUntil: 0, lastInput: now(), heardAt: now() });
+        party.board?.away(player.slot, player.away);
     } else {
-        const slot = [1, 2, 3, 4, 5, 6, 7].find((free) => !party.players.has(free));
+        // A Seat Freed In This Game Waits For Its Owner's Name, A Newcomer Takes One Nobody Played In While Any Is Left
+        const free = [1, 2, 3, 4, 5, 6, 7].filter((seat) => !party.players.has(seat));
+        const slot = free.find((seat) => party.freed.get(seat) === name) ?? free.find((seat) => !party.freed.has(seat)) ?? free[0];
         if (slot == null || party.players.size >= mostPlayers) {
             send(peer, { t: "full" });
             return drop(peer.id, true);
@@ -190,6 +196,7 @@ const welcome = (peer, typed) => {
 
         player = newPlayer(slot, name, peer.id);
         party.players.set(slot, player);
+        party.freed.delete(slot);
         party.board?.join({ slot, name });
     }
 
@@ -209,6 +216,7 @@ const drop = (id, tellApp, freeSeat = true) => {
     const player = playerOf(peer);
     if (player && freeSeat) {
         party.players.delete(player.slot);
+        if (party.board) party.freed.set(player.slot, player.name);
         party.board?.leave(player.slot);
     }
 
@@ -250,8 +258,11 @@ const startGame = () => {
     const module = games.find((candidate) => candidate.id === party.game);
     party.phase = "game";
     party.startsAt = null;
+    party.freed.clear();
+    // Ready Means Here: Waiting A Minute For Slower Friends Benches Nobody, Only Someone Away And Not Ready Starts Away
+    for (const player of party.players.values()) if (player.ready && !player.reconnecting) Object.assign(player, { away: false, lastInput: now() });
     for (const player of party.players.values()) Object.assign(player, { ready: false, watching: false });
-    const players = [...party.players.values()].sort((first, second) => first.slot - second.slot).map(({ slot, name }) => ({ slot, name }));
+    const players = [...party.players.values()].sort((first, second) => first.slot - second.slot).map(({ slot, name, away, reconnecting }) => ({ slot, name, away: away || reconnecting }));
     party.board = createBoard({
         host: true,
         module,
@@ -264,7 +275,6 @@ const startGame = () => {
         over: endGame,
         nameOf,
     });
-    for (const player of party.players.values()) if (player.away) party.board.away(player.slot, true);
     changed();
 };
 
@@ -281,6 +291,8 @@ const tick = async () => {
     if (!party) return;
     if (!party.isHost) {
         if (party.hostLostAt != null && now() - party.hostLostAt > holdSeat) party.dotnet.invokeMethodAsync("Lost", "lost").catch(() => {});
+        // A Restarted Friend's Canvas Comes After The First Lobby Message, So The Board Is Tried Again Here
+        if (party.lobby) followPhase(party.lobby);
         return;
     }
 
@@ -291,6 +303,8 @@ const tick = async () => {
         if (peer && isUp(peer)) {
             send(peer, { t: "ping", at: now(), lag: player.lag });
             player.route = await routeOf(peer.connection);
+            // The Party May Have Ended While That Waited
+            if (!party) return;
         }
     }
 
@@ -350,7 +364,7 @@ const fromHost = (peer, message, label) => {
     else if (message.t === "bye") party.dotnet.invokeMethodAsync("Lost", "ended").catch(() => {});
     else {
         // Kept For A Board Still Waiting On Its Lobby
-        if (message.t === "view" || message.t === "secret") party.held[message.t] = message;
+        if (message.t === "view") party.held.view = message;
         party.board?.receive(message);
     }
 };
@@ -394,10 +408,13 @@ const stopAll = () => {
     party = null;
 };
 
+// Page.js Holds Back A Party Started Before This Line
+queueMicrotask(() => window.letsPlayLoaded?.());
+
 window.letsPlay = {
     start: (dotnet, isHost, name) => {
         stopAll();
-        party = { dotnet, isHost, name: cleanName(name), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", startsAt: null, board: null, held: {}, you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false };
+        party = { dotnet, isHost, name: cleanName(name), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", startsAt: null, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false };
         if (isHost) party.players.set(0, newPlayer(0, party.name, null));
         party.timer = setInterval(tick, 1000);
         changed();
@@ -463,6 +480,6 @@ window.letsPlay = {
         endGame();
     },
     peek: () => (party ? { phase: party.phase, you: party.you, players: party.isHost ? party.players.size : (party.lobby?.players?.length ?? 0), board: party.board?.peek() ?? null } : null),
-    copy: (text) => navigator.clipboard?.writeText(text).catch(() => {}),
+    copy: (text) => navigator.clipboard?.writeText(text).then(() => true, () => false) ?? false,
     fullScreen: () => document.getElementById("board")?.requestFullscreen?.().catch(() => {}),
 };

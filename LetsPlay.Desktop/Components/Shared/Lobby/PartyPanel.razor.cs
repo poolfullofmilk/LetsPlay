@@ -2,7 +2,6 @@ using LetsPlay.Data.Enums;
 using LetsPlay.Data.ViewModels.Party;
 using LetsPlay.Services.Session;
 using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
 using MudBlazor;
 
 namespace LetsPlay.Desktop.Components.Shared.Lobby;
@@ -11,9 +10,6 @@ public partial class PartyPanel : IDisposable
 {
     [Inject]
     public required Party Party { get; set; }
-
-    [Inject]
-    public required IJSRuntime JavaScript { get; set; }
 
     private LobbyView? Lobby => Party.Lobby;
 
@@ -26,6 +22,8 @@ public partial class PartyPanel : IDisposable
     private string RoomText =>
         Party.Room switch
         {
+            RoomState.Connecting => "Getting A Code",
+            RoomState.Open => "Friends Join With The Code At The Top",
             RoomState.Offline => "Cannot Reach The Server, Trying Again",
             RoomState.Locked => "Locked, Nobody New Can Join",
             RoomState.Full => "Party Full",
@@ -60,9 +58,20 @@ public partial class PartyPanel : IDisposable
             }
 
             var playing = Lobby.Players.Count(player => !player.Away);
-            return playing >= game.Fewest && Lobby.Players.Length <= game.Most
-                ? null
-                : $"{game.Title} Needs {game.Fewest} To {game.Most} Players";
+            if (playing >= game.Fewest && Lobby.Players.Length <= game.Most)
+            {
+                return null;
+            }
+
+            // Enough Are Listed, So Say Why They Do Not Count
+            var away = Lobby.Players.Length - playing;
+            var why = away switch
+            {
+                0 => "",
+                1 => ", 1 Is Away",
+                _ => $", {away} Are Away",
+            };
+            return $"{game.Title} Needs {game.Fewest} To {game.Most} Players{why}";
         }
     }
 
@@ -73,8 +82,19 @@ public partial class PartyPanel : IDisposable
 
     private string StartText =>
         Lobby?.StartsIn is { } seconds ? $"Starting In {Math.Ceiling(seconds)} s"
-        : Waiting ? "Waiting For Friends"
+        : Waiting ? WaitingText
         : "Starts When Everyone Is Ready";
+
+    // How Many More, So Two Friends Ready For A Game Of Three Know Why Nothing Starts
+    private string WaitingText
+    {
+        get
+        {
+            var game = Lobby!.Games.First(game => game.Id == Lobby.Game);
+            var missing = game.Fewest - Lobby.Players.Length;
+            return $"{game.Title} Needs {missing} More {(missing == 1 ? "Player" : "Players")}";
+        }
+    }
 
     protected override void OnInitialized()
     {
@@ -104,13 +124,6 @@ public partial class PartyPanel : IDisposable
     private Task ToggleReadyAsync()
     {
         return Party.SetReadyAsync(!IsReady);
-    }
-
-    private Task CopyAsync()
-    {
-        return Party.Code is { } code
-            ? JavaScript.CallAsync("letsPlay.copy", code)
-            : Task.CompletedTask;
     }
 
     public void Dispose()

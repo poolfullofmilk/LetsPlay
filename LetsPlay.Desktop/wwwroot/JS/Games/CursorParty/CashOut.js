@@ -76,8 +76,9 @@ export default {
     click: (game, slot, message, now, effects) => {
         if (game.round === 0 || game.endedAt !== null || !game.slots.includes(slot) || game.banks.some((bank) => bank.slot === slot)) return;
         // A Bank Counts At Its Arrival Minus That Player's Lag
-        const at = Math.max(game.roundStart, now - Math.min(Math.max(Number(message.lag) || 0, 0), grace));
-        if (at >= game.crashAt) return;
+        // A Click Made Before The Round Began Banks Nothing, It Was Meant For The Screen Before
+        const at = now - Math.min(Math.max(Number(message.lag) || 0, 0), grace);
+        if (at < game.roundStart || at >= game.crashAt) return;
         game.banks.push({ slot, at, amount: Math.round(potAt(game.roundStart, at)) });
         effects.push({ kind: "sound", name: "bank", slot });
     },

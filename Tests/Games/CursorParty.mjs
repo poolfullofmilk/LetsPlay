@@ -1,11 +1,11 @@
 // Cursor Party, Every Rule On A Simulated Host Clock
 import CashOut, { grace, growth, meanWait, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/CashOut.js";
 import party, { awardsFor, chooseFor, miniGames, passedFor, podiumFor, resultsFor, warmUpFor, warmUpOf } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/CursorParty.js";
-import { frozenFor, itFactor, itGrowthCap, itSpeedOf } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/CursorTag.js";
-import KingOfTheHill, { bumpSpeed, hillMiddleY, hillReachY, hillsAt, largest, loopFor, shoveSpeed, smallest } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/KingOfTheHill.js";
+import { frozenFor, itFactor, itGrowthCap, itSpeedOf, pillarCounts, pillarGap, pillarRadii } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/CursorTag.js";
+import KingOfTheHill, { breath, bumpSpeed, hillsAt, largest, shoveSpeed, smallest, wanderOf } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/KingOfTheHill.js";
 import MazeRace, { barRect, cell, corridorWidths, doorWidth, finishLine, firstFinishLeft, mazeLeft, stunFor, thickness } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/MazeRace.js";
 import { cellSize, columns as paintColumns, gridTop, splashReach } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/PaintGrab.js";
-import TargetRush, { kinds, missLock, spawnsPerSecond, targetAt } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/TargetRush.js";
+import TargetRush, { kinds, missLock, spawnLead, spawnsPerSecond, targetAt } from "../../LetsPlay.Desktop/wwwroot/JS/Games/CursorParty/TargetRush.js";
 import { between, seeded, whole } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Random.js";
 import { runnerRadius, runnerSpeed, touchesAny } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Runner.js";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/wwwroot/JS/Games/Theme.js";
@@ -130,6 +130,24 @@ const targetRushChecks = (check) => {
     const points = contest.game.points;
     check("the earliest lag corrected reaction wins a contested target", points[1] === 2 && points[0] === 0 && contest.game.lockedUntil[0] === undefined && contest.game.lockedUntil[2] === 7400 + missLock, JSON.stringify(points));
 
+    // Announced 150 Ms Ahead, So Friends See A Target When The Host Does
+    const early = partyIn("targetRush", 2, 21);
+    const announced = new Map();
+    for (let now = 5000; now < 15000; now += frame) {
+        party.tick(early, now, {}, {});
+        for (const target of party.view(early, now).game.targets) if (!announced.has(target.id)) announced.set(target.id, target.born - now);
+    }
+    check("every target reaches the view 150 ms before it shows", announced.size > 5 && [...announced.values()].every((ahead) => ahead > spawnLead - frame * 2), `${announced.size} targets, least ${Math.min(...announced.values()).toFixed(0)} ms ahead`);
+
+    // A Far Friend's Click On A Target Someone Just Won Is A Lost Race, Not A Miss
+    const far = quietRush(8, 2);
+    const raced = place(far.game, "medium", 900, 600, 7000);
+    click(far, 0, 900, 600, 7200, 0);
+    simulate(far, 7201, 7380);
+    far.game.streaks[1] = 2;
+    click(far, 1, 900, 600, 7394, 120);
+    check("a late click on a target someone just won is neither a hit nor a miss", raced.done === true && far.game.points[0] === 2 && far.game.misses[1] === 0 && far.game.streaks[1] === 2 && far.game.lockedUntil[1] === undefined);
+
     // About 0.8 Spawns A Second Per Player, Away From Pointers
     const spawning = partyIn("targetRush", 4, 6);
     const pointers = { 0: { x: 480, y: 400 }, 1: { x: 1440, y: 400 }, 2: { x: 480, y: 800 }, 3: { x: 1440, y: 800 } };
@@ -164,6 +182,20 @@ const targetRushChecks = (check) => {
 };
 
 const tagChecks = (check) => {
+    // Pillars Placed Fresh Every Game: Room To Pass, Clear Of Every Start Spot
+    let cramped = 0;
+    const layouts = new Set();
+    for (let seed = 1; seed <= 120; seed++) {
+        const fresh = partyIn("cursorTag", 2 + (seed % 7), seed).game;
+        layouts.add(JSON.stringify(fresh.pillars));
+        const wrong = fresh.pillars.length < pillarCounts[0] || fresh.pillars.length > pillarCounts[1] || fresh.pillars.some((pillar) => pillar.radius < pillarRadii[0] || pillar.radius > pillarRadii[1]);
+        const tight = fresh.pillars.some((pillar, index) => fresh.pillars.slice(index + 1).some((other) => Math.hypot(pillar.x - other.x, pillar.y - other.y) < pillar.radius + other.radius + pillarGap));
+        const edged = fresh.pillars.some((pillar) => pillar.x - pillar.radius < pillarGap || pillar.x + pillar.radius > boardWidth - pillarGap || pillar.y - pillar.radius < hudHeight + pillarGap || pillar.y + pillar.radius > boardHeight - hudHeight - pillarGap);
+        const onStart = Object.values(fresh.starts).some((spot) => fresh.pillars.some((pillar) => Math.hypot(pillar.x - spot.x, pillar.y - spot.y) < pillar.radius + runnerRadius * 3));
+        if (wrong || tight || edged || onStart) cramped += 1;
+    }
+    check("cursor tag places 4 to 7 pillars fresh every game, room to pass and clear of every start", cramped === 0 && layouts.size === 120, `${cramped} bad, ${layouts.size} layouts`);
+
     const state = partyIn("cursorTag", 3, 7);
     const game = state.game;
     party.tick(state, 5000, { 0: { x: 200, y: 200 }, 1: { x: 1700, y: 200 }, 2: { x: 960, y: 1000 } }, {});
@@ -185,7 +217,7 @@ const tagChecks = (check) => {
     const itControl = party.control(view, null, first, 8100);
     const runnerControl = party.control(view, null, runner, 8100);
     const itNow = view.game.its.find((entry) => entry.slot === first);
-    check("It runs 15% faster through control", itControl.speed === itSpeedOf(itNow, 8100) && itSpeedOf(itNow, itNow.since) === runnerSpeed * itFactor && runnerControl.speed === runnerSpeed && itControl.frozen && !runnerControl.frozen && itControl.walls.length === 5);
+    check("It runs 15% faster through control", itControl.speed === itSpeedOf(itNow, 8100) && itSpeedOf(itNow, itNow.since) === runnerSpeed * itFactor && runnerControl.speed === runnerSpeed && itControl.frozen && !runnerControl.frozen && itControl.walls === view.game.pillars);
     check("It gains 5% a 10 s the longer it stays It, up to a cap", Math.abs(itSpeedOf(itNow, itNow.since + 10000) / runnerSpeed - (itFactor + 0.05)) < 1e-9 && itSpeedOf(itNow, itNow.since + 1e6) / runnerSpeed === itFactor + itGrowthCap);
 
     // Ranked By Least Time As It
@@ -267,6 +299,18 @@ const spanAt = (walls, x, y) => {
 };
 
 const mazeChecks = (check) => {
+    // No Two Mazes Alike: The Way In Moves, 2 To 4 Bars
+    const waysIn = new Set();
+    const barCounts = new Set();
+    const shapes = new Set();
+    for (let seed = 1; seed <= 40; seed++) {
+        const built = MazeRace.start([0], seeded(seed), 0);
+        waysIn.add(built.checkpoints[0].y);
+        barCounts.add(built.bars.length);
+        shapes.add(JSON.stringify(built.walls));
+    }
+    check("every maze is new: the way in moves between rows, 2 to 4 bars sweep", shapes.size === 40 && waysIn.size >= 5 && barCounts.size >= 2 && [...barCounts].every((count) => count >= 2 && count <= 4), `${shapes.size} mazes, ${waysIn.size} ways in, bars ${[...barCounts].sort().join(" ")}`);
+
     let unsolved = 0;
     let barsShut = 0;
     let barsMissing = 0;
@@ -343,7 +387,7 @@ const mazeChecks = (check) => {
     const race = partyIn("mazeRace", 4, 12);
     const spots = race.game.checkpoints;
     const finish = { x: finishLine + 40, y: 576 };
-    simulate(race, 5000, race.game.endsAt + frame * 2, (now) => ({ 0: now >= 20000 ? finish : spots[0], 1: now >= 30000 ? finish : spots[0], 2: spots[2], 3: spots[0] }));
+    simulate(race, 5000, 20000 + firstFinishLeft + frame * 2, (now) => ({ 0: now >= 20000 ? finish : spots[0], 1: now >= 30000 ? finish : spots[0], 2: spots[2], 3: spots[0] }));
     const gained = race.players.map((player) => player.gained).join();
     const speedrunner = race.awards.find((award) => award.title === "Speedrunner");
     check("maze race ranks by finish time, then progress", gained === "4,3,2,1" && speedrunner?.slot === 0 && speedrunner.text === "15.0 s", `${gained}, ${JSON.stringify(speedrunner)}`);
@@ -359,7 +403,8 @@ const hillChecks = (check) => {
         return { 0: { x: hill.x - 40, y: hill.y }, 1: { x: hill.x + 40, y: hill.y }, 2: { x: 60, y: 1040 } };
     });
     check("king of the hill splits 3 points a second among runners inside", Math.abs(game.points[0] - 15) < 0.2 && Math.abs(game.points[1] - 15) < 0.2 && game.points[2] === 0, `${game.points[0].toFixed(2)}, ${game.points[1].toFixed(2)}, ${game.points[2]}`);
-    check("the hill shrinks from 240 to 120", hillsAt(game, 5000)[0].radius === largest && hillsAt(game, game.endsAt)[0].radius === smallest);
+    const shares = [...Array(451).keys()].map((index) => hillsAt(game, 5000 + index * 100)[0].radius / (largest - ((largest - smallest) * index) / 450));
+    check("the hill shrinks from about 240 to about 120, breathing 12% around that", shares.every((share) => Math.abs(share - 1) <= breath + 0.001) && Math.max(...shares) - Math.min(...shares) > breath, `${Math.min(...shares).toFixed(2)} to ${Math.max(...shares).toFixed(2)}`);
 
     // Overlapping Runners Push Apart, A Dash Shoves Hard And Counts
     const bump = partyIn("kingOfTheHill", 2, 14);
@@ -371,43 +416,70 @@ const hillChecks = (check) => {
     const shoved = shoves.find((effect) => effect.slot === 1)?.x === shoveSpeed && shoves.find((effect) => effect.slot === 0)?.x === -bumpSpeed;
     check("bumps push runners apart", pushed && paused);
     check("a dash shoves hard", shoved && bump.game.pushes[0] === 0);
+    check("a dash knocks its rival off balance for 0.6 s, the dasher never", KingOfTheHill.marks(bump.game, 5400 + frame)[1]?.knocked === true && KingOfTheHill.marks(bump.game, 5400 + frame)[0] === undefined && KingOfTheHill.marks(bump.game, 6100)[1] === undefined);
 
     // Bulldozer Counts Shoves That Clear A Hill
     const clear = partyIn("kingOfTheHill", 2, 15);
-    const [rim] = hillsAt(clear.game, 5000);
-    const onHill = { x: rim.x + 5, y: rim.y };
+    // Places Follow The Hill, It Wanders While The Shove Is Watched
     const pair = (dasher, victim) => ({ 0: { ...dasher, dashing: true }, 1: { ...victim, dashing: false } });
-    simulate(clear, 5000, 5000 + frame, () => pair({ x: rim.x - 14, y: rim.y }, onHill));
-    simulate(clear, 5000 + frame, 5300, () => pair({ x: rim.x, y: rim.y }, { x: rim.x + largest + 200, y: rim.y }));
-    simulate(clear, 5300, 5300 + frame, () => pair({ x: rim.x + largest + 190, y: rim.y }, { x: rim.x + largest + 200, y: rim.y }));
+    const around = (state, dasher, victim) => (now) => {
+        const [hill] = hillsAt(state.game, now);
+        return pair({ x: hill.x + dasher, y: hill.y }, { x: hill.x + victim, y: hill.y });
+    };
+    const out = largest * (1 + breath) + 200;
+    simulate(clear, 5000, 5000 + frame, around(clear, -14, 5));
+    simulate(clear, 5000 + frame, 5300, around(clear, 0, out));
+    simulate(clear, 5300, 5300 + frame, around(clear, out - 10, out));
     check("a shove that clears a rival from the hill counts for bulldozer", clear.game.pushes[0] === 1 && clear.game.pushes[1] === 0, JSON.stringify(clear.game.pushes));
     const stays = partyIn("kingOfTheHill", 2, 16);
-    const [hold] = hillsAt(stays.game, 5000);
-    simulate(stays, 5000, 5000 + frame, () => pair({ x: hold.x - 14, y: hold.y }, { x: hold.x + 5, y: hold.y }));
-    simulate(stays, 5000 + frame, 5800, () => pair({ x: hold.x, y: hold.y }, { x: hold.x + 30, y: hold.y }));
-    simulate(stays, 5800, 5800 + frame, () => pair({ x: 300, y: 300 }, { x: 320, y: 300 }));
+    simulate(stays, 5000, 5000 + frame, around(stays, -14, 5));
+    simulate(stays, 5000 + frame, 5800, around(stays, 0, 30));
+    simulate(stays, 5800, 5800 + frame, around(stays, out - 10, out));
     check("a shove that leaves the rival on the hill, or off it, does not count", stays.game.pushes[0] === 0 && stays.game.pushes[1] === 0);
     const wide = partyIn("kingOfTheHill", 2, 17);
-    const [ring] = hillsAt(wide.game, 5000);
-    const offset = ring.x - 14;
-    simulate(wide, 5000, 5000 + frame, () => pair({ x: offset, y: ring.y }, { x: ring.x + 5, y: ring.y }));
-    simulate(wide, 5000 + frame, 5100, () => pair({ x: offset, y: ring.y }, { x: ring.x + largest + 200, y: ring.y }));
-    simulate(wide, 5400, 5400 + frame, () => pair({ x: ring.x - 14, y: ring.y }, { x: ring.x + 5, y: ring.y }));
-    simulate(wide, 5400 + frame, 5600, () => pair({ x: ring.x - 14, y: ring.y }, { x: ring.x + largest + 200, y: ring.y }));
+    simulate(wide, 5000, 5000 + frame, around(wide, -14, 5));
+    simulate(wide, 5000 + frame, 5100, around(wide, -14, out));
+    simulate(wide, 5400, 5400 + frame, around(wide, -14, 5));
+    simulate(wide, 5400 + frame, 5600, around(wide, -14, out));
     check("at most one shove counts per dash", wide.game.pushes[0] === 1, `${wide.game.pushes[0]} counted`);
     const tied = partyIn("kingOfTheHill", 2, 18);
     tied.game.points[0] = 20.2;
     tied.game.points[1] = 20.9;
     const tiedPlaces = KingOfTheHill.standings(tied.game);
     check("king of the hill ranks by the points shown, so an equal number ties", tiedPlaces[0].score === tiedPlaces[1].score);
-    const tracks = [...Array(200).keys()].map((index) => hillsAt({ goAt: 0, hills: 1, phase: 0, turn: 1 }, (index / 200) * 45000)[0]);
-    check("the hills never drift under the top bar or the score pills", tracks.every((hill) => hill.y - hill.radius >= hudHeight && hill.y + hill.radius <= boardHeight - hudHeight) && hillMiddleY > 0 && hillReachY > 0 && loopFor >= 8000 && loopFor <= 10000, `loop ${loopFor} ms`);
+    // A Fresh Wander Every Game: Edge To Edge, Never Under The Bars, Quicker And Slower, Always Catchable
+    let outside = 0;
+    let fastest = 0;
+    let slowest = Infinity;
+    const reached = { left: boardWidth, right: 0, top: boardHeight, bottom: 0 };
+    const places = new Set();
+    for (let seed = 1; seed <= 40; seed++) {
+        const wandering = { goAt: 0, hills: 1, wander: wanderOf(seeded(seed)) };
+        let last = null;
+        for (let time = 0; time <= 45000; time += 50) {
+            const [hill] = hillsAt(wandering, time);
+            if (hill.x - hill.radius < -0.001 || hill.x + hill.radius > boardWidth + 0.001 || hill.y - hill.radius < hudHeight - 0.001 || hill.y + hill.radius > boardHeight - hudHeight + 0.001) outside += 1;
+            if (last) {
+                const speed = Math.hypot(hill.x - last.x, hill.y - last.y) / 0.05;
+                fastest = Math.max(fastest, speed);
+                slowest = Math.min(slowest, speed);
+            }
+            last = hill;
+            reached.left = Math.min(reached.left, hill.x - hill.radius);
+            reached.right = Math.max(reached.right, hill.x + hill.radius);
+            reached.top = Math.min(reached.top, hill.y - hill.radius);
+            reached.bottom = Math.max(reached.bottom, hill.y + hill.radius);
+        }
+        places.add(`${Math.round(hillsAt(wandering, 10000)[0].x)},${Math.round(hillsAt(wandering, 10000)[0].y)}`);
+    }
+    check("the hill wanders the whole board, never under the top bar or the score pills", outside === 0 && reached.left < 40 && reached.right > boardWidth - 40 && reached.top < hudHeight + 30 && reached.bottom > boardHeight - hudHeight - 30, `${outside} outside, x ${reached.left.toFixed(0)} to ${reached.right.toFixed(0)}, y ${reached.top.toFixed(0)} to ${reached.bottom.toFixed(0)}`);
+    check("the hill speeds up and slows down, a runner always catches it, and no two games match", fastest < runnerSpeed * 0.7 && slowest < 60 && places.size === 40, `${slowest.toFixed(0)} to ${fastest.toFixed(0)} px/s, ${places.size} paths`);
 
     // Two Hills From 6 Players, Always Apart
     const crowd = partyIn("kingOfTheHill", 6, 15);
-    const apart = [0, 10000, 20000, 30000, 40000].every((offset) => {
-        const [first, second] = hillsAt(crowd.game, 5000 + offset);
-        return Math.hypot(first.x - second.x, first.y - second.y) > first.radius * 2;
+    const apart = [...Array(450).keys()].every((index) => {
+        const [first, second] = hillsAt(crowd.game, 5000 + index * 100);
+        return Math.hypot(first.x - second.x, first.y - second.y) >= first.radius * 2 - 0.001;
     });
     check("two hills from 6 players", crowd.game.hills === 2 && apart && partyIn("kingOfTheHill", 5, 15).game.hills === 1);
 };
@@ -460,6 +532,12 @@ const cashOutChecks = (check) => {
     const later = after.filter((wait) => wait > meanWait).map((wait) => wait - meanWait);
     check("cash out never crashes in the first 2 s", Math.min(...waits) >= safeFor);
     check("after 2 s every moment carries the same crash chance", Math.abs(average(after) - meanWait) < 300 && Math.abs(average(later) - meanWait) < 500, `mean ${average(after).toFixed(0)} ms, ${average(later).toFixed(0)} ms after surviving 4 s`);
+
+    // A Click From The Screen Before Banks Nothing
+    const eager = partyIn("cashOut", 2, 23);
+    party.tick(eager, 5000 + frame, {}, {});
+    click(eager, 0, 10, 500, eager.game.roundStart + 40, 60);
+    check("a click made before the round began banks nothing", eager.game.banks.length === 0);
 
     // The Last Banker Before The Crash Gets Half Again
     const state = partyIn("cashOut", 3, 19);
@@ -540,6 +618,14 @@ const toChoosing = (state, from, bots) => {
 };
 
 const partyChecks = (check) => {
+    // Away To The End Places Last And Wins Nothing, However Good The Number
+    const afk = partyIn("cursorTag", 3, 31);
+    party.away(afk, 2, true, 5000);
+    simulate(afk, 5000, afk.game.endsAt + frame * 2, () => ({ 0: { x: 300, y: 300 }, 1: { x: 1600, y: 900 }, 2: { x: 960, y: 200 } }));
+    const slippery = afk.awards.find((award) => award.title === "Slippery");
+    check("a player Away to the end places last and wins no award", afk.results?.rows.find((row) => row.slot === 2).place === 3 && afk.players[2].gained === 1 && slippery && slippery.slot !== 2, JSON.stringify(afk.results?.rows));
+    check("an award keeps its winner's name", slippery?.name === names[slippery?.slot]);
+
     const firstChoosers = new Set([...Array(30).keys()].map((seed) => party.start(playersOf(4), { seed: seed + 1, now: 0 }).chooser));
     check("the first pick goes to a random player", firstChoosers.size >= 3, `${firstChoosers.size} different players`);
 

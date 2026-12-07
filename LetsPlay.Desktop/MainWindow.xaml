@@ -1,3 +1,4 @@
+<!-- 800 Tall Fits A 1080p Screen At 125%, Whose Work Area Is 816 -->
 <Window
     x:Class="LetsPlay.Desktop.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -5,7 +6,7 @@
     xmlns:helpers="clr-namespace:LetsPlay.Data.Helpers;assembly=LetsPlay.Data"
     Title="{x:Static helpers:AppInfo.DisplayName}"
     Width="1280"
-    Height="820"
+    Height="800"
     MinWidth="960"
     MinHeight="600"
     Background="#202020"

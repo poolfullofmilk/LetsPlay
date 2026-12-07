@@ -35,7 +35,8 @@ export const colours = {
 export const sizes = { label: 24, body: 28, title: 32, heading: 40, display: 72 };
 export const radii = { board: 30, panel: 20, pill: 15, inner: 10, small: 6 };
 export const gap = 16;
-export const edge = 24;
+// Side Margin, So Pills In A Top Or Bottom Corner Clear The Board's Rounded Corners
+export const edge = 48;
 export const pillHeight = 56;
 export const tagHeight = 36;
 const pillTop = (hudHeight - pillHeight) / 2;

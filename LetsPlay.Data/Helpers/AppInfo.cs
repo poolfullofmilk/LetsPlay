@@ -68,14 +68,15 @@ public static class AppInfo
 
     public static string SignalName(string signal)
     {
-        // A Sandbox Gets Its Own, Tests Never Reach The App
+        // Each Version Its Own: A New Download Started Beside The Old Window Opens, Where It Only Showed The Old One Again
+        // A Sandbox Gets Its Own Too, Tests Never Reach The App
         if (SandboxRoot is not { } sandbox)
         {
-            return $"{FolderName}.{signal}";
+            return $"{FolderName}.{VersionText}.{signal}";
         }
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(sandbox.ToUpperInvariant()));
-        return $"{FolderName}.{Convert.ToHexString(hash)[..16]}.{signal}";
+        return $"{FolderName}.{VersionText}.{Convert.ToHexString(hash)[..16]}.{signal}";
     }
 
     private static string BaseOf(Environment.SpecialFolder folder, string sandboxName)

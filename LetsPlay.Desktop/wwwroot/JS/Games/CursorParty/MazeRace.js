@@ -189,7 +189,8 @@ export const build = (random) => {
     for (;;) {
         const open = new Set();
         for (const third of [0, 1, 2]) carve(random, open, third);
-        const startRow = Math.floor(rows / 2);
+        // The Way In Moves Too, Never A Corner Row
+        const startRow = whole(random, 1, rows - 2);
         const doorRows = [whole(random, 0, rows - 1), whole(random, 0, rows - 1)];
         const exitRow = whole(random, 0, rows - 1);
         doorRows.forEach((row, index) => open.add(edgeKey(cellIndex((index + 1) * thirdColumns - 1, row), cellIndex((index + 1) * thirdColumns, row))));
@@ -215,7 +216,7 @@ export const build = (random) => {
         });
         if (forks.includes(null) || straight.length < 2) continue;
         const bars = shuffle(random, straight)
-            .slice(0, 3)
+            .slice(0, whole(random, 2, 4))
             .map((index) => {
                 const column = index % columns;
                 const row = Math.floor(index / columns);

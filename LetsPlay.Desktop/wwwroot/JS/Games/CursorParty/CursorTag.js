@@ -1,6 +1,6 @@
-import { shuffle } from "../Random.js";
+import { shuffle, whole } from "../Random.js";
 import { runnerRadius, runnerSpeed } from "../Runner.js";
-import { colours, drawShadows } from "../Theme.js";
+import { boardHeight, boardWidth, colours, drawShadows, hudHeight } from "../Theme.js";
 
 export const length = 60000;
 export const itFactor = 1.15;
@@ -13,14 +13,26 @@ export const noTagBackFor = 2000;
 export const rewindCap = 100;
 const touchDistance = runnerRadius * 2;
 
-// Five Round Pillars To Juke Around
-export const pillars = [
-    { x: 960, y: 576, radius: 84 },
-    { x: 560, y: 340, radius: 60 },
-    { x: 1360, y: 340, radius: 60 },
-    { x: 560, y: 812, radius: 60 },
-    { x: 1360, y: 812, radius: 60 },
-];
+// Four To Seven Round Pillars To Juke Around, Placed Fresh Every Game
+export const pillarCounts = [4, 7];
+export const pillarRadii = [48, 88];
+
+// Room Between Pillars And To The Edges For Two Runners Side By Side, And Clear Of Every Start Spot
+export const pillarGap = 110;
+const spotGap = 90;
+
+export const placePillars = (random, spots) => {
+    const wanted = whole(random, ...pillarCounts);
+    const pillars = [];
+    for (let attempt = 0; attempt < 500 && pillars.length < wanted; attempt++) {
+        const radius = whole(random, ...pillarRadii);
+        const edge = pillarGap + radius;
+        const pillar = { x: whole(random, edge, boardWidth - edge), y: whole(random, hudHeight + edge, boardHeight - hudHeight - edge), radius };
+        const apartFrom = (other, room) => Math.hypot(pillar.x - other.x, pillar.y - other.y) >= radius + (other.radius ?? 0) + room;
+        if (pillars.every((other) => apartFrom(other, pillarGap)) && Object.values(spots).every((spot) => apartFrom(spot, spotGap))) pillars.push(pillar);
+    }
+    return pillars;
+};
 
 const newIt = (slot, now, tagger) => ({ slot, since: now, frozenUntil: now + frozenFor, tagger, taggerUntil: now + noTagBackFor });
 
@@ -59,6 +71,7 @@ export default {
         goAt,
         endsAt: goAt + length,
         starts: spots,
+        pillars: placePillars(random, spots),
         its: [],
         itTime: Object.fromEntries(slots.map((slot) => [slot, 0])),
         trails: {},
@@ -110,24 +123,24 @@ export default {
         }
     },
 
-    view: (game) => ({ endsAt: game.endsAt, starts: game.starts, its: game.its, itTime: game.itTime }),
+    view: (game) => ({ endsAt: game.endsAt, starts: game.starts, pillars: game.pillars, its: game.its, itTime: game.itTime }),
 
     marks: (game, now) => Object.fromEntries(game.its.map((it) => [it.slot, { it: true, frozen: now < it.frozenUntil }])),
 
     // It Runs 15% Faster, But Starts Frozen
     control: (view, slot, now) => {
         const it = view.its.find((entry) => entry.slot === slot);
-        return { mode: "run", walls: pillars, at: view.starts[slot], speed: it ? itSpeedOf(it, now) : runnerSpeed, frozen: Boolean(it) && now < it.frozenUntil };
+        return { mode: "run", walls: view.pillars, at: view.starts[slot], speed: it ? itSpeedOf(it, now) : runnerSpeed, frozen: Boolean(it) && now < it.frozenUntil };
     },
 
     draw: (context, view, page) => {
         drawShadows(
             context,
-            pillars.map((pillar) => ({ x: pillar.x - pillar.radius, y: pillar.y - pillar.radius, width: pillar.radius * 2, height: pillar.radius * 2, radius: pillar.radius })),
+            view.pillars.map((pillar) => ({ x: pillar.x - pillar.radius, y: pillar.y - pillar.radius, width: pillar.radius * 2, height: pillar.radius * 2, radius: pillar.radius })),
         );
         context.fillStyle = colours.lifted;
         context.beginPath();
-        for (const pillar of pillars) {
+        for (const pillar of view.pillars) {
             context.moveTo(pillar.x + pillar.radius, pillar.y);
             context.arc(pillar.x, pillar.y, pillar.radius, 0, Math.PI * 2);
         }

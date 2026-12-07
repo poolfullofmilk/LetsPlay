@@ -14,7 +14,7 @@ export const cursorRadius = 10;
 // Leg Lengths, A Saboteur Gets One Of 4 S
 const shortestLeg = 3000;
 const longestLeg = 6000;
-const saboteurLeg = 4000;
+const firstLeg = 4000;
 const sampleMilliseconds = 100;
 const maxRounds = 8;
 
@@ -39,6 +39,7 @@ const gridSteps = [
 const legTones = ["#e0e0e0", "#8a8a8a", "#c8b898", "#8ea4ba", "#b39fb5", "#9cb49c"];
 
 const afterDrive = ["replay", "claims", "talk", "vote", "reveal"];
+const afterVote = ["reveal", "final", "done"];
 const none = { mode: "none" };
 
 const playerOf = (state, slot) => state.players.find((player) => player.slot === slot);
@@ -67,13 +68,14 @@ const saboteursFor = (count) => (count >= 7 ? 2 : 1);
 
 const unserved = (state) => state.players.filter((player) => !player.gone && !player.away && !state.served.includes(player.slot));
 
-// Rounds Run Until Everyone Here Has Sabotaged Once
-const roundsOf = (state) => Math.min(maxRounds, state.round + Math.ceil(unserved(state).length / saboteursFor(state.members.length)));
+// Rounds Run Until Everyone Here Has Sabotaged Once; This Round's Saboteurs Count As Served Only Once Revealed, So An Away Saboteur Changes Nothing Shown
+const roundsOf = (state) => Math.min(maxRounds, Math.max(state.round, state.round - (afterVote.includes(state.phase) ? 0 : 1) + Math.ceil(unserved(state).length / saboteursFor(state.members.length))));
 
 // Everyone Sabotages Once Before Anyone Does Twice
 const drawSaboteurs = (state, count) => {
     const chosen = [];
-    const waiting = () => state.bag.find((slot) => state.members.includes(slot) && !chosen.includes(slot));
+    // Present Members First, An Away One Could Not Drive
+    const waiting = () => state.bag.find((slot) => present(state, slot) && state.members.includes(slot) && !chosen.includes(slot)) ?? state.bag.find((slot) => state.members.includes(slot) && !chosen.includes(slot));
     while (chosen.length < Math.min(count, state.members.length)) {
         let next = waiting();
         if (next === undefined) {
@@ -211,7 +213,7 @@ const shareOut = (bounds) => {
 };
 
 // About Ten Legs, The Count That Splits Time Most Evenly
-const planShares = (random, drivers, saboteurs) => {
+const planShares = (random, drivers) => {
     const even = phaseLengths.drive / drivers.length;
     let best = null;
     for (const count of [10, 9, 11, 8, 12, 13, 14, 15]) {
@@ -220,7 +222,7 @@ const planShares = (random, drivers, saboteurs) => {
         const extra = shuffle(random, drivers).slice(0, count % drivers.length);
         const bounds = drivers.map((slot) => {
             const legs = fewest + (extra.includes(slot) ? 1 : 0);
-            const least = legs * shortestLeg + (saboteurs.includes(slot) ? saboteurLeg - shortestLeg : 0);
+            const least = legs * shortestLeg + firstLeg - shortestLeg;
             return { slot, legs, least, most: legs * longestLeg };
         });
         const least = bounds.reduce((sum, bound) => sum + bound.least, 0);
@@ -233,12 +235,12 @@ const planShares = (random, drivers, saboteurs) => {
     return best;
 };
 
-// A Share Cut Into Legs, Saboteur's First Lasts 4 S
-const cut = (random, share, legs, saboteur) => {
+// A Share Cut Into Legs, Each Driver's First Lasts 4 S, So No Length Clears A Driver
+const cut = (random, share, legs) => {
     const lengths = [];
     let left = share;
     for (let after = legs - 1; after > 0; after--) {
-        const least = Math.max(lengths.length === 0 && saboteur ? saboteurLeg : shortestLeg, left - after * longestLeg);
+        const least = Math.max(lengths.length === 0 ? firstLeg : shortestLeg, left - after * longestLeg);
         const most = Math.min(longestLeg, left - after * shortestLeg);
         const length = Math.round(between(random, least, most));
         lengths.push(length);
@@ -269,9 +271,9 @@ const orderLegs = (random, pieces) => {
     return ordered;
 };
 
-const planLegs = (random, drivers, saboteurs, now) => {
-    const { bounds, shares } = planShares(random, drivers, saboteurs);
-    const pieces = bounds.flatMap((bound, index) => cut(random, shares[index], bound.legs, saboteurs.includes(bound.slot)).map((length, order) => ({ slot: bound.slot, length, first: order === 0 })));
+const planLegs = (random, drivers, now) => {
+    const { bounds, shares } = planShares(random, drivers);
+    const pieces = bounds.flatMap((bound, index) => cut(random, shares[index], bound.legs).map((length, order) => ({ slot: bound.slot, length, first: order === 0 })));
     let start = now;
     return orderLegs(random, pieces).map((piece) => {
         const leg = { slot: piece.slot, start, end: start + piece.length };
@@ -282,6 +284,7 @@ const planLegs = (random, drivers, saboteurs, now) => {
 
 // Route Points, Then The Vote, Where A Tie Catches Nobody
 export const roundPoints = (members, saboteurs, done, votes) => {
+    // Members Only: A Newcomer In A Leaver's Seat Is None, And A Missing Key Would Count As NaN
     const points = Object.fromEntries(members.map((slot) => [slot, 0]));
     for (const slot of members) {
         if (done && !saboteurs.includes(slot)) points[slot] += 2;
@@ -295,21 +298,21 @@ export const roundPoints = (members, saboteurs, done, votes) => {
         .filter((slot) => tally[slot] === most);
     const caught = leaders.length === 1 && saboteurs.includes(leaders[0]) ? leaders[0] : null;
     for (const [voter, target] of Object.entries(votes)) {
-        if (caught !== null && saboteurs.includes(target)) points[voter] += 1;
+        if (caught !== null && saboteurs.includes(target) && voter in points) points[voter] += 1;
     }
     for (const saboteur of saboteurs) {
-        if (saboteur !== caught) points[saboteur] += 2;
+        if (saboteur !== caught && saboteur in points) points[saboteur] += 2;
     }
     return { points, caught };
 };
 
 const startRound = (state, now) => {
     state.round += 1;
-    // Away Players Watch This Round, Late Joiners Play From Here
+    // Away Players Watch This Round, Late Joiners Play From Here; Under 3 Here, Away Players Vote Too, So Every Honest Player Has 2 Suspects
     const playing = state.players.filter((player) => !player.gone && !player.away).map((player) => player.slot);
-    state.members = playing.length > 0 ? playing : state.players.filter((player) => !player.gone).map((player) => player.slot);
-    state.saboteurs = drawSaboteurs(state, saboteursFor(state.members.length));
-    for (const slot of state.saboteurs) if (!state.served.includes(slot)) state.served.push(slot);
+    state.members = playing.length >= 3 ? playing : state.players.filter((player) => !player.gone).map((player) => player.slot);
+    // The Last Round Needs Only Those Not Yet Served, So Nobody Sabotages Twice
+    state.saboteurs = drawSaboteurs(state, Math.min(saboteursFor(state.members.length), Math.max(1, unserved(state).length)));
     state.roundSeed = newSeed(state.random);
     state.roundRandom = seeded(state.roundSeed);
     state.board = pick(
@@ -324,7 +327,7 @@ const startRound = (state, now) => {
 const beginDrive = (state, now) => {
     enter(state, "drive", now);
     const drivers = state.members.filter((slot) => present(state, slot));
-    state.legs = planLegs(state.roundRandom, drivers.length > 0 ? drivers : state.members, state.saboteurs, now);
+    state.legs = planLegs(state.roundRandom, drivers.length > 0 ? drivers : state.members, now);
     const start = boards[state.board].landmarks[state.start];
     state.cursor = { x: start.x, y: start.y };
     state.path = [[start.x, start.y]];
@@ -375,6 +378,7 @@ const beginClaims = (state, now) => {
 };
 
 const beginReveal = (state, now) => {
+    for (const slot of state.saboteurs) if (state.members.includes(slot) && !state.served.includes(slot)) state.served.push(slot);
     const { points, caught } = roundPoints(state.members, state.saboteurs, state.done, state.votes);
     for (const player of state.players) player.score += points[player.slot] ?? 0;
     Object.assign(state, { points, caught });
@@ -403,7 +407,8 @@ const nextPhase = {
 
 const endsEarly = (state) => {
     if (state.phase === "drive") return state.done;
-    const here = state.members.filter((slot) => present(state, slot));
+    // Talking In Discord Needs No Mouse, So Away Members Are Waited For Too, Only Leavers Are Not
+    const here = state.members.filter((slot) => !playerOf(state, slot)?.gone);
     if (state.phase === "claims") return here.every((slot) => state.locked.includes(slot));
     if (state.phase === "talk") return here.every((slot) => state.ready.includes(slot));
     if (state.phase === "vote") return here.every((slot) => slot in state.votes);
@@ -432,7 +437,7 @@ const claimersOf = (view, leg) => view.players.filter((player) => view.claims[pl
 // Where A Leg Sits In The Drive, Whole Seconds
 const legSpan = (view, leg) => `${Math.round((leg.start - view.legs[0].start) / 1000)} To ${Math.round((leg.end - view.legs[0].start) / 1000)} s`;
 
-const hereOf = (view) => view.players.filter((player) => player.playing && !player.away && !player.gone);
+const hereOf = (view) => view.players.filter((player) => player.playing && !player.gone);
 
 // How Many Of The Present Players Are In A List
 const tally = (view, slots) => {
@@ -746,7 +751,7 @@ const roundPanel = (view, secret, slot) => {
         if (!secret.saboteur) return { title: "You Are Honest", text: `Touch ${view.route.length} Landmarks In Order, Avoid Lava And Mud`, endsAt: view.endsAt };
         return {
             title: secret.partners.length > 0 ? "You Are A Saboteur" : "You Are The Saboteur",
-            text: "Make The Route Fail Without Getting Caught",
+            text: "Make The Route Fail, Then Lie About Your Legs",
             items: secret.partners.map((slot) => ({ id: `partner${slot}`, label: nameOf(view, slot), detail: "Saboteur Too", slot })),
             endsAt: view.endsAt,
         };
@@ -758,7 +763,7 @@ const roundPanel = (view, secret, slot) => {
         if (!secret) return { title: "Claims", text: lockedIn, endsAt: view.endsAt };
         const locked = view.locked.includes(slot);
         return {
-            title: "Mark The Legs You Drove",
+            title: secret.saboteur ? "Hide Your Legs, Untick Or Claim Others" : "Mark The Legs You Drove",
             text: lockedIn,
             items: view.legs.map((leg, index) => {
                 const item = { id: `leg${index}`, label: `Leg ${index + 1}`, detail: legSpan(view, leg), state: secret.claims.includes(index) ? "on" : "off" };
@@ -842,7 +847,7 @@ export default {
         const state = {
             random,
             effects: [],
-            players: players.map((player) => ({ slot: player.slot, name: player.name, score: 0, away: false, gone: false })),
+            players: players.map((player) => ({ slot: player.slot, name: player.name, score: 0, away: Boolean(player.away), gone: false })),
             round: 0,
             served: [],
             bag: shuffle(
@@ -916,8 +921,8 @@ export default {
     },
 
     control: (view, secret, slot, now) => {
-        // Roles Let A Click Capture The Mouse Early
-        if (view.phase !== "drive" && view.phase !== "roles") return none;
+        // Roles Let A Click Capture The Mouse Early, Watchers Never Drive
+        if (!secret || (view.phase !== "drive" && view.phase !== "roles")) return none;
         const board = boards[view.board];
         return { mode: "drive", active: view.phase === "drive" && Boolean(secret?.driving) && now < secret.until, speed: cursorSpeed, zones: board.mud, at: board.landmarks[view.start] };
     },
@@ -955,8 +960,16 @@ export default {
     },
 
     join: (state, player) => {
-        const known = playerOf(state, player.slot);
-        if (known) Object.assign(known, { name: player.name, gone: false, away: false });
+        let known = playerOf(state, player.slot);
+        // Someone Else In A Freed Seat Starts Fresh, Watching, Never Taking The Leaver's Score Or Role
+        if (known && known.name !== player.name) {
+            state.players.splice(state.players.indexOf(known), 1);
+            state.members = state.members.filter((slot) => slot !== player.slot);
+            state.bag = state.bag.filter((slot) => slot !== player.slot);
+            state.served = state.served.filter((slot) => slot !== player.slot);
+            known = null;
+        }
+        if (known) Object.assign(known, { gone: false, away: false });
         else {
             state.players.push({ slot: player.slot, name: player.name, score: Math.min(...state.players.filter((other) => !other.gone).map((other) => other.score)), away: false, gone: false });
             // A Late Joiner Takes A Random Place In This Bag

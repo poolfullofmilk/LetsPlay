@@ -63,7 +63,7 @@ public sealed class Party
         hosting.Said += Say;
         _hosting = hosting;
         s_logger.Info("Started A Party");
-        await page.CallAsync("letsPlay.start", _self, true, settings.NameOrDefault);
+        await page.CallAsync("letsPlayStart", _self, true, settings.NameOrDefault);
         Set(PartyState.Live);
         _ = hosting.RunAsync(settings.ServerUri, stop);
     }
@@ -75,13 +75,14 @@ public sealed class Party
             return;
         }
 
+        // A Burned Code Is Old News By The Next Try, Or A Half Typed Code Was Cleared For It
+        CodeBurned = false;
         if (PartyCode.RoomOf(typed) is null)
         {
             Say("Enter All 9 Digits Of The Code", NoticeLevel.Warning);
             return;
         }
 
-        CodeBurned = false;
         var settings = UserSettings.Load();
         var stop = Begin(page, isHost: false);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -95,7 +96,7 @@ public sealed class Party
                 TaskCreationOptions.RunContinuationsAsynchronously
             );
             _shown = shown;
-            await page.CallAsync("letsPlay.start", _self, false, settings.NameOrDefault);
+            await page.CallAsync("letsPlayStart", _self, false, settings.NameOrDefault);
             var link = NewLink(channel, isHost: false, settings.ServerUri);
             _ = RunLinkAsync(link);
 
@@ -136,9 +137,10 @@ public sealed class Party
         {
             Say("Could Not Connect, Check The Internet On Both PCs", NoticeLevel.Warning);
         }
-        catch (RelayClosedException)
+        catch (Exception exception) when (exception is RelayClosedException or InvalidDataException)
         {
-            Say("The Host Closed Their Party", NoticeLevel.Info);
+            // Lock, New Code, Full And A Wrong Guess By Someone Else All Close The Room Mid Join, The Party Goes On
+            Say("This Code Stopped Working, Ask The Host For The Current One", NoticeLevel.Warning);
         }
         catch (Exception exception) when (Peer.IsNetworkFailure(exception))
         {
@@ -220,11 +222,57 @@ public sealed class Party
             {
                 "ended" => "The Host Ended The Party",
                 "full" => "The Party Is Full",
+                // Never In, So Nothing Was Lost
+                _ when State == PartyState.Joining =>
+                    "Could Not Connect To The Host, Check The Internet On Both PCs",
                 _ => "Lost The Connection To The Host",
             },
             reason == "lost" ? NoticeLevel.Warning : NoticeLevel.Info
         );
         await EndAsync();
+    }
+
+    // A Reloaded Page Lost Every Link, So The Party Ends Here Too, Where It Stayed Half Alive
+    public async Task EndAfterReloadAsync()
+    {
+        if (State == PartyState.Off)
+        {
+            return;
+        }
+
+        var hosted = IsHost;
+        await LeaveAsync();
+        Say(
+            hosted
+                ? "The Page Restarted And The Party Ended, Host It Again"
+                : "The Page Restarted, Join Again With The Code",
+            NoticeLevel.Warning
+        );
+    }
+
+    // Copied For Discord, And Said Either Way So The Host Knows
+    public async Task CopyCodeAsync(IJSRuntime page)
+    {
+        if (Code is not { } code)
+        {
+            return;
+        }
+
+        var copied = false;
+        try
+        {
+            copied = await page.InvokeAsync<bool>("letsPlay.copy", code);
+        }
+        catch (Exception exception)
+            when (exception is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // Not Copied, Said Below
+        }
+
+        Say(
+            copied ? "Code Copied, Paste It In Discord" : "Could Not Copy, Read The Code Out",
+            copied ? NoticeLevel.Info : NoticeLevel.Warning
+        );
     }
 
     [JSInvokable]

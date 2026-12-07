@@ -14,6 +14,7 @@ export const creditRate = 1.1;
 
 // Small Steps, So A Dash Never Jumps A Wall
 const stepLength = runnerRadius / 2;
+const clear = 0.001;
 
 const inBoard = (point, radius) => ({
     x: Math.min(boardWidth - radius, Math.max(radius, point.x)),
@@ -34,13 +35,14 @@ export const touchesAny = (point, radius, walls) => (walls ?? []).some((wall) =>
 const pushOut = (point, radius, wall) => {
     if (wall.radius != null) {
         const distance = Math.hypot(point.x - wall.x, point.y - wall.y) || 1;
-        const reach = wall.radius + radius;
+        // A Hair Past Touching: Exactly On It, Rounding Left The Runner Inside And Pillars And Corners Held It Still
+        const reach = wall.radius + radius + clear;
         return { x: wall.x + ((point.x - wall.x) / distance) * reach, y: wall.y + ((point.y - wall.y) / distance) * reach };
     }
     const nearestX = Math.max(wall.x, Math.min(point.x, wall.x + wall.width));
     const nearestY = Math.max(wall.y, Math.min(point.y, wall.y + wall.height));
     const distance = Math.hypot(point.x - nearestX, point.y - nearestY);
-    if (distance > 0) return { x: nearestX + ((point.x - nearestX) / distance) * radius, y: nearestY + ((point.y - nearestY) / distance) * radius };
+    if (distance > 0) return { x: nearestX + ((point.x - nearestX) / distance) * (radius + clear), y: nearestY + ((point.y - nearestY) / distance) * (radius + clear) };
     // Centre Inside The Wall, Out Through The Nearest Side
     const exits = [
         { x: wall.x - radius, y: point.y, cost: point.x - wall.x },

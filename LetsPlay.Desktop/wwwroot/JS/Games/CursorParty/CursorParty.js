@@ -91,7 +91,11 @@ const passChoice = (state, slot, now) => {
 // Placement Points, The Sixth Mini Game Counts Double
 const finish = (state, now) => {
     const miniGame = miniGameOf(state.gameId);
-    const standings = miniGame.standings(state.game).filter((standing) => !playerOf(state, standing.slot)?.gone);
+    // Leavers Are Not Ranked, Whoever Is Away At The End Places Below Everyone Who Played
+    const standings = miniGame
+        .standings(state.game)
+        .filter((standing) => !playerOf(state, standing.slot)?.gone)
+        .map((standing) => (playerOf(state, standing.slot)?.away ? { ...standing, score: -Infinity } : standing));
     const points = placementPoints(standings);
     const factor = state.played.length === miniGames.length - 1 ? 2 : 1;
     for (const player of state.players) {
@@ -104,8 +108,10 @@ const finish = (state, now) => {
         rows: standings.map((standing) => ({ slot: standing.slot, place: 1 + standings.filter((other) => other.score > standing.score).length })).sort((first, second) => first.place - second.place || first.slot - second.slot),
     };
     const award = miniGame.award(state.game);
-    const winner = award && winnerOf(state.random, award);
-    if (winner) state.awards.push({ title: award.title, slot: winner.slot, text: winner.text });
+    const playing = (slot) => playerOf(state, slot) && !playerOf(state, slot).gone && !playerOf(state, slot).away;
+    const winner = award && winnerOf(state.random, { ...award, entries: award.entries.filter((entry) => playing(entry.slot)) });
+    // The Name Stays With The Award, Whoever Sits In That Seat Later
+    if (winner) state.awards.push({ title: award.title, slot: winner.slot, name: playerOf(state, winner.slot).name, text: winner.text });
     state.played.push(state.gameId);
     state.gameId = null;
     state.game = null;
@@ -166,7 +172,9 @@ const drawPodium = (context, view) => {
     for (const block of blocks) {
         const player = top[block.place];
         const y = floor - block.height;
-        drawText(context, fitText(context, player.name, 360, sizes.title, 700), block.x, y - 36, { size: sizes.title, weight: 700, align: "center" });
+        // Everyone Level With The Third Stands On Its Block, Not Only The Lowest Seat
+        const names = block.place === 2 ? standingsOf(view).slice(2).filter((other) => other.score === player.score).map((other) => other.name).join(" & ") : player.name;
+        drawText(context, fitText(context, names, 360, sizes.title, 700), block.x, y - 36, { size: sizes.title, weight: 700, align: "center" });
         drawText(context, String(top.findIndex((other) => other.score === player.score) + 1), block.x, y + 64, { size: sizes.display, weight: 700, colour: colours.accent, align: "center" });
         drawText(context, `${player.score} Points`, block.x, y + 128, { size: sizes.body, colour: colours.textSoft, align: "center" });
     }
@@ -188,7 +196,7 @@ const drawAwards = (context, view) => {
     );
     view.awards.forEach((award, place) => {
         const y = boxes[place].y + height / 2;
-        const name = view.players.find((player) => player.slot === award.slot)?.name ?? "";
+        const name = award.name ?? view.players.find((player) => player.slot === award.slot)?.name ?? "";
         drawText(context, award.title, 400, y, { size: sizes.heading, weight: 700, colour: colours.accent });
         drawText(context, fitText(context, name, 440, sizes.title, 700), 944, y, { size: sizes.title, weight: 700 });
         drawText(context, award.text, 1520, y, { size: sizes.title, colour: colours.textSoft, align: "right" });
@@ -205,7 +213,7 @@ export default {
         const state = {
             random: seeded(seed),
             effects: [],
-            players: players.map((player) => ({ slot: player.slot, name: player.name, score: 0, gained: 0, away: false, gone: false, watching: false })),
+            players: players.map((player) => ({ slot: player.slot, name: player.name, score: 0, gained: 0, away: Boolean(player.away), gone: false, watching: false })),
             played: [],
             awards: [],
             offer: [],
@@ -259,7 +267,8 @@ export default {
             results: state.results,
             gameId: state.gameId,
             game: miniGame ? miniGame.view(state.game, now) : null,
-            marks: miniGame?.marks?.(state.game, now) ?? {},
+            // Away Runners Fade Like Their Score Pill, The Games Ignore Them
+            marks: { ...miniGame?.marks?.(state.game, now), ...Object.fromEntries(state.players.filter((player) => player.away && !player.gone).map((player) => [player.slot, { ghost: true }])) },
             players: state.players.map(({ slot, name, score, gained, away, gone, watching }) => ({ slot, name, score, gained, away, gone, watching })),
             awards: state.phase === "awards" ? state.awards : [],
         };

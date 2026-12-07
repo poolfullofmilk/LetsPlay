@@ -44,8 +44,11 @@ public sealed class FriendLink(int id, SecureChannel channel, bool isHost, Uri s
                 {
                     (peer, ice) = await Peer.LinkAsync(server, channel, isHost, stop);
                 }
+                // A Relay That Starts Refusing This Version Mid Party Is Tried Again Like A Lost Network: The Game Runs On WebRTC
                 catch (Exception exception)
-                    when (Peer.IsNetworkFailure(exception) && !stop.IsCancellationRequested)
+                    when ((Peer.IsNetworkFailure(exception) || exception is OutdatedException)
+                        && !stop.IsCancellationRequested
+                    )
                 {
                     s_logger.Debug($"Failed To Link, {exception.GetType().Name}");
                     var lost = Stopwatch.GetElapsedTime(lostAt);

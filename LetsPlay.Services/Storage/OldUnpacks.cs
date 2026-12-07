@@ -29,7 +29,15 @@ public static class OldUnpacks
         {
             try
             {
-                folder.Delete(recursive: true);
+                // Renamed First: A Copy Still Running Refuses The Rename As A Whole, Where A Delete Took Every File It Could From Under It
+                var parked = new DirectoryInfo(folder.FullName + ".old");
+                if (parked.Exists)
+                {
+                    parked.Delete(recursive: true);
+                }
+
+                folder.MoveTo(parked.FullName);
+                parked.Delete(recursive: true);
                 s_logger.Info($"Removed The Old Unpacked Copy {folder.Name}");
             }
             catch (Exception exception)

@@ -51,3 +51,11 @@ trackDevicePixel();
     };
     watch();
 })();
+
+// Party.js Is A Module And Loads A Moment After The Page (Its Games First): A Party Started In That Moment Waits For It,
+// Where The Call Failed Unseen And Every Friend Then Read Could Not Connect
+const partyLoaded = new Promise((resolve) => (window.letsPlayLoaded = resolve));
+window.letsPlayStart = async (...details) => {
+    await partyLoaded;
+    window.letsPlay.start(...details);
+};

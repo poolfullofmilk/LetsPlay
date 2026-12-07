@@ -42,7 +42,7 @@ const [host, amy, ben, cleo] = await Promise.all([9401, 9402, 9403, 9404].map((p
 // 1. Host, Amy And Ben Start Cursor Party
 await host.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Host Party")`, 30);
 await host.clickText("button", "Host Party");
-const code = await host.until(`document.querySelector(".mud-typography-h5.tabular")?.textContent.trim()`, 30);
+const code = await host.until(`document.querySelector(".app-bar .tabular")?.textContent.trim()`, 30);
 const joined = await Promise.all([amy, ben].map((friend) => join(friend, code)));
 check("Amy And Ben Join", joined.every(Boolean));
 await host.evaluate(`letsPlay.choose("cursorParty")`);

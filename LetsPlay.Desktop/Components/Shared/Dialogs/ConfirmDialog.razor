@@ -18,7 +18,7 @@
         </MudButton>
         @* Confirm Button *@
         <MudButton Variant="Variant.Filled"
-                   Color="Color.Info"
+                   Color="@(Ends ? Color.Error : Color.Info)"
                    Size="Size.Small"
                    OnClick="() => MudDialog.Close(DialogResult.Ok(true))">
             @Yes

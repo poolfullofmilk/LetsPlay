@@ -61,6 +61,9 @@ const sharedChecks = () => {
     check("a wall blocks a runner", slid.x <= 600 - runnerRadius + 0.5, `stopped at ${slid.x.toFixed(1)}`);
     const pillar = sweep({ x: 500, y: 500 }, { x: 700, y: 505 }, runnerRadius, [{ x: 600, y: 500, radius: 40 }]);
     check("a pillar pushes a runner round it", Math.hypot(pillar.x - 600, pillar.y - 500) >= 40 + runnerRadius - 0.5);
+    const rounding = newRunner({ x: 500, y: 500 });
+    for (let frame = 0; frame < 120; frame++) step(rounding, { x: 700, y: 512 }, 1000 / 60, frame * (1000 / 60), { walls: [{ x: 600, y: 500, radius: 40 }] });
+    check("a runner aimed past a pillar slides round to the far side", Math.hypot(rounding.x - 700, rounding.y - 512) < 2, `${rounding.x.toFixed(0)}, ${rounding.y.toFixed(0)}`);
 
     // The Host Allows Speed Plus Slack, Never A Teleport
     const fair = accept({ x: 500, y: 500 }, { x: 530, y: 500 }, 33, {});

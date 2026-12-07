@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using LetsPlay.Data.Enums;
 using LetsPlay.Data.Helpers;
 using LetsPlay.Desktop.Components;
+using LetsPlay.Desktop.Components.Layout;
 using LetsPlay.Desktop.Interop;
 using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
     private WindowState _windowedState;
     private Size _windowedSize;
     private bool _ending;
+    private bool _asking;
 
     public MainWindow(IServiceProvider services, Party party)
     {
@@ -54,7 +56,8 @@ public partial class MainWindow : Window
         Show();
         if (WindowState == WindowState.Minimized)
         {
-            WindowState = WindowState.Normal;
+            // Back To How It Was, Maximised Included
+            SystemCommands.RestoreWindow(this);
         }
 
         if (!s_quiet)
@@ -212,12 +215,13 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs eventArgs)
     {
-        // Goodbye First, So Friends Know At Once
+        // Asked Like End Party, Then Goodbye First, So Friends Know At Once
         if (!_ending && _party.State != PartyState.Off)
         {
             eventArgs.Cancel = true;
-            _ending = true;
-            _ = EndThenCloseAsync();
+
+            // Once This Close Is Called Off: A Closing Window Cannot Show Itself
+            _ = Dispatcher.InvokeAsync(AskThenCloseAsync);
             return;
         }
 
@@ -229,8 +233,31 @@ public partial class MainWindow : Window
         base.OnClosing(eventArgs);
     }
 
-    private async Task EndThenCloseAsync()
+    private async Task AskThenCloseAsync()
     {
+        // A Second Close While Asking Ends Anyway, So A Stuck Page Never Keeps The Window
+        if (!_asking && MainLayout.AskToLeave is { } ask)
+        {
+            _asking = true;
+            ShowInFront();
+
+            // The Dialog Shows Outside The Board: Full Screen Would Hide It And A Captured Mouse Could Not Click It
+            if ((Content as BlazorWebView)?.WebView?.CoreWebView2 is { } browser)
+            {
+                await browser.ExecuteScriptAsync(
+                    "document.exitPointerLock();document.fullscreenElement&&document.exitFullscreen()"
+                );
+            }
+
+            var leave = await ask();
+            _asking = false;
+            if (!leave)
+            {
+                return;
+            }
+        }
+
+        _ending = true;
         try
         {
             await _party.LeaveAsync().WaitAsync(TimeSpan.FromSeconds(2));

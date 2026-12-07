@@ -1,13 +1,21 @@
 // The Board: The Host Runs Games, Every Page Draws Them
 import { boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, pillHeight, pressFor, radii, sizes, tagHeight, textWidth, timerWidth } from "./Games/Theme.js";
 import { lookOf, drawMarker, drawMarkers, drawShape } from "./Games/Players.js";
-import { newRunner, step, accept, startDash, shove, runnerRadius } from "./Games/Runner.js";
+import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown } from "./Games/Runner.js";
 
 const tickMilliseconds = 1000 / 60;
 const viewEvery = 50;
 const reportEvery = 1000 / 30;
 const drawEvery = 12;
 const snapDistance = 20;
+const staleDistance = 60;
+
+// Twice The Longest Lag: After That A Snapped Runner Takes Any Report Again
+const staleFor = 300;
+
+// The Host Sees Its Board A Frame Late Like Everyone, So It Is Judged With The Frame Each Friend's Lag Already Holds
+const hostFrame = 16;
+const starTurn = 1200;
 const centre = { x: boardWidth / 2, y: boardHeight / 2 };
 
 // Runners And The Cursor Stay Below The Hud
@@ -132,7 +140,8 @@ const pageOf = ({ canvas, you, module, send, nameOf }) => {
     };
 
     const report = (message) => {
-        if (now() - page.lastReport < reportEvery) return;
+        // 2 Ms Of Slack, Or A 60 Hz Screen's Second Frame Just Misses And Reports Drop To 20 A Second
+        if (now() - page.lastReport < reportEvery - 2) return;
         page.lastReport = now();
         page.moved = false;
         page.dash = false;
@@ -178,18 +187,32 @@ const pageOf = ({ canvas, you, module, send, nameOf }) => {
         const size = pointing ? 12 : runnerRadius;
         const markers = [];
         const tags = [];
+        const dizzy = [];
         for (const [key, position] of Object.entries(positions)) {
             const slot = Number(key);
             if (!Number.isInteger(slot) || !position) continue;
             const mark = page.view.marks?.[slot] ?? {};
             if (mark.hidden) continue;
-            const alpha = mark.ghost && slot !== you ? 0.35 : mark.stunned || mark.frozen ? 0.6 : 1;
+            // Your Own Stun Shows At Once, Others' With The View
+            const stunned = mark.stunned || mark.frozen || (slot === you && page.runner && page.now() < page.runner.stunUntil);
+            const alpha = mark.ghost && slot !== you ? 0.35 : stunned ? 0.6 : 1;
+            if (stunned || mark.knocked) dizzy.push({ x: position.x, y: position.y, alpha: mark.ghost && slot !== you ? 0.5 : 1 });
             if (position.dashing) drawShape(context, lookOf(slot).shape, position.x, position.y, size * 1.6, lookOf(slot).colour, 0.25);
             if (mark.it) {
                 context.beginPath();
                 context.arc(position.x, position.y, size + 10, 0, Math.PI * 2);
                 context.lineWidth = 5;
                 context.strokeStyle = colours.danger;
+                context.stroke();
+            }
+
+            // A Thin Ring Fills Round Your Own Runner While Its Dash Recharges
+            const charging = slot === you && page.runner ? (page.runner.readyAt - page.now()) / dashCooldown : 0;
+            if (charging > 0) {
+                context.beginPath();
+                context.arc(position.x, position.y, size + 6, -Math.PI / 2, -Math.PI / 2 + (1 - charging) * Math.PI * 2);
+                context.lineWidth = 3;
+                context.strokeStyle = colours.textFaint;
                 context.stroke();
             }
 
@@ -202,7 +225,21 @@ const pageOf = ({ canvas, you, module, send, nameOf }) => {
             tags.push({ x: Math.min(Math.max(position.x - tagWidth / 2, gap), boardWidth - gap - tagWidth), y: below + tagHeight > boardHeight - hudHeight ? position.y - size - 12 - tagHeight : below, width: tagWidth, height: tagHeight, radius: radii.pill, tint: slot === you ? colours.tonal : null, name, you: slot === you, alpha });
         }
 
+        // Three Gold Stars Circle The Head Of Whoever Is Stunned, Frozen Or Knocked By A Dash, On A Tilted Ring:
+        // Behind The Runner And Smaller On The Far Side, In Front And Larger On The Near Side, A Turn Every 1.2 S
+        const drawStars = (front) => {
+            for (const spot of dizzy) {
+                for (let star = 0; star < 3; star++) {
+                    const angle = (page.now() / starTurn + star / 3) * Math.PI * 2;
+                    const depth = Math.sin(angle);
+                    if (depth >= 0 !== front) continue;
+                    drawShape(context, "star", spot.x + Math.cos(angle) * (size + 10), spot.y - size * 0.45 + depth * size * 0.42, 7 + depth * 2, colours.warning, spot.alpha * (0.8 + depth * 0.2));
+                }
+            }
+        };
+        drawStars(false);
         drawMarkers(context, markers);
+        drawStars(true);
         // Name Tags Under Each, Faded Ones Without A Shadow
         drawBoxes(
             context,
@@ -341,6 +378,8 @@ const pageOf = ({ canvas, you, module, send, nameOf }) => {
         canvas.removeEventListener("pointerdown", onDown);
         canvas.removeEventListener("contextmenu", noMenu);
         if (document.pointerLockElement === canvas) document.exitPointerLock();
+        // Full Screen Ends With The Game, Or The Lobby Fills The Monitor With No Title Bar
+        if (document.fullscreenElement === canvas) document.exitFullscreen().catch(() => {});
         canvas.style.cursor = "default";
     };
     return page;
@@ -357,10 +396,11 @@ const guestBoard = ({ module, canvas, you, send, nameOf }) => {
     return {
         receive: (message) => {
             if (message.t === "view") {
+                // The Secret Comes With Its View, So The Two Never Disagree
                 page.view = message.view;
+                page.secret = message.secret ?? null;
                 if (finite(message.now)) sync(message.now);
-            } else if (message.t === "secret") page.secret = message.secret;
-            else if (message.t === "effect" && message.effect) page.effect(message.effect);
+            } else if (message.t === "effect" && message.effect) page.effect(message.effect);
             else if (message.t === "sound") play(message.name);
         },
         dots: (message) => {
@@ -381,7 +421,7 @@ const guestBoard = ({ module, canvas, you, send, nameOf }) => {
 
 // The Host's Board: Steps The Game, Sends Each Page's Share
 const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over, nameOf }) => {
-    const lags = { ...startLags, 0: 0 };
+    const lags = { ...startLags, 0: hostFrame };
     const runners = {};
     const pointers = {};
     const sentSecrets = {};
@@ -394,7 +434,7 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
     const slots = () => (view.players ?? players).map((player) => player.slot);
     const secretOf = (slot) => module.secret(state, slot, now());
     const page = pageOf({ canvas, you: 0, module, send: (message) => input(0, message), nameOf });
-    page.offset = 0;
+    page.offset = hostFrame;
 
     const toAll = (message, fast = false) => {
         for (const slot of slots()) if (slot !== 0) send(slot, message, fast);
@@ -411,7 +451,9 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
             if (control.mode !== "run" || !finite(message.x) || !finite(message.y)) return;
             // A Runner Starts Where The Game Says, Never Where Claimed
             const runner = (runners[slot] ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time }));
+            // The Dash Counts Even On A Report Dropped As Stale, The Page Already Began It
             if (message.dash === true) startDash(runner, time);
+            if (stale(slot, runner, message, false)) return;
             const pushing = time - runner.pushAt < 300 ? Math.hypot(runner.pushX, runner.pushY) * 0.3 : 0;
             const frozen = control.frozen || time < runner.stunUntil;
             const accepted = accept(runner, onBoard(message), time - runner.reportedAt, { ...fenced(control), frozen, dashing: time < runner.dashUntil, slack: pushing });
@@ -421,6 +463,7 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
         } else if (message.kind === "drive") {
             if (control.mode !== "drive" || !control.active || !finite(message.x) || !finite(message.y)) return;
             cursor ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time });
+            if (stale(slot, cursor, message, true)) return;
             const accepted = accept(cursor, onBoard(message), time - cursor.reportedAt, fenced(control));
             Object.assign(cursor, { x: accepted.x, y: accepted.y, reportedAt: time });
         } else if (message.kind === "click") {
@@ -433,6 +476,18 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
     const effectTo = (slot, effect) => {
         if (slot === 0) page.effect(effect);
         else send(slot, { t: "effect", effect });
+    };
+
+    // After A Game's Snap, Reports Sent Before The Page Saw It Would Drag The Runner Back (A Second Lava Splash At 40 Ms Ping):
+    // Dropped Until One Comes From Near The Snap, And That Page Is Snapped Again So It Always Gets There
+    const stale = (slot, target, message, shared) => {
+        if (target.snappedAt == null) return false;
+        if (now() - target.snappedAt < staleFor && Math.hypot(message.x - target.x, message.y - target.y) > staleDistance) {
+            effectTo(slot, { slot, kind: "snap", cursor: shared, correction: true, x: target.x, y: target.y });
+            return true;
+        }
+        target.snappedAt = null;
+        return false;
     };
 
     const tick = () => {
@@ -463,12 +518,12 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
                 play(effect.name);
                 toAll({ t: "sound", name: effect.name });
             } else if (effect.cursor) {
-                if (effect.kind === "snap") cursor = Object.assign(newRunner(effect), { reportedAt: time });
-                page.effect(effect);
-                toAll({ t: "effect", effect });
+                if (effect.kind === "snap") cursor = Object.assign(newRunner(effect), { reportedAt: time, snappedAt: time });
+                // To The Driver's Page Alone: The Slot Says Who Drives, And No Other Page Moves
+                if (Number.isInteger(effect.slot)) effectTo(effect.slot, effect);
             } else if (Number.isInteger(effect.slot)) {
                 const runner = runners[effect.slot];
-                if (runner && effect.kind === "snap") Object.assign(runner, { x: effect.x, y: effect.y });
+                if (runner && effect.kind === "snap") Object.assign(runner, { x: effect.x, y: effect.y, snappedAt: time });
                 if (runner && effect.kind === "push") shove(runner, effect.x, effect.y, time);
                 if (runner && effect.kind === "stun") runner.stunUntil = effect.until;
                 effectTo(effect.slot, effect);
@@ -482,25 +537,26 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
         page.dots = Object.fromEntries(Object.entries(positions).filter(([key]) => key !== "cursor" && key !== "0"));
         page.cursor = positions.cursor ?? null;
 
-        // The View Checked 20 Times A Second, Secrets When Changed
+        // The View Checked 20 Times A Second, A Page's Secret When It Changes, Always In One Message So They Never Disagree
+        let fresh = false;
         if (time - viewAt >= viewEvery) {
             viewAt = time;
             const json = JSON.stringify(view);
-            if (json !== viewJson) {
-                viewJson = json;
-                toAll({ t: "view", view, now: time });
-            }
+            fresh = json !== viewJson;
+            viewJson = json;
         }
 
         for (const slot of slots()) {
             if (slot === 0) continue;
             const secret = JSON.stringify(secretOf(slot) ?? null);
-            if (secret === sentSecrets[slot]) continue;
+            if (!fresh && secret === sentSecrets[slot]) continue;
             sentSecrets[slot] = secret;
-            send(slot, { t: "secret", secret: JSON.parse(secret) });
+            send(slot, { t: "view", view, secret: JSON.parse(secret), now: time });
         }
 
-        toAll({ t: "dots", now: time, dots: positions }, true);
+        // Whole Pixels Are Plenty On The Wire, A Third Of The Bytes
+        const dots = Object.fromEntries(Object.entries(positions).map(([key, spot]) => [key, { ...spot, x: Math.round(spot.x), y: Math.round(spot.y) }]));
+        toAll({ t: "dots", now: time, dots }, true);
         if (module.over(state)) {
             ended = true;
             over();
@@ -516,9 +572,8 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
         lag: (slot, milliseconds) => finite(milliseconds) && (lags[slot] = milliseconds),
         peek: () => page.peek(),
         resend: (slot) => {
-            // A Late Or Returning Friend Gets Everything At Once
+            // A Late Or Returning Friend Gets View And Secret On The Next Tick
             delete sentSecrets[slot];
-            send(slot, { t: "view", view, now: now() });
         },
         stop: () => {
             ended = true;

@@ -20,6 +20,7 @@ What LetsPlay protects, how, and where the code enforces it.
 | WebRTC runs DTLS; its offers and candidates travel only inside the sealed link | `Party.js` |
 | A friend's message is parsed only as JSON under 64 KiB, an input under 2000 characters; positions must be finite numbers and are clamped to the board; names are cleaned (no control or direction marks, 16 letters) | `Party.js`, `Board.js`, `PlayerName` |
 | The host judges everything: a runner starts where the game says, every reported move is checked for speed and walls (`Runner.accept`), clicks count at arrival minus at most 150 ms of lag | `Board.js`, `Runner.js` |
+| Who's Driving puts no role or driver on the wire: a cursor snap reaches the driver's page alone (every page got it with the driver's slot until 7 December 2026), the round count takes a round's Saboteurs as served only at the reveal, every driver's first leg has the same 4 s least, and a page's secret travels in the same message as its view | `Board.js`, `WhosDriving.js` |
 | Release builds read no test switch (`LETSPLAY_ROOT`, `LETSPLAY_DEBUG_PORT`, `LETSPLAY_FORCE_TURN`, `LETSPLAY_QUIET`) and drop every `WEBVIEW2_` variable | `AppInfo.TestSwitch`, `App` |
 
 ## The Relay Now Chooses TURN Servers

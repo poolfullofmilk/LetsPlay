@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Windows;
 using LetsPlay.Data.Helpers;
 using LetsPlay.Desktop.Theming;
@@ -81,6 +82,8 @@ public partial class App : Application
 
         if (!isFirstInstance)
         {
+            // This Launch Holds The Right To The Foreground And Hands It On, Or The First Window Only Flashes In The Taskbar
+            _ = AllowSetForegroundWindow(AnyProcess);
             _showSignal.Set();
             Shutdown();
             return;
@@ -170,4 +173,11 @@ public partial class App : Application
             return false;
         }
     }
+
+    // ASFW_ANY
+    private const uint AnyProcess = uint.MaxValue;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AllowSetForegroundWindow(uint process);
 }

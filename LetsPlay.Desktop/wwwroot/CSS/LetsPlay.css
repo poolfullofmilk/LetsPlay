@@ -131,6 +131,23 @@
     padding: var(--page-top) var(--page-gutter) var(--page-bottom) !important;
 }
 
+/* The App Bar's Middle, The Party Code, Stays Centred Whatever Each Side Holds */
+.app-bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    column-gap: 16px;
+}
+
+    .app-bar > :first-child {
+        grid-column: 1;
+    }
+
+    .app-bar > :last-child {
+        grid-column: 3;
+        justify-self: end;
+    }
+
 /* Setting Rows Share One Height, Switch Or Button Alike */
 .setting-row {
     min-height: 56px;
