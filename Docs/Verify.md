@@ -80,3 +80,10 @@ And on the gaming PC with the owner's own v1.0.1 install, right after v1.0.2 wen
 - v1.0.2's first start showed no What Changed and stored `SeenCommit` and an `InstallId`. With `SeenCommit` set three commits back, the next start showed `Updated To v1.0.2` with the three titles, newest first.
 - `--uninstall` closed the open copy and said `LetsPlay Is Uninstalled`; eight seconds after OK nothing of LetsPlay was left but `settings.json`, the browser profile and the unpacked files included. Windows 11's message box shows no button to UI Automation; a `WM_CLOSE` answers it.
 - The release exe, alone in an empty folder, then installed itself with both shortcuts and the Apps entry at 1.0.2, deleted itself and opened, with no What Changed and no offer.
+
+And again with that install, right after v1.0.3 went up on 8 December 2026:
+
+- v1.0.2 offered v1.0.3 at start; Update Now (UI Automation) downloaded it in 4.8 s and had v1.0.3 running 2.5 s later, which deleted v1.0.2 and its unpacked files.
+- v1.0.3's first start moved `SeenCommit` to the release commit, the step that shows What Changed, and checked for updates 3.5 s after starting, once that dialog had closed (0.9 s on a start with nothing to show).
+- `--uninstall` with no copy open left nothing of LetsPlay but `settings.json`: no install folder, shortcut, Apps entry, logs or browser profile.
+- The release exe, alone in an empty folder, then installed itself with both shortcuts and the Apps entry at 1.0.3, deleted itself and opened from the install folder, with no What Changed and no offer.
