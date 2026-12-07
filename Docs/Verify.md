@@ -71,3 +71,10 @@ Checked by hand with Release exes on the work laptop on 7 December 2026 (`Docs/R
 - The Debug self test holds a known signature of the update key and fails on a changed byte, a missing or broken signature and a wrong version.
 - After v1.0.1 went up, the 1.0.0 test build put in the install folder offered it at start; Update Now (pressed through UI Automation, a Release build has no DevTools port) downloaded it in 5.9 s, passed the checksum, the signature and the version, swapped the names and started v1.0.1, which deleted the old exe.
 - `--uninstall` closed the running copy and removed the install folder, both shortcuts, the Apps entry and the logs, and kept `settings.json`. It left `%LocalAppData%\LetsPlay\WebView2` behind, still held by the browser for a moment after the app; from the release after v1.0.1 the hidden `cmd` removes that folder too, four seconds later.
+
+And on the gaming PC with the owner's own v1.0.1 install, right after v1.0.2 went up the same evening:
+
+- v1.0.1 offered v1.0.2 at start; Update Now (UI Automation again) had v1.0.2 running 6.5 s later. v1.0.1's dialog has the bar alone, so the megabytes and the percent first show on the update after v1.0.2.
+- v1.0.2's first start showed no What Changed and stored `SeenCommit` and an `InstallId`. With `SeenCommit` set three commits back, the next start showed `Updated To v1.0.2` with the three titles, newest first.
+- `--uninstall` closed the open copy and said `LetsPlay Is Uninstalled`; eight seconds after OK nothing of LetsPlay was left but `settings.json`, the browser profile and the unpacked files included. Windows 11's message box shows no button to UI Automation; a `WM_CLOSE` answers it.
+- The release exe, alone in an empty folder, then installed itself with both shortcuts and the Apps entry at 1.0.2, deleted itself and opened, with no What Changed and no offer.
