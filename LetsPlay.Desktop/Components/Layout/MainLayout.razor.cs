@@ -5,6 +5,7 @@ using LetsPlay.Desktop.Components.Shared.Dialogs;
 using LetsPlay.Desktop.Install;
 using LetsPlay.Desktop.Interop;
 using LetsPlay.Services.Session;
+using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
@@ -41,7 +42,7 @@ public partial class MainLayout : IDisposable
 
         // Only A Reloaded Page Starts With A Party On
         _ = Party.EndAfterReloadAsync();
-        _ = CheckForUpdatesAsync(false);
+        _ = StartUpdatesAsync();
     }
 
     private void OnChanged()
@@ -123,6 +124,33 @@ public partial class MainLayout : IDisposable
     private Task FullScreenAsync()
     {
         return JavaScript.CallAsync("letsPlay.fullScreen");
+    }
+
+    private async Task StartUpdatesAsync()
+    {
+        // What Changed Shows First And Once, The Offer Of A Newer Release After It Closes
+        var settings = UserSettings.Load();
+        if (
+            Updater.CanInstall
+            && AppInfo.Commit is { } commit
+            && settings.SeenCommit != commit
+            && await Updater.ChangesAsync(settings.SeenCommit, commit) is { } changes
+        )
+        {
+            // Unreadable Now, The Next Start Asks Again; A First Install Has Nothing To List
+            (UserSettings.Load() with { SeenCommit = commit }).Save();
+            if (changes.Count > 0)
+            {
+                var shown = await DialogService.ShowAsync<ChangesDialog>(
+                    (string?)null,
+                    new DialogParameters<ChangesDialog> { { dialog => dialog.Changes, changes } },
+                    new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true }
+                );
+                await shown.Result;
+            }
+        }
+
+        await CheckForUpdatesAsync(false);
     }
 
     private async Task CheckForUpdatesAsync(bool asked)

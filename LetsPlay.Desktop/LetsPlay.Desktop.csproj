@@ -34,6 +34,18 @@
         <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);NETSDK1244</MSBuildWarningsAsMessages>
     </PropertyGroup>
     <Target
+        Name="AddCommit"
+        BeforeTargets="GetAssemblyAttributes"
+        DependsOnTargets="InitializeSourceControlInformation"
+    >
+        <ItemGroup Condition="'$(SourceRevisionId)' != ''">
+            <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+                <_Parameter1>Commit</_Parameter1>
+                <_Parameter2>$(SourceRevisionId)</_Parameter2>
+            </AssemblyAttribute>
+        </ItemGroup>
+    </Target>
+    <Target
         Name="BundleWebRoot"
         BeforeTargets="_ComputeFilesToBundle"
         DependsOnTargets="CopyStaticWebAssetsToPublishDirectory"

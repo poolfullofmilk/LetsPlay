@@ -27,7 +27,8 @@ public partial class UpdateDialog
     public required ReleaseInfo Release { get; set; }
 
     private bool _isInstalling;
-    private double _percent;
+    private int _percent;
+    private string _sizeText = "";
 
     private async Task InstallAsync()
     {
@@ -45,7 +46,19 @@ public partial class UpdateDialog
         {
             var progress = new Progress<(long Received, long Total)>(report =>
             {
-                _percent = report.Total > 0 ? report.Received * 100.0 / report.Total : 0;
+                // Redrawn Once Per Percent, Not Per Chunk
+                var percent =
+                    report.Total > 0 ? (int)Math.Min(100, report.Received * 100 / report.Total) : 0;
+                if (percent == _percent && _sizeText.Length > 0)
+                {
+                    return;
+                }
+
+                _percent = percent;
+                _sizeText =
+                    report.Total > 0
+                        ? $"{report.Received / 1048576.0:0} MB Of {report.Total / 1048576.0:0} MB"
+                        : $"{report.Received / 1048576.0:0} MB";
                 StateHasChanged();
             });
             var path = await Task.Run(() => Updater.DownloadAsync(Release, progress));

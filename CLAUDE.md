@@ -11,6 +11,8 @@ Party games for friends far away. One person hosts and reads out a 9 digit code 
 
 ## Read The Project Memory
 
+`HANDOFF.md` at the root, while it exists, is the work laptop's list for the gaming PC (7 December 2026): do it first and delete it with the last commit.
+
 Every round starts with this file and every file in `Docs`, whole: `Games.md` (the game contract and every rule of both games), `Security.md`, `Verify.md` and `Release.md` (publish, install, updates, and what was tried and dropped). The shared rules in `C:\Users\yusuf\.claude\CLAUDE.md` bind on top; this file wins where the two differ.
 
 ## Every Round
@@ -40,7 +42,7 @@ dotnet ../LetsRelay/LetsRelay/bin/Debug/net11.0/LetsRelay.dll --urls http://loca
 
 | What | Where |
 |---|---|
-| Settings (`UserSettings`: `Name`, `Window`, `Server`) | `%AppData%\LetsPlay\settings.json`, written whole then swapped in; missing or damaged means defaults. `Server` is hidden, for one's own relay |
+| Settings (`UserSettings`: `Name`, `Window`, `Server`, `SeenCommit`) | `%AppData%\LetsPlay\settings.json`, written whole then swapped in; missing or damaged means defaults. `Server` is hidden, for one's own relay |
 | The installed exe | `%LocalAppData%\Programs\LetsPlay\LetsPlay.exe`, wherever the download was first run from (`Docs/Release.md`) |
 | The update signing key | `~/.letsplay/update-signing.pem`, outside every repository: never commit, upload or print it |
 | WebView2 profile | `%LocalAppData%\LetsPlay\WebView2` |

@@ -83,6 +83,59 @@ public static partial class Updater
         }
     }
 
+    public static async Task<IReadOnlyList<string>?> ChangesAsync(string? from, string? to)
+    {
+        // Commit Titles Between Two Builds, Newest First, Null When Unreadable
+        if (from is null || to is null || from == to)
+        {
+            return [];
+        }
+
+        try
+        {
+            // Ponytail: GitHub Compares 250 Commits At Most, Page Beyond That
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"{AppInfo.CompareApiUrl}{from}...{to}"
+            );
+            request.Headers.UserAgent.ParseAdd(AppInfo.DisplayName);
+            using var response = await s_checkClient.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            using var comparison = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return
+            [
+                .. comparison
+                    .RootElement.GetProperty("commits")
+                    .EnumerateArray()
+                    .Reverse()
+                    .Select(entry =>
+                        entry
+                            .GetProperty("commit")
+                            .GetProperty("message")
+                            .GetString()
+                            ?.Split('\n')[0]
+                            .Trim()
+                    )
+                    .OfType<string>()
+                    .Where(title => title.Length > 0)
+                    .Distinct(),
+            ];
+        }
+        catch (Exception exception)
+            when (exception
+                    is HttpRequestException
+                        or TaskCanceledException
+                        or JsonException
+                        or KeyNotFoundException
+                        or InvalidOperationException
+            )
+        {
+            // The Changes Are Extra, Asked Again Next Time
+            s_logger.Info($"Failed To Read What Changed {exception.GetType().Name}");
+            return null;
+        }
+    }
+
     // A Sandboxed, Debug Or Renamed Run Never Replaces An Exe
     public static bool CanInstall =>
         AppInfo.SandboxRoot == null

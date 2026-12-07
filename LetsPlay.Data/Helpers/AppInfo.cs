@@ -18,6 +18,14 @@ public static class AppInfo
     // Shown Like The Release Tags, v1.0.1 Or v1.1
     public static string VersionText { get; } = "v" + Version.ToString(Version.Build > 0 ? 3 : 2);
 
+    // Built From This Commit, GitHub Lists What Changed Since
+    public static string? Commit { get; } =
+        Assembly
+            .GetEntryAssembly()
+            ?.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "Commit")
+            ?.Value;
+
     // Windows 11 Keeps The Old Version Number, Its Build Tells
     public static string WindowsText { get; } =
         $"Windows 11 Build {Environment.OSVersion.Version.Build}";
@@ -33,8 +41,9 @@ public static class AppInfo
 
     // Redirects To The Newest Release, Which Is How Updates Are Found
     public const string ReleasesPage = RepositoryUrl + "/releases/latest";
-    public const string ReleaseApiUrl =
-        "https://api.github.com/repos/poolfullofmilk/LetsPlay/releases/tags/";
+    private const string RepositoryApiUrl = "https://api.github.com/repos/poolfullofmilk/LetsPlay/";
+    public const string ReleaseApiUrl = RepositoryApiUrl + "releases/tags/";
+    public const string CompareApiUrl = RepositoryApiUrl + "compare/";
 
     // Where The Exe Lives, Wherever It Was First Run From, One Name For Every Version
     public static readonly string InstallDirectory = Path.Combine(

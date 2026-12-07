@@ -12,9 +12,22 @@
             @if (_isInstalling)
             {
                 @* Download Progress *@
-                <MudProgressLinear Color="Color.Info"
-                                   Rounded
-                                   Value="@_percent" />
+                <MudStack Spacing="1">
+                    <MudStack Row
+                              Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.caption"
+                                 Class="mud-text-secondary tabular">
+                            @_sizeText
+                        </MudText>
+                        <MudText Typo="Typo.caption"
+                                 Class="mud-text-secondary tabular">
+                            @($"{_percent}%")
+                        </MudText>
+                    </MudStack>
+                    <MudProgressLinear Color="Color.Info"
+                                       Rounded
+                                       Value="@_percent" />
+                </MudStack>
             }
         </MudStack>
     </DialogContent>

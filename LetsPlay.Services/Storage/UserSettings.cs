@@ -9,7 +9,9 @@ namespace LetsPlay.Services.Storage;
 public sealed record UserSettings(
     string? Server = null,
     WindowBounds? Window = null,
-    string? Name = null
+    string? Name = null,
+    // The Build Whose Changes Were Last Shown
+    string? SeenCommit = null
 )
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
