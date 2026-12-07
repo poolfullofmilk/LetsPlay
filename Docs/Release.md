@@ -42,7 +42,12 @@ Only when the owner says publish. In order:
 
 ## Windows' Warning On A Download
 
-The exe is not code signed, so SmartScreen warns on the first run of a download (`More info`, then `Run anyway`, the README's line). The owner asked on 7 December 2026 for a free way round it; none removes it at once. An update installed by LetsPlay itself carries no mark of the web, so only the first download warns. The routes that cost little: SignPath Foundation signs open source projects for free on application (this repository is MIT), Microsoft's Trusted Signing is a small monthly fee where the owner's country and account qualify, and a Microsoft Store listing is signed by the Store. Reputation also builds by itself as more people run the same exe. Nothing was applied for.
+The exe is not code signed, so SmartScreen warns on the first run of a download (`More info`, then `Run anyway`, the README's line). An update installed by LetsPlay itself carries no mark of the web, so only the first download warns, and reputation builds by itself as more people run the same exe. The owner asked on 7 December 2026 for a cheap way round it for LetsPlay, LetsClip and LetsControl; both were tried that day and closed:
+
+- **Azure Artifact Signing** (Trusted Signing's new name, about 10 dollars a month, one certificate for every app): individual identity validation is not offered for Belgium (`The country on this billing account is not currently supported for individual identity validation`), and organization validation needs a registered business, which the owner does not have. The account made for the try, `poolfullofmilk-signing` in the `General` resource group, was deleted the same day.
+- **SignPath Foundation** (free for open source): asks for an active user base and proof of it, which these apps cannot show yet.
+
+Try again when either changes: Belgium is added for individuals, the owner registers a business, or an app has the users SignPath asks for. A Microsoft Store listing, signed by the Store, was not looked into.
 
 ## What 7 December 2026 Taught
 

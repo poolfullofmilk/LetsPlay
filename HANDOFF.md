@@ -42,14 +42,7 @@ By the steps of `Docs/Release.md`, Releasing. It carries the three unreleased ch
 
 ## 6. Windows' Warning On A Download
 
-The owner looked at Azure Artifact Signing (Trusted Signing's new name) on 7 December 2026 and wants the download to open without SmartScreen's warning. Nothing was created; it costs a monthly fee and needs the owner's identity checked, so every step here is his to approve:
-
-1. In the Azure portal, Artifact Signing Accounts, Create (the Basic plan), in the owner's subscription. Then an identity validation: check first that an individual in Belgium can pass it, the service limited who qualifies.
-2. A certificate profile of the Public Trust kind once the identity is approved.
-3. Sign the published exe with `signtool` and the Artifact Signing dlib before the update signature is made: the `openssl` signature and GitHub's digest must cover the exe as it ships.
-4. Check on a PC that never ran it that a fresh download opens without the warning, then drop the README's `Windows may warn` line and write the signing step into `Docs/Release.md`.
-
-If it does not fit, the other routes are in `Docs/Release.md`, Windows' Warning On A Download.
+Nothing to do. Both routes were tried on 7 December 2026 and closed (`Docs/Release.md`, Windows' Warning On A Download): Azure Artifact Signing takes no individual in Belgium and the owner has no registered business, and SignPath Foundation asks for an active user base he cannot show yet. The Azure account made for the try was deleted the same day.
 
 ## 7. Left Open
 
