@@ -3,9 +3,18 @@
           AlignItems="AlignItems.Center"
           Spacing="4"
           Class="setting-row">
-    <MudText Typo="Typo.subtitle2"
-             Class="flex-shrink-0">
-        @Title
-    </MudText>
+    <MudStack Spacing="0">
+        <MudText Typo="Typo.subtitle2"
+                 Class="mud-typography-nowrap">
+            @Title
+        </MudText>
+        @if (Description is not null)
+        {
+            <MudText Typo="Typo.body2"
+                     Class="mud-text-secondary">
+                @Description
+            </MudText>
+        }
+    </MudStack>
     @ChildContent
 </MudStack>

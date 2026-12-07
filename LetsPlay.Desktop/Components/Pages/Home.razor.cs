@@ -34,10 +34,15 @@ public partial class Home : IDisposable
         _ = InvokeAsync(StateHasChanged);
     }
 
-    private void SetName(string? typed)
+    private void TypeName(string? typed)
+    {
+        _name = typed;
+    }
+
+    private void SaveName()
     {
         // Saved Cleaned, Empty Means Your Windows Name
-        _name = PlayerName.Clean(typed);
+        _name = PlayerName.Clean(_name);
         (UserSettings.Load() with { Name = _name }).Save();
     }
 
@@ -46,9 +51,15 @@ public partial class Home : IDisposable
         return Party.HostAsync(JavaScript);
     }
 
-    private Task JoinAsync()
+    private async Task JoinAsync()
     {
-        return Party.JoinAsync(JavaScript, _typed ?? "");
+        await Party.JoinAsync(JavaScript, _typed ?? "");
+
+        // A Burned Code Is Useless, Start The Field Fresh
+        if (Party.CodeBurned)
+        {
+            _typed = null;
+        }
     }
 
     private Task JoinOnEnterAsync(KeyboardEventArgs key)

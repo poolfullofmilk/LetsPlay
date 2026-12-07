@@ -8,7 +8,13 @@ export const pointsPerSecond = 3;
 export const bumpSpeed = 500;
 export const shoveSpeed = 1800;
 const bumpPause = 250;
-const loopFor = 15000;
+export const loopFor = 9000;
+const shoveWatch = 600;
+const dashSpacing = 1000;
+
+// Hills Stay Clear Of The Bars
+export const hillMiddleY = 540;
+export const hillReachY = 228;
 
 // Hills Ride One Loop, Opposite Each Other, Shrinking
 export const hillsAt = (game, time) => {
@@ -16,14 +22,25 @@ export const hillsAt = (game, time) => {
     const radius = largest - ((largest - smallest) * played) / length;
     return [...Array(game.hills).keys()].map((index) => {
         const angle = game.phase + game.turn * (played / loopFor) * Math.PI * 2 + index * Math.PI;
-        return { x: 960 + Math.cos(angle) * 560, y: 576 + Math.sin(angle) * 280, radius };
+        return { x: 960 + Math.cos(angle) * 560, y: hillMiddleY + Math.sin(angle) * hillReachY, radius };
     });
+};
+
+const within = (point, hill) => Math.hypot(point.x - hill.x, point.y - hill.y) <= hill.radius;
+
+const watchShove = (game, by, victim, now, positions, effects) => {
+    // Only A Rival On A Hill, One Watch Per Dash
+    if (now < (game.shoveAt[by] ?? 0) || !hillsAt(game, now).some((hill) => within(positions[victim], hill))) return;
+    game.shoveAt[by] = now + dashSpacing;
+    game.shoves.push({ by, victim, until: now + shoveWatch });
+    effects.push({ kind: "sound", name: "hit", slot: by });
 };
 
 export default {
     id: "kingOfTheHill",
     title: "King Of The Hill",
-    rule: "Stay On The Hill, Dash To Shove Rivals Off",
+    rule: "Stay On The Hill, Right Click Dashes To Shove Rivals Off",
+    blurb: "Hold The Hill, Shove Rivals",
 
     start: (slots, random, goAt, spots) => ({
         slots,
@@ -37,6 +54,8 @@ export default {
         points: Object.fromEntries(slots.map((slot) => [slot, 0])),
         pushes: Object.fromEntries(slots.map((slot) => [slot, 0])),
         pauses: {},
+        shoves: [],
+        shoveAt: {},
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -45,7 +64,7 @@ export default {
         game.lastAt = Math.max(game.lastAt, until);
         // 3 Points A Second, Split Among The Runners Inside
         for (const hill of hillsAt(game, now)) {
-            const inside = game.slots.filter((slot) => positions[slot] && Math.hypot(positions[slot].x - hill.x, positions[slot].y - hill.y) <= hill.radius);
+            const inside = game.slots.filter((slot) => positions[slot] && within(positions[slot], hill));
             for (const slot of inside) game.points[slot] += (pointsPerSecond * seconds) / inside.length;
         }
         // Overlapping Runners Push Apart, A Dash Shoves Hard
@@ -64,11 +83,19 @@ export default {
                 const firstSpeed = to.dashing ? shoveSpeed : bumpSpeed;
                 effects.push({ slot: second, kind: "push", x: awayX * secondSpeed, y: awayY * secondSpeed });
                 effects.push({ slot: first, kind: "push", x: -awayX * firstSpeed, y: -awayY * firstSpeed });
-                if (from.dashing) game.pushes[first] += 1;
-                if (to.dashing) game.pushes[second] += 1;
-                if (from.dashing || to.dashing) effects.push({ kind: "sound", name: "hit" });
+                // A Shove Counts If It Clears The Hill
+                if (from.dashing) watchShove(game, first, second, now, positions, effects);
+                if (to.dashing) watchShove(game, second, first, now, positions, effects);
             }
         }
+        for (const shove of game.shoves) {
+            const spot = positions[shove.victim];
+            if (spot && !hillsAt(game, now).some((hill) => within(spot, hill))) {
+                game.pushes[shove.by] += 1;
+                shove.until = 0;
+            }
+        }
+        game.shoves = game.shoves.filter((shove) => now < shove.until);
     },
 
     view: (game) => ({
@@ -105,7 +132,8 @@ export default {
 
     done: (game, now) => now >= game.endsAt,
 
-    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
+    // Ranked By The Points Shown, Equal Is A Tie
+    standings: (game) => game.slots.map((slot) => ({ slot, score: Math.floor(game.points[slot]) })),
 
     award: (game) => ({
         title: "Bulldozer",

@@ -1,11 +1,12 @@
 // The Board: The Host Runs Games, Every Page Draws Them
-import { boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawText, drawTimerIn, ease, fadeFor, fitText, gap, pillHeight, pressFor, radii, sizes, tagHeight, textWidth, timerWidth } from "./Games/Theme.js";
+import { boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, pillHeight, pressFor, radii, sizes, tagHeight, textWidth, timerWidth } from "./Games/Theme.js";
 import { lookOf, drawMarker, drawMarkers, drawShape } from "./Games/Players.js";
 import { newRunner, step, accept, startDash, shove, runnerRadius } from "./Games/Runner.js";
 
 const tickMilliseconds = 1000 / 60;
 const viewEvery = 50;
 const reportEvery = 1000 / 30;
+const drawEvery = 12;
 const snapDistance = 20;
 const centre = { x: boardWidth / 2, y: boardHeight / 2 };
 
@@ -89,16 +90,15 @@ const pageOf = ({ canvas, you, module, send, nameOf }) => {
     canvas.addEventListener("contextmenu", noMenu);
 
     page.effect = (effect) => {
-        if (effect.cursor) {
-            if (page.driving && effect.kind === "snap") Object.assign(page.driving, { x: effect.x, y: effect.y });
-            return;
-        }
+        const target = effect.cursor ? page.driving : page.runner;
+        if (!target) return;
+        if (effect.kind === "snap") {
+            Object.assign(target, { x: effect.x, y: effect.y });
 
-        const runner = page.runner;
-        if (!runner) return;
-        if (effect.kind === "snap") Object.assign(runner, { x: effect.x, y: effect.y });
-        else if (effect.kind === "push") shove(runner, effect.x, effect.y, page.now());
-        else if (effect.kind === "stun") runner.stunUntil = effect.until;
+            // A Game's Snap Moves Your Aim, A Correction Does Not
+            if (!effect.correction) page.pointer = { x: effect.x, y: effect.y };
+        } else if (!effect.cursor && effect.kind === "push") shove(target, effect.x, effect.y, page.now());
+        else if (!effect.cursor && effect.kind === "stun") target.stunUntil = effect.until;
     };
 
     const steer = (milliseconds) => {
@@ -152,6 +152,7 @@ const pageOf = ({ canvas, you, module, send, nameOf }) => {
         if (page.runner) positions[you] = { x: page.runner.x, y: page.runner.y, dashing: page.now() < page.runner.dashUntil };
         if (page.control.mode === "point") positions[you] = { ...page.pointer };
         positions.cursor = page.driving ? { x: page.driving.x, y: page.driving.y } : page.cursor;
+        noticeLog.bottom = 0;
         module.draw(context, page.view, page.secret, { now: page.now(), positions, you });
         drawPlayers(positions);
         if (page.runner || page.driving) {
@@ -162,6 +163,9 @@ const pageOf = ({ canvas, you, module, send, nameOf }) => {
             context.strokeStyle = colours.textFaint;
             context.stroke();
         }
+
+        // Asks For The Click That Captures The Mouse
+        if ((page.control.mode === "run" || page.control.mode === "drive") && document.pointerLockElement !== canvas) drawNotice(context, { text: "Click To Capture Your Mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
 
         page.hits = [];
         const panel = module.panel(page.view, page.secret, you, page.now());
@@ -318,11 +322,14 @@ const pageOf = ({ canvas, you, module, send, nameOf }) => {
     };
 
     let frame = requestAnimationFrame(function loop() {
+        frame = requestAnimationFrame(loop);
+
+        // Fast Screens Skip Frames, Steering Keeps The Real Time
         const milliseconds = now() - page.lastFrame;
+        if (milliseconds < drawEvery) return;
         page.lastFrame = now();
         steer(milliseconds);
         draw();
-        frame = requestAnimationFrame(loop);
     });
 
     // What Tests Read, Nothing A Friend Could Not See
@@ -410,7 +417,7 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
             const accepted = accept(runner, onBoard(message), time - runner.reportedAt, { ...fenced(control), frozen, dashing: time < runner.dashUntil, slack: pushing });
             runner.reportedAt = time;
             Object.assign(runner, { x: accepted.x, y: accepted.y });
-            if (Math.hypot(accepted.x - message.x, accepted.y - message.y) > snapDistance) effectTo(slot, { slot, kind: "snap", x: accepted.x, y: accepted.y });
+            if (Math.hypot(accepted.x - message.x, accepted.y - message.y) > snapDistance) effectTo(slot, { slot, kind: "snap", correction: true, x: accepted.x, y: accepted.y });
         } else if (message.kind === "drive") {
             if (control.mode !== "drive" || !control.active || !finite(message.x) || !finite(message.y)) return;
             cursor ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time });
@@ -448,7 +455,11 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
         if (cursor) positions.cursor = { x: cursor.x, y: cursor.y };
         state = module.tick(state, time, positions, lags);
         for (const effect of state.effects ?? []) {
-            if (effect.kind === "sound") {
+            if (effect.kind === "sound" && Number.isInteger(effect.slot)) {
+                // A Player's Own Sound Plays On Their Page Alone
+                if (effect.slot === 0) play(effect.name);
+                else send(effect.slot, { t: "sound", name: effect.name });
+            } else if (effect.kind === "sound") {
                 play(effect.name);
                 toAll({ t: "sound", name: effect.name });
             } else if (effect.cursor) {
@@ -471,12 +482,14 @@ const hostBoard = ({ module, canvas, players, seed, lags: startLags, send, over,
         page.dots = Object.fromEntries(Object.entries(positions).filter(([key]) => key !== "cursor" && key !== "0"));
         page.cursor = positions.cursor ?? null;
 
-        // The View At Most 20 A Second, Secrets When Changed
-        const json = JSON.stringify(view);
-        if (json !== viewJson && time - viewAt >= viewEvery) {
-            viewJson = json;
+        // The View Checked 20 Times A Second, Secrets When Changed
+        if (time - viewAt >= viewEvery) {
             viewAt = time;
-            toAll({ t: "view", view, now: time });
+            const json = JSON.stringify(view);
+            if (json !== viewJson) {
+                viewJson = json;
+                toAll({ t: "view", view, now: time });
+            }
         }
 
         for (const slot of slots()) {

@@ -4,6 +4,10 @@ import { colours, drawShadows } from "../Theme.js";
 
 export const length = 60000;
 export const itFactor = 1.15;
+
+// It Speeds Up The Longer It Stays It
+export const itGrowth = 0.005;
+export const itGrowthCap = 0.25;
 export const frozenFor = 1000;
 export const noTagBackFor = 2000;
 export const rewindCap = 100;
@@ -21,6 +25,8 @@ export const pillars = [
 const newIt = (slot, now, tagger) => ({ slot, since: now, frozenUntil: now + frozenFor, tagger, taggerUntil: now + noTagBackFor });
 
 const isIt = (its, slot) => its.some((it) => it.slot === slot);
+
+export const itSpeedOf = (it, now) => runnerSpeed * (itFactor + Math.min(itGrowthCap, (itGrowth * Math.max(0, now - it.since)) / 1000));
 
 // Time As It So Far, The Running Stint Included
 export const itTimeOf = (game, slot, now) => {
@@ -44,7 +50,8 @@ const seconds = (milliseconds) => `${(milliseconds / 1000).toFixed(1)} s`;
 export default {
     id: "cursorTag",
     title: "Cursor Tag",
-    rule: "Touch To Pass It On, Least Time As It Wins",
+    rule: "Touch To Pass It On, Right Click Dashes, Least Time As It Wins",
+    blurb: "Pass It On, Least Time Wins",
 
     start: (slots, random, goAt, spots) => ({
         random,
@@ -55,6 +62,7 @@ export default {
         its: [],
         itTime: Object.fromEntries(slots.map((slot) => [slot, 0])),
         trails: {},
+        seen: {},
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -62,12 +70,20 @@ export default {
             if (!positions[slot]) continue;
             const trail = (game.trails[slot] ??= []);
             trail.push({ at: now, x: positions[slot].x, y: positions[slot].y });
+            game.seen[slot] = { x: positions[slot].x, y: positions[slot].y };
             while (trail.length > 2 && trail[1].at <= now - rewindCap) trail.shift();
         }
-        // One It, Two From 6 Players, Replaced If One Leaves
-        for (const it of game.its.filter((entry) => !game.slots.includes(entry.slot) || !positions[entry.slot])) game.itTime[it.slot] = itTimeOf(game, it.slot, now);
-        game.its = game.its.filter((it) => game.slots.includes(it.slot) && positions[it.slot]);
+        // One It, Two From 6 Players
         const wanted = game.slots.length >= 6 ? 2 : 1;
+        const dropped = game.its.filter((entry) => !game.slots.includes(entry.slot) || !positions[entry.slot]);
+        for (const it of dropped) game.itTime[it.slot] = itTimeOf(game, it.slot, now);
+        game.its = game.its.filter((it) => game.slots.includes(it.slot) && positions[it.slot]);
+        // A Dropped It Goes To The Nearest Present Runner
+        for (const it of dropped) {
+            const from = game.seen[it.slot];
+            const nearest = game.slots.filter((slot) => positions[slot] && !isIt(game.its, slot) && slot !== it.slot).sort((first, second) => apart(positions[first], from ?? positions[first]) - apart(positions[second], from ?? positions[second]))[0];
+            if (nearest !== undefined && from && game.its.length < wanted) game.its.push(newIt(nearest, now, null));
+        }
         if (game.its.length < wanted) {
             const free = shuffle(
                 game.random,
@@ -80,10 +96,13 @@ export default {
             if (now < it.frozenUntil) continue;
             const chaser = positions[it.slot];
             const rewound = now - Math.min(Math.max(lags[it.slot] ?? 0, 0), rewindCap);
-            const caught = game.slots.find((slot) => {
-                if (!positions[slot] || isIt(game.its, slot) || (slot === it.tagger && now < it.taggerUntil)) return false;
-                return apart(chaser, positions[slot]) < touchDistance || apart(chaser, positionAt(game.trails[slot], rewound)) < touchDistance;
-            });
+            // The Nearest Runner In Reach Is Tagged
+            const caught = game.slots
+                .filter((slot) => {
+                    if (!positions[slot] || isIt(game.its, slot) || (slot === it.tagger && now < it.taggerUntil)) return false;
+                    return apart(chaser, positions[slot]) < touchDistance || apart(chaser, positionAt(game.trails[slot], rewound)) < touchDistance;
+                })
+                .sort((first, second) => apart(chaser, positions[first]) - apart(chaser, positions[second]))[0];
             if (caught === undefined) continue;
             game.itTime[it.slot] = itTimeOf(game, it.slot, now);
             Object.assign(it, newIt(caught, now, it.slot));
@@ -98,7 +117,7 @@ export default {
     // It Runs 15% Faster, But Starts Frozen
     control: (view, slot, now) => {
         const it = view.its.find((entry) => entry.slot === slot);
-        return { mode: "run", walls: pillars, at: view.starts[slot], speed: it ? runnerSpeed * itFactor : runnerSpeed, frozen: Boolean(it) && now < it.frozenUntil };
+        return { mode: "run", walls: pillars, at: view.starts[slot], speed: it ? itSpeedOf(it, now) : runnerSpeed, frozen: Boolean(it) && now < it.frozenUntil };
     },
 
     draw: (context, view, page) => {

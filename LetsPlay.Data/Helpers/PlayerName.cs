@@ -31,9 +31,10 @@ public static class PlayerName
             StringSplitOptions.RemoveEmptyEntries
         );
         var name = string.Join(' ', words);
-        if (name.Length > MostLetters)
+        if (name.EnumerateRunes().Count() > MostLetters)
         {
-            name = name[..MostLetters].TrimEnd();
+            // Cut By Code Points, Never Inside An Emoji
+            name = string.Concat(name.EnumerateRunes().Take(MostLetters)).TrimEnd();
         }
 
         return name.Length == 0 ? null : char.ToUpperInvariant(name[0]) + name[1..];
@@ -45,6 +46,7 @@ public static class PlayerName
             && Clean("‮evil\u0007") == "Evil"
             && Clean("   ") is null
             && Clean(null) is null
-            && Clean(new string('a', 40))?.Length == MostLetters;
+            && Clean(new string('a', 40))?.Length == MostLetters
+            && Clean("a" + string.Concat(Enumerable.Repeat("😀", 20)))?.Length == 1 + 15 * 2;
     }
 }

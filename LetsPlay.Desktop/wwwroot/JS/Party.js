@@ -18,7 +18,7 @@ const now = () => performance.now();
 
 const cleanName = (typed) => {
     // No Control Or Direction Marks, 16 Letters At Most
-    const name = String(typed ?? "").replace(/[\p{Cc}\p{Cf}]/gu, (mark) => (/\s/.test(mark) ? " " : "")).replace(/\s+/g, " ").trim().slice(0, 16).trim();
+    const name = [...String(typed ?? "").replace(/[\p{Cc}\p{Cf}]/gu, (mark) => (/\s/.test(mark) ? " " : "")).replace(/\s+/g, " ").trim()].slice(0, 16).join("").trim();
     return name ? name[0].toUpperCase() + name.slice(1) : "Friend";
 };
 
@@ -128,15 +128,24 @@ const watch = (peer) => {
 
 // The Lobby, Kept By The Host
 
-const changed = () => {
-    if (!party || party.showing) return;
+const changed = (everyone = false) => {
+    if (!party) return;
+    if (everyone) party.sent = party.shown = null;
+    if (party.showing) return;
     party.showing = true;
     setTimeout(() => {
         if (!party) return;
         party.showing = false;
         if (!party.isHost) return show(party.lobby);
         const lobby = lobbyOf();
-        for (const peer of party.peers.values()) send(peer, { t: "lobby", ...lobby });
+
+        // Only A Changed Lobby Goes Out, Seconds Left Excepted
+        const json = JSON.stringify(lobby);
+        if (json !== party.sent) {
+            party.sent = json;
+            for (const peer of party.peers.values()) send(peer, { t: "lobby", ...lobby });
+        }
+
         show(lobby);
     }, 50);
 };
@@ -153,6 +162,9 @@ const lobbyOf = () => ({
 
 const show = (lobby) => {
     if (!lobby || party.you == null) return;
+    const json = JSON.stringify(lobby);
+    if (json === party.shown) return;
+    party.shown = json;
     party.dotnet.invokeMethodAsync("Show", JSON.stringify({ ...lobby, you: party.you })).catch(() => {});
 };
 
@@ -184,7 +196,9 @@ const welcome = (peer, typed) => {
     send(peer, { t: "welcome", slot: player.slot });
     party.board?.resend(player.slot);
     checkStart();
-    changed();
+
+    // A Returning Friend Needs The Lobby Again
+    changed(true);
 };
 
 const drop = (id, tellApp, freeSeat = true) => {
@@ -295,7 +309,7 @@ const routeOf = async (connection) => {
         if (!pair) return null;
         const local = report.get(pair.localCandidateId);
         const remote = report.get(pair.remoteCandidateId);
-        return local?.candidateType === "relay" || remote?.candidateType === "relay" ? "TURN" : "Direct";
+        return local?.candidateType === "relay" || remote?.candidateType === "relay" ? "Relayed" : "Direct";
     } catch {
         return null;
     }
@@ -317,7 +331,7 @@ const fromFriend = (peer, message, label) => {
         player.lag = Math.min(150, roundTrip / 2 + 16);
         party.board?.lag(player.slot, player.lag);
     } else if (message.t === "input") {
-        active(player);
+        // Reports Repeat Without Input, So They Never Clear Away
         party.board?.input(player.slot, message.m);
     } else if (message.t === "bye") drop(peer.id, true);
 };
@@ -434,9 +448,19 @@ window.letsPlay = {
     },
     choose: (id) => {
         if (!party?.isHost || party.phase !== "lobby" || !games.some((game) => game.id === id)) return;
+        if (party.game !== id) {
+            // A New Game Needs Everyone To Agree Again
+            for (const player of party.players.values()) player.ready = false;
+            party.startsAt = null;
+        }
+
         party.game = id;
         checkStart();
         changed();
+    },
+    lobby: () => {
+        if (!party?.isHost || party.phase !== "game") return;
+        endGame();
     },
     peek: () => (party ? { phase: party.phase, you: party.you, players: party.isHost ? party.players.size : (party.lobby?.players?.length ?? 0), board: party.board?.peek() ?? null } : null),
     copy: (text) => navigator.clipboard?.writeText(text).catch(() => {}),

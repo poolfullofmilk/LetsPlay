@@ -1,3 +1,4 @@
+import { lookOf } from "../Players.js";
 import { between } from "../Random.js";
 import { boardHeight, boardWidth, colours, drawShadows, drawText, ease, hudHeight, sizes } from "../Theme.js";
 
@@ -34,7 +35,7 @@ export const targetAt = (target, time) => {
     if (!target.speedX && !target.speedY) return { x: target.x, y: target.y, radius: size };
     return {
         x: fold(target.x + (target.speedX * age) / 1000, radius, boardWidth - radius),
-        y: fold(target.y + (target.speedY * age) / 1000, hudHeight + radius, boardHeight - radius),
+        y: fold(target.y + (target.speedY * age) / 1000, hudHeight + radius, boardHeight - hudHeight - radius),
         radius: size,
     };
 };
@@ -53,7 +54,7 @@ const spawn = (game, now, positions) => {
     let best = null;
     let bestRoom = -1;
     for (let attempt = 0; attempt < spotTries; attempt++) {
-        const spot = { x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - radius) };
+        const spot = { x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) };
         const room = Math.min(Infinity, ...others.map((other) => Math.hypot(other.x - spot.x, other.y - spot.y)));
         if (room > bestRoom) {
             best = spot;
@@ -78,8 +79,8 @@ const award = (game, slot, target, now, effects) => {
     game.hits[slot] += 1;
     game.streaks[slot] = doubled ? 0 : streak + 1;
     const spot = targetAt(target, target.claims[0].seen);
-    game.pops.push({ x: Math.round(spot.x), y: Math.round(spot.y), text: `+${gained}`, at: Math.round(now) });
-    effects.push({ kind: "sound", name: "hit" });
+    game.pops.push({ x: Math.round(spot.x), y: Math.round(spot.y), text: `+${gained}`, at: Math.round(now), slot });
+    effects.push({ kind: "sound", name: "hit", slot });
 };
 
 const claim = (target, slot, seen, now) => {
@@ -123,7 +124,9 @@ const drawBomb = (context, x, y, radius) => {
 export default {
     id: "targetRush",
     title: "Target Rush",
-    rule: "Small Targets Score More, Bombs Cost 3",
+    rule: "Click Small Targets, Skip Bombs, 3 Hits Double",
+    blurb: "Click Targets, Skip Bombs",
+    warmUp: 3000,
 
     start: (slots, random, goAt) => ({
         random,
@@ -137,6 +140,7 @@ export default {
         points: Object.fromEntries(slots.map((slot) => [slot, 0])),
         hits: Object.fromEntries(slots.map((slot) => [slot, 0])),
         clicks: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        misses: Object.fromEntries(slots.map((slot) => [slot, 0])),
         streaks: Object.fromEntries(slots.map((slot) => [slot, 0])),
         lockedUntil: {},
     }),
@@ -144,7 +148,9 @@ export default {
     tick: (game, now, positions, lags, effects) => {
         while (game.nextSpawnAt <= now && game.nextSpawnAt < game.endsAt) {
             spawn(game, now, positions);
-            game.nextSpawnAt += (1000 / (spawnsPerSecond * game.slots.length)) * between(game.random, 0.5, 1.5);
+            // Away Players Add No Targets
+            const present = game.slots.filter((slot) => !game.away?.has(slot)).length;
+            game.nextSpawnAt += (1000 / (spawnsPerSecond * Math.max(1, present))) * between(game.random, 0.5, 1.5);
         }
         // A Claimed Target Goes To The Earliest Reaction
         for (const target of game.targets) {
@@ -174,13 +180,14 @@ export default {
         }
         // A Miss Breaks The Streak And Locks Clicks
         game.streaks[slot] = 0;
+        game.misses[slot] += 1;
         game.lockedUntil[slot] = seen + missLock;
         if (target) {
             game.points[slot] += kinds.bomb.points;
             claim(target, slot, seen, now);
         }
-        game.pops.push({ x: Math.round(message.x), y: Math.round(message.y), text: target ? String(kinds.bomb.points) : "Miss", at: Math.round(now) });
-        effects.push({ kind: "sound", name: "miss" });
+        game.pops.push({ x: Math.round(message.x), y: Math.round(message.y), text: target ? String(kinds.bomb.points) : "Miss", at: Math.round(now), slot });
+        effects.push({ kind: "sound", name: "miss", slot });
     },
 
     view: (game, now) => ({
@@ -208,7 +215,7 @@ export default {
             const age = (page.now - pop.at) / popFor;
             if (age < 0 || age >= 1) continue;
             context.globalAlpha = 1 - ease(age);
-            const colour = pop.text.startsWith("+") ? colours.good : pop.text === "Miss" ? colours.textSoft : colours.danger;
+            const colour = lookOf(pop.slot ?? 0).colour;
             drawText(context, pop.text, pop.x, pop.y - ease(age) * 56, { size: sizes.heading, weight: 700, colour, align: "center" });
             context.globalAlpha = 1;
         }
@@ -221,15 +228,16 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    // Sharpshooter Needs 5 Clicks At Least
+    // Sharpshooter Needs 5 Resolved Clicks
     award: (game) => ({
         title: "Sharpshooter",
         lowest: false,
         entries: game.slots
-            .filter((slot) => game.clicks[slot] >= 5)
+            .filter((slot) => game.hits[slot] + game.misses[slot] >= 5)
             .map((slot) => {
-                const accuracy = game.hits[slot] / game.clicks[slot];
-                return { slot, value: accuracy, text: `${Math.round(accuracy * 100)}%` };
+                const resolved = game.hits[slot] + game.misses[slot];
+                const accuracy = game.hits[slot] / resolved;
+                return { slot, value: accuracy, weight: resolved, text: `${Math.round(accuracy * 100)}%` };
             }),
     }),
 };

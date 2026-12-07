@@ -1,0 +1,28 @@
+<MudDialog>
+
+    <TitleContent>
+        <DialogTitle Text="@Title"
+                     Dialog="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2">
+            @Text
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        @* Cancel Button *@
+        <MudButton Variant="Variant.Text"
+                   Size="Size.Small"
+                   OnClick="() => MudDialog.Cancel()">
+            Cancel
+        </MudButton>
+        @* Confirm Button *@
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Info"
+                   Size="Size.Small"
+                   OnClick="() => MudDialog.Close(DialogResult.Ok(true))">
+            @Yes
+        </MudButton>
+    </DialogActions>
+
+</MudDialog>

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const [folder, friendCount = "3", game = "whosDriving", route = "Direct|TURN"] = process.argv.slice(2);
+const [folder, friendCount = "3", game = "whosDriving", route = "Direct|Relayed"] = process.argv.slice(2);
 if (folder) fs.mkdirSync(folder, { recursive: true });
 const pages = [];
 for (let index = 0; index <= Number(friendCount); index++) pages.push(await connect(9401 + index));
@@ -133,11 +133,18 @@ if (game === "cursorParty") {
 // 7. A Friend Leaves, Their Seat Frees
 const leaver = friends.at(-1);
 await leaver.clickText("button", "Leave Party");
+
+// A Game Asks Before Anyone Leaves
+await leaver.until(`!!document.querySelector(".mud-dialog")`, 5);
+await shot(leaver, "Confirm");
+await leaver.clickText(".mud-dialog button", "Leave Party");
 const freed = await host.until(`window.letsPlay.peek()?.players === ${pages.length - 1}`, 10).catch(() => false);
 check("Frees A Seat When A Friend Leaves", Boolean(freed));
 
 // 8. The Host Ends It, Every Friend Goes Home
 await host.clickText("button", "End Party");
+await host.until(`!!document.querySelector(".mud-dialog")`, 5);
+await host.clickText(".mud-dialog button", "End Party");
 const home = await Promise.all(friends.slice(0, -1).map((friend) => friend.until(`!document.getElementById("board")`, 15).catch(() => false)));
 check("Sends Every Friend Home", home.every(Boolean));
 

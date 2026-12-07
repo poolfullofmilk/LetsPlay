@@ -100,6 +100,14 @@
             </MudStack>
         }
 
+        @if (RuleOf(Lobby?.Game) is { } rule)
+        {
+            <MudText Typo="Typo.body2"
+                     Class="mud-text-secondary">
+                @rule
+            </MudText>
+        }
+
         <MudText Typo="Typo.body2"
                  Color="@(FitText is null ? Color.Default : Color.Warning)"
                  Class="@(FitText is null ? "mud-text-secondary" : null)">

@@ -74,8 +74,10 @@ export const textWidth = (context, text, size, weight = 400) => {
 export const fitText = (context, text, width, size, weight = 400) => {
     let fitted = String(text);
     if (textWidth(context, fitted, size, weight) <= width) return fitted;
-    while (fitted.length > 2 && context.measureText(`${fitted}…`).width > width) fitted = fitted.slice(0, -1);
-    return fitted.length > 2 ? `${fitted.trimEnd()}…` : "";
+    // Cut By Code Points, Never Inside An Emoji
+    const letters = [...fitted];
+    while (letters.length > 2 && context.measureText(`${letters.join("")}…`).width > width) letters.pop();
+    return letters.length > 2 ? `${letters.join("").trimEnd()}…` : "";
 };
 
 // Seconds Left As 0:42, Never Below Zero
@@ -222,17 +224,26 @@ const drawScores = (context, scores, you) => {
         drawMarker(context, score.slot, box.x + padding + 10, middle, 11);
         const valueWidth = textWidth(context, value, sizes.label, 700);
         drawText(context, value, box.x + box.width - padding, middle, { size: sizes.label, weight: 700, align: "right" });
-        const room = box.width - padding * 2 - 32 - valueWidth - 12;
+
+        // Away Reads As A Word After The Name
+        const awayWidth = score.away ? textWidth(context, "Away", sizes.label, 500) + 12 : 0;
+        const room = box.width - padding * 2 - 32 - valueWidth - 12 - awayWidth;
         const name = room > 40 ? fitText(context, score.name ?? "", room, sizes.label, 500) : "";
         if (name) drawText(context, name, box.x + padding + 32, middle, { size: sizes.label, weight: 500, colour: score.slot === you ? colours.accent : colours.textSoft });
+        if (score.away) context.globalAlpha = 1;
+        if (score.away) drawText(context, "Away", box.x + box.width - padding - valueWidth - 12, middle, { size: sizes.label, weight: 500, colour: colours.warning, align: "right" });
         context.globalAlpha = 1;
     });
 };
 
+// Lowest Notice Drawn This Frame, So Hints Stack Below It
+export const noticeLog = { bottom: 0 };
+
 // One Line Under The Top Row, Light Blue Or Soft
-const drawNotice = (context, notice) => {
+export const drawNotice = (context, notice) => {
     const width = textWidth(context, notice.text, sizes.body, 700) + padding * 2 + 16;
     const box = { x: (boardWidth - width) / 2, y: notice.top ?? hudHeight + gap, width, height: pillHeight, radius: radii.pill, tint: notice.soft ? null : colours.tonal };
+    noticeLog.bottom = Math.max(noticeLog.bottom, box.y + box.height);
     drawBoxes(context, [box]);
     drawText(context, notice.text, boardWidth / 2, box.y + pillHeight / 2, { size: sizes.body, weight: 700, colour: notice.soft ? colours.textSoft : colours.accent, align: "center" });
 };

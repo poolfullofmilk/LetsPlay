@@ -12,6 +12,7 @@ export const thickness = [16, 36, 52];
 export const corridorWidths = thickness.map((wall) => cell - wall);
 export const doorWidth = 48;
 export const stunFor = 500;
+export const firstFinishLeft = 20000;
 export const barThickness = 14;
 export const gridStep = 8;
 export const finishLine = mazeLeft + columns * cell + thickness[2] / 2;
@@ -256,7 +257,8 @@ const seconds = (milliseconds) => `${(milliseconds / 1000).toFixed(1)} s`;
 export default {
     id: "mazeRace",
     title: "Maze Race",
-    rule: "Reach The Finish, Walls And Bars Stun",
+    rule: "Reach The Finish, Walls Stun, Bars Send You Back",
+    blurb: "Race Through The Maze",
 
     start: (slots, random, goAt) => {
         const maze = build(random);
@@ -289,16 +291,26 @@ export default {
             }
             if (now < runner.safeUntil) continue;
             runner.last = { x: position.x, y: position.y };
-            if (touchesAny(position, clearance, game.walls) || touchesAny(position, clearance, bars)) {
+            // Bars Send You Back, Walls Stun In Place
+            if (touchesAny(position, clearance, bars)) {
                 runner.returnAt = now + stunFor;
                 runner.stunnedUntil = now + stunFor;
                 effects.push({ slot, kind: "stun", until: now + stunFor });
-                effects.push({ kind: "sound", name: "miss" });
+                effects.push({ kind: "sound", name: "miss", slot });
+                continue;
+            }
+            if (touchesAny(position, clearance, game.walls)) {
+                runner.stunnedUntil = now + stunFor;
+                runner.safeUntil = now + stunFor + returnGrace;
+                effects.push({ slot, kind: "stun", until: now + stunFor });
+                effects.push({ kind: "sound", name: "miss", slot });
                 continue;
             }
             while (runner.checkpoint < game.checkpoints.length - 1 && position.x > game.checkpoints[runner.checkpoint + 1].line) runner.checkpoint += 1;
             if (position.x > finishLine) {
                 runner.finished = now - game.goAt;
+                // The First Finish Cuts The Time Left
+                game.endsAt = Math.min(game.endsAt, now + firstFinishLeft);
                 effects.push({ kind: "sound", name: "finish" });
             }
         }
@@ -358,7 +370,7 @@ export default {
 
     scoreOf: (view, slot) => (view.finished[slot] !== undefined ? seconds(view.finished[slot]) : `Checkpoint ${(view.reached[slot] ?? 0) + 1}`),
 
-    done: (game, now) => now >= game.endsAt || game.slots.every((slot) => game.runners[slot].finished !== null),
+    done: (game, now) => now >= game.endsAt || game.slots.every((slot) => game.runners[slot].finished !== null || game.away?.has(slot)),
 
     // Finish Time First, Then How Far Along The Way
     standings: (game) =>

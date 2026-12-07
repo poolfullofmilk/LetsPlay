@@ -50,7 +50,7 @@ A Debug build uses `LetsPlay Debug`. `LETSPLAY_ROOT` moves every folder under a 
 
 - Friend input never reaches the host PC: no `SendInput`, no keyboard hook, no `WebMessageReceived` handler. The page reaches .NET only through `Party`'s `[JSInvokable]` methods (`Signal`, `Drop`, `Lost`, `Show`), and a friend's messages only ever reach the host's page, where `Board.js` checks them before a game sees them.
 - LetsRelay is shared with LetsControl; it mints Cloudflare TURN credentials per link from `Turn__KeyId` and `Turn__ApiToken` on the App Service, set by the owner on 6 December 2026.
-- The party's rules: one code for 2 to 8 players; a wrong code burns it and shows a fresh one, friends already in stay; Lock closes the door, Open gives a fresh code; a friend back within 30 s keeps their seat and score (the same name, once their old link is reconnecting or silent for 3 s); 60 s without input marks Away; a late joiner watches until the next mini game or round.
+- The party's rules: one code for 2 to 8 players; a wrong code burns it and shows a fresh one, friends already in stay; Lock closes the door, Open gives a fresh code; a friend back within 30 s keeps their seat and score (the same name, once their old link is reconnecting or silent for 3 s); 60 s without mouse or key input marks Away (game reports do not count); a late joiner watches until the next mini game or round; Back To Lobby ends a game and keeps every seat; changing the game resets everyone's Ready.
 - `Docs/Games.md` binds every game change, and `Board.js` knows nothing about a game beyond its contract.
 - English only. Release builds read no test switch.
 
@@ -59,6 +59,7 @@ Things that look wrong but are not:
 - Local IP addresses are not hidden behind mDNS (`WebRtcHideLocalIpsWithMdns` off): friends on one network connect directly (`Docs/Security.md`).
 - The host's game loop is `setInterval`, never `requestAnimationFrame`, and Chromium's background throttling is off: a minimised host keeps the game at 60 ticks a second (measured 63).
 - The window focuses the page whenever it is activated: pointer lock is refused to a page without native focus.
+- The draw loop skips a frame under 12 ms since the last, so a 240 Hz screen draws about 80 a second; the host still steps games 60 times a second.
 - `letsPlay.peek()` is a read-only test hook showing only what that page may see.
 - `Tests/packages.lock.json` is the lock file of `Tests/Party.cs`.
 

@@ -48,8 +48,33 @@
 
             <MudSpacer />
 
+            @if (Party.State == PartyState.Joining)
+            {
+                @* Cancel Button *@
+                <MudButton Variant="Variant.Text"
+                           Color="Color.Error"
+                           Size="Size.Small"
+                           OnClick="Party.LeaveAsync">
+                    Cancel
+                </MudButton>
+            }
+
             @if (Party.State == PartyState.Live)
             {
+                @* Party Code *@
+                @if (InGame && Party.IsHost && Party.Room == RoomState.Open && Party.Code is { } code)
+                {
+                    <MudText Typo="Typo.subtitle2"
+                             Class="tabular mud-typography-nowrap">
+                        @PartyCode.Format(code)
+                    </MudText>
+                    @* Copy Code Button *@
+                    <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
+                                Text="Copy Code"
+                                Placement="Placement.Bottom"
+                                OnClick="() => CopyAsync(code)" />
+                }
+
                 @* Full Screen Button *@
                 @if (InGame)
                 {
@@ -59,11 +84,21 @@
                                 OnClick="FullScreenAsync" />
                 }
 
+                @* Back To Lobby Button *@
+                @if (InGame && Party.IsHost)
+                {
+                    <MudButton Variant="Variant.Text"
+                               Size="Size.Small"
+                               OnClick="BackToLobbyAsync">
+                        Back To Lobby
+                    </MudButton>
+                }
+
                 @* Leave Button *@
                 <MudButton Variant="Variant.Text"
                            Color="Color.Error"
                            Size="Size.Small"
-                           OnClick="Party.LeaveAsync">
+                           OnClick="LeaveAsync">
                     @(Party.IsHost ? "End Party" : "Leave Party")
                 </MudButton>
             }

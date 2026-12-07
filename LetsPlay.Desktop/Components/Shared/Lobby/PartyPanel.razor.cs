@@ -54,6 +54,11 @@ public partial class PartyPanel : IDisposable
                 return null;
             }
 
+            if (Waiting)
+            {
+                return null;
+            }
+
             var playing = Lobby.Players.Count(player => !player.Away);
             return playing >= game.Fewest && Lobby.Players.Length <= game.Most
                 ? null
@@ -61,10 +66,15 @@ public partial class PartyPanel : IDisposable
         }
     }
 
+    // Too Few Players Here At All, Nothing Wrong Yet
+    private bool Waiting =>
+        Lobby?.Games.FirstOrDefault(game => game.Id == Lobby.Game) is { } game
+        && Lobby.Players.Length < game.Fewest;
+
     private string StartText =>
-        Lobby?.StartsIn is { } seconds
-            ? $"Starting In {Math.Ceiling(seconds)}"
-            : "Starts When Everyone Is Ready";
+        Lobby?.StartsIn is { } seconds ? $"Starting In {Math.Ceiling(seconds)} s"
+        : Waiting ? "Waiting For Friends"
+        : "Starts When Everyone Is Ready";
 
     protected override void OnInitialized()
     {
@@ -74,6 +84,16 @@ public partial class PartyPanel : IDisposable
     private void OnChanged()
     {
         _ = InvokeAsync(StateHasChanged);
+    }
+
+    private static string? RuleOf(string? id)
+    {
+        return id switch
+        {
+            "cursorParty" => "Six Mini Games, Most Points Wins",
+            "whosDriving" => "Share One Cursor, Spot The Saboteur",
+            _ => null,
+        };
     }
 
     private string TitleOf(string? id)

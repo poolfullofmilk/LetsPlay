@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { lookOf, looks, placementPoints } from "../LetsPlay.Desktop/wwwroot/JS/Games/Players.js";
 import { seeded, shuffle, whole } from "../LetsPlay.Desktop/wwwroot/JS/Games/Random.js";
-import { accept, dashCooldown, newRunner, runnerRadius, runnerSpeed, startDash, step, sweep } from "../LetsPlay.Desktop/wwwroot/JS/Games/Runner.js";
+import { accept, creditSeconds, dashCooldown, newRunner, runnerRadius, runnerSpeed, startDash, step, sweep } from "../LetsPlay.Desktop/wwwroot/JS/Games/Runner.js";
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 const [only] = process.argv.slice(2);
@@ -66,7 +66,38 @@ const sharedChecks = () => {
     const fair = accept({ x: 500, y: 500 }, { x: 530, y: 500 }, 33, {});
     const cheat = accept({ x: 500, y: 500 }, { x: 1500, y: 500 }, 33, {});
     check("the host takes a fair report", fair.x === 530 && !fair.touched);
-    check("the host cuts a teleport short", cheat.x < 500 + runnerSpeed * 0.033 * 1.25 + 9, `reached ${cheat.x.toFixed(0)}`);
+    check("the host cuts a teleport short", cheat.x < 500 + runnerSpeed * creditSeconds + 2, `reached ${cheat.x.toFixed(0)}`);
+
+    // No Report Rate Beats The Speed
+    const flood = (hertz, seconds) => {
+        const flooder = newRunner({ x: 100, y: 500 });
+        let last = 0;
+        for (let time = 1000 / hertz; time <= seconds * 1000; time += 1000 / hertz) {
+            const taken = accept(flooder, { x: 1900, y: 500 }, time - last, {});
+            last = time;
+            Object.assign(flooder, { x: taken.x, y: taken.y });
+        }
+        return flooder.x - 100;
+    };
+    const ceiling = (seconds) => runnerSpeed * (seconds * 1.1 + creditSeconds) + 1;
+    const floods = [30, 60, 120, 1000].map((hertz) => flood(hertz, 1.2));
+    check("no report rate beats the speed", floods.every((travelled) => travelled <= ceiling(1.2)), `${floods.map((travelled) => travelled.toFixed(0)).join(", ")} px in 1.2 s, legit ${runnerSpeed * 1.2}`);
+    const jitter = seeded(5);
+    const honest = newRunner({ x: 100, y: 500 });
+    let sentAt = 0;
+    let arrivedAt = 0;
+    let clipped = 0;
+    for (let report = 1; report <= 200; report++) {
+        sentAt += 1000 / 30;
+        const arrival = Math.max(arrivedAt + 1, sentAt + jitter() * 60);
+        const claimed = { x: Math.min(100 + (runnerSpeed * sentAt) / 1000, 1900), y: 500 };
+        const taken = accept(honest, claimed, arrival - arrivedAt, {});
+        if (Math.abs(taken.x - claimed.x) > 0.5) clipped++;
+        Object.assign(honest, { x: taken.x, y: taken.y });
+        arrivedAt = arrival;
+        if (claimed.x >= 1900) break;
+    }
+    check("an honest 30 Hz stream with jittered arrivals is never clipped", clipped === 0, `${clipped} clipped`);
     const frozen = accept({ x: 500, y: 500 }, { x: 520, y: 500 }, 33, { frozen: true });
     check("a frozen runner stays put", frozen.x === 500);
 };

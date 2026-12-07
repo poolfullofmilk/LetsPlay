@@ -8,6 +8,10 @@ export const dashMilliseconds = 300;
 export const dashCooldown = 4000;
 export const pushMilliseconds = 300;
 
+// Travel Time Earned And Banked
+export const creditSeconds = 0.3;
+export const creditRate = 1.1;
+
 // Small Steps, So A Dash Never Jumps A Wall
 const stepLength = runnerRadius / 2;
 
@@ -126,10 +130,15 @@ export const accept = (previous, claimed, milliseconds, rules = {}) => {
     if (rules.frozen) return { x: previous.x, y: previous.y, touched: false };
     const seconds = Math.min(Math.max(milliseconds, 0), 250) / 1000;
     const fastest = Math.max(1, ...(rules.zones ?? []).map((zone) => zone.factor));
-    const allowed = (rules.speed ?? runnerSpeed) * (rules.dashing ? dashFactor : 1) * fastest * seconds * 1.25 + 8 + (rules.slack ?? 0);
+    const rate = (rules.speed ?? runnerSpeed) * (rules.dashing ? dashFactor : 1) * fastest;
+    // The Clock Earns Travel, No Report Rate Beats It
+    const credit = Math.min(creditSeconds, (previous.credit ?? creditSeconds) + seconds * creditRate);
+    const allowed = rate * credit + (rules.slack ?? 0);
     const towardX = claimed.x - previous.x;
     const towardY = claimed.y - previous.y;
     const distance = Math.hypot(towardX, towardY);
     const scale = distance > allowed ? allowed / distance : 1;
-    return sweep(previous, { x: previous.x + towardX * scale, y: previous.y + towardY * scale }, radius, rules.walls);
+    const moved = sweep(previous, { x: previous.x + towardX * scale, y: previous.y + towardY * scale }, radius, rules.walls);
+    previous.credit = Math.max(0, credit - Math.hypot(moved.x - previous.x, moved.y - previous.y) / rate);
+    return moved;
 };

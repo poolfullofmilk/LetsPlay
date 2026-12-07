@@ -4,11 +4,11 @@ import { colours, drawBoxes, drawText, fitText, gap, radii, sizes } from "../The
 export const rounds = 5;
 export const safeFor = 2000;
 export const meanWait = 4000;
-export const growth = 1.35;
+export const growth = Math.exp(1000 / meanWait);
 export const startPot = 100;
 export const grace = 150;
 export const bonus = 0.5;
-export const resultFor = 3000;
+export const resultFor = 2000;
 const pointer = { mode: "point" };
 
 export const potAt = (roundStart, time) => startPot * growth ** (Math.max(0, time - roundStart) / 1000);
@@ -39,7 +39,9 @@ const settle = (game, now) => {
 export default {
     id: "cashOut",
     title: "Cash Out",
-    rule: "Click To Bank Before It Crashes",
+    rule: "Click To Bank Before It Crashes, Last Bank Gets +50%",
+    blurb: "Bank Before The Crash",
+    warmUp: 3000,
 
     start: (slots, random, goAt) => ({
         random,
@@ -63,7 +65,8 @@ export default {
                 effects.push({ kind: "sound", name: "crash" });
             }
             // Banks Still On Their Way Get 150 Ms
-            const everyone = game.slots.every((slot) => game.banks.some((bank) => bank.slot === slot));
+            // Away Players Never Hold A Round Up
+            const everyone = game.slots.every((slot) => game.away?.has(slot) || game.banks.some((bank) => bank.slot === slot));
             if (everyone || now >= game.crashAt + grace) settle(game, now);
             return;
         }
@@ -76,7 +79,7 @@ export default {
         const at = Math.max(game.roundStart, now - Math.min(Math.max(Number(message.lag) || 0, 0), grace));
         if (at >= game.crashAt) return;
         game.banks.push({ slot, at, amount: Math.round(potAt(game.roundStart, at)) });
-        effects.push({ kind: "sound", name: "bank" });
+        effects.push({ kind: "sound", name: "bank", slot });
     },
 
     // The Crash Moment Shows Only Once It Happened

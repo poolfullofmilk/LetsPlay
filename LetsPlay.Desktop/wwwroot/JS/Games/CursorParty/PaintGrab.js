@@ -84,6 +84,7 @@ export default {
     id: "paintGrab",
     title: "Paint Grab",
     rule: "Paint The Most Cells, Grab The Buckets",
+    blurb: "Paint The Most Cells",
     noticeTop: gridTop + gap,
 
     start: (slots, random, goAt, spots) => ({
@@ -112,7 +113,7 @@ export default {
             if (!bucket) continue;
             splash(game, bucket, slot, now);
             game.buckets = game.buckets.filter((other) => other !== bucket);
-            effects.push({ kind: "sound", name: "splash" });
+            effects.push({ kind: "sound", name: "splash", slot });
         }
     },
 

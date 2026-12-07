@@ -1,7 +1,7 @@
 import { drawMarker, lookOf } from "./Players.js";
 import { between, newSeed, pick, seeded, shuffle, whole } from "./Random.js";
-import { touches } from "./Runner.js";
-import { boardHeight, boardWidth, colours, depths, drawBoxes, drawHud, drawShadows, drawSurface, drawText, hudHeight, pillHeight, radii, sizes, tagHeight, textWidth } from "./Theme.js";
+import { touches, zoneFactor } from "./Runner.js";
+import { boardHeight, boardWidth, colours, depths, drawBoxes, drawHud, drawNotice, drawShadows, drawSurface, drawText, gap, hudHeight, pillHeight, radii, sizes, tagHeight, textWidth } from "./Theme.js";
 import { boards, drawIcon, landmarkRadius } from "./WhosDrivingBoards.js";
 
 // Phase Lengths In Milliseconds
@@ -16,7 +16,24 @@ const shortestLeg = 3000;
 const longestLeg = 6000;
 const saboteurLeg = 4000;
 const sampleMilliseconds = 100;
-const shortestHop = 640;
+const maxRounds = 8;
+
+// Routes Are Judged By Estimated Drive Seconds
+export const routeBand = { least: 11, most: 20 };
+const shortestHopSeconds = 1.5;
+const gridSize = 16;
+const gridColumns = Math.ceil(boardWidth / gridSize);
+const gridRows = Math.ceil(boardHeight / gridSize);
+const gridSteps = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [-1, -1, Math.SQRT2],
+];
 
 // Neutral Leg Tones, Never A Player's Colour
 const legTones = ["#e0e0e0", "#8a8a8a", "#c8b898", "#8ea4ba", "#b39fb5", "#9cb49c"];
@@ -46,6 +63,13 @@ const legIndexAt = (legs, time) => {
 
 const distanceBetween = (from, to) => Math.hypot(to.x - from.x, to.y - from.y);
 
+const saboteursFor = (count) => (count >= 7 ? 2 : 1);
+
+const unserved = (state) => state.players.filter((player) => !player.gone && !player.away && !state.served.includes(player.slot));
+
+// Rounds Run Until Everyone Here Has Sabotaged Once
+const roundsOf = (state) => Math.min(maxRounds, state.round + Math.ceil(unserved(state).length / saboteursFor(state.members.length)));
+
 // Everyone Sabotages Once Before Anyone Does Twice
 const drawSaboteurs = (state, count) => {
     const chosen = [];
@@ -65,14 +89,102 @@ const drawSaboteurs = (state, count) => {
     return chosen;
 };
 
-// A Start, Then 4 Landmarks, No Hop Too Short
-const chooseRoute = (random, board) => {
-    for (let attempt = 0; ; attempt++) {
-        const [start, ...route] = shuffle(random, [...board.landmarks.keys()]).slice(0, 5);
-        const stops = [start, ...route].map((index) => board.landmarks[index]);
-        const hops = route.map((index, stop) => distanceBetween(stops[stop], stops[stop + 1]));
-        if (Math.min(...hops) >= shortestHop || attempt === 60) return { start, route };
+// Distance From A Point To The Nearest Lava
+const lavaDistance = (board, point) => {
+    let nearest = Infinity;
+    for (const pool of board.lava) {
+        const distance =
+            pool.radius != null
+                ? Math.hypot(point.x - pool.x, point.y - pool.y) - pool.radius
+                : Math.hypot(point.x - Math.max(pool.x, Math.min(point.x, pool.x + pool.width)), point.y - Math.max(pool.y, Math.min(point.y, pool.y + pool.height)));
+        if (distance < nearest) nearest = distance;
     }
+    return nearest;
+};
+
+// Shortest Seconds Between Landmarks Around Lava, Mud Counts Double
+const estimateHops = (board) => {
+    const cost = new Float64Array(gridColumns * gridRows);
+    for (let row = 0; row < gridRows; row++) {
+        for (let column = 0; column < gridColumns; column++) {
+            const point = { x: (column + 0.5) * gridSize, y: (row + 0.5) * gridSize };
+            const inside = point.x > 10 && point.x < boardWidth - 10 && point.y > hudHeight + 10 && point.y < boardHeight - 10;
+            const blocked = !inside || lavaDistance(board, point) <= cursorRadius + 6;
+            cost[row * gridColumns + column] = blocked ? Infinity : 1 / (cursorSpeed * zoneFactor(point, board.mud));
+        }
+    }
+    const cellOf = (point) => Math.min(gridRows - 1, Math.floor(point.y / gridSize)) * gridColumns + Math.min(gridColumns - 1, Math.floor(point.x / gridSize));
+    return board.landmarks.map((from) => {
+        const reach = new Float64Array(cost.length).fill(Infinity);
+        const heap = [[0, cellOf(from)]];
+        reach[heap[0][1]] = 0;
+        while (heap.length > 0) {
+            // Pop The Smallest Entry
+            const top = heap[0];
+            const last = heap.pop();
+            if (heap.length > 0) {
+                heap[0] = last;
+                for (let index = 0; ; ) {
+                    const left = index * 2 + 1;
+                    let smallest = index;
+                    if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left;
+                    if (left + 1 < heap.length && heap[left + 1][0] < heap[smallest][0]) smallest = left + 1;
+                    if (smallest === index) break;
+                    [heap[smallest], heap[index]] = [heap[index], heap[smallest]];
+                    index = smallest;
+                }
+            }
+            const [spent, cell] = top;
+            if (spent > reach[cell]) continue;
+            const column = cell % gridColumns;
+            const row = (cell - column) / gridColumns;
+            for (const [stepColumn, stepRow, length] of gridSteps) {
+                const nextColumn = column + stepColumn;
+                const nextRow = row + stepRow;
+                if (nextColumn < 0 || nextColumn >= gridColumns || nextRow < 0 || nextRow >= gridRows) continue;
+                const next = nextRow * gridColumns + nextColumn;
+                if (cost[next] === Infinity) continue;
+                // No Squeezing Diagonally Past Two Blocked Cells
+                if (stepColumn !== 0 && stepRow !== 0 && (cost[row * gridColumns + nextColumn] === Infinity || cost[nextRow * gridColumns + column] === Infinity)) continue;
+                const total = spent + ((cost[cell] + cost[next]) / 2) * length * gridSize;
+                if (total >= reach[next]) continue;
+                reach[next] = total;
+                heap.push([total, next]);
+                for (let index = heap.length - 1; index > 0; ) {
+                    const parent = (index - 1) >> 1;
+                    if (heap[parent][0] <= heap[index][0]) break;
+                    [heap[parent], heap[index]] = [heap[index], heap[parent]];
+                    index = parent;
+                }
+            }
+        }
+        return board.landmarks.map((to) => Math.max(0, reach[cellOf(to)] - (landmarkRadius + cursorRadius) / cursorSpeed));
+    });
+};
+
+// Hop Seconds Per Board, Worked Out Once
+export const hopSeconds = boards.map(estimateHops);
+
+export const routeSeconds = (boardIndex, start, route) => {
+    const stops = [start, ...route];
+    return route.reduce((sum, stop, index) => sum + hopSeconds[boardIndex][stops[index]][stop], 0);
+};
+
+// A Start, Then 4 Landmarks, Total Time In The Band
+const chooseRoute = (random, boardIndex) => {
+    const middle = (routeBand.least + routeBand.most) / 2;
+    let best = null;
+    for (let attempt = 0; attempt < 200; attempt++) {
+        const [start, ...route] = shuffle(random, [...boards[boardIndex].landmarks.keys()]).slice(0, 5);
+        const total = routeSeconds(boardIndex, start, route);
+        const stops = [start, ...route];
+        const hopsFit = route.every((stop, index) => hopSeconds[boardIndex][stops[index]][stop] >= shortestHopSeconds);
+        if (hopsFit && total >= routeBand.least && total <= routeBand.most) return { start, route };
+        // Keep The Closest Try If None Fits
+        const miss = Math.abs(total - middle) + (hopsFit ? 0 : 100);
+        if (!best || miss < best.miss) best = { start, route, miss };
+    }
+    return { start: best.start, route: best.route };
 };
 
 // Even Shares As Far As Each Player's Leg Count Allows
@@ -135,10 +247,16 @@ const cut = (random, share, legs, saboteur) => {
     return [...lengths, left];
 };
 
-// A Random Order, Nobody Twice In A Row If Avoidable
+// Every Driver's First Leg Goes First, Then A Random Order
 const orderLegs = (random, pieces) => {
-    const left = shuffle(random, pieces);
-    const ordered = [];
+    const ordered = shuffle(
+        random,
+        pieces.filter((piece) => piece.first),
+    );
+    const left = shuffle(
+        random,
+        pieces.filter((piece) => !piece.first),
+    );
     while (left.length > 0) {
         const previous = ordered.at(-1)?.slot;
         const countOf = (slot) => left.filter((piece) => piece.slot === slot).length;
@@ -153,7 +271,7 @@ const orderLegs = (random, pieces) => {
 
 const planLegs = (random, drivers, saboteurs, now) => {
     const { bounds, shares } = planShares(random, drivers, saboteurs);
-    const pieces = bounds.flatMap((bound, index) => cut(random, shares[index], bound.legs, saboteurs.includes(bound.slot)).map((length) => ({ slot: bound.slot, length })));
+    const pieces = bounds.flatMap((bound, index) => cut(random, shares[index], bound.legs, saboteurs.includes(bound.slot)).map((length, order) => ({ slot: bound.slot, length, first: order === 0 })));
     let start = now;
     return orderLegs(random, pieces).map((piece) => {
         const leg = { slot: piece.slot, start, end: start + piece.length };
@@ -190,14 +308,15 @@ const startRound = (state, now) => {
     // Away Players Watch This Round, Late Joiners Play From Here
     const playing = state.players.filter((player) => !player.gone && !player.away).map((player) => player.slot);
     state.members = playing.length > 0 ? playing : state.players.filter((player) => !player.gone).map((player) => player.slot);
-    state.saboteurs = drawSaboteurs(state, state.members.length >= 6 ? 2 : 1);
+    state.saboteurs = drawSaboteurs(state, saboteursFor(state.members.length));
+    for (const slot of state.saboteurs) if (!state.served.includes(slot)) state.served.push(slot);
     state.roundSeed = newSeed(state.random);
     state.roundRandom = seeded(state.roundSeed);
     state.board = pick(
         state.roundRandom,
         [...boards.keys()].filter((index) => index !== state.board),
     );
-    Object.assign(state, chooseRoute(state.roundRandom, boards[state.board]));
+    Object.assign(state, chooseRoute(state.roundRandom, state.board));
     Object.assign(state, { legs: [], reached: 0, done: false, path: [], splashes: [], claims: {}, locked: [], ready: [], votes: {}, points: {}, caught: null });
     enter(state, "roles", now);
 };
@@ -243,7 +362,11 @@ const endDrive = (state, now) => {
     state.legs = state.legs.filter((leg) => leg.start < now).map((leg) => ({ ...leg, end: Math.min(leg.end, now) }));
     if (!state.done) state.effects.push({ kind: "sound", name: "crash" });
     enter(state, "replay", now);
+    state.endsAt = now + replayLengthOf(state.legs);
 };
+
+// Replay Is A Quarter Of The Drive Plus 1 S
+export const replayLengthOf = (legs) => Math.min(phaseLengths.replay, (legs.at(-1).end - legs[0].start) / 4 + 1000);
 
 const beginClaims = (state, now) => {
     // Claims Start As The Truth
@@ -267,7 +390,7 @@ const nextPhase = {
     talk: (state, now) => enter(state, "vote", now),
     vote: beginReveal,
     reveal: (state, now) => {
-        if (state.round < state.rounds) startRound(state, now);
+        if (state.round < roundsOf(state) && state.players.filter((player) => !player.gone).length >= 3) startRound(state, now);
         else {
             enter(state, "final", now);
             state.effects.push({ kind: "sound", name: "win" });
@@ -283,7 +406,21 @@ const endsEarly = (state) => {
     const here = state.members.filter((slot) => present(state, slot));
     if (state.phase === "claims") return here.every((slot) => state.locked.includes(slot));
     if (state.phase === "talk") return here.every((slot) => state.ready.includes(slot));
+    if (state.phase === "vote") return here.every((slot) => slot in state.votes);
     return false;
+};
+
+// A Leaver Hands Current And Later Legs To Others
+const handOver = (state, slot, now) => {
+    if (state.phase !== "drive") return;
+    const others = state.members.filter((member) => member !== slot && present(state, member));
+    if (others.length === 0) return;
+    state.legs.forEach((leg, index) => {
+        if (leg.slot !== slot || leg.end <= now) return;
+        const neighbours = [state.legs[index - 1]?.slot, state.legs[index + 1]?.slot];
+        const apart = others.filter((other) => !neighbours.includes(other));
+        leg.slot = pick(state.roundRandom, apart.length > 0 ? apart : others);
+    });
 };
 
 const nameOf = (view, slot) => view.players.find((player) => player.slot === slot)?.name ?? "Someone";
@@ -292,7 +429,31 @@ const namesOf = (view, slots) => slots.map((slot) => nameOf(view, slot)).join(" 
 
 const claimersOf = (view, leg) => view.players.filter((player) => view.claims[player.slot]?.includes(leg)).map((player) => player.slot);
 
-const legSeconds = (leg) => `${((leg.end - leg.start) / 1000).toFixed(1)} s`;
+// Where A Leg Sits In The Drive, Whole Seconds
+const legSpan = (view, leg) => `${Math.round((leg.start - view.legs[0].start) / 1000)} To ${Math.round((leg.end - view.legs[0].start) / 1000)} s`;
+
+const hereOf = (view) => view.players.filter((player) => player.playing && !player.away && !player.gone);
+
+// How Many Of The Present Players Are In A List
+const tally = (view, slots) => {
+    const here = hereOf(view).map((player) => player.slot);
+    return `${slots.filter((slot) => here.includes(slot)).length} Of ${here.length}`;
+};
+
+// Points Split Into Route, Hiding And Voting, Then The Total
+const reasonsOf = (view, slot) => {
+    const saboteur = view.saboteurs.includes(slot);
+    const route = saboteur ? (view.done ? 0 : 3) : view.done ? 2 : 0;
+    const parts = [`Route ${view.done ? "Done" : "Failed"} +${route}`];
+    let rest = view.points[slot] - route;
+    if (saboteur) {
+        const hid = view.caught === slot ? 0 : 2;
+        parts.push(hid > 0 ? "Hid +2" : "Caught +0");
+        rest -= hid;
+    }
+    if (rest > 0) parts.push(`Voted Right +${rest}`);
+    return `${parts.join(", ")}, Total ${view.players.find((player) => player.slot === slot).score}`;
+};
 
 const hudLines = (view, now) => {
     const board = boards[view.board];
@@ -463,7 +624,8 @@ const legColour = (view, leg) => (view.drivers ? lookOf(view.drivers[leg]).colou
 // Replay Path, Coloured By Leg, By Driver In The Reveal
 const drawPath = (context, view, now) => {
     const driveStart = view.legs[0].start;
-    const progress = view.phase === "replay" ? Math.min(1, Math.max(0, (now - view.endsAt + phaseLengths.replay) / (phaseLengths.replay - 1000))) : 1;
+    const length = replayLengthOf(view.legs);
+    const progress = view.phase === "replay" ? Math.min(1, Math.max(0, (now - view.endsAt + length) / (length - 1000))) : 1;
     const last = Math.floor(progress * (view.path.length - 1));
     const breaks = new Map(view.splashes.map(([index, x, y]) => [index, { x, y }]));
     const splashes = [];
@@ -581,7 +743,7 @@ const drawGlow = (context) => {
 const roundPanel = (view, secret, slot) => {
     if (view.phase === "roles") {
         if (!secret) return { title: "Watching", text: "You Play From The Next Round", endsAt: view.endsAt };
-        if (!secret.saboteur) return { title: "You Are Honest", text: `Touch The ${view.route.length} Landmarks In Order`, endsAt: view.endsAt };
+        if (!secret.saboteur) return { title: "You Are Honest", text: `Touch ${view.route.length} Landmarks In Order, Avoid Lava And Mud`, endsAt: view.endsAt };
         return {
             title: secret.partners.length > 0 ? "You Are A Saboteur" : "You Are The Saboteur",
             text: "Make The Route Fail Without Getting Caught",
@@ -589,15 +751,17 @@ const roundPanel = (view, secret, slot) => {
             endsAt: view.endsAt,
         };
     }
+    // Watchers Wait Out The Drive And Replay
+    if (!secret && (view.phase === "drive" || view.phase === "replay")) return { title: "Watching", text: "You Play From The Next Round" };
     if (view.phase === "claims") {
-        const lockedIn = `${view.locked.length} Of ${view.players.filter((player) => player.playing).length} Locked In`;
+        const lockedIn = `${tally(view, view.locked)} Locked In`;
         if (!secret) return { title: "Claims", text: lockedIn, endsAt: view.endsAt };
         const locked = view.locked.includes(slot);
         return {
             title: "Mark The Legs You Drove",
             text: lockedIn,
             items: view.legs.map((leg, index) => {
-                const item = { id: `leg${index}`, label: `Leg ${index + 1}`, detail: legSeconds(leg), state: secret.claims.includes(index) ? "on" : "off" };
+                const item = { id: `leg${index}`, label: `Leg ${index + 1}`, detail: legSpan(view, leg), state: secret.claims.includes(index) ? "on" : "off" };
                 if (!locked) item.message = { kind: "claim", leg: index };
                 return item;
             }),
@@ -606,25 +770,26 @@ const roundPanel = (view, secret, slot) => {
         };
     }
     if (view.phase === "talk") {
+        // Only Legs Claimed Twice Or By Nobody Need Talking About
+        const clashes = view.legs.flatMap((leg, index) => {
+            const claimers = claimersOf(view, index);
+            if (claimers.length === 1) return [];
+            return [{ id: `leg${index}`, label: `Leg ${index + 1}`, detail: claimers.length === 0 ? "Nobody" : claimers.map((slot) => nameOf(view, slot)).join(", "), state: claimers.length === 0 ? "orange" : "red" }];
+        });
         return {
             title: "Talk It Over",
-            text: `${view.ready.length} Of ${view.players.filter((player) => player.playing).length} Ready`,
-            items: view.legs.map((leg, index) => {
-                const claimers = claimersOf(view, index);
-                const item = { id: `leg${index}`, label: `Leg ${index + 1}`, detail: claimers.length === 0 ? "Nobody" : claimers.map((slot) => nameOf(view, slot)).join(", ") };
-                if (claimers.length === 1) item.slot = claimers[0];
-                else item.state = claimers.length === 0 ? "orange" : "red";
-                return item;
-            }),
+            text: `${tally(view, view.ready)} Ready`,
+            items: clashes.length > 0 ? clashes : [{ id: "clean", label: "Every Leg Claimed Once", state: "win" }],
             action: secret && !view.ready.includes(slot) ? { label: "Ready To Vote", message: { kind: "ready" } } : null,
             endsAt: view.endsAt,
         };
     }
     if (view.phase === "vote") {
-        if (!secret) return { title: "Vote", text: `${view.voted.length} Voted`, endsAt: view.endsAt };
+        const voted = `${tally(view, view.voted)} Voted`;
+        if (!secret) return { title: "Vote", text: voted, endsAt: view.endsAt };
         return {
             title: view.saboteurCount === 2 ? "Who Is A Saboteur" : "Who Is The Saboteur",
-            text: secret.vote === null ? "One Name, Never Your Own" : `You Voted For ${nameOf(view, secret.vote)}`,
+            text: secret.vote === null ? voted : `You Voted For ${nameOf(view, secret.vote)}, ${voted}`,
             items: view.players
                 .filter((player) => player.playing && player.slot !== slot)
                 .map((player) => ({ id: `vote${player.slot}`, label: player.name, slot: player.slot, state: secret.vote === player.slot ? "on" : "off", message: { kind: "vote", slot: player.slot } })),
@@ -639,7 +804,7 @@ const roundPanel = (view, secret, slot) => {
                 .filter((player) => player.playing)
                 .sort((first, second) => view.points[second.slot] - view.points[first.slot])
                 .map((player) => {
-                    const item = { id: `points${player.slot}`, label: player.name, slot: player.slot, detail: `+${view.points[player.slot]}` };
+                    const item = { id: `points${player.slot}`, label: player.name, slot: player.slot, detail: reasonsOf(view, player.slot) };
                     if (view.saboteurs.includes(player.slot)) item.state = "red";
                     return item;
                 }),
@@ -653,7 +818,10 @@ const roundPanel = (view, secret, slot) => {
             items: [...view.players]
                 .sort((first, second) => second.score - first.score)
                 .map((player) => {
-                    const item = { id: `score${player.slot}`, label: player.name, slot: player.slot, detail: String(player.score) };
+                    // Ties Share A Place, The Next Place Skips
+                    const place = 1 + view.players.filter((other) => other.score > player.score).length;
+                    const suffix = place % 10 === 1 && place !== 11 ? "st" : place % 10 === 2 && place !== 12 ? "nd" : place % 10 === 3 && place !== 13 ? "rd" : "th";
+                    const item = { id: `score${player.slot}`, label: player.name, slot: player.slot, detail: `${place}${suffix}, ${player.score}` };
                     if (player.score === best) item.state = "win";
                     return item;
                 }),
@@ -675,9 +843,8 @@ export default {
             random,
             effects: [],
             players: players.map((player) => ({ slot: player.slot, name: player.name, score: 0, away: false, gone: false })),
-            // One Round Per Player
-            rounds: players.length,
             round: 0,
+            served: [],
             bag: shuffle(
                 random,
                 players.map((player) => player.slot),
@@ -714,7 +881,7 @@ export default {
         const shown = {
             phase: state.phase,
             round: state.round,
-            rounds: state.rounds,
+            rounds: roundsOf(state),
             endsAt: state.endsAt,
             board: state.board,
             start: state.start,
@@ -742,16 +909,17 @@ export default {
         const saboteur = state.saboteurs.includes(slot);
         const shown = { saboteur, partners: saboteur ? state.saboteurs.filter((other) => other !== slot) : [] };
         const leg = state.phase === "drive" ? legAt(state.legs, now) : null;
-        if (leg?.slot === slot && now < leg.end) Object.assign(shown, { driving: true, until: leg.end });
+        if (leg?.slot === slot && now < leg.end && present(state, slot)) Object.assign(shown, { driving: true, until: leg.end });
         if (state.phase === "claims") shown.claims = state.claims[slot];
         if (state.phase === "vote") shown.vote = state.votes[slot] ?? null;
         return shown;
     },
 
     control: (view, secret, slot, now) => {
-        if (view.phase !== "drive") return none;
+        // Roles Let A Click Capture The Mouse Early
+        if (view.phase !== "drive" && view.phase !== "roles") return none;
         const board = boards[view.board];
-        return { mode: "drive", active: Boolean(secret?.driving) && now < secret.until, speed: cursorSpeed, zones: board.mud, at: board.landmarks[view.start] };
+        return { mode: "drive", active: view.phase === "drive" && Boolean(secret?.driving) && now < secret.until, speed: cursorSpeed, zones: board.mud, at: board.landmarks[view.start] };
     },
 
     panel: (view, secret, slot) => roundPanel(view, secret, slot),
@@ -776,30 +944,38 @@ export default {
             if (driving) drawGlow(context);
         } else trail.length = 0;
         const { title, rule } = hudLines(view, page.now);
+        const legNumber = view.legs ? legIndexAt(view.legs, page.now) + 1 : 0;
         // Scores Show While The Timeline Does Not
         const scores = view.legs ? null : view.players.filter((player) => !player.gone).map((player) => ({ slot: player.slot, name: player.name, value: player.score, away: player.away }));
-        drawHud(context, { title, rule, endsAt: view.phase === "done" ? null : view.endsAt, now: page.now, scores, you: page.you ?? page.slot, notice: driving ? { text: "You Drive" } : null });
+        drawHud(context, { title, rule, endsAt: view.phase === "done" ? null : view.endsAt, now: page.now, scores, you: page.you ?? page.slot, notice: driving ? { text: `You Drive Leg ${legNumber}` } : null });
+        // A Soft Reminder Of The Role Through The Round
+        if (secret?.saboteur && ["drive", "replay", "claims", "talk", "vote"].includes(view.phase)) {
+            drawNotice(context, { text: secret.partners.length > 0 ? "You Are A Saboteur" : "You Are The Saboteur", soft: true, top: driving ? hudHeight + gap + pillHeight + 8 : undefined });
+        }
     },
 
     join: (state, player) => {
         const known = playerOf(state, player.slot);
         if (known) Object.assign(known, { name: player.name, gone: false, away: false });
-        else state.players.push({ slot: player.slot, name: player.name, score: Math.min(...state.players.filter((other) => !other.gone).map((other) => other.score)), away: false, gone: false });
-        // A Late Joiner Takes A Random Place In This Bag
-        if (!state.bag.includes(player.slot)) state.bag.splice(whole(state.random, 0, state.bag.length), 0, player.slot);
+        else {
+            state.players.push({ slot: player.slot, name: player.name, score: Math.min(...state.players.filter((other) => !other.gone).map((other) => other.score)), away: false, gone: false });
+            // A Late Joiner Takes A Random Place In This Bag
+            state.bag.splice(whole(state.random, 0, state.bag.length), 0, player.slot);
+        }
         return state;
     },
 
-    leave: (state, slot) => {
+    leave: (state, slot, now) => {
         const player = playerOf(state, slot);
         if (player) player.gone = true;
-        state.bag = state.bag.filter((other) => other !== slot);
+        handOver(state, slot, now);
         return state;
     },
 
-    away: (state, slot, away) => {
+    away: (state, slot, away, now) => {
         const player = playerOf(state, slot);
         if (player) player.away = away;
+        if (away) handOver(state, slot, now);
         return state;
     },
 

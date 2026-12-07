@@ -35,15 +35,19 @@ else
             @* Name Field *@
             <MudTextField T="string"
                           Value="_name"
-                          ValueChanged="SetName"
+                          ValueChanged="TypeName"
+                          OnBlur="SaveName"
+                          Immediate
                           Placeholder="@PlayerName.Default"
                           MaxLength="PlayerName.MostLetters"
+                          Counter="PlayerName.MostLetters"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Class="home-control flex-grow-0" />
         </SettingRow>
         <MudDivider />
-        <SettingRow Title="Host A Party">
+        <SettingRow Title="Host A Party"
+                    Description="Friends Join With The Code You Read Out">
             @* Host Button *@
             <MudButton Variant="Variant.Filled"
                        Color="Color.Info"

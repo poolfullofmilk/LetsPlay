@@ -41,6 +41,9 @@ public sealed class Party
     // The Players As The Page Last Showed Them
     public LobbyView? Lobby { get; private set; }
 
+    // True When The Last Join Burned Its Code
+    public bool CodeBurned { get; private set; }
+
     public event Action? Changed;
 
     // A Line For The Snackbar, Shown By The Layout
@@ -78,6 +81,7 @@ public sealed class Party
             return;
         }
 
+        CodeBurned = false;
         var settings = UserSettings.Load();
         var stop = Begin(page, isHost: false);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -110,11 +114,12 @@ public sealed class Party
         }
         catch (NoRoomException)
         {
-            Say("Nobody Is Hosting With This Code, Check It Again", NoticeLevel.Warning);
+            Say("No Open Party With This Code", NoticeLevel.Warning);
         }
         catch (WrongCodeException)
         {
             // Their App Burns That Code And Shows A New One
+            CodeBurned = true;
             s_logger.Warn("Entered A Wrong Code");
             Say("Wrong Code, Ask The Host For The New One", NoticeLevel.Warning);
         }
@@ -155,6 +160,11 @@ public sealed class Party
 
         s_logger.Info(IsHost ? "Ended The Party" : "Left The Party");
         await EndAsync();
+    }
+
+    public Task BackToLobbyAsync()
+    {
+        return CallAsync("letsPlay.lobby");
     }
 
     public void Lock()
