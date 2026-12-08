@@ -9,8 +9,8 @@ export const hudHeight = 72;
 // A Hex Colour At A Share Of Its Strength
 export const alpha = (colour: string, share: number): string => `${colour}${Math.round(share * 255).toString(16).padStart(2, "0")}`;
 
-// Alphas On One Scale: Tints, Faded Things And Glows, Soft Things
-export const alphas = { tint: 0.2, faded: 0.35, soft: 0.6 };
+// Alphas On One Scale: Tints, Faded Things And Glows, Soft Things, Other Players Beside Your Own
+export const alphas = { tint: 0.2, faded: 0.35, soft: 0.6, others: 0.8 };
 
 // The App's Tokens, Nothing Else, Each Tonal Its Colour At A Tint
 const hues = { accentBlue: "#3d8bfd", warning: "#f5b544", danger: "#f2645a", good: "#5cc98c" };
@@ -350,7 +350,8 @@ export const drawTimerIn = (context: CanvasRenderingContext2D, box: Box, left: n
     drawTime(context, box.x + padding + 34 + (box.width - padding * 2 - 34) / 2, middle, left);
 };
 
-// Bottom Row: Each Player's Shape, Name And Score, You Tinted
+// Bottom Row: Each Player's Shape, Name And Score, You Tinted; Past 8 A Name Would Keep 3 Letters, So Every Pill Shows Shape And Score Alone
+export const namedPills = 8;
 const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePill[], you?: number): void => {
     const count = scores.length;
     const width = Math.min(320, (boardWidth - edge * 2 - (count - 1) * gap) / count);
@@ -361,16 +362,16 @@ const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePil
     const middle = top + pillHeight / 2;
     scores.forEach((score, place) => {
         const box = boxes[place];
-        const value = String(score.value);
         context.globalAlpha = score.away ? alphas.faded : 1;
         drawMarker(context, score.slot, box.x + padding + markers.small, middle, markers.small);
+
+        // Away Reads As A Word After The Name; The Score Never Reaches The Shape
+        const awayWidth = score.away ? textWidth(context, "Away", sizes.label, 500) + 12 : 0;
+        const value = fitText(context, String(score.value), box.width - padding * 2 - 32 - awayWidth, sizes.label, 700);
         const valueWidth = textWidth(context, value, sizes.label, 700);
         drawText(context, value, box.x + box.width - padding, middle, { size: sizes.label, weight: 700, align: "right" });
-
-        // Away Reads As A Word After The Name
-        const awayWidth = score.away ? textWidth(context, "Away", sizes.label, 500) + 12 : 0;
         const room = box.width - padding * 2 - 32 - valueWidth - 12 - awayWidth;
-        const name = room > 40 ? fitText(context, score.name ?? "", room, sizes.label, 500) : "";
+        const name = count <= namedPills && room > 40 ? fitText(context, score.name ?? "", room, sizes.label, 500) : "";
         if (name) drawText(context, name, box.x + padding + 32, middle, { size: sizes.label, weight: 500, colour: score.slot === you ? colours.accent : colours.textSoft });
         if (score.away) context.globalAlpha = 1;
         if (score.away) drawText(context, "Away", box.x + box.width - padding - valueWidth - 12, middle, { size: sizes.label, weight: 500, colour: colours.warning, align: "right" });
@@ -513,20 +514,24 @@ const cardHeight = 128;
 export const drawResultCards = (context: CanvasRenderingContext2D, cards: readonly Card[], page: DrawPage): void => {
     const base = context.globalAlpha;
     const shown = cards.map((card) => base * ease((page.now - card.since) / fadeFor));
-    const boxes = cards.map((card, place) => ({ x: (boardWidth - cardWidth) / 2 + (place - (cards.length - 1) / 2) * (cardWidth + gap), y: cardsTop, width: cardWidth, height: cardHeight, radius: radii.panel, tint: card.scored ? colours.goodTonal : null }));
+    // Narrower Past 8, So 10 Still Fit Between The Edges
+    const width = Math.min(cardWidth, (boardWidth - edge * 2 - (cards.length - 1) * gap) / cards.length);
+    const boxes = cards.map((card, place) => ({ x: (boardWidth - width) / 2 + (place - (cards.length - 1) / 2) * (width + gap), y: cardsTop, width, height: cardHeight, radius: radii.panel, tint: card.scored ? colours.goodTonal : null }));
     // Every Shadow First, So None Darkens A Card Beside It
     boxes.forEach((box, place) => {
         context.globalAlpha = shown[place];
         drawShadows(context, [box]);
     });
     cards.forEach((card, place) => {
-        const x = boxes[place].x + cardWidth / 2;
+        const x = boxes[place].x + width / 2;
         const name = page.players?.find((player) => player.slot === card.slot)?.name ?? "";
         context.globalAlpha = shown[place];
         drawBoxes(context, [boxes[place]], { depth: null });
         drawMarkers(context, [{ slot: card.slot, x, y: cardsTop + 36, size: markers.card }]);
-        drawText(context, fitText(context, name, cardWidth - gap * 2, sizes.label, 500), x, cardsTop + 76, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
-        drawText(context, card.value, x, cardsTop + 108, { size: sizes.title, weight: 700, colour: card.colour, align: "center" });
+        drawText(context, fitText(context, name, width - gap * 2, sizes.label, 500), x, cardsTop + 76, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
+        // A Value Too Wide Shrinks Rather Than Lose Its Digits
+        const valueSize = Math.min(sizes.title, Math.floor((sizes.title * (width - gap * 2)) / textWidth(context, card.value, sizes.title, 700)));
+        drawText(context, card.value, x, cardsTop + 108, { size: valueSize, weight: 700, colour: card.colour, align: "center" });
     });
     context.globalAlpha = base;
 };

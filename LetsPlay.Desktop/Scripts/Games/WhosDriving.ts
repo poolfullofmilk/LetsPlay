@@ -864,7 +864,7 @@ export default {
     id: "whosDriving",
     title: "Who's Driving",
     fewest: 3,
-    most: 8,
+    most: 10,
 
     start: (players, { seed, now }) => {
         const random = seeded(seed);

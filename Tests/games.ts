@@ -45,7 +45,7 @@ const sharedChecks = () => {
     check("whole includes both ends", dice.every((value) => value >= 1 && value <= 6));
     check("shuffle keeps every item", shuffle(seeded(3), [1, 2, 3, 4, 5]).sort().join() === "1,2,3,4,5");
 
-    check("eight looks, all different", new Set(looks.map((look) => look.colour)).size === 8 && new Set(looks.map((look) => look.shape)).size === 8 && lookOf(9) === looks[1]);
+    check("ten looks, all different", new Set(looks.map((look) => look.colour)).size === 10 && new Set(looks.map((look) => look.shape)).size === 10 && lookOf(11) === looks[1]);
     const points = placementPoints([
         { slot: 0, score: 10 },
         { slot: 1, score: 7 },

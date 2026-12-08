@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <title>LetsPlay Guide Shots</title>
+    <link href="/CSS/LetsPlay.css"
+          rel="stylesheet" />
+    <style>
+        html, body { margin: 0; overflow: hidden; background: #202020; }
+        canvas { display: block; width: 1920px; height: 1080px; }
+    </style>
+</head>
+
+<body>
+    <canvas id="board"></canvas>
+    <script type="module">
+        // The Real Host Board On A Clock Moved By Hand, Bots Reporting Like Friends' Pages Do; guide.mjs Drives It
+        const clock = { now: 0 };
+        const frame = 1000 / 60;
+        const timers = new Map();
+        let lastTimer = 0;
+        const later = (milliseconds, run, every = 0, kind = "timer") => {
+            timers.set(++lastTimer, { at: clock.now + Math.max(0, milliseconds), every, run, kind });
+            return lastTimer;
+        };
+        const cancel = (id) => timers.delete(Number(id));
+        class FakeAudio {
+            currentTime = 0;
+            destination = {};
+            createOscillator() {
+                return { type: "sine", frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (node) => node, start() {}, stop() {} };
+            }
+            createGain() {
+                return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect: (node) => node, disconnect() {} };
+            }
+        }
+        // Real Milliseconds Each Draw And Each Beat Took, Less What This Page Spent Standing In For Friends
+        const wall = performance.now.bind(performance);
+        const realFrame = requestAnimationFrame.bind(window);
+        let costs = {};
+        let aside = 0;
+        Object.defineProperty(performance, "now", { value: () => clock.now, configurable: true });
+        Object.assign(window, {
+            setTimeout: (run, milliseconds = 0, ...values) => later(milliseconds, () => run(...values)),
+            clearTimeout: cancel,
+            setInterval: (run, milliseconds = 0) => later(milliseconds, run, Math.max(1, milliseconds), "beat"),
+            clearInterval: cancel,
+            requestAnimationFrame: (run) => later((Math.floor(clock.now / frame + 1e-6) + 1) * frame - clock.now, () => run(clock.now), 0, "draw"),
+            cancelAnimationFrame: cancel,
+            Worker: undefined,
+            AudioContext: FakeAudio,
+        });
+
+        // The Mouse Always Captured, So Runners Steer And No Notice Asks For A Click
+        const canvas = document.getElementById("board");
+        Object.defineProperty(document, "pointerLockElement", { get: () => canvas, configurable: true });
+        canvas.requestPointerLock = () => Promise.resolve();
+        document.exitPointerLock = () => {};
+
+        const { createBoard, patched } = await import("/JS/Board.js");
+        const { default: cursorParty, miniGames } = await import("/JS/Games/CursorParty/CursorParty.js");
+        const { default: whosDriving } = await import("/JS/Games/WhosDriving.js");
+        await Promise.all(["400 24px Nunito", "500 24px Nunito", "700 28px Nunito"].map((font) => document.fonts.load(font)));
+
+        const advance = async (milliseconds) => {
+            const until = clock.now + milliseconds;
+            for (;;) {
+                let nextId = 0;
+                let next = null;
+                for (const [id, timer] of timers) if (timer.at <= until && (!next || timer.at < next.at)) [nextId, next] = [id, timer];
+                if (!next) break;
+                clock.now = Math.max(clock.now, next.at);
+                if (!next.every) timers.delete(nextId);
+                else next.at = next.at + next.every > clock.now ? next.at + next.every : clock.now + next.every;
+                aside = 0;
+                const started = wall();
+                next.run();
+                const spent = wall() - started - aside;
+                const cost = (costs[next.kind] ??= { total: 0, most: 0, count: 0 });
+                Object.assign(cost, { total: cost.total + spent, most: Math.max(cost.most, spent), count: cost.count + 1 });
+                await Promise.resolve();
+            }
+            clock.now = until;
+        };
+
+        // A Cursor Party That Starts Right In One Mini Game
+        const startingIn = (id) => ({
+            ...cursorParty,
+            start: (players, options) => {
+                const state = cursorParty.start(players, options);
+                state.offer = [id, miniGames.find((miniGame) => miniGame.id !== id).id];
+                return cursorParty.input(state, state.chooser, { kind: "pick", game: id }, options.now);
+            },
+        });
+
+        const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
+        let board = null;
+        let botTimer = 0;
+
+        // Plays One Game With count Players To phase, Then waitMs More, And Returns The Board As WebP, Or With measure What Each Draw And Beat Cost Meanwhile; With react [from, to] Pointers Click Once That Long After Each Signal Instead Of Now And Then
+        window.shoot = async ({ game, count, seed = 7, phase = "play", waitMs = 4000, width = 1280, quality = 0.86, limit = 240000, measure = false, react = null }) => {
+            board?.stop();
+            cancel(botTimer);
+            const module = game === "whosDriving" ? whosDriving : game === "cursorParty" ? cursorParty : startingIn(game);
+            const players = names.slice(0, count).map((name, slot) => ({ slot, name }));
+            const views = {};
+            const secrets = {};
+            const snaps = {};
+            let cursorSnap = 0;
+            let signalAt = null;
+            const random = (() => {
+                let value = seed * 7919;
+                return () => ((value = (value * 48271) % 2147483647) / 2147483647);
+            })();
+            const bots = players.map(() => ({ x: 960, y: 540, tx: 960, ty: 540, mode: "none", clickAt: 0, restUntil: 0, signal: null, wait: 0, clicked: false }));
+            board = createBoard({
+                host: true,
+                module,
+                canvas,
+                players,
+                seed,
+                lags: {},
+                send: (slot, message) => {
+                    const started = wall();
+                    if (message.t === "view") {
+                        views[slot] = patched(views[slot] ?? {}, message.patch);
+                        secrets[slot] = message.secret;
+                        snaps[slot] = message.snap;
+                        cursorSnap = message.cursorSnap;
+                    } else if (message.t === "sound" && message.name === "signal") signalAt = message.at ?? performance.now();
+                    else if (message.t === "effect" && message.effect.kind === "snap") {
+                        if (message.effect.cursor) cursorSnap = message.effect.number ?? cursorSnap;
+                        else {
+                            Object.assign(bots[slot], { x: message.effect.x, y: message.effect.y });
+                            snaps[slot] = message.effect.number ?? snaps[slot];
+                        }
+                    }
+                    aside += wall() - started;
+                },
+                over: () => {},
+                note: () => {},
+                nameOf: (slot) => names[slot],
+            });
+
+            // Each Bot Heads For A Spot, Rests There A Moment And Picks Another, Clicks Now And Then
+            const pick = (bot) => Object.assign(bot, { tx: 200 + random() * 1520, ty: 180 + random() * 760 });
+            let hostPointer = { x: 960, y: 540 };
+            botTimer = later(frame, () => {
+                const now = performance.now();
+                const started = wall();
+                for (const { slot } of players) {
+                    const bot = bots[slot];
+                    const view = slot === 0 ? null : views[slot];
+                    const control = slot === 0 ? board.peek() : view ? module.control(view, secrets[slot] ?? null, slot, now) : { mode: "none" };
+                    const mode = control.mode;
+                    if (mode !== bot.mode && mode === "run" && control.at) Object.assign(bot, { x: control.at.x, y: control.at.y });
+                    if (mode !== bot.mode) pick(bot);
+                    bot.mode = mode;
+                    if (Math.hypot(bot.tx - bot.x, bot.ty - bot.y) < 20) {
+                        bot.restUntil = now + 500 + random() * 1000;
+                        pick(bot);
+                    }
+                    const reach = Math.hypot(bot.tx - bot.x, bot.ty - bot.y);
+                    const step = now < bot.restUntil ? 0 : Math.min(reach, mode === "point" ? 14 : 7);
+                    const dx = reach ? ((bot.tx - bot.x) / reach) * step : 0;
+                    const dy = reach ? ((bot.ty - bot.y) / reach) * step : 0;
+                    bot.x += dx;
+                    bot.y += dy;
+                    if (react && bot.signal !== signalAt) Object.assign(bot, { signal: signalAt, wait: react[0] + random() * (react[1] - react[0]), clicked: false });
+                    const click = mode === "point" && (react ? bot.signal !== null && !bot.clicked && now >= bot.signal + bot.wait : now >= bot.clickAt);
+                    if (click && react) bot.clicked = true;
+                    else if (click) bot.clickAt = now + 300 + random() * 900;
+                    if (slot === 0) {
+                        // Your Page Moves With The Mouse, Like A Captured One
+                        const next = { x: Math.min(1920, Math.max(0, hostPointer.x + dx)), y: Math.min(1080, Math.max(0, hostPointer.y + dy)) };
+                        canvas.dispatchEvent(new PointerEvent("pointermove", { movementX: next.x - hostPointer.x, movementY: next.y - hostPointer.y, clientX: next.x, clientY: next.y }));
+                        hostPointer = next;
+                        if (click) canvas.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: next.x, clientY: next.y }));
+                        continue;
+                    }
+                    const at = { x: Math.round(bot.x), y: Math.round(bot.y) };
+                    if (mode === "point") {
+                        board.input(slot, { kind: "point", ...at, at: now });
+                        if (click) board.input(slot, { kind: "click", ...at });
+                    } else if (mode === "run") board.input(slot, { kind: "run", ...at, dash: false, snap: snaps[slot] ?? 0, at: now });
+                    else if (mode === "drive" && control.active) board.input(slot, { kind: "drive", ...at, snap: cursorSnap, at: now });
+                }
+                aside += wall() - started;
+            }, frame, "bots");
+
+            // To The Phase Asked For, Then The Wait
+            for (let waited = 0; waited < limit && board.peek().phase !== phase; waited += 250) await advance(250);
+            if (board.peek().phase !== phase) throw new Error(`${game} never reached ${phase}, at ${board.peek().phase}`);
+            costs = {};
+            // Measured A Frame Each Real Frame, As The App Draws: All In One Task, Edge's GPU Queue Fills And Stalls
+            for (let waited = 0; measure && waited < waitMs; waited += frame) {
+                await new Promise((resolve) => realFrame(resolve));
+                await advance(frame);
+            }
+            if (!measure) await advance(waitMs);
+            if (measure) return Object.fromEntries(["draw", "beat"].map((kind) => [kind, { average: costs[kind].total / costs[kind].count, most: costs[kind].most }]));
+            const small = document.createElement("canvas");
+            Object.assign(small, { width, height: Math.round((width * 1080) / 1920) });
+            const context = small.getContext("2d");
+            context.imageSmoothingQuality = "high";
+            context.drawImage(canvas, 0, 0, small.width, small.height);
+            return small.toDataURL("image/webp", quality);
+        };
+        window.games = () => miniGames.map((miniGame) => ({ id: miniGame.id, title: miniGame.title, blurb: miniGame.blurb, rule: miniGame.rule }));
+        document.title = "Ready";
+    </script>
+</body>
+
+</html>

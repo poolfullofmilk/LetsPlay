@@ -228,7 +228,7 @@ const roundChecks = (check: Check) => {
 const botChecks = (check: Check) => {
     // The Rules Hold Every Tick: Apart, Under Sand, Never Under A Runner, Numbers True
     const faults: string[] = [];
-    for (const count of [2, 4, 8]) {
+    for (const count of [2, 4, 10]) {
         for (let seed = 1; seed <= 3; seed++) {
             botGame(count, seed, (game, now, positions, before) => {
                 const under = game.slots.flatMap((slot) => (positions[slot] ? [tileAt(positions[slot])] : []));
@@ -242,12 +242,12 @@ const botChecks = (check: Check) => {
     check("through whole bot games every treasure hides by the rules and every number is the true distance", !faults.length, faults.slice(0, 3).join("; "));
 
     // Bots Reading The Numbers: Treasures And Digs A Game
-    const rounds = [2, 4, 8].map((count) => {
+    const rounds = [2, 4, 10].map((count) => {
         const games = [1, 2, 3, 4].map((seed) => botGame(count, seed));
         return { count, treasures: average(games.map((game) => game.treasures)), digs: average(games.map((game) => game.digs)) };
     });
     const summary = rounds.map((round) => `${round.count} players: ${round.treasures.toFixed(1)} treasures from ${round.digs.toFixed(0)} digs`).join(", ");
-    check("bots following the numbers find treasure steadily with 2, 4 and 8 players", rounds.every((round) => round.treasures >= 4 && round.treasures <= round.count * 10 && round.digs > round.treasures * 3), summary);
+    check("bots following the numbers find treasure steadily with 2, 4 and 10 players", rounds.every((round) => round.treasures >= 4 && round.treasures <= round.count * 10 && round.digs > round.treasures * 3), summary);
 
     // Same Seed, Same Moves, Same Game
     const first = botGame(4, 9).game;

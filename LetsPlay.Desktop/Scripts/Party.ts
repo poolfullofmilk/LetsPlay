@@ -181,14 +181,14 @@ const games = (await Promise.all(gamePaths.map((path) => import(path).then((modu
 const holdSeat = 30000;
 const awayAfter = 60000;
 const startDelay = 3000;
-const mostPlayers = 8;
+const mostPlayers = 10;
 const aliveEvery = 5000;
 
 // A Link Not Up By Then Is Made Again Once
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 4;
+const protocol = 5;
 
 let party: Party | null = null;
 const now = () => performance.now();
@@ -477,7 +477,7 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
         note(`Gave ${player.name} Seat ${player.slot} Back`);
     } else {
         // Freed Seats Wait For Their Install, Newcomers Take Unplayed Seats
-        const free = [1, 2, 3, 4, 5, 6, 7].filter((seat) => !party!.players.has(seat));
+        const free = Array.from({ length: mostPlayers - 1 }, (_, index) => index + 1).filter((seat) => !party!.players.has(seat));
         const slot = free.find((seat) => installId !== "" && party!.freed.get(seat) === installId) ?? free.find((seat) => !party!.freed.has(seat)) ?? free[0];
         if (slot == null || party!.players.size >= mostPlayers) {
             note(`Turned Away ${name}, The Party Is Full`);

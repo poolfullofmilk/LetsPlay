@@ -4,7 +4,7 @@ public static class PlayerShapes
 {
     public static string Of(string shape)
     {
-        // Players.js Draws The Same Eight On The Board
+        // Players.ts Draws The Same Ten On The Board
         return shape switch
         {
             "square" => "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3.5\"/>",
@@ -16,6 +16,9 @@ public static class PlayerShapes
             "plus" => "<path d=\"M9 3h6v6h6v6h-6v6H9v-6H3V9h6z\"/>",
             "ring" =>
                 "<path fill-rule=\"evenodd\" d=\"M12 2.5a9.5 9.5 0 1 0 0 19a9.5 9.5 0 1 0 0-19zM12 6a6 6 0 1 1 0 12a6 6 0 1 1 0-12z\"/>",
+            "heart" =>
+                "<path d=\"M12 20.74 4.09 12.84A5.58 5.58 0 0 1 12 4.93a5.58 5.58 0 0 1 7.91 7.91z\"/>",
+            "moon" => "<path d=\"M21.2 15.92A10 10 0 1 1 12.51 2.01a8.2 8.2 0 0 0 8.69 13.91z\"/>",
             _ => "<circle cx=\"12\" cy=\"12\" r=\"9\"/>",
         };
     }

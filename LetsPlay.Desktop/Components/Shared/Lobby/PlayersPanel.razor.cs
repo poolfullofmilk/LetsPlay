@@ -7,8 +7,8 @@ namespace LetsPlay.Desktop.Components.Shared.Lobby;
 
 public partial class PlayersPanel
 {
-    // Eight At Most, The Host And Seven Friends
-    private const int MostPlayers = 8;
+    // Ten At Most, The Host And Nine Friends
+    private const int MostPlayers = 10;
 
     [Inject]
     public required Party Party { get; set; }
@@ -20,9 +20,9 @@ public partial class PlayersPanel
 
     private string? Count => Lobby is null ? null : $"{Lobby.Players.Length} of {MostPlayers}";
 
-    // Four Looks A Row, Each With Its Index
+    // Five Looks A Row, Each With Its Index
     private IEnumerable<(LookView Look, int Index)[]> LookRows =>
-        Lobby!.Looks.Select((look, index) => (look, index)).Chunk(4);
+        Lobby!.Looks.Select((look, index) => (look, index)).Chunk(5);
 
     private PlayerView? OwnerOf(int look)
     {

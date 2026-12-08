@@ -332,7 +332,7 @@ export default {
     id: "cursorParty",
     title: "Cursor Party",
     fewest: 2,
-    most: 8,
+    most: 10,
 
     start: (players, { seed, now, long }) => {
         const state: FreshState = {

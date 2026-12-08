@@ -784,7 +784,7 @@ const killFriend = (page: PartyPage) => {
 // Bytes A Second To One Friend, Views Apart From Dots
 const measureBytes = async () => {
     clock.frame = 1000 / 30;
-    for (const count of [4, 8]) {
+    for (const count of [4, 8, 10]) {
         const players: Seat[] = [...Array(count).keys()].map((slot) => ({ slot, name: `Player ${slot}` }));
         const wired = wire(cursorParty, players, () => linkDelay);
         const bots = botsFor(wired.canvases);

@@ -14,7 +14,7 @@ const frame = 1000 / 60;
 const goAt = 5000;
 const stride = (speed * frame) / 1000;
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
+const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 
 const fresh = (count: number, seed: number): StatuesGame => Statues.start([...Array(count).keys()], seeded(seed), goAt);
 
@@ -140,14 +140,14 @@ const startChecks = (check: Check) => {
     };
     check("same seed, same stops, catches and finish; another seed differs", record(7) === record(7) && record(7) !== record(8));
 
-    const game = fresh(8, 3);
+    const game = fresh(10, 3);
     const ys = game.slots.map((slot) => game.starts[slot].y);
-    const spaced = ys.slice(1).every((y, index) => Math.abs(y - ys[index] - (boardHeight - hudHeight * 2) / 8) <= 1);
+    const spaced = ys.slice(1).every((y, index) => Math.abs(y - ys[index] - (boardHeight - hudHeight * 2) / 10) <= 1);
     const view = Statues.view(game, goAt);
     const controls = game.slots.map((slot) => Statues.control(view, slot));
     check(
         "runners start on the left line, spread evenly between the top bar and the score pills",
-        game.slots.every((slot) => game.starts[slot].x === startX) && spaced && ys[0] - runnerRadius > hudHeight && ys[7] + runnerRadius < boardHeight - hudHeight && controls.every((control, slot) => control.mode === "run" && control.at === game.starts[slot] && control.speed === speed && !control.frozen),
+        game.slots.every((slot) => game.starts[slot].x === startX) && spaced && ys[0] - runnerRadius > hudHeight && ys[9] + runnerRadius < boardHeight - hudHeight && controls.every((control, slot) => control.mode === "run" && control.at === game.starts[slot] && control.speed === speed && !control.frozen),
         ys.join(", "),
     );
 };
@@ -257,7 +257,7 @@ const finishChecks = (check: Check) => {
 };
 
 const botChecks = (check: Check) => {
-    for (const count of [2, 8]) {
+    for (const count of [2, 10]) {
         const lengths: number[] = [];
         const careful: number[] = [];
         const sloppy: number[] = [];

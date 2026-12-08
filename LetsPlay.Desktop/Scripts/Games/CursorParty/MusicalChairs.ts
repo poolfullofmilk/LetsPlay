@@ -70,8 +70,8 @@ export const outFor = 1500;
 // The Last Stop Leaves 2 S To Sit
 export const lastStopRoom = 2000;
 
-// From 6 Players Still In Two Go Out A Set, So 8 Finish A Round
-export const twoOutFrom = 6;
+// A Quarter Of Those Still In Go Out A Set, Rounded Up: Two From 5, Three From 9, So 10 Finish A Round
+export const outOf = (left: number) => Math.ceil(left / 4);
 const spotTries = 10;
 
 // Chairs Stay Clear Of The Music Pill And Score Pills
@@ -113,11 +113,11 @@ const spotFor = (random: Random, runners: Point[], chairs: Point[]) => {
     return best;
 };
 
-// One Chair Fewer Than Players Still In, Two Fewer From 6, At Least One
+// A Chair For All But A Quarter Of Those Still In, At Least One
 const placeChairs = (game: MusicalChairsGame, positions: Positions) => {
     const present = game.slots.filter((slot) => !game.out.includes(slot) && !game.away?.has(slot));
     const runners = present.flatMap((slot) => positions[slot] ?? []);
-    for (let count = Math.max(1, present.length - (present.length >= twoOutFrom ? 2 : 1)); count > 0; count--) game.chairs.push({ ...spotFor(game.random, runners, game.chairs), slot: null, claimedAt: null, claims: [] });
+    for (let count = Math.max(1, present.length - outOf(present.length)); count > 0; count--) game.chairs.push({ ...spotFor(game.random, runners, game.chairs), slot: null, claimedAt: null, claims: [] });
 };
 
 // Touches Count When Their Player Saw Them

@@ -1,0 +1,60 @@
+<MudDialog>
+
+    <TitleContent>
+        <DialogTitle Text="Games Guide"
+                     Dialog="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MudElement HtmlTag="div"
+                    Class="guide">
+            @* Game List, Each Party Game Above Its Mini Games *@
+            <MudList T="string"
+                     @bind-SelectedValue="_picked"
+                     SelectionMode="SelectionMode.SingleSelection"
+                     Color="Color.Info"
+                     Class="guide-list">
+                @foreach (var game in s_games)
+                {
+                    <MudListItem T="string"
+                                 Value="game.Id"
+                                 Text="@game.Title"
+                                 Class="@(game.Mini ? "guide-mini" : null)" />
+                }
+            </MudList>
+
+            @* The Picked Game, Fading In *@
+            <MudStack @key="Picked.Id"
+                      Spacing="4"
+                      Class="guide-page fade-in">
+                <img src="@($"Guide/{Picked.Id}.webp")"
+                     alt="@Picked.Title"
+                     width="1280"
+                     height="720"
+                     class="guide-picture" />
+                <MudStack Row
+                          AlignItems="AlignItems.Center"
+                          Spacing="2">
+                    <MudText Typo="Typo.h6"
+                             Class="flex-grow-1">
+                        @Picked.Title
+                    </MudText>
+                    @foreach (var fact in Picked.Facts)
+                    {
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Variant="Variant.Text">
+                            @fact
+                        </MudChip>
+                    }
+                </MudStack>
+                <MudStack Spacing="2">
+                    @foreach (var line in Picked.Lines)
+                    {
+                        <MudText Typo="Typo.body1">@line</MudText>
+                    }
+                </MudStack>
+            </MudStack>
+        </MudElement>
+    </DialogContent>
+
+</MudDialog>

@@ -1,7 +1,7 @@
 import type { Standing } from "./Contract.ts";
 import { depths, drawShadowOf, strokes } from "./Theme.ts";
 
-export type Shape = "circle" | "square" | "triangle" | "diamond" | "star" | "hexagon" | "plus" | "ring";
+export type Shape = "circle" | "square" | "triangle" | "diamond" | "star" | "hexagon" | "plus" | "ring" | "heart" | "moon";
 
 export interface Look {
     colour: string;
@@ -17,7 +17,7 @@ export interface Marker {
     alpha?: number;
 }
 
-// Eight Colour And Shape Pairs, Never Colour Alone
+// Ten Colour And Shape Pairs, Never Colour Alone
 export const looks: Look[] = [
     { colour: "#e69f00", shape: "circle" },
     { colour: "#56b4e9", shape: "square" },
@@ -27,6 +27,8 @@ export const looks: Look[] = [
     { colour: "#cc79a7", shape: "hexagon" },
     { colour: "#f2f2f2", shape: "plus" },
     { colour: "#a78bfa", shape: "ring" },
+    { colour: "#7bd389", shape: "heart" },
+    { colour: "#3a7bd5", shape: "moon" },
 ];
 
 // Lobby Claimed Looks By Slot, Else The Seat's Own
@@ -55,6 +57,25 @@ export const standingsText = (players: readonly { name: string; score: number }[
         .map((player) => `${player.name} ${player.score}`)
         .join(", ");
 
+// A Moon Is A Disc Less A Smaller One Up And To The Right: Where Their Edges Cross, As Angles On Each
+const bite = { x: 0.48, y: -0.3, radius: 0.82 };
+const moonEdges = (() => {
+    const apart = Math.hypot(bite.x, bite.y);
+    const along = (1 - bite.radius ** 2 + apart ** 2) / (2 * apart);
+    const across = Math.sqrt(1 - along ** 2);
+    const [alongX, alongY] = [(bite.x / apart) * along, (bite.y / apart) * along];
+    const [lower, upper] = [
+        { x: alongX - (bite.y / apart) * across, y: alongY + (bite.x / apart) * across },
+        { x: alongX + (bite.y / apart) * across, y: alongY - (bite.x / apart) * across },
+    ];
+    return {
+        outerFrom: Math.atan2(lower.y, lower.x),
+        outerTo: Math.atan2(upper.y, upper.x),
+        innerFrom: Math.atan2(upper.y - bite.y, upper.x - bite.x),
+        innerTo: Math.atan2(lower.y - bite.y, lower.x - bite.x),
+    };
+})();
+
 // Adds The Outline To The Current Path
 export const trace = (context: CanvasRenderingContext2D, shape: Shape, x: number, y: number, size: number): void => {
     if (shape === "circle") {
@@ -66,6 +87,22 @@ export const trace = (context: CanvasRenderingContext2D, shape: Shape, x: number
         context.arc(x, y, size * 1.2, 0, Math.PI * 2);
         context.moveTo(x + size * 0.72, y);
         context.arc(x, y, size * 0.72, 0, Math.PI * 2, true);
+    } else if (shape === "heart") {
+        // A Square On Its Corner With Half Circles On Its Upper Sides, Its Box Centred
+        const corner = size * 0.85;
+        const down = size * 0.09;
+        context.moveTo(x, y + corner + down);
+        context.lineTo(x - corner, y + down);
+        context.arc(x - corner / 2, y - corner / 2 + down, size * 0.6, Math.PI * 0.75, Math.PI * 1.75);
+        context.arc(x + corner / 2, y - corner / 2 + down, size * 0.6, Math.PI * 1.25, Math.PI * 2.25);
+        context.closePath();
+    } else if (shape === "moon") {
+        // The Disc's Outer Edge The Long Way Round, Then The Bite's Edge Back
+        const radius = size * 1.15;
+        context.moveTo(x + Math.cos(moonEdges.outerFrom) * radius, y + Math.sin(moonEdges.outerFrom) * radius);
+        context.arc(x, y, radius, moonEdges.outerFrom, moonEdges.outerTo);
+        context.arc(x + bite.x * radius, y + bite.y * radius, bite.radius * radius, moonEdges.innerFrom, moonEdges.innerTo, true);
+        context.closePath();
     } else if (shape === "square") {
         context.roundRect(x - size * 0.82, y - size * 0.82, size * 1.64, size * 1.64, size * 0.3);
     } else if (shape === "diamond") {

@@ -10,6 +10,8 @@ public sealed record UserSettings(
     string? Server = null,
     WindowBounds? Window = null,
     string? Name = null,
+    // The Build Whose Changes Were Last Shown
+    string? SeenCommit = null,
     // Made Once, So Seats Follow This PC, Not A Name
     string? InstallId = null,
     // Loudness From 0 To 1, In Tenths

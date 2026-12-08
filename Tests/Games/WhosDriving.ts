@@ -13,7 +13,7 @@ import type { Check, FakeContext, Harness } from "../games.ts";
 const game: GameModule<WhosDrivingState, WhosDrivingView, WhosDrivingSecret> = gameModule;
 
 const frame = 1000 / 60;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
+const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const playersOf = (count: number): Seat[] => [...Array(count).keys()].map((slot) => ({ slot, name: names[slot] }));
 const afterDrive = ["replay", "claims", "talk", "vote", "reveal"];
 
@@ -389,7 +389,7 @@ const legRules = (check: Check) => {
     const counts = new Set<number>();
     let drives = 0;
     for (let seed = 1; seed <= 200; seed++) {
-        for (let count = 3; count <= 8; count++) {
+        for (let count = 3; count <= 10; count++) {
             for (const withAway of [false, true]) {
                 const state = game.start(playersOf(count), { seed, now: 1000 });
                 const away = seed % count;
@@ -434,7 +434,7 @@ const legRules = (check: Check) => {
 const bagRules = (check: Check) => {
     let fair = true;
     let saboteurCounts = true;
-    for (let count = 3; count <= 8; count++) {
+    for (let count = 3; count <= 10; count++) {
         for (let seed = 1; seed <= 20; seed++) {
             const state = game.start(playersOf(count), { seed, now: 0 });
             const picks: number[] = [];
@@ -721,7 +721,7 @@ const newRules = (check: Check) => {
 
     // Rounds Run Until Everyone Has Sabotaged
     const rounds: { [count: number]: string } = {};
-    for (let count = 3; count <= 8; count++) {
+    for (let count = 3; count <= 10; count++) {
         const played = game.start(playersOf(count), { seed: 70 + count, now: 0 });
         const served = new Set(played.saboteurs);
         let seen = 1;
@@ -734,7 +734,7 @@ const newRules = (check: Check) => {
         }
         rounds[count] = `${seen}${served.size === count ? "" : "!"}`;
     }
-    check("games end once everyone has been Saboteur: 3 4 5 6 4 4 rounds", [3, 4, 5, 6, 7, 8].map((count) => rounds[count]).join(" ") === "3 4 5 6 4 4", JSON.stringify(rounds));
+    check("games end once everyone has been Saboteur: 3 4 5 6 4 4 5 5 rounds", [3, 4, 5, 6, 7, 8, 9, 10].map((count) => rounds[count]).join(" ") === "3 4 5 6 4 4 5 5", JSON.stringify(rounds));
     const late = game.start(playersOf(3), { seed: 4, now: 0 });
     game.join(late, { slot: 3, name: "Ari" }, 10);
     check("a late joiner extends the game by a round", game.view(late, 10).rounds === 4);
@@ -994,14 +994,14 @@ const boardRules = (check: Check) => {
 
 // Seeded Bot Drives: Honest About 85%, Sabotaged About 45%
 const balanceRules = (check: Check) => {
-    const drives = 360;
+    const drives = 400;
     const tally = (sabotage: boolean) => {
         const byBoard = boards.map(() => [0, 0]);
         const byCount: { [count: number]: number[] } = {};
         let done = 0;
         let splashes = 0;
         for (let index = 0; index < drives; index++) {
-            const result = simulateDrive(7000 + index, 3 + (index % 6), sabotage);
+            const result = simulateDrive(7000 + index, 3 + (index % 8), sabotage);
             done += result.done ? 1 : 0;
             splashes += result.splashes;
             byBoard[result.board][0] += result.done ? 1 : 0;

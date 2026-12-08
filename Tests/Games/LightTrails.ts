@@ -12,7 +12,7 @@ type Spots = { [slot: number]: Point };
 
 const frame = 1000 / 60;
 const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
+const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 
 // Spots On A Wide Ring, Like Cursor Party's
 const spotsOf = (count: number): Spots =>
@@ -226,5 +226,5 @@ export async function run({ check, fakeContext }: Harness) {
     crossChecks(check);
     roundChecks(check);
     wholeGame(2, check, fakeContext);
-    wholeGame(8, check, fakeContext);
+    wholeGame(10, check, fakeContext);
 }

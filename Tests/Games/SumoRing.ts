@@ -11,7 +11,7 @@ type Timed = Effect & { now: number };
 
 const frame = 1000 / 60;
 const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
+const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const shrinkRate = (largest - smallest) / roundFor;
 
 const gameOf = (count: number): SumoRingGame => SumoRing.start([...Array(count).keys()], seeded(count), goAt);
@@ -45,7 +45,7 @@ const snaps = (effects: readonly Timed[]) => effects.filter((effect): effect is 
 
 const ringChecks = (check: Check) => {
     const faults: string[] = [];
-    for (let count = 2; count <= 8; count++) {
+    for (let count = 2; count <= 10; count++) {
         const game = gameOf(count);
         const angles = game.slots.map((slot) => Math.atan2(game.starts[slot].y - middle.y, game.starts[slot].x - middle.x));
         for (const [place, slot] of game.slots.entries()) {

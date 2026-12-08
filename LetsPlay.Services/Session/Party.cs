@@ -16,8 +16,8 @@ public sealed class Party
     // The Page's Own Lines, Apart From The App's
     private static readonly Logger s_pageLogger = LogManager.GetLogger("LetsPlay.Page");
 
-    // Eight At Most, The Host And Seven Friends
-    private const int MostFriends = 7;
+    // Ten At Most, The Host And Nine Friends
+    private const int MostFriends = 9;
 
     // Proved, Linked And Shown The Lobby Within This
     private static readonly TimeSpan s_joinLimit = TimeSpan.FromSeconds(45);

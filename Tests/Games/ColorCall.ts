@@ -11,7 +11,7 @@ type Stamped = Effect & { now: number };
 
 const frame = 1000 / 60;
 const goAt = 5000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
+const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 const near = (value: number | undefined, target: number) => value !== undefined && Math.abs(value - target) < 1;
 
@@ -261,8 +261,8 @@ const rankChecks = (check: Check) => {
 };
 
 const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
-    // Views Survive JSON, Every Phase Draws, 2 And 8 Players
-    for (const count of [2, 8]) {
+    // Views Survive JSON, Every Phase Draws, 2 And 10 Players
+    for (const count of [2, 10]) {
         const faults: string[] = [];
         const phases = new Set<string>();
         let drawn = 0;

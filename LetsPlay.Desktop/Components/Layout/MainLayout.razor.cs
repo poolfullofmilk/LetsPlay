@@ -5,6 +5,7 @@ using LetsPlay.Desktop.Components.Shared.Dialogs;
 using LetsPlay.Desktop.Install;
 using LetsPlay.Desktop.Interop;
 using LetsPlay.Services.Session;
+using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
@@ -17,6 +18,13 @@ public partial class MainLayout : IDisposable
     private static readonly DialogOptions s_dialogOptions = new()
     {
         MaxWidth = MaxWidth.ExtraSmall,
+        FullWidth = true,
+    };
+
+    // But The Guide, Big Enough For Its Pictures, Still Short Of Full Screen
+    private static readonly DialogOptions s_guideOptions = new()
+    {
+        MaxWidth = MaxWidth.Large,
         FullWidth = true,
     };
 
@@ -53,24 +61,66 @@ public partial class MainLayout : IDisposable
 
         // Only A Reloaded Page Starts With A Party On
         _ = Party.EndAfterReloadAsync();
-        _ = CheckForUpdatesAsync(false);
     }
 
     protected override void OnAfterRender(bool firstRender)
     {
-        // The Page Showed: An Update Says So, And The Exe A Failed One Would Hand Back To Can Go
+        // The Page Showed: What Changed And The Update Check, And The Exe A Failed Update Would Hand Back To Can Go
         if (!firstRender || s_started)
         {
             return;
         }
 
         s_started = true;
-        if (Updater.IsAfterUpdate)
+        _ = StartUpdatesAsync();
+        _ = Task.Run(Updater.DeleteOtherVersions);
+    }
+
+    private async Task StartUpdatesAsync()
+    {
+        // What Changed Shows First And Once, The Offer Of A Newer Release After It Closes
+        if (!await ShowChangesAsync() && Updater.IsAfterUpdate)
         {
+            // GitHub Unreadable Now: The Update Still Says So
             Party.Say($"Updated to {AppInfo.VersionText}", NoticeLevel.Info);
         }
 
-        _ = Task.Run(Updater.DeleteOtherVersions);
+        await CheckForUpdatesAsync(false);
+    }
+
+    private async Task<bool> ShowChangesAsync()
+    {
+        var settings = UserSettings.Load();
+        if (
+            !Updater.CanInstall
+            || AppInfo.Commit is not { } commit
+            || settings.SeenCommit == commit
+        )
+        {
+            return false;
+        }
+
+        // v1.0.4 Kept No Record, So An Update From It Lists This Build Alone; A First Install Lists Nothing
+        var from = settings.SeenCommit ?? (Updater.IsAfterUpdate ? commit + "^" : null);
+        if (await Updater.ChangesAsync(from, commit) is not { } changes)
+        {
+            // Unreadable Now, The Next Start Asks Again
+            return false;
+        }
+
+        (UserSettings.Load() with { SeenCommit = commit }).Save();
+        if (changes.Count == 0)
+        {
+            return false;
+        }
+
+        var shown = await DialogService.ShowAsync<ChangesDialog>(
+            (string?)null,
+            new DialogParameters<ChangesDialog> { { dialog => dialog.Changes, changes } },
+            s_dialogOptions
+        );
+        await shown.Result;
+        return true;
     }
 
     private void OnChanged()
@@ -209,6 +259,11 @@ public partial class MainLayout : IDisposable
     private async Task ShowAboutAsync()
     {
         await DialogService.ShowAsync<AboutDialog>((string?)null, s_dialogOptions);
+    }
+
+    private async Task ShowGuideAsync()
+    {
+        await DialogService.ShowAsync<GuideDialog>((string?)null, s_guideOptions);
     }
 
     public void Dispose()

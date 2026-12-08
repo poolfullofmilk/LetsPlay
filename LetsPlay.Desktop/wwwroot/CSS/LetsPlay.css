@@ -211,6 +211,53 @@
     width: var(--popover-width);
 }
 
+/* The Guide: Games Listed Left, The Picked One's Picture And Rules Right, As Tall As The Window Allows */
+.guide {
+    --guide-height: min(720px, calc(100vh - 176px));
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: var(--page-gutter);
+    height: var(--guide-height);
+}
+
+    /* The List Scrolls On Its Own, Its Rows Darkening Like Every Row */
+    .guide-list {
+        overflow-y: auto;
+        padding: 0;
+    }
+
+        .guide-list .mud-list-item {
+            min-height: var(--row-height);
+            border-radius: var(--radius-inner);
+            transition: background-color var(--quick);
+        }
+
+            .guide-list .mud-list-item:hover,
+            .guide-list .mud-selected-item {
+                background-color: var(--row-hover) !important;
+            }
+
+        /* Mini Games Sit Under Cursor Party */
+        .guide-list .guide-mini {
+            padding-left: 32px;
+        }
+
+    /* The Picture Leaves Room For Its Text, Which Wraps At Its Width */
+    .guide-page {
+        width: min(100%, calc((var(--guide-height) - 240px) * 16 / 9));
+        justify-self: center;
+        overflow-y: auto;
+    }
+
+    .guide-picture {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 9;
+        border-radius: var(--radius-panel);
+        box-shadow: var(--mud-elevation-1);
+    }
+
 /* Blazor Shows This Only After A Crash */
 #blazor-error-ui {
     display: none;

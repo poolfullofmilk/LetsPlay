@@ -3,12 +3,13 @@
 ![Demo](Demo.webp)
 
 ## Features
-- Hosts a party of 2 to 8 with one 9 digit code, nothing to sign up for
+- Hosts a party of 2 to 10 with one 9 digit code, nothing to sign up for
 - Plays Cursor Party, 22 quick mini games for everyone's mouse
 - Plays Who's Driving, one shared cursor and a secret Saboteur among you
+- Shows every game in a guide, a picture and a few lines each
 - Connects straight between the PCs, through a relay only when a network needs it
 - Keeps a friend's seat and score when their connection drops for a moment
-- Installs itself on the first run and keeps itself up to date
+- Installs itself on the first run, keeps itself up to date and shows what changed
 
 ## Quick start
 1. Everyone downloads the exe from the [latest release](https://github.com/poolfullofmilk/LetsPlay/releases/latest) and runs it once, LetsPlay is in the Start menu after

@@ -427,7 +427,8 @@ export default {
         context.stroke();
     },
 
-    scoreOf: (view, slot) => (view.finished[slot] !== undefined ? secondsText(view.finished[slot]) : `Checkpoint ${(view.reached[slot] ?? 0) + 1}`),
+    // The Checkpoint Reached, 1 of 3, Short Enough For 10 Pills
+    scoreOf: (view, slot) => (view.finished[slot] !== undefined ? secondsText(view.finished[slot]) : `${(view.reached[slot] ?? 0) + 1} of ${view.checkpoints.length}`),
 
     done: (game, now) => now >= game.endsAt || game.slots.every((slot) => game.runners[slot].finished !== null || game.away?.has(slot)),
 

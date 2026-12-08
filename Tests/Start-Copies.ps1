@@ -11,11 +11,12 @@ if (-not $NoBuild) {
     $output | Select-String -Pattern "error|warning" | ForEach-Object { $_.Line -replace '\[C:.*\]', '' } | Sort-Object -Unique
 }
 
-# Tiled On The Main Or Named Monitor, Physical Pixels
+# Tiled On The Main Or Named Monitor, Physical Pixels; Left And Right Name The Outermost One That Way, Since Windows Renumbers Monitors When A Dock Changes
 Add-Type -Namespace StartCopies -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value); [DllImport("user32.dll")] public static extern System.IntPtr MonitorFromPoint(long point, uint flags); [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(System.IntPtr monitor, int kind, out uint x, out uint y);'
 [StartCopies.Dpi]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
-$screen = if ($Display) { [System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName.Split([char]92)[-1] -eq $Display } } else { [System.Windows.Forms.Screen]::PrimaryScreen }
+$screens = @([System.Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X })
+$screen = switch ($Display) { "" { [System.Windows.Forms.Screen]::PrimaryScreen } "Left" { $screens[0] } "Right" { $screens[-1] } default { $screens | Where-Object { $_.DeviceName.Split([char]92)[-1] -eq $Display } } }
 if (-not $screen) { throw "No Monitor Named $Display" }
 $area = $screen.WorkingArea
 
@@ -35,7 +36,7 @@ $width = [Math]::Max([int]($area.Width / $columns), [int](960 * $scale))
 $height = [Math]::Max([int]($area.Height / $rows), [int](600 * $scale))
 $stepX = if ($columns -gt 1) { [Math]::Max(0, [int](($area.Width - $width) / ($columns - 1))) } else { 0 }
 $stepY = if ($rows -gt 1) { [Math]::Max(0, [int](($area.Height - $height) / ($rows - 1))) } else { 0 }
-$names = "Host", "Amy", "Ben", "Cleo", "Dan", "Eve", "Finn", "Gus"
+$names = "Host", "Amy", "Ben", "Cleo", "Dan", "Eve", "Finn", "Gus", "Hana", "Ivo"
 for ($index = 0; $index -lt $count; $index++) {
     $sandbox = "$work\sandbox-$index"
     $folder = "$sandbox\AppData\LetsPlay Debug"

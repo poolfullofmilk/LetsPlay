@@ -526,7 +526,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             const size = pointing ? pointerSize : runnerRadius;
             // Your Own Stun Shows At Once, Others' With The View
             const stunned = mark.stunned || mark.frozen || (slot === you && page.runner && page.now() < page.runner.stunUntil);
-            const alpha = mark.ghost && slot !== you ? alphas.faded : stunned ? alphas.soft : 1;
+            // Others At 80%, So Your Own Stands Out; Below 1 Means No Shadow, Which Would Show Through
+            const alpha = (slot === you ? 1 : alphas.others) * (mark.ghost && slot !== you ? alphas.faded : stunned ? alphas.soft : 1);
             if (stunned || mark.knocked) dizzy.push({ x: position.x, y: position.y, size, alpha: mark.ghost && slot !== you ? 0.5 : 1 });
             // Runners Show Which Way They Head, Free Pointers Need Not
             const heading = pointing ? null : headings.get(key);

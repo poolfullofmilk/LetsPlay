@@ -1,4 +1,7 @@
 // Cursor Party, Every Rule On A Simulated Host Clock
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Harness, Check, FakeContext } from "../games.ts";
 import type { Effect, GameModule, GameMessage, MiniGameState, Point, Positions, Lags, Rectangle, Seat } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import CashOut, { ceiling, ceilingFor, grace, growth, lead, meanWait, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CashOut.ts";
@@ -34,7 +37,7 @@ type LooseEffect = Effect & { name?: string; until?: number; x?: number; y?: num
 const partyModule: GameModule<CursorPartyState, CursorPartyView, null> = party;
 
 const frame = 1000 / 60;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
+const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const playersOf = (count: number): Seat[] => [...Array(count).keys()].map((slot) => ({ slot, name: names[slot] }));
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
@@ -847,12 +850,12 @@ const partyChecks = (check: Check) => {
 const exercise = (id: string, seed: number, fakeContext: () => FakeContext) => {
     const faults: string[] = [];
     let largestView = 0;
-    const state = party.start(playersOf(7), { seed, now: 0 });
+    const state = party.start(playersOf(9), { seed, now: 0 });
     state.offer = [id, miniGames.find((miniGame) => miniGame.id !== id)!.id];
     party.input(state, state.chooser!, { kind: "pick", game: id }, 0);
-    partyModule.join(state, { slot: 7, name: "Ari" }, 100);
+    partyModule.join(state, { slot: 9, name: "Zoe" }, 100);
     const random = seeded(seed);
-    const positions = Object.fromEntries([...Array(7).keys()].map((slot) => [slot, { x: 300 + slot * 200, y: 500, dashing: false }]));
+    const positions = Object.fromEntries([...Array(9).keys()].map((slot) => [slot, { x: 240 + slot * 180, y: 500, dashing: false }]));
     const point = ["targetRush", "cashOut"].includes(id);
     for (let index = 0; state.gameId === id && index < 60 * 200; index++) {
         const now = index * frame;
@@ -869,13 +872,13 @@ const exercise = (id: string, seed: number, fakeContext: () => FakeContext) => {
             const view = party.view(state, now);
             largestView = Math.max(largestView, JSON.stringify(view).length);
             if (!survivesJson(view)) faults.push(`view at ${now.toFixed(0)}`);
-            for (const slot of [0, 3, 7]) {
+            for (const slot of [0, 3, 9]) {
                 const secret = partyModule.secret(state, slot, now);
                 party.draw(fakeContext(), view, secret, { now, positions, you: slot });
                 partyModule.panel(view, secret, slot, now);
                 const control = party.control(view, secret, slot, now);
                 if (!["none", "point", "run"].includes(control.mode) || (control.mode === "run" && !control.at)) faults.push(`control ${control.mode}`);
-                if (slot === 7 && control.mode !== "none") faults.push("watcher plays");
+                if (slot === 9 && control.mode !== "none") faults.push("watcher plays");
             }
         } catch (error) {
             faults.push((error as Error).stack!.split("\n").slice(0, 2).join(" "));
@@ -890,18 +893,18 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         const { faults, largestView, finished } = exercise(miniGame.id, 31, fakeContext);
         check(`${miniGame.title} draws, panels, controls and views hold in every phase`, !faults.length && finished && largestView < 8000, faults.length ? faults.slice(0, 3).join("; ") : `view ${largestView} bytes`);
     }
-    // Choosing, Podium And Awards With 8 Players
-    const state = party.start(playersOf(8), { seed: 32, now: 0 });
+    // Choosing, Podium And Awards With 10 Players
+    const state = party.start(playersOf(10), { seed: 32, now: 0 });
     const faults: string[] = [];
     for (let now = 0; now < 2000000 && !party.over(state); now += frame) {
-        party.tick(state, now, botPositions(state, [...Array(8).keys()]), {});
+        party.tick(state, now, botPositions(state, [...Array(10).keys()]), {});
         state.effects.length = 0;
         botInput(state, now);
         if (Math.round(now / frame) % 120 || state.phase === "play") continue;
         const view = party.view(state, now);
         if (!survivesJson(view) || JSON.stringify(view).length >= 8000) faults.push(`view in ${state.phase}`);
         try {
-            for (const slot of [0, 5]) {
+            for (const slot of [0, 9]) {
                 party.draw(fakeContext(), view, partyModule.secret(state, slot, now), { now, positions: {}, you: slot });
                 partyModule.panel(view, partyModule.secret(state, slot, now), slot, now);
                 party.control(view, partyModule.secret(state, slot, now), slot, now);
@@ -910,7 +913,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
             faults.push(`${state.phase}: ${(error as Error).message}`);
         }
     }
-    check("choosing, podium and awards draw for 8 players", !faults.length && party.over(state), [...new Set(faults)].join("; "));
+    check("choosing, podium and awards draw for 10 players", !faults.length && party.over(state), [...new Set(faults)].join("; "));
 };
 
 // The Rules Of The Second Round Of Changes
@@ -1062,7 +1065,18 @@ const fakeless = () => {
     return new Proxy(target, { get: (object, name) => (name in object ? object[name] : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
 };
 
+// The Guide Lists Every Game In Lineup Order, Each With Its Picture From Tests/guide.mjs
+const guideChecks = (check: Check) => {
+    const desktop = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "LetsPlay.Desktop");
+    const source = readFileSync(path.join(desktop, "Components", "Shared", "Dialogs", "GuideDialog.razor.cs"), "utf8");
+    const listed = [...source.matchAll(/new\(\s*"(\w+)",\s*"([^"]+)"/g)].map((match) => `${match[1]} ${match[2]}`);
+    const games = [{ id: party.id, title: party.title }, ...miniGames, { id: "whosDriving", title: "Who's Driving" }];
+    const missing = games.filter((game) => !existsSync(path.join(desktop, "wwwroot", "Guide", `${game.id}.webp`))).map((game) => game.id);
+    check("the guide lists every game in lineup order, each with its picture", listed.join() === games.map((game) => `${game.id} ${game.title}`).join() && !missing.length, missing.length ? `no picture for ${missing.join(", ")}` : `${listed.length} games`);
+};
+
 export async function run({ check, fakeContext }: Harness) {
+    guideChecks(check);
     changeChecks(check);
     targetRushChecks(check);
     tagChecks(check);

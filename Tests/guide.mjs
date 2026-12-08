@@ -1,0 +1,81 @@
+// Draws The Guide's Pictures With The Real Board In Headless Edge: node Tests/guide.mjs [--count 6] [--only cashOut] [--out folder] [--wait 3000] [--seed 7] [--time]
+// Builds The Page's Scripts First; Writes wwwroot/Guide/<game>.webp Unless --out Names Another Folder; --time Prints What 10 S Of Each Game's Draws And Host Beats Cost Instead
+import { connect } from "./cdp.mjs";
+import { execSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+
+const root = path.join(import.meta.dirname, "..");
+const webRoot = path.join(root, "LetsPlay.Desktop", "wwwroot");
+const option = (name, fallback) => {
+    const index = process.argv.indexOf(`--${name}`);
+    return index > 0 ? process.argv[index + 1] : fallback;
+};
+const count = Number(option("count", 6));
+const only = option("only", null);
+const out = path.resolve(option("out", path.join(webRoot, "Guide")));
+const time = process.argv.includes("--time");
+// Milliseconds Into Play And The Seed For Every Game Shot, To Try Another Moment Or Layout
+const wait = option("wait", null);
+const seed = option("seed", null);
+
+// Moments Worth Showing, Each Game's Own Wait Into Its Play
+const shots = {
+    cursorParty: { phase: "choosing", waitMs: 1500 },
+    whosDriving: { phase: "drive", waitMs: 6000 },
+    lightTrails: { waitMs: 2500 },
+    mazeRace: { seed: 3 },
+    sumoRing: { waitMs: 700, seed: 1 },
+    colorCall: { waitMs: 2500 },
+    treasureDig: { waitMs: 15000 },
+    statues: { waitMs: 2500 },
+    quickDraw: { waitMs: 3500, react: [180, 450] },
+    blindStop: { waitMs: 6000, react: [3800, 5000] },
+    cupShuffle: { waitMs: 9000 },
+    memoryLights: { waitMs: 3000 },
+    musicalChairs: { waitMs: 6000, seed: 1 },
+};
+
+execSync("npx tsc -p tsconfig.json", { cwd: root, stdio: "inherit" });
+const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".woff2": "font/woff2" };
+const server = http.createServer((request, response) => {
+    const url = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    const file = url === "/guide.html" ? path.join(import.meta.dirname, "guide.html") : path.join(webRoot, url);
+    if (!file.startsWith(webRoot) && !file.endsWith("guide.html")) return response.writeHead(403).end();
+    fs.readFile(file, (error, data) => (error ? response.writeHead(404).end() : response.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" }).end(data)));
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const port = server.address().port;
+
+const debugPort = 9400 + Math.floor(Math.random() * 90);
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "letsplay-guide-"));
+const edge = spawn(path.join(process.env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"), ["--headless=new", `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, "--window-size=1920,1080", "--force-device-scale-factor=1", "--hide-scrollbars", "--mute-audio", `http://127.0.0.1:${port}/guide.html`], { stdio: "ignore" });
+try {
+    let page = null;
+    for (let tries = 0; !page && tries < 50; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        page = await connect(debugPort, "guide.html").catch(() => null);
+    }
+    await page.until(`document.title === "Ready"`, 30);
+    fs.mkdirSync(out, { recursive: true });
+    const games = ["cursorParty", ...(await page.evaluate("games()")).map((game) => game.id), "whosDriving"].filter((id) => !only || only.split(",").includes(id));
+    for (const game of games) {
+        if (time) {
+            const cost = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), waitMs: 10000, measure: true })})`);
+            const shown = (kind) => `${kind} ${cost[kind].average.toFixed(2)} ms average, ${cost[kind].most.toFixed(1)} at most`;
+            console.log(`${game}: ${shown("draw")}; ${shown("beat")}`);
+            continue;
+        }
+        const started = Date.now();
+        const url = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), ...(wait ? { waitMs: Number(wait) } : {}), ...(seed ? { seed: Number(seed) } : {}) })})`);
+        const file = path.join(out, `${game}.webp`);
+        fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+        console.log(`${game}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    }
+    page.close();
+} finally {
+    edge.kill();
+    server.close();
+}

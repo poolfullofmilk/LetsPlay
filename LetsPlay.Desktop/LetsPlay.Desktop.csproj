@@ -14,7 +14,7 @@
         <DebugType>embedded</DebugType>
         <Description>Party Games For Friends Far Away</Description>
         <Copyright>Copyright (c) 2026 poolfullofmilk</Copyright>
-        <Version>1.0.4</Version>
+        <Version>1.0.5</Version>
         <AssemblyTitle>LetsPlay</AssemblyTitle>
         <Product>LetsPlay</Product>
         <Company>poolfullofmilk</Company>
@@ -60,6 +60,18 @@
         <!-- Files Made During The Build Are Not In The Project's Own List Yet -->
         <ItemGroup>
             <Content Include="wwwroot\JS\**\*.js" Exclude="@(Content)" />
+        </ItemGroup>
+    </Target>
+    <Target
+        Name="AddCommit"
+        BeforeTargets="GetAssemblyAttributes"
+        DependsOnTargets="InitializeSourceControlInformation"
+    >
+        <ItemGroup Condition="'$(SourceRevisionId)' != ''">
+            <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+                <_Parameter1>Commit</_Parameter1>
+                <_Parameter2>$(SourceRevisionId)</_Parameter2>
+            </AssemblyAttribute>
         </ItemGroup>
     </Target>
     <Target

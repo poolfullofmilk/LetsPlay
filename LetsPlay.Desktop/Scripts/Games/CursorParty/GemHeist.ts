@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, depths, drawPop, drawShadowOf, drawShield, drawZone, ease, fadeFor, markers, popFor, ringGap, strokes } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, depths, drawPop, drawShadowOf, drawShield, drawZone, ease, fadeFor, gap, hudHeight, markers, popFor, ringGap, strokes } from "../Theme.ts";
 
 // One Gem In Play, Loose Or Carried, Shown From born
 export interface Gem extends Point {
@@ -44,6 +44,8 @@ export interface GemHeistView {
 
 export const length = 45000;
 export const padRadius = 70;
+// The Lowest Pad Keeps Clear Of The Score Pills, At 8 And 10 Players It Sat Under Them
+export const lowestPad = boardHeight - hudHeight - gap - padRadius;
 export const gemRadius = 22;
 export const carrySpeed = 700;
 export const respawnAfter = 1000;
@@ -147,7 +149,7 @@ export default {
         random,
         slots,
         endsAt: goAt + length,
-        starts: spots,
+        starts: Object.fromEntries(Object.entries(spots).map(([slot, spot]) => [slot, { x: spot.x, y: Math.min(spot.y, lowestPad) }])),
         gem: { x: middle.x, y: middle.y, born: goAt, carrier: null, since: goAt },
         respawnAt: Infinity,
         points: Object.fromEntries(slots.map((slot) => [slot, 0])),

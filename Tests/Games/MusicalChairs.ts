@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MusicalChairs, { type MusicalChairsGame, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, stopLead, twoOutFrom } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MusicalChairs.ts";
+import MusicalChairs, { type MusicalChairsGame, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, outOf, stopLead } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MusicalChairs.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, edge, gap, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -11,7 +11,7 @@ type Stamped = Effect & { name?: string; x?: number; y?: number; at?: number; no
 
 const frame = 1000 / 60;
 const goAt = 5000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
+const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 
@@ -114,13 +114,13 @@ const musicChecks = (check: Check) => {
     const baseline: number[] = [];
     const random = seeded(77);
     const top = hudHeight + gap + pillHeight + gap;
-    for (let count = 2; count <= 8; count++) {
+    for (let count = 2; count <= 10; count++) {
         for (let seed = 1; seed <= 20; seed++) {
             const game = fresh(count, seed * 10 + count);
             const runners = game.starts;
             simulate(game, goAt, game.stopAt - stopLead + frame, () => runners);
             const chairs = game.chairs;
-            if (chairs.length !== (count >= twoOutFrom ? count - 2 : Math.max(1, count - 1))) wrong++;
+            if (chairs.length !== Math.max(1, count - Math.ceil(count / 4))) wrong++;
             if (chairs.some((chair, index) => chairs.slice(index + 1).some((other) => apart(chair, other) < chairGap))) wrong++;
             if (chairs.some((chair) => chair.x - chairRadius < edge || chair.x + chairRadius > boardWidth - edge || chair.y - chairRadius < top || chair.y + chairRadius > boardHeight - hudHeight)) wrong++;
             const nearest = (spot: Point) => Math.min(...Object.values(runners).map((runner) => apart(runner, spot)));
@@ -128,7 +128,7 @@ const musicChecks = (check: Check) => {
             baseline.push(...chairs.map(() => nearest({ x: between(random, edge + chairRadius, boardWidth - edge - chairRadius), y: between(random, top + chairRadius, boardHeight - hudHeight - chairRadius) })));
         }
     }
-    check("one chair fewer than the players still in, two fewer from 6, 200 px apart, clear of the pills", wrong === 0 && twoOutFrom === 6, `${wrong} wrong`);
+    check("a chair for all but a quarter of the players still in, two fewer from 5, three from 9, 200 px apart, clear of the pills", wrong === 0 && [4, 5, 8, 9, 10].map(outOf).join() === "1,2,2,3,3", `${wrong} wrong`);
     check("chairs land away from runners", average(near) > average(baseline) * 1.3, `mean ${average(near).toFixed(0)} px against ${average(baseline).toFixed(0)} px at random`);
 };
 
@@ -235,10 +235,10 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
     const ending = ends.every((end) => end <= length && end > length - lastStopRoom - musicFor[0] - frame) && ends.some((end) => end < length);
     check("every stop comes after 3 s of music and 2 s before the end, which comes once no set fits", hidden && ending, `ends ${ends.join(", ")} ms after go`);
 
-    // From 6 Still In Two Go Out A Set, Fewer Sit As Before
+    // A Quarter Still In Go Out A Set, Fewer Sit As Before
     let unfit = 0;
     const wins: number[] = [];
-    for (let count = 2; count <= 8; count++) {
+    for (let count = 2; count <= 10; count++) {
         for (let seed = 1; seed <= 5; seed++) {
             let placed: number | null = null;
             let won = Infinity;
@@ -246,14 +246,14 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
                 const left = game.slots.length - game.out.length;
                 if (game.chairs.length && placed !== game.stopAt) {
                     placed = game.stopAt;
-                    if (game.chairs.length !== (left >= twoOutFrom ? left - 2 : Math.max(1, left - 1))) unfit++;
+                    if (game.chairs.length !== Math.max(1, left - outOf(left))) unfit++;
                 }
                 if (game.winner !== null) won = Math.min(won, now - goAt);
             });
-            if (count === 8) wins.push(won);
+            if (count >= 8) wins.push(won);
         }
     }
-    check("from 6 still in two go out a set, so 8 bots win a round inside the 45 s, and fewer sit as before", unfit === 0 && wins.every((win) => win <= length), `${unfit} sets wrong, 8 bots won at ${wins.map((win) => (win / 1000).toFixed(1)).join(", ")} s`);
+    check("a quarter of those still in go out a set, so 8 to 10 bots win a round inside the 45 s, and fewer sit as before", unfit === 0 && wins.every((win) => win <= length), `${unfit} sets wrong, 8 to 10 bots won at ${wins.map((win) => (win / 1000).toFixed(1)).join(", ")} s`);
 
     // A Set Still Open At The End Is Judged Then
     const late = fresh(3, 31);
@@ -262,8 +262,8 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
     simulate(late, goAt, late.endsAt + frame, () => idle(3));
     check("a set still open at the end is judged then, no chair is out", late.judgedAt === late.endsAt && late.out.length === 3, `${late.judgedAt} ${JSON.stringify(late.out)}`);
 
-    // Views Survive JSON, Every Phase Draws, 2 And 8 Players
-    for (const count of [2, 8]) {
+    // Views Survive JSON, Every Phase Draws, 2 And 10 Players
+    for (const count of [2, 10]) {
         const faults: string[] = [];
         const phases = new Set<string>();
         let drawn = 0;
