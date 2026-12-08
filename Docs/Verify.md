@@ -93,3 +93,9 @@ And again with that install, right after v1.0.3 went up on 8 December 2026:
 - v1.0.3's first start moved `SeenCommit` to the release commit, the step that shows What Changed, and checked for updates 3.5 s after starting, once that dialog had closed (0.9 s on a start with nothing to show).
 - `--uninstall` with no copy open left nothing of LetsPlay but `settings.json`: no install folder, shortcut, Apps entry, logs or browser profile.
 - The release exe, alone in an empty folder, then installed itself with both shortcuts and the Apps entry at 1.0.3, deleted itself and opened from the install folder, with no What Changed and no offer.
+
+And on the work laptop's v1.0.3 install, right after v1.0.4 went up on 8 December 2026:
+
+- v1.0.3 offered v1.0.4 1.7 s after starting; Update Now (UI Automation) downloaded it in 14.9 s and had v1.0.4 running 7.6 s later. Its first start deleted v1.0.3's unpacked files, said `Updated to v1.0.4` once and only then, after its first render, deleted the older `LetsPlay_v1.0.3.exe`, then checked for updates and offered nothing.
+- `--uninstall` with that copy open closed it, showed its message box (a `WM_CLOSE` answered it) and left nothing of LetsPlay but `settings.json` a few seconds later: no install folder, shortcut, Apps entry, logs or browser profile.
+- The release exe, alone in an empty folder, then installed itself with both shortcuts and the Apps entry at 1.0.4, deleted itself and opened from the install folder, with no notice and no offer.

@@ -20,7 +20,7 @@ Only when the owner says publish. In order:
 6. Check that `releases/latest` redirects to the new tag, that the asset's `digest` matches the local exe's SHA-256 and that the body verifies: `openssl dgst -sha256 -verify <public key> -signature <decoded body> <exe>`.
 7. Two minutes later delete the previous release with its tag (`gh release delete <tag> --yes --cleanup-tag`) and the local tag. Delete every workflow run but the release commit's, whose Build run runs to its end and is the one kept.
 8. Never publish a version already out under the same tag, and never one lower than the latest: installs only take a higher version.
-9. The relay's `Latest` for LetsPlay is the owner's to raise. Copies of different versions must not share a party once the page, the board or a game changed. It went from `1.0` to `1.0.2` right after the v1.0.2 release and to `1.0.3` right after v1.0.3 (LetsRelay's `appsettings.json`, deployed as its `CLAUDE.md` says), so older copies see Out Of Date.
+9. The relay's `Latest` for LetsPlay is the owner's to raise. Copies of different versions must not share a party once the page, the board or a game changed. It went from `1.0` to `1.0.2` right after the v1.0.2 release and to `1.0.3` right after v1.0.3 (LetsRelay's `appsettings.json`, deployed as its `CLAUDE.md` says), so older copies see Out Of Date. Those two were deployed from a hand edit on the gaming PC that never reached GitHub; `1.0.4` was committed first and deployed from the work laptop right after v1.0.4 (8 December 2026), where 1.0.3 now hears 426. Discard that old hand edit on the gaming PC (`git checkout -- LetsRelay/appsettings.json`) before its next `git pull` there.
 
 ## Install, Update, Uninstall
 
