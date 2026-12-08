@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ColorCall, { type ColorCallGame, callFor, callLead, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ColorCall.ts";
+import ColorCall, { type ColorCallGame, callFor, callLead, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ColorCall.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -14,6 +14,9 @@ const goAt = 5000;
 const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari"];
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 const near = (value: number | undefined, target: number) => value !== undefined && Math.abs(value - target) < 1;
+
+// A Quick Player's Reaction To A Call, In Ms
+const quick = 450;
 
 // Made On The First Tick At Or After A Time
 const onTick = (now: number, at: number) => now >= at && now - at < frame + 0.001;
@@ -75,15 +78,16 @@ const called = (count: number, seed: number) => {
     return { game, safe: nearest(game, centreOf(0), true), wrong: nearest(game, centreOf(0), false), dropAt: game.dropAt };
 };
 
-// Bots Chase The Called Kind, Higher Slots Reacting Later
-const play = (count: number, seed: number, watch: (game: ColorCallGame, now: number, positions: { [slot: number]: Point }) => void) => {
-    const game = fresh(count, seed);
+// Bots Chase The Called Kind At Runner Speed After Their Reaction, Null Never Moves
+const play = (reactions: (number | null)[], seed: number, watch: (game: ColorCallGame, now: number, positions: { [slot: number]: Point }) => void = () => {}) => {
+    const game = fresh(reactions.length, seed);
     const positions: { [slot: number]: Point } = { ...game.starts };
     for (let now = goAt; !ColorCall.done(game, now); now += frame) {
         ColorCall.tick(game, now, positions, {}, []);
         watch(game, now, positions);
         for (const slot of game.slots) {
-            if (game.kind !== null && now >= game.callAt + 600 + slot * 350) positions[slot] = toward(positions[slot], nearest(game, positions[slot], true), (runnerSpeed * frame) / 1000);
+            const reaction = reactions[slot];
+            if (reaction !== null && game.kind !== null && now >= game.callAt + reaction) positions[slot] = toward(positions[slot], nearest(game, positions[slot], true), (runnerSpeed * frame) / 1000);
         }
     }
     return game;
@@ -105,7 +109,7 @@ const layoutChecks = (check: Check) => {
             }
         }
     }
-    check("every kind is at most one tile's diagonal away, a third of a second", farthest <= Math.hypot(tileSize, tileSize) + 0.01 && farthest / runnerSpeed < 0.32, `${farthest.toFixed(0)} px`);
+    check("every kind is at most one tile's diagonal away, so a quick player makes even the shortest call", farthest <= Math.hypot(tileSize, tileSize) + 0.01 && quick + (farthest / runnerSpeed) * 1000 <= shortestCall, `${farthest.toFixed(0)} px, ${quick} ms to react and ${((farthest / runnerSpeed) * 1000).toFixed(0)} ms to run of ${shortestCall}`);
 
     const tiles = [...Array(columns * rows).keys()];
     check(
@@ -123,7 +127,7 @@ const layoutChecks = (check: Check) => {
 };
 
 const callChecks = (check: Check) => {
-    check("each call is 0.25 s shorter than the last, 1.2 s at least", [...Array(12).keys()].map((index) => callFor(index + 1)).join() === "3000,2750,2500,2250,2000,1750,1500,1250,1200,1200,1200,1200");
+    check("each call is 0.25 s shorter than the last, 0.8 s at least", [...Array(12).keys()].map((index) => callFor(index + 1)).join() === "3000,2750,2500,2250,2000,1750,1500,1250,1000,800,800,800");
 
     // The Kind Stays Hidden Until 150 Ms Before The Call
     const game = fresh(2, 3);
@@ -217,14 +221,14 @@ const judgeChecks = (check: Check) => {
 };
 
 const awardChecks = (check: Check) => {
-    // Slot 0 Safe 300 Ms Ahead, Slot 1 800 Lagging
+    // Slot 0 Safe 300 Ms Ahead, Slot 1 450 Lagging
     const { game, safe, wrong, dropAt } = called(3, 8);
-    simulate(game, game.callAt, dropAt + 200, (now) => ({ 0: now < dropAt - 308 ? wrong : safe, 1: now < dropAt - 758 ? wrong : safe, 2: safe }), { 1: 50 });
+    simulate(game, game.callAt, dropAt + 200, (now) => ({ 0: now < dropAt - 308 ? wrong : safe, 1: now < dropAt - 408 ? wrong : safe, 2: safe }), { 1: 50 });
     const award = ColorCall.award(game);
     const entry = (slot: number) => award.entries.find((candidate) => candidate.slot === slot);
     check(
         "closest call is the time from reaching the called kind to the drop, lag counted, lowest wins",
-        award.title === "Closest Call" && award.lowest && near(entry(0)?.value, 300) && entry(0)?.text === "0.30 s" && near(entry(1)?.value, 800) && !entry(2),
+        award.title === "Closest Call" && award.lowest && near(entry(0)?.value, 300) && entry(0)?.text === "0.3 s" && near(entry(1)?.value, 450) && !entry(2),
         JSON.stringify(award),
     );
 
@@ -238,6 +242,24 @@ const awardChecks = (check: Check) => {
     check("each player keeps their closest call, the out keep theirs", near(entry(0)?.value, 300) && near(ColorCall.award(game).entries.find((candidate) => candidate.slot === 0)?.value, 300) && game.out[1] === 2 && ColorCall.award(game).entries.length === 2);
 };
 
+// Bots Of Every Speed Over 40 Seeds, One Never Moving
+const rankChecks = (check: Check) => {
+    const reactions = [quick, 600, 750, 900, null];
+    const seeds = 40;
+    const outs: number[][] = reactions.map(() => []);
+    let ranked = 0;
+    for (let seed = 1; seed <= seeds; seed++) {
+        const game = play(reactions, 100 + seed);
+        for (const slot of game.slots) {
+            const out = game.out[slot];
+            if (out !== undefined) outs[slot].push(out);
+        }
+        if (game.slots.some((slot) => reactions[slot] !== null && game.out[slot] !== undefined)) ranked++;
+    }
+    const summary = reactions.map((reaction, slot) => `${reaction ?? "never"} out ${outs[slot].length}${outs[slot].length ? ` at call ${(outs[slot].reduce((sum, call) => sum + call, 0) / outs[slot].length).toFixed(1)}` : ""}`).join(", ");
+    check("bots: the quick one never goes out, a moving one does in most games", !outs[0].length && ranked > seeds / 2, `${summary}, a moving bot out in ${ranked} of ${seeds}`);
+};
+
 const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
     // Views Survive JSON, Every Phase Draws, 2 And 8 Players
     for (const count of [2, 8]) {
@@ -246,7 +268,7 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
         let drawn = 0;
         let largest = 0;
         const players = names.slice(0, count).map((name, slot) => ({ slot, name }));
-        const crowd = play(count, 30 + count, (game, now, positions) => {
+        const crowd = play([...Array(count).keys()].map((slot) => 600 + slot * 350), 30 + count, (game, now, positions) => {
             if (Math.round((now - goAt) / frame) % 6) return;
             const view = ColorCall.view(game);
             const text = JSON.stringify(view);
@@ -286,5 +308,6 @@ export async function run({ check, fakeContext }: Harness) {
     callChecks(check);
     judgeChecks(check);
     awardChecks(check);
+    rankChecks(check);
     gameChecks(check, fakeContext);
 }

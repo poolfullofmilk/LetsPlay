@@ -92,30 +92,35 @@ try
     Check("Hears A Goodbye", await EndedAsync(sides[2].Host) == "bye");
     Check("Leaves Quietly", await EndedAsync(sides[2].Friend) == "stopped");
 
-    // Locked, Opened, Full
+    // Locked And Full Keep The Code And Say So, A New Code Is Fresh
     var openCode = hosting.Code ?? "";
-    hosting.Lock();
+    hosting.Lock(true);
     Check(
-        "Locks The Party",
-        await UntilAsync(() => hosting.State == RoomState.Locked && hosting.Code is null, 5)
+        "Locks The Party, Code Kept",
+        hosting.State == RoomState.Locked && hosting.Code == openCode
     );
-    await Task.Delay(500);
-    Check("Refuses A Locked Code", await RefusedAsync<NoRoomException>(openCode));
-    hosting.Open();
     Check(
-        "Opens With A Fresh Code",
+        "Tells A Join It Is Locked",
+        await RefusedAsync<RefusedException>(openCode, refused => refused.Locked)
+    );
+    hosting.Lock(false);
+    Check("Opens With The Same Code", await JoinAsync(openCode));
+    hosting.SetFull(true);
+    Check(
+        "Tells A Join It Is Full, Code Kept",
+        hosting.State == RoomState.Full
+            && hosting.Code == openCode
+            && await RefusedAsync<RefusedException>(openCode, refused => !refused.Locked)
+    );
+    hosting.SetFull(false);
+    hosting.NewCode();
+    Check(
+        "Gives A Fresh Code",
         await UntilAsync(
             () => hosting.State == RoomState.Open && hosting.Code is { } code && code != openCode,
             10
         )
     );
-    hosting.SetFull(true);
-    Check(
-        "Closes When Full",
-        await UntilAsync(() => hosting.State == RoomState.Full && hosting.Code is null, 5)
-    );
-    hosting.SetFull(false);
-    Check("Opens Once A Seat Frees", await UntilAsync(() => hosting.State == RoomState.Open, 10));
 }
 finally
 {
@@ -214,7 +219,7 @@ async Task<bool> JoinAsync(string code)
         && await WithinAsync(side.Friend.Links.Reader, 10) is not null;
 }
 
-async Task<bool> RefusedAsync<TException>(string code)
+async Task<bool> RefusedAsync<TException>(string code, Func<TException, bool>? why = null)
     where TException : Exception
 {
     try
@@ -222,9 +227,9 @@ async Task<bool> RefusedAsync<TException>(string code)
         await Joining.ProveAsync(server, code, stop.Token);
         return false;
     }
-    catch (TException)
+    catch (TException exception)
     {
-        return true;
+        return why?.Invoke(exception) ?? true;
     }
 }
 

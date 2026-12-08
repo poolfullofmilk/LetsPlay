@@ -1,9 +1,9 @@
 import type { Control, Effect, GameModule, Panel, PanelItem, Point, Random, Wall, Zone } from "./Contract.ts";
 import { drawMarker, lookOf, standingsText } from "./Players.ts";
 import { between, newSeed, pick, seeded, shuffle, whole } from "./Random.ts";
-import { touches, zoneFactor } from "./Runner.ts";
-import { boardHeight, boardWidth, colours, depths, drawBoxes, drawHud, drawNotice, drawShadowOf, drawShadows, drawSurface, drawText, gap, hudHeight, pillHeight, radii, sizes, tagHeight, textWidth } from "./Theme.ts";
-import { boards, drawIcon, landmarkRadius } from "./WhosDrivingBoards.ts";
+import { touches } from "./Runner.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, depths, drawBoxes, drawHud, drawNotice, drawShadowOf, drawShadows, drawSurface, drawText, gap, hudHeight, markers, pillHeight, radii, ringGap, sizes, strokes, tagHeight, textWidth } from "./Theme.ts";
+import { boards, drawIcon, hopSeconds, landmarkRadius } from "./WhosDrivingBoards.ts";
 import type { Board } from "./WhosDrivingBoards.ts";
 
 // Phase Lengths In Milliseconds
@@ -133,19 +133,6 @@ const maxRounds = 8;
 // Routes Are Judged By Estimated Drive Seconds
 export const routeBand = { least: 11, most: 20 };
 const shortestHopSeconds = 1.5;
-const gridSize = 16;
-const gridColumns = Math.ceil(boardWidth / gridSize);
-const gridRows = Math.ceil(boardHeight / gridSize);
-const gridSteps = [
-    [1, 0, 1],
-    [-1, 0, 1],
-    [0, 1, 1],
-    [0, -1, 1],
-    [1, 1, Math.SQRT2],
-    [1, -1, Math.SQRT2],
-    [-1, 1, Math.SQRT2],
-    [-1, -1, Math.SQRT2],
-];
 
 // Neutral Leg Tones, Never A Player's Colour
 const legTones = ["#e0e0e0", "#8a8a8a", "#c8b898", "#8ea4ba", "#b39fb5", "#9cb49c"];
@@ -202,82 +189,6 @@ const drawSaboteurs = (state: WhosDrivingState, count: number): number[] => {
     }
     return chosen;
 };
-
-// Distance From A Point To The Nearest Lava
-const lavaDistance = (board: Board, point: Point): number => {
-    let nearest = Infinity;
-    for (const pool of board.lava) {
-        const distance =
-            pool.radius != null
-                ? Math.hypot(point.x - pool.x, point.y - pool.y) - pool.radius
-                : Math.hypot(point.x - Math.max(pool.x, Math.min(point.x, pool.x + pool.width)), point.y - Math.max(pool.y, Math.min(point.y, pool.y + pool.height)));
-        if (distance < nearest) nearest = distance;
-    }
-    return nearest;
-};
-
-// Shortest Seconds Between Landmarks Around Lava, Mud Counts Double
-const estimateHops = (board: Board): number[][] => {
-    const cost = new Float64Array(gridColumns * gridRows);
-    for (let row = 0; row < gridRows; row++) {
-        for (let column = 0; column < gridColumns; column++) {
-            const point = { x: (column + 0.5) * gridSize, y: (row + 0.5) * gridSize };
-            const inside = point.x > 10 && point.x < boardWidth - 10 && point.y > hudHeight + 10 && point.y < boardHeight - 10;
-            const blocked = !inside || lavaDistance(board, point) <= cursorRadius + 6;
-            cost[row * gridColumns + column] = blocked ? Infinity : 1 / (cursorSpeed * zoneFactor(point, board.mud));
-        }
-    }
-    const cellOf = (point: Point): number => Math.min(gridRows - 1, Math.floor(point.y / gridSize)) * gridColumns + Math.min(gridColumns - 1, Math.floor(point.x / gridSize));
-    return board.landmarks.map((from) => {
-        const reach = new Float64Array(cost.length).fill(Infinity);
-        const heap = [[0, cellOf(from)]];
-        reach[heap[0][1]] = 0;
-        while (heap.length > 0) {
-            // Pop The Smallest Entry
-            const top = heap[0];
-            const last = heap.pop()!;
-            if (heap.length > 0) {
-                heap[0] = last;
-                for (let index = 0; ; ) {
-                    const left = index * 2 + 1;
-                    let smallest = index;
-                    if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left;
-                    if (left + 1 < heap.length && heap[left + 1][0] < heap[smallest][0]) smallest = left + 1;
-                    if (smallest === index) break;
-                    [heap[smallest], heap[index]] = [heap[index], heap[smallest]];
-                    index = smallest;
-                }
-            }
-            const [spent, cell] = top;
-            if (spent > reach[cell]) continue;
-            const column = cell % gridColumns;
-            const row = (cell - column) / gridColumns;
-            for (const [stepColumn, stepRow, length] of gridSteps) {
-                const nextColumn = column + stepColumn;
-                const nextRow = row + stepRow;
-                if (nextColumn < 0 || nextColumn >= gridColumns || nextRow < 0 || nextRow >= gridRows) continue;
-                const next = nextRow * gridColumns + nextColumn;
-                if (cost[next] === Infinity) continue;
-                // No Squeezing Diagonally Past Two Blocked Cells
-                if (stepColumn !== 0 && stepRow !== 0 && (cost[row * gridColumns + nextColumn] === Infinity || cost[nextRow * gridColumns + column] === Infinity)) continue;
-                const total = spent + ((cost[cell] + cost[next]) / 2) * length * gridSize;
-                if (total >= reach[next]) continue;
-                reach[next] = total;
-                heap.push([total, next]);
-                for (let index = heap.length - 1; index > 0; ) {
-                    const parent = (index - 1) >> 1;
-                    if (heap[parent][0] <= heap[index][0]) break;
-                    [heap[parent], heap[index]] = [heap[index], heap[parent]];
-                    index = parent;
-                }
-            }
-        }
-        return board.landmarks.map((to) => Math.max(0, reach[cellOf(to)] - (landmarkRadius + cursorRadius) / cursorSpeed));
-    });
-};
-
-// Hop Seconds Per Board, Worked Out Once
-export const hopSeconds = boards.map(estimateHops);
 
 export const routeSeconds = (boardIndex: number, start: number, route: number[]): number => {
     const stops = [start, ...route];
@@ -558,7 +469,7 @@ const hereOf = (view: WhosDrivingView): WhosDrivingViewPlayer[] => view.players.
 // How Many Of The Present Players Are In A List
 const tally = (view: WhosDrivingView, slots: number[]): string => {
     const here = hereOf(view).map((player) => player.slot);
-    return `${slots.filter((slot) => here.includes(slot)).length} Of ${here.length}`;
+    return `${slots.filter((slot) => here.includes(slot)).length} of ${here.length}`;
 };
 
 // Points Split Into Route, Hiding And Voting, Then The Total
@@ -578,8 +489,8 @@ const reasonsOf = (view: WhosDrivingView, slot: number): string => {
 
 const hudLines = (view: WhosDrivingView, now?: number): { title: string; rule: string } => {
     const board = boards[view.board];
-    if (view.phase === "roles") return { title: `Round ${view.round} Of ${view.rounds}`, rule: `${board.name}, touch ${view.route.length} landmarks in order` };
-    if (view.phase === "drive") return { title: `Leg ${legIndexAt(view.legs!, now!) + 1} Of ${view.legs!.length}`, rule: `${view.reached} Of ${view.route.length} Landmarks` };
+    if (view.phase === "roles") return { title: `Round ${view.round} of ${view.rounds}`, rule: `${board.name}, touch ${view.route.length} landmarks in order` };
+    if (view.phase === "drive") return { title: `Leg ${legIndexAt(view.legs!, now!) + 1} of ${view.legs!.length}`, rule: `${view.reached} of ${view.route.length} Landmarks` };
     if (view.phase === "replay") return { title: "Replay", rule: view.done ? "Route Done" : "Route Failed" };
     if (view.phase === "claims") return { title: "Claims", rule: "Mark the legs you drove" };
     if (view.phase === "talk") return { title: "Talk", rule: view.saboteurCount === 2 ? "Who are the saboteurs" : "Who is the saboteur" };
@@ -589,7 +500,7 @@ const hudLines = (view: WhosDrivingView, now?: number): { title: string; rule: s
 };
 
 const drawBadge = (context: CanvasRenderingContext2D, x: number, y: number, text: string, fill: string): void => {
-    const width = Math.max(tagHeight, textWidth(context, text, sizes.label, 700) + 24);
+    const width = Math.max(tagHeight, textWidth(context, text, sizes.label, 700) + gap * 2);
     drawBoxes(context, [{ x: x - width / 2, y: y - tagHeight / 2, width, height: tagHeight, radius: tagHeight / 2 }], { fill, depth: null });
     drawText(context, text, x, y + 1, { size: sizes.label, weight: 700, colour: colours.chrome, align: "center" });
 };
@@ -607,7 +518,7 @@ const drawLandmarks = (context: CanvasRenderingContext2D, board: Board, view: Wh
     board.landmarks.forEach((landmark, index) => {
         const stop = view.route.indexOf(index);
         const onRoute = onRouteOf(index);
-        context.globalAlpha = onRoute ? 1 : 0.4;
+        context.globalAlpha = onRoute ? 1 : alphas.faded;
         context.fillStyle = colours.lifted;
         context.beginPath();
         context.arc(landmark.x, landmark.y, landmarkRadius, 0, Math.PI * 2);
@@ -617,11 +528,11 @@ const drawLandmarks = (context: CanvasRenderingContext2D, board: Board, view: Wh
         context.globalAlpha = 1;
         // The Next Landmark Breathes Slowly While Driving
         if (stop === reached && view.phase === "drive") {
-            context.lineWidth = 5;
+            context.lineWidth = strokes.ring;
             context.strokeStyle = colours.accent;
-            context.globalAlpha = 0.6 + 0.4 * Math.sin(now / 320);
+            context.globalAlpha = alphas.soft + (1 - alphas.soft) * Math.sin(now / 320);
             context.beginPath();
-            context.arc(landmark.x, landmark.y, landmarkRadius + 10, 0, Math.PI * 2);
+            context.arc(landmark.x, landmark.y, landmarkRadius + ringGap, 0, Math.PI * 2);
             context.stroke();
             context.globalAlpha = 1;
         }
@@ -634,12 +545,12 @@ const drawMud = (context: CanvasRenderingContext2D, zones: Zone[]): void => {
     context.save();
     context.fillStyle = colours.warning;
     for (const zone of zones) {
-        context.globalAlpha = 0.14;
+        context.globalAlpha = alphas.tint;
         context.beginPath();
         context.roundRect(zone.x, zone.y, zone.width, zone.height, radii.panel);
         context.fill();
         // Speckles So Mud Reads Apart From Lava
-        context.globalAlpha = 0.28;
+        context.globalAlpha = alphas.faded;
         context.beginPath();
         for (let row = 0; zone.y + 16 + row * 26 < zone.y + zone.height - 8; row++) {
             for (let column = 0; zone.x + 16 + column * 30 + (row % 2) * 15 < zone.x + zone.width - 8; column++) {
@@ -671,7 +582,7 @@ const drawLava = (context: CanvasRenderingContext2D, pools: Wall[], now: number)
         for (const pool of pools) outlinePool(context, pool, grow(pool));
         context.fill();
     };
-    layer(colours.danger, 0.12, () => 10);
+    layer(colours.danger, alphas.tint, () => 10);
     layer(colours.danger, 0.55, () => 0);
     layer(colours.warning, 0.16 + 0.04 * Math.sin(now / 700), (pool) => -Math.min(pool.radius ?? Math.min(pool.width, pool.height) / 2, 40) * 0.45);
     context.globalAlpha = 1;
@@ -684,7 +595,7 @@ const drawCursor = (context: CanvasRenderingContext2D, cursor: Point, driving: b
     context.arc(cursor.x, cursor.y, 15, 0, Math.PI * 2);
     context.fillStyle = colours.lifted;
     context.fill();
-    context.lineWidth = 4;
+    context.lineWidth = strokes.thin;
     context.strokeStyle = colours.text;
     context.stroke();
     context.beginPath();
@@ -693,7 +604,7 @@ const drawCursor = (context: CanvasRenderingContext2D, cursor: Point, driving: b
     context.fill();
     // Only The Driver's Own Page Rings It
     if (driving) {
-        context.lineWidth = 5;
+        context.lineWidth = strokes.ring;
         context.strokeStyle = colours.accent;
         context.beginPath();
         context.arc(cursor.x, cursor.y, 26, 0, Math.PI * 2);
@@ -710,11 +621,11 @@ const drawTrail = (context: CanvasRenderingContext2D, cursor: Point | null | und
     if (cursor && (!last || last.x !== cursor.x || last.y !== cursor.y)) trail.push({ x: cursor.x, y: cursor.y, at: now });
     while (trail.length > 0 && now - trail[0].at > 900) trail.shift();
     context.save();
-    context.lineWidth = 5;
+    context.lineWidth = strokes.ring;
     context.lineCap = "round";
     context.strokeStyle = colours.text;
     for (let index = 1; index < trail.length; index++) {
-        context.globalAlpha = 0.35 * (1 - (now - trail[index].at) / 900);
+        context.globalAlpha = alphas.faded * (1 - (now - trail[index].at) / 900);
         context.beginPath();
         context.moveTo(trail[index - 1].x, trail[index - 1].y);
         context.lineTo(trail[index].x, trail[index].y);
@@ -725,7 +636,7 @@ const drawTrail = (context: CanvasRenderingContext2D, cursor: Point | null | und
 
 const drawSplash = (context: CanvasRenderingContext2D, x: number, y: number): void => {
     context.save();
-    context.lineWidth = 4;
+    context.lineWidth = strokes.thin;
     context.strokeStyle = colours.danger;
     context.beginPath();
     context.arc(x, y, 14, 0, Math.PI * 2);
@@ -748,7 +659,7 @@ const drawPath = (context: CanvasRenderingContext2D, view: WhosDrivingView, now:
     const breaks = new Map(view.splashes!.map(([index, x, y]): [number, Point] => [index, { x, y }]));
     const splashes: Point[] = [];
     context.save();
-    context.lineWidth = 6;
+    context.lineWidth = strokes.bold;
     context.lineCap = "round";
     context.lineJoin = "round";
     let runLeg: number | null = null;
@@ -786,7 +697,7 @@ const drawLegNumber = (context: CanvasRenderingContext2D, view: WhosDrivingView,
     context.arc(x, y, 18, 0, Math.PI * 2);
     context.fillStyle = colours.chrome;
     context.fill();
-    context.lineWidth = 4;
+    context.lineWidth = strokes.thin;
     context.strokeStyle = legColour(view, leg);
     context.stroke();
     drawText(context, String(leg + 1), x, y + 1, { size: sizes.label, weight: 700, align: "center" });
@@ -809,20 +720,20 @@ const drawTimeline = (context: CanvasRenderingContext2D, view: WhosDrivingView, 
         const x = left + ((leg.start - first) / span) * width;
         const legWidth = Math.max(4, ((leg.end - leg.start) / span) * width - 4);
         const current = view.phase === "drive" && now >= leg.start && now < leg.end;
-        context.globalAlpha = view.phase !== "drive" || now >= leg.start ? 1 : 0.3;
+        context.globalAlpha = view.phase !== "drive" || now >= leg.start ? 1 : alphas.faded;
         context.fillStyle = legColour(view, index);
         context.beginPath();
         context.roundRect(x, current ? barTop - 4 : barTop, legWidth, current ? 20 : 12, radii.small);
         context.fill();
         context.globalAlpha = 1;
         drawText(context, String(index + 1), x + legWidth / 2, numbersY, { size: sizes.label, weight: current ? 700 : 400, colour: current ? colours.text : colours.textSoft, align: "center" });
-        if (view.drivers) drawMarker(context, view.drivers[index], x + legWidth / 2, bottom - 24, 9);
+        if (view.drivers) drawMarker(context, view.drivers[index], x + legWidth / 2, bottom - 24, markers.small);
         if (!view.claims) return;
         // Claim Shapes, Red For A Clash, Amber For Nobody
         const claimers = claimersOf(view, index);
-        claimers.forEach((slot, order) => drawMarker(context, slot, x + legWidth / 2 + (order - (claimers.length - 1) / 2) * 22, claimsY, 9));
+        claimers.forEach((slot, order) => drawMarker(context, slot, x + legWidth / 2 + (order - (claimers.length - 1) / 2) * 22, claimsY, markers.small));
         if (claimers.length !== 1) {
-            context.lineWidth = 4;
+            context.lineWidth = strokes.thin;
             context.strokeStyle = claimers.length === 0 ? colours.warning : colours.danger;
             context.beginPath();
             context.roundRect(x - 4, claimsY - 18, legWidth + 8, barBottom + 6 - (claimsY - 18), radii.inner);
@@ -848,11 +759,11 @@ const glowEdges = [
     [boardWidth, 0, boardWidth - glowDepth, 0, boardWidth - glowDepth, 0, glowDepth, boardHeight],
 ];
 
-const drawGlow = (context: CanvasRenderingContext2D): void => {
+const drawEdgeGlow = (context: CanvasRenderingContext2D): void => {
     for (const [fromX, fromY, toX, toY, x, y, width, height] of glowEdges) {
         const fade = context.createLinearGradient(fromX, fromY, toX, toY);
-        fade.addColorStop(0, "rgba(177, 209, 254, 0.35)");
-        fade.addColorStop(1, "rgba(177, 209, 254, 0)");
+        fade.addColorStop(0, alpha(colours.accent, alphas.faded));
+        fade.addColorStop(1, alpha(colours.accent, 0));
         context.fillStyle = fade;
         context.fillRect(x, y, width, height);
     }
@@ -1060,7 +971,7 @@ export default {
             const cursor = page.positions?.cursor;
             drawTrail(context, cursor, page.now);
             if (cursor) drawCursor(context, cursor, driving);
-            if (driving) drawGlow(context);
+            if (driving) drawEdgeGlow(context);
         } else trail.length = 0;
         const { title, rule } = hudLines(view, page.now);
         const legNumber = view.legs ? legIndexAt(view.legs, page.now) + 1 : 0;

@@ -1,12 +1,19 @@
-import type { ScorePill } from "./Contract.ts";
-import { drawMarker } from "./Players.ts";
+import type { DrawPage, ScorePill } from "./Contract.ts";
+import { drawMarker, drawMarkers } from "./Players.ts";
 
 // The Board Every Page Draws, Scaled To Its Window
 export const boardWidth = 1920;
 export const boardHeight = 1080;
 export const hudHeight = 72;
 
-// The App's Tokens, Nothing Else
+// A Hex Colour At A Share Of Its Strength
+export const alpha = (colour: string, share: number): string => `${colour}${Math.round(share * 255).toString(16).padStart(2, "0")}`;
+
+// Alphas On One Scale: Tints, Faded Things And Glows, Soft Things
+export const alphas = { tint: 0.2, faded: 0.35, soft: 0.6 };
+
+// The App's Tokens, Nothing Else, Each Tonal Its Colour At A Tint
+const hues = { accentBlue: "#3d8bfd", warning: "#f5b544", danger: "#f2645a", good: "#5cc98c" };
 export const colours = {
     page: "#202020",
     surface: "#2a2a2a",
@@ -21,27 +28,34 @@ export const colours = {
     popover: "rgba(42, 42, 42, 0.92)",
     hover: "rgba(0, 0, 0, 0.12)",
     accent: "#b1d1fe",
-    accentBlue: "#3d8bfd",
-    tonal: "rgba(61, 139, 253, 0.20)",
-    tonalHover: "rgba(61, 139, 253, 0.30)",
-    warning: "#f5b544",
-    danger: "#f2645a",
-    good: "#5cc98c",
-    dangerTonal: "rgba(242, 100, 90, 0.20)",
-    warningTonal: "rgba(245, 181, 68, 0.20)",
-    goodTonal: "rgba(92, 201, 140, 0.20)",
+    ...hues,
+    tonal: alpha(hues.accentBlue, alphas.tint),
+    dangerTonal: alpha(hues.danger, alphas.tint),
+    warningTonal: alpha(hues.warning, alphas.tint),
+    goodTonal: alpha(hues.good, alphas.tint),
 };
 
 // Text Sizes, Radii And Spacing On One Scale
-export const sizes = { label: 24, body: 28, title: 32, heading: 40, display: 72 };
+export const sizes = { label: 24, body: 28, title: 32, heading: 40, display: 72, huge: 112 };
 export const radii = { board: 30, panel: 20, pill: 15, inner: 10, small: 6 };
 export const gap = 16;
 // Side Margin, So Corner Pills Clear The Board's Rounded Corners
 export const edge = 48;
 export const pillHeight = 56;
 export const tagHeight = 36;
+// Text Keeps This Far From The Ends Of Its Pill Or Row
+export const padding = 20;
 const pillTop = (hudHeight - pillHeight) / 2;
-const padding = 20;
+
+// Lines On One Scale: Hairlines, Thin Outlines, Rings, Bold Rims
+export const strokes = { hair: 2, thin: 3, ring: 5, bold: 6 };
+// Markers Beside Text: Small In Tags And Pills, Larger On Cards
+export const markers = { small: 10, card: 14 };
+// Your Pointer Where A Game Draws It, And How Far A Ring Sits Outside What It Marks
+export const pointerSize = 12;
+export const ringGap = 12;
+// Tiles Of A Grid Sit Half A Gap Apart
+export const tileGap = gap / 2;
 
 // Two Depths Only, Even On Every Side
 export const depths = {
@@ -86,10 +100,14 @@ export interface Hud {
     notice?: Notice | null;
 }
 
-// Fades Take 150 Ms, Presses 120 Ms, Eased Out
+// Fades Take 150 Ms, Hovers And Presses 120 Ms, Eased Out
 export const fadeFor = 150;
 export const pressFor = 120;
 export const ease = (share: number): number => 1 - (1 - Math.min(1, Math.max(0, share))) ** 3;
+
+// Reveals And Results Show 1.5 S, Things Leaving Fade Over 1 S
+export const revealFor = 1500;
+export const fadeOutFor = 1000;
 
 // Timer Drains And Turns Amber In The Last 10 S
 export const hurryFor = 10000;
@@ -104,19 +122,37 @@ export const drawText = (context: CanvasRenderingContext2D, text: string, x: num
     context.fillText(text, x, y);
 };
 
+// Every Frame Measures The Same Names And Numbers, So Each Is Measured Once
+// Ponytail: Cleared Whole Past 2000, A Smarter Eviction Only If Games Show Endless Text
+const measured = new Map<string, number | string>();
+const remember = <Value extends number | string>(key: string, value: Value): Value => {
+    // Not Before The Font Is In, Or A Fallback's Width Would Stick
+    if ((globalThis.document?.fonts?.status ?? "loaded") !== "loaded") return value;
+    if (measured.size > 2000) measured.clear();
+    measured.set(key, value);
+    return value;
+};
+
 export const textWidth = (context: CanvasRenderingContext2D, text: string | number, size: number, weight = 400): number => {
+    const key = `w ${size} ${weight} ${text}`;
+    const known = measured.get(key);
+    if (typeof known === "number") return known;
     context.font = font(size, weight);
-    return context.measureText(String(text)).width;
+    return remember(key, context.measureText(String(text)).width);
 };
 
 // Cut With An Ellipsis To Fit, Nothing Under Two Letters
 export const fitText = (context: CanvasRenderingContext2D, text: string | number, width: number, size: number, weight = 400): string => {
     let fitted = String(text);
     if (textWidth(context, fitted, size, weight) <= width) return fitted;
+    const key = `f ${width} ${size} ${weight} ${fitted}`;
+    const known = measured.get(key);
+    if (typeof known === "string") return known;
     // Cut By Code Points, Never Inside An Emoji
+    context.font = font(size, weight);
     const letters = [...fitted];
     while (letters.length > 2 && context.measureText(`${letters.join("")}…`).width > width) letters.pop();
-    return letters.length > 2 ? `${letters.join("").trimEnd()}…` : "";
+    return remember(key, letters.length > 2 ? `${letters.join("").trimEnd()}…` : "");
 };
 
 // Seconds Left As 0:42, Never Below Zero
@@ -125,12 +161,28 @@ export const timeText = (milliseconds: number): string => {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
+// A Time Taken As 1.3 s
+export const secondsText = (milliseconds: number): string => `${(milliseconds / 1000).toFixed(1)} s`;
+
+// How Long A Role Has Shown Its Current Thing On This Page, For Fades The View Cannot Time: Hovers And Your Own Picks
+const showing = new Map<string, { what: string | number; since: number }>();
+export const shownFor = (role: string, what: string | number | null, now: number): number => {
+    if (what === null) {
+        showing.delete(role);
+        return 0;
+    }
+    const last = showing.get(role);
+    if (last?.what === what) return now - last.since;
+    showing.set(role, { what, since: now });
+    return 0;
+};
+
 // The Plain Surface With A Faint Grid, Under Every Game
 export const drawSurface = (context: CanvasRenderingContext2D, gridSize = 120): void => {
     context.fillStyle = colours.surface;
     context.fillRect(0, 0, boardWidth, boardHeight);
     context.strokeStyle = "rgba(255, 255, 255, 0.04)";
-    context.lineWidth = 2;
+    context.lineWidth = strokes.hair;
     context.beginPath();
     for (let x = gridSize; x < boardWidth; x += gridSize) {
         context.moveTo(x, 0);
@@ -186,6 +238,69 @@ export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box
     }
 };
 
+// A Round Zone: Its Tint Inside, Its Colour Round The Rim
+export const drawZone = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string, tint: string, width = strokes.bold): void => {
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = tint;
+    context.fill();
+    context.lineWidth = width;
+    context.strokeStyle = colour;
+    context.stroke();
+};
+
+// A Shield: Tinted, Its Light Blue Rim Thin
+export const drawShield = (context: CanvasRenderingContext2D, x: number, y: number, radius: number): void => drawZone(context, x, y, radius, colours.accent, colours.tonal, strokes.thin);
+
+// A Soft Glow, Faded In The Middle To Nothing At Its Radius
+export const drawGlow = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string): void => {
+    const glow = context.createRadialGradient(x, y, 0, x, y, radius);
+    glow.addColorStop(0, alpha(colour, alphas.faded));
+    glow.addColorStop(1, alpha(colour, 0));
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+};
+
+// A Thin Ring Filling Clockwise From The Top Over Its Track, Half A Ring Gap Outside size
+export const drawProgressRing = (context: CanvasRenderingContext2D, x: number, y: number, size: number, share: number, colour: string): void => {
+    const radius = size + ringGap / 2;
+    context.lineWidth = strokes.thin;
+    context.lineCap = "round";
+    context.strokeStyle = colours.lineStrong;
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.stroke();
+    context.strokeStyle = colour;
+    context.beginPath();
+    context.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + Math.min(1, Math.max(0, share)) * Math.PI * 2);
+    context.stroke();
+};
+
+// The Finish Band From x To The Right Edge, Chequered So It Reads Without Colour
+const square = 24;
+export const drawFinish = (context: CanvasRenderingContext2D, x: number): void => {
+    context.fillStyle = colours.goodTonal;
+    context.fillRect(x, hudHeight, boardWidth - x, boardHeight - hudHeight);
+    context.fillStyle = colours.lineStrong;
+    context.beginPath();
+    for (let row = 0; hudHeight + row * square < boardHeight - hudHeight; row++) context.rect(x + (row % 2) * square, hudHeight + row * square, square, square);
+    context.fill();
+};
+
+// Points Pop Up, Rising 40 Px As They Fade Over 600 Ms
+export const popFor = 600;
+export const popRise = 40;
+export const drawPop = (context: CanvasRenderingContext2D, text: string, x: number, y: number, age: number, colour: string): void => {
+    if (age < 0 || age >= popFor) return;
+    const share = ease(age / popFor);
+    const base = context.globalAlpha;
+    context.globalAlpha = base * (1 - share);
+    drawText(context, text, x, y - share * popRise, { size: sizes.body, weight: 700, colour, align: "center" });
+    context.globalAlpha = base;
+};
+
 // Ring Drains Over The Last 10 S, Blue To Amber
 const hurryOf = (left: number): number => ease((hurryFor - left) / fadeFor);
 
@@ -193,19 +308,19 @@ const drawClock = (context: CanvasRenderingContext2D, x: number, y: number, left
     const base = context.globalAlpha;
     const hurry = hurryOf(left);
     const share = Math.min(1, Math.max(0, left / hurryFor));
-    context.lineWidth = 5;
+    context.lineWidth = strokes.ring;
     context.lineCap = "round";
     context.strokeStyle = colours.line;
     context.beginPath();
     context.arc(x, y, 11, 0, Math.PI * 2);
     context.stroke();
     if (share <= 0) return;
-    for (const [colour, alpha] of [
+    for (const [colour, strength] of [
         [colours.accent, 1 - hurry],
         [colours.warning, hurry],
     ] as const) {
-        if (alpha <= 0) continue;
-        context.globalAlpha = base * alpha;
+        if (strength <= 0) continue;
+        context.globalAlpha = base * strength;
         context.strokeStyle = colour;
         context.beginPath();
         context.arc(x, y, 11, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2);
@@ -247,8 +362,8 @@ const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePil
     scores.forEach((score, place) => {
         const box = boxes[place];
         const value = String(score.value);
-        context.globalAlpha = score.away ? 0.35 : 1;
-        drawMarker(context, score.slot, box.x + padding + 10, middle, 11);
+        context.globalAlpha = score.away ? alphas.faded : 1;
+        drawMarker(context, score.slot, box.x + padding + markers.small, middle, markers.small);
         const valueWidth = textWidth(context, value, sizes.label, 700);
         drawText(context, value, box.x + box.width - padding, middle, { size: sizes.label, weight: 700, align: "right" });
 
@@ -269,13 +384,13 @@ export const goFor = 600;
 
 // A Big Count In The Middle, Each Fading In
 export const drawCount = (context: CanvasRenderingContext2D, text: string, age: number): void => {
-    const radius = 112;
+    const radius = sizes.huge;
     const shown = ease(age / fadeFor);
     // Solid Disc Fades In Once, No Game Shows Through
     context.globalAlpha = text === String(countFrom) ? shown : 1;
     drawBoxes(context, [{ x: boardWidth / 2 - radius, y: boardHeight / 2 - radius, width: radius * 2, height: radius * 2, radius }], { fill: colours.chrome, depth: depths.panel });
     context.globalAlpha = shown;
-    drawText(context, text, boardWidth / 2, boardHeight / 2 + 4, { size: text.length > 2 ? sizes.display : 112, weight: 700, colour: colours.accent, align: "center" });
+    drawText(context, text, boardWidth / 2, boardHeight / 2 + 4, { size: text.length > 2 ? sizes.display : sizes.huge, weight: 700, colour: colours.accent, align: "center" });
     context.globalAlpha = 1;
 };
 
@@ -289,6 +404,131 @@ export const drawNotice = (context: CanvasRenderingContext2D, notice: Notice): v
     noticeLog.bottom = Math.max(noticeLog.bottom, box.y + box.height);
     drawBoxes(context, [box]);
     drawText(context, notice.text, boardWidth / 2, box.y + pillHeight / 2, { size: sizes.body, weight: 700, colour: notice.soft ? colours.textSoft : colours.accent, align: "center" });
+};
+
+// What A Rounds Game Shows Between Rounds
+export interface RoundsView {
+    round: number;
+    goAt: number;
+    endedAt: number | null;
+    winner: number | null;
+    out: { [slot: number]: number | undefined };
+    points: { [slot: number]: number };
+}
+
+// One Line: The Result, The Next Round Or Out
+const roundNoticeOf = (view: RoundsView, page: DrawPage, rounds: number) => {
+    const you = page.you ?? -1;
+    const out = view.out[you];
+    if (view.points[you] === undefined) return null;
+    if (view.endedAt !== null) {
+        const name = page.players?.find((player) => player.slot === view.winner)?.name;
+        return { text: name ? `${name} wins round ${view.round}` : `Round ${view.round} is over`, since: view.endedAt, soft: false };
+    }
+    if (view.round > 1 && page.now < view.goAt) return { text: `Round ${view.round} of ${rounds}`, since: view.goAt - countFrom * 1000, soft: false };
+    if (out !== undefined) return { text: "You are out this round", since: out, soft: true };
+    return null;
+};
+
+// That Line Fading In, Then 3 2 1 Go Before Each Round But The First, Which Counts With The Party
+export const drawBetweenRounds = (context: CanvasRenderingContext2D, view: RoundsView, page: DrawPage, rounds: number): void => {
+    const notice = roundNoticeOf(view, page, rounds);
+    if (notice) {
+        context.globalAlpha = ease((page.now - notice.since) / fadeFor);
+        drawNotice(context, notice);
+        context.globalAlpha = 1;
+    }
+    const left = view.goAt - page.now;
+    if (view.round > 1 && left > 0 && left <= countFrom * 1000) drawCount(context, String(Math.ceil(left / 1000)), Math.ceil(left / 1000) * 1000 - left);
+    // A Round Already Over Shows No Go
+    else if (view.round > 1 && view.endedAt === null && left <= 0 && -left < goFor) drawCount(context, "Go", -left);
+};
+
+// The Round Under The Top Row, Notices Below It: Round 2 of 6, Or Round 3 Without A Count
+export const roundTop = hudHeight + 40;
+export const belowRound = roundTop + sizes.body / 2 + gap;
+export const drawRound = (context: CanvasRenderingContext2D, round: number, rounds?: number): void =>
+    drawText(context, rounds ? `Round ${round} of ${rounds}` : `Round ${round}`, boardWidth / 2, roundTop, { size: sizes.body, weight: 700, colour: colours.textSoft, align: "center" });
+
+// A Cue Under The Top Row, Its Mark Drawn Left Of The Text, Notices Below It
+export const cueTop = hudHeight + gap;
+export const belowCue = cueTop + pillHeight + gap;
+export const drawCue = (context: CanvasRenderingContext2D, text: string, colour: string, tint: string | null, markWidth: number): Box => {
+    const fitted = fitText(context, text, boardWidth - edge * 2 - gap * 3 - markWidth, sizes.body, 700);
+    const width = gap * 3 + markWidth + textWidth(context, fitted, sizes.body, 700);
+    const box = { x: (boardWidth - width) / 2, y: cueTop, width, height: pillHeight, radius: radii.pill, tint };
+    drawBoxes(context, [box]);
+    drawText(context, fitted, box.x + gap * 2 + markWidth, cueTop + pillHeight / 2, { size: sizes.body, weight: 700, colour });
+    return box;
+};
+
+// Bars Dance In The Cue While The Music Plays, So Sound Is Optional
+const bars = 5;
+const barWidth = 6;
+const barSpace = 4;
+export const drawMusicCue = (context: CanvasRenderingContext2D, text: string, colour: string, tint: string | null, playing: boolean, now: number): void => {
+    const box = drawCue(context, text, colour, tint, bars * barWidth + (bars - 1) * barSpace);
+    const middle = cueTop + pillHeight / 2;
+    context.fillStyle = colour;
+    context.beginPath();
+    for (let bar = 0; bar < bars; bar++) {
+        const height = playing ? 8 + 20 * (0.5 + 0.5 * Math.sin(now / 140 + bar * 1.9)) : barWidth;
+        context.roundRect(box.x + gap + bar * (barWidth + barSpace), middle - height / 2, barWidth, height, barWidth / 2);
+    }
+    context.fill();
+};
+
+// Who Scored Or Picked: Their Markers, Each With Its Text, In One Tag Centred On x
+export const drawFinds = (context: CanvasRenderingContext2D, finds: readonly { slot: number; text?: string }[], x: number, y: number, tint: string | null = null): void => {
+    if (!finds.length) return;
+    const widths = finds.map((find) => markers.small * 2 + (find.text ? gap / 2 + textWidth(context, find.text, sizes.label, 700) : 0));
+    const width = gap * 2 + widths.reduce((sum, each) => sum + each + gap, -gap);
+    const left = Math.min(Math.max(x - width / 2, edge), boardWidth - edge - width);
+    const lefts = widths.map((each, index) => left + gap + widths.slice(0, index).reduce((sum, earlier) => sum + earlier + gap, 0));
+    const middle = y + tagHeight / 2;
+    drawBoxes(context, [{ x: left, y, width, height: tagHeight, radius: radii.pill, tint }]);
+    drawMarkers(
+        context,
+        finds.map((find, index) => ({ slot: find.slot, x: lefts[index] + markers.small, y: middle, size: markers.small })),
+    );
+    finds.forEach((find, index) => {
+        if (find.text) drawText(context, find.text, lefts[index] + markers.small * 2 + gap / 2, middle, { size: sizes.label, weight: 700 });
+    });
+};
+
+// A Result Card: Whose, Its Value In Colour, Green Once It Scored, Fading In From since
+export interface Card {
+    slot: number;
+    value: string;
+    colour: string;
+    scored: boolean;
+    since: number;
+}
+
+// Result Cards In One Centred Row, Low On The Board
+export const cardsTop = 740;
+const cardWidth = 200;
+const cardHeight = 128;
+
+export const drawResultCards = (context: CanvasRenderingContext2D, cards: readonly Card[], page: DrawPage): void => {
+    const base = context.globalAlpha;
+    const shown = cards.map((card) => base * ease((page.now - card.since) / fadeFor));
+    const boxes = cards.map((card, place) => ({ x: (boardWidth - cardWidth) / 2 + (place - (cards.length - 1) / 2) * (cardWidth + gap), y: cardsTop, width: cardWidth, height: cardHeight, radius: radii.panel, tint: card.scored ? colours.goodTonal : null }));
+    // Every Shadow First, So None Darkens A Card Beside It
+    boxes.forEach((box, place) => {
+        context.globalAlpha = shown[place];
+        drawShadows(context, [box]);
+    });
+    cards.forEach((card, place) => {
+        const x = boxes[place].x + cardWidth / 2;
+        const name = page.players?.find((player) => player.slot === card.slot)?.name ?? "";
+        context.globalAlpha = shown[place];
+        drawBoxes(context, [boxes[place]], { depth: null });
+        drawMarkers(context, [{ slot: card.slot, x, y: cardsTop + 36, size: markers.card }]);
+        drawText(context, fitText(context, name, cardWidth - gap * 2, sizes.label, 500), x, cardsTop + 76, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
+        drawText(context, card.value, x, cardsTop + 108, { size: sizes.title, weight: 700, colour: card.colour, align: "center" });
+    });
+    context.globalAlpha = base;
 };
 
 // Floating Glass: Title Left, Rule Centred, Time Right, Scores Below

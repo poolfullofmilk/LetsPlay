@@ -2,9 +2,9 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MemoryLights, { type Light, type MemoryLightsGame, briskFor, grace, lead, length, padRadius, padSpots, restFor, showFor, spareFor, stepFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MemoryLights.ts";
+import MemoryLights, { type Light, type MemoryLightsGame, briskFor, grace, lead, length, middle, padRadius, padSpots, restFor, showFor, spareFor, stepFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MemoryLights.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { boardHeight, gap, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { boardHeight, boardWidth, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 type Timed = Effect & { now: number };
 
@@ -60,9 +60,10 @@ const botsOf = (game: MemoryLightsGame, slots: number[], pace: number, failIn: {
 
 const layoutChecks = (check: Check) => {
     const apart = padSpots.every((spot, index) => padSpots.slice(index + 1).every((other) => Math.hypot(other.x - spot.x, other.y - spot.y) > padRadius * 2 + 50));
-    const ring = padSpots.every((spot) => Math.abs(Math.hypot(spot.x - 960, spot.y - 540) - 300) < 1);
-    const clear = padSpots.every((spot) => spot.y - padRadius > hudHeight + gap + pillHeight && spot.y + padRadius < boardHeight - hudHeight);
-    check("six pads on a ring of 300 round the middle, apart and clear of hud, notice and pills", padSpots.length === 6 && apart && ring && clear);
+    const ring = padSpots.every((spot) => Math.abs(Math.hypot(spot.x - middle.x, spot.y - middle.y) - 300) < 1);
+    const between = middle.x === boardWidth / 2 && Math.abs(middle.y - (MemoryLights.noticeTop + pillHeight + boardHeight - hudHeight) / 2) <= 5;
+    const clear = padSpots.every((spot) => spot.y - padRadius > MemoryLights.noticeTop + pillHeight && spot.y + padRadius < boardHeight - hudHeight);
+    check("six pads on a ring of 300 midway between the notice and the pills, apart and clear of hud, notice and pills", padSpots.length === 6 && apart && ring && between && clear);
 };
 
 const sequenceChecks = (check: Check) => {
@@ -110,12 +111,14 @@ const playbackChecks = (check: Check) => {
     const open = openOf(game);
     const pads = game.lights.map((light) => light.pad);
     const early = press(game, 0, pads[0], game.playFrom - 20);
-    const empty = clickAt(game, 2, { x: 960, y: 540 }, game.playFrom + 100);
+    const empty = clickAt(game, 2, middle, game.playFrom + 100);
     const right = press(game, 0, pads[0], game.playFrom + 100);
     const wrong = press(game, 1, (pads[0] + 1) % padSpots.length, game.playFrom + 100);
     const after = press(game, 1, pads[0], game.playFrom + 200);
+    const double = press(game, 0, pads[0], game.playFrom + 250);
     check("a click before playback or off the pads counts for nothing", early.length === 0 && empty.length === 0 && game.steps[2] === 0 && game.out[2] === undefined);
     check("a right pad plays its tone to you alone and moves you on", game.steps[0] === 1 && isDeepStrictEqual(right, [{ kind: "sound", name: `pad${pads[0]}`, slot: 0 }]));
+    check("a double click on the pad just pressed counts as one press", double.length === 0 && game.out[0] === undefined && game.steps[0] === 1);
     check("a wrong pad puts you out with the out sound to you alone", game.out[1] === 1 && isDeepStrictEqual(wrong, [{ kind: "sound", name: "out", slot: 1 }]) && after.length === 0 && game.steps[1] === 0);
     pads.slice(1).forEach((pad, index) => press(game, 0, pad, game.playFrom + 300 + index * 200));
     const finished = game.rounds[0] === 1 && game.longest[0] === 3 && game.taken[0] === 300 + (pads.length - 2) * 200;
@@ -131,9 +134,10 @@ const lagChecks = (check: Check) => {
     openOf(game);
     const pads = game.lights.map((light) => light.pad);
     pads.slice(0, -1).forEach((pad, index) => press(game, 0, pad, game.playFrom + 300 * (index + 1)));
-    const gun = press(game, 1, pads[0], game.playFrom + 100, 400);
+    // The Board Holds Lag To 150 Ms, However Far The Friend
+    const gun = press(game, 1, pads[0], game.playFrom + 100, 150);
     const late = press(game, 0, pads.at(-1)!, game.playUntil + 100, 120);
-    const tooLate = press(game, 1, pads[0], game.playUntil + 200, 400);
+    const tooLate = press(game, 1, pads[0], game.playUntil + 200, 150);
     const counted = late.length === 1 && game.rounds[0] === 1 && game.taken[0] === game.playUntil - 20 - game.playFrom;
     check("a click counts at its arrival minus its lag, 150 ms at most", counted && gun.length === 0 && tooLate.length === 0 && game.steps[1] === 0, `taken ${game.taken[0]} ms`);
 };

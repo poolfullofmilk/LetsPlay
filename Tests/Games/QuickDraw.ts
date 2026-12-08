@@ -72,10 +72,10 @@ export async function run({ check, fakeContext }: Harness) {
     }
     check("the signal is announced 200 ms ahead, sound and view together, never before", leaks === 0 && announcedAt >= quiet.signalAt - signalLead && announcedAt < quiet.signalAt - signalLead + frame && sounds.length === 1 && sounds[0].kind === "sound" && sounds[0].name === "signal" && sounds[0].at === quiet.signalAt && sounds[0].slot === undefined, `${(quiet.signalAt - announcedAt).toFixed(0)} ms ahead`);
 
-    // Lag Taken Off, 150 Ms At Most
+    // Lag Taken Off, 150 Ms At Most As The Board Holds It
     const signal = quiet.signalAt;
     const hit = click(quiet, 0, signal + 300, 100);
-    click(quiet, 1, signal + 500, 400);
+    click(quiet, 1, signal + 500, 150);
     check("a click counts at its arrival minus the clicker's lag, 150 ms at most", quiet.reactions[0] === 200 && quiet.reactions[1] === 350 && hit.length === 1 && hit[0].kind === "sound" && hit[0].name === "hit" && hit[0].slot === 0, JSON.stringify(quiet.reactions));
 
     // Too Soon Sits You Out, Even With Lag Taken Off

@@ -1,7 +1,7 @@
 import type { Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { between, pick } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, ease, fadeFor, hudHeight } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, drawShield, ease, fadeFor, hudHeight, ringGap, strokes } from "../Theme.ts";
 
 // Impact Radius And Warning Of Each Kind
 export const kinds = {
@@ -202,7 +202,7 @@ export default {
             circle(context, meteor.x, meteor.y, meteor.radius);
             context.fillStyle = colours.dangerTonal;
             context.fill();
-            context.lineWidth = 3;
+            context.lineWidth = strokes.thin;
             context.strokeStyle = colours.danger;
             context.stroke();
             circle(context, meteor.x, meteor.y, (meteor.radius * (now - meteor.shows)) / (meteor.lands - meteor.shows));
@@ -225,7 +225,7 @@ export default {
             const y = meteor.y + (fall.y * left) / fallFor;
             const size = meteor.radius * 0.16;
             const fade = ease((fallFor - left) / fadeFor);
-            context.globalAlpha = fade * 0.35;
+            context.globalAlpha = fade * alphas.faded;
             context.beginPath();
             context.moveTo(x, y);
             context.lineTo(x + fall.x * 0.25, y + fall.y * 0.25);
@@ -243,12 +243,7 @@ export default {
             const position = page.positions?.[Number(key)];
             if (struck === undefined || !position || now < struck || now >= safeUntil(struck)) continue;
             context.globalAlpha = Math.min(ease((now - struck) / fadeFor), ease((safeUntil(struck) - now) / fadeFor));
-            circle(context, position.x, position.y, runnerRadius + 12);
-            context.fillStyle = colours.tonal;
-            context.fill();
-            context.lineWidth = 4;
-            context.strokeStyle = colours.accent;
-            context.stroke();
+            drawShield(context, position.x, position.y, runnerRadius + ringGap);
         }
         context.globalAlpha = 1;
     },

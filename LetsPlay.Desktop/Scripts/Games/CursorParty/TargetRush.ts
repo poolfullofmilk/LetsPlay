@@ -1,7 +1,8 @@
 import type { Control, Effect, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
+import { isClick } from "../Contract.ts";
 import { lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
-import { boardHeight, boardWidth, colours, drawShadows, drawText, ease, hudHeight, sizes } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, drawPop, drawShadows, hudHeight, popFor } from "../Theme.ts";
 
 // Size, Points And Life Of Each Kind
 export const kinds = {
@@ -71,7 +72,6 @@ export const spawnLead = 150;
 export const missLock = 250;
 const goldSpeed = 120;
 const spotTries = 16;
-const popFor = 800;
 const pointer: Control = { mode: "point" };
 
 // Bounces Between Two Edges, Worked Out For Any Moment
@@ -166,7 +166,7 @@ const drawBomb = (context: CanvasRenderingContext2D, x: number, y: number, radiu
     context.fill();
     context.beginPath();
     context.arc(x, y, radius * 0.4, 0, Math.PI * 2);
-    context.fillStyle = "rgba(0, 0, 0, 0.35)";
+    context.fillStyle = alpha(colours.chrome, alphas.faded);
     context.fill();
 };
 
@@ -213,15 +213,15 @@ export default {
     },
 
     click: (game, slot, message, now, effects) => {
-        const seen = now - Math.min(Math.max(Number(message.lag) || 0, 0), claimWindow);
-        if (!game.slots.includes(slot) || !Number.isFinite(message.x) || !Number.isFinite(message.y)) return;
+        if (!isClick(message) || !game.slots.includes(slot)) return;
+        const seen = now - message.lag;
         if (seen < game.goAt || seen >= game.endsAt || seen < (game.lockedUntil[slot] ?? -Infinity)) return;
         game.clicks[slot] += 1;
         // The Target On Top At The Moment They Saw It
         const target = game.targets.findLast((candidate) => {
             if (!alive(candidate, seen) || (candidate.claimedAt && seen > candidate.claimedAt + claimWindow)) return false;
             const spot = targetAt(candidate, seen);
-            return Math.hypot((message.x as number) - spot.x, (message.y as number) - spot.y) < spot.radius;
+            return Math.hypot(message.x - spot.x, message.y - spot.y) < spot.radius;
         });
         if (target?.done) return;
         if (target && target.kind !== "bomb") {
@@ -236,7 +236,7 @@ export default {
             game.points[slot] += kinds.bomb.points;
             claim(target, slot, seen, now);
         }
-        game.pops.push({ x: Math.round(message.x as number), y: Math.round(message.y as number), text: target ? String(kinds.bomb.points) : "Miss", at: Math.round(now), slot });
+        game.pops.push({ x: Math.round(message.x), y: Math.round(message.y), text: target ? String(kinds.bomb.points) : "Miss", at: Math.round(now), slot });
         effects.push({ kind: "sound", name: "miss", slot });
     },
 
@@ -261,14 +261,7 @@ export default {
             else drawTarget(context, spot.x, spot.y, spot.radius, spot.kind === "gold" ? colours.warning : colours.accent);
         }
         // Points Rise And Fade, Eased Out
-        for (const pop of view.pops) {
-            const age = (page.now - pop.at) / popFor;
-            if (age < 0 || age >= 1) continue;
-            context.globalAlpha = 1 - ease(age);
-            const colour = lookOf(pop.slot ?? 0).colour;
-            drawText(context, pop.text, pop.x, pop.y - ease(age) * 56, { size: sizes.heading, weight: 700, colour, align: "center" });
-            context.globalAlpha = 1;
-        }
+        for (const pop of view.pops) drawPop(context, pop.text, pop.x, pop.y, page.now - pop.at, lookOf(pop.slot ?? 0).colour);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

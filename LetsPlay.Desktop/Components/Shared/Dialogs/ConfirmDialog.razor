@@ -12,14 +12,12 @@
     <DialogActions>
         @* Cancel Button *@
         <MudButton Variant="Variant.Text"
-                   Size="Size.Small"
                    OnClick="() => MudDialog.Cancel()">
             Cancel
         </MudButton>
         @* Confirm Button *@
         <MudButton Variant="Variant.Filled"
                    Color="@(Ends ? Color.Error : Color.Info)"
-                   Size="Size.Small"
                    OnClick="() => MudDialog.Close(DialogResult.Ok(true))">
             @Yes
         </MudButton>

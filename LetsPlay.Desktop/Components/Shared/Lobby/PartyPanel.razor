@@ -1,65 +1,80 @@
-<Panel Title="@(Party.IsHost ? "Your Party" : "Party")">
-    <MudStack Spacing="4"
-              Class="pb-4">
+<Panel Title="@(Party.IsHost ? "Your Party" : "Party")"
+       Count="@StartsText">
+    <MudStack Spacing="4">
         @if (Party.IsHost)
         {
-            @* Who Can Join Row *@
-            <MudStack @key="Party.Room"
+            @* Code Row, The Same Height Whatever It Holds *@
+            <MudStack @key="Party.Code"
                       Row
                       AlignItems="AlignItems.Center"
-                      Spacing="2"
-                      Class="fade-in">
-                <MudText Typo="Typo.body1"
-                         Color="@RoomColor">
-                    @RoomText
-                </MudText>
-                <MudSpacer />
-                @if (Party.Room == RoomState.Open)
+                      Spacing="1"
+                      Class="code-row fade-in">
+                @if (Party.Code is { } code)
                 {
+                    <MudText Typo="Typo.h6"
+                             Class="@(Locked ? "tabular mud-typography-nowrap mud-text-secondary" : "tabular mud-typography-nowrap")">
+                        @PartyCode.Format(code)
+                    </MudText>
+                    <MudSpacer />
+                    @* Copy Code Button *@
+                    <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
+                                Text="Copy Code"
+                                OnClick="() => Party.CopyCodeAsync(JavaScript)" />
                     @* New Code Button *@
                     <IconButton Icon="@Icons.Material.Rounded.Refresh"
                                 Text="New Code"
-                                OnClick="Party.Open" />
-                    @* Lock Button *@
-                    <IconButton Icon="@Icons.Material.Rounded.Lock"
-                                Text="Lock Party"
-                                OnClick="Party.Lock" />
+                                OnClick="Party.NewCode" />
+                    @* Lock Button, Showing Whether It Is Locked *@
+                    <IconButton Icon="@(Locked ? Icons.Material.Rounded.Lock : Icons.Material.Rounded.LockOpen)"
+                                Text="@(Locked ? "Open Party" : "Lock Party")"
+                                Color="@(Locked ? Color.Warning : Color.Default)"
+                                OnClick="() => Party.Lock(!Locked)" />
                 }
-                else if (OpenText is { } openText)
+                else
                 {
-                    @* Open Button *@
-                    <MudButton Variant="Variant.Filled"
-                               Color="Color.Info"
-                               Size="Size.Small"
-                               OnClick="Party.Open">
-                        @openText
-                    </MudButton>
+                    <MudText Typo="Typo.body2"
+                             Color="@RoomColor">
+                        @RoomText
+                    </MudText>
+                    <MudSpacer />
+                    @if (Party.Room == RoomState.Offline)
+                    {
+                        @* Try Now Button *@
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Info"
+                                   OnClick="Party.NewCode">
+                            Try Now
+                        </MudButton>
+                    }
                 }
             </MudStack>
         }
         else
         {
-            <MudText Typo="Typo.body1">
-                @($"Hosted by {HostName}")
+            <MudText Typo="Typo.body2"
+                     Class="code-row d-flex align-center">
+                @($"Hosted By {HostName}")
             </MudText>
         }
 
         <MudDivider />
 
-        @if (Party.IsHost && Lobby is { } lobby)
+        @if (Lobby is { } lobby)
         {
-            @* Game Select *@
+            @* Game Select, Only The Host Changes It *@
             <MudSelect T="string"
                        Value="lobby.Game"
                        ValueChanged="Party.ChooseAsync"
                        Label="Game"
+                       ReadOnly="!Party.IsHost"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
+                       Dense
                        ToStringFunc="TitleOf">
                 @foreach (var game in lobby.Games)
                 {
                     <MudSelectItem Value="game.Id">
-                        @game.Title
+                        @ItemRow(game.Title, AboutOf(game.Id))
                     </MudSelectItem>
                 }
             </MudSelect>
@@ -70,62 +85,45 @@
                            Value="lobby.Long"
                            ValueChanged="Party.ChooseLengthAsync"
                            Label="Length"
+                           ReadOnly="!Party.IsHost"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
+                           Dense
                            ToStringFunc="LengthOf">
                     @foreach (var (isLong, label, about) in s_lengths)
                     {
                         <MudSelectItem Value="isLong">
-                            <MudStack Row
-                                      Justify="Justify.SpaceBetween"
-                                      Spacing="4">
-                                <MudText Typo="Typo.body1">
-                                    @label
-                                </MudText>
-                                <MudText Typo="Typo.body1"
-                                         Class="mud-text-secondary">
-                                    @about
-                                </MudText>
-                            </MudStack>
+                            @ItemRow(label, about)
                         </MudSelectItem>
                     }
                 </MudSelect>
             }
         }
-        else
-        {
-            <MudStack Spacing="0">
-                <MudText Typo="Typo.caption"
-                         Class="mud-text-secondary">
-                    Game
-                </MudText>
-                <MudText Typo="Typo.subtitle2">
-                    @TitleOf(Lobby?.Game)
-                </MudText>
-            </MudStack>
-        }
 
-        @if (Rule is { } rule)
-        {
-            <MudText Typo="Typo.body2"
-                     Class="mud-text-secondary">
-                @rule
-            </MudText>
-        }
-
-        <MudText Typo="Typo.body2"
-                 Color="@(FitText is null ? Color.Default : Color.Warning)"
-                 Class="@(FitText is null ? "mud-text-secondary" : null)">
-            @(FitText ?? StartText)
-        </MudText>
-
-        @* Ready Button *@
+        @* Ready Button, Saying What Is Missing *@
         <MudButton Variant="Variant.Filled"
                    Color="@(IsReady ? Color.Default : Color.Info)"
-                   StartIcon="@(IsReady ? Icons.Material.Rounded.Close : Icons.Material.Rounded.Check)"
-                   Disabled="@(Lobby is null)"
+                   StartIcon="@ReadyIcon"
+                   Disabled="@(Lobby is null || Missing > 0)"
                    OnClick="ToggleReadyAsync">
-            @(IsReady ? "Not Ready" : "Ready")
+            @ReadyText
         </MudButton>
     </MudStack>
 </Panel>
+
+@code {
+    // Both Selects List A Name Left And A Detail Right
+    private static RenderFragment ItemRow(string label, string about) =>
+        @<MudStack Row
+                   Justify="Justify.SpaceBetween"
+                   Spacing="4"
+                   Class="mud-width-full">
+            <MudText Typo="Typo.body2">
+                @label
+            </MudText>
+            <MudText Typo="Typo.body2"
+                     Class="mud-text-secondary">
+                @about
+            </MudText>
+        </MudStack>;
+}

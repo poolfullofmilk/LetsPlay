@@ -1,5 +1,5 @@
 import type { Standing } from "./Contract.ts";
-import { depths, drawShadowOf } from "./Theme.ts";
+import { depths, drawShadowOf, strokes } from "./Theme.ts";
 
 export type Shape = "circle" | "square" | "triangle" | "diamond" | "star" | "hexagon" | "plus" | "ring";
 
@@ -120,6 +120,26 @@ export const drawShape = (context: CanvasRenderingContext2D, shape: Shape, x: nu
         context.strokeStyle = colour;
         context.stroke();
     }
+    context.globalAlpha = before;
+};
+
+// Which Way A Runner Or The Cursor Heads: A Small Soft Point Just Outside It
+export const drawHeading = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, angle: number, colour: string, alpha = 1): void => {
+    const before = context.globalAlpha;
+    context.globalAlpha = before * alpha;
+    context.beginPath();
+    for (const [distance, turn] of [
+        [radius + 13, 0],
+        [radius + 6, 0.32],
+        [radius + 6, -0.32],
+    ]) context.lineTo(x + Math.cos(angle + turn) * distance, y + Math.sin(angle + turn) * distance);
+    context.closePath();
+    context.fillStyle = colour;
+    context.fill();
+    context.lineJoin = "round";
+    context.lineWidth = strokes.thin;
+    context.strokeStyle = colour;
+    context.stroke();
     context.globalAlpha = before;
 };
 

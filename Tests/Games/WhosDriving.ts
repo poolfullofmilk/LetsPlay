@@ -2,8 +2,8 @@
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, newRunner, step, zoneFactor } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import gameModule, { cursorRadius, cursorSpeed, hopSeconds, phaseLengths, replayLengthOf, roundPoints, routeBand, routeSeconds } from "../../LetsPlay.Desktop/Scripts/Games/WhosDriving.ts";
-import { boards, landmarkRadius } from "../../LetsPlay.Desktop/Scripts/Games/WhosDrivingBoards.ts";
+import gameModule, { cursorRadius, cursorSpeed, phaseLengths, replayLengthOf, roundPoints, routeBand, routeSeconds } from "../../LetsPlay.Desktop/Scripts/Games/WhosDriving.ts";
+import { boards, hopSeconds, landmarkRadius } from "../../LetsPlay.Desktop/Scripts/Games/WhosDrivingBoards.ts";
 import type { Board } from "../../LetsPlay.Desktop/Scripts/Games/WhosDrivingBoards.ts";
 import type { GameModule, Point, Random, Seat, Wall } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { Runner } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
@@ -132,17 +132,12 @@ const heapPop = (heap: Heap) => {
 
 const cellOf = (position: Point) => clamp(Math.floor(position.y / cellSize), 0, rows - 1) * columns + clamp(Math.floor(position.x / cellSize), 0, columns - 1);
 
-// Travel Cost From Every Cell To One Landmark
-const fieldTo = (boardIndex: number, landmarkIndex: number): Float64Array => {
-    const key = `${boardIndex} ${landmarkIndex}`;
-    const cached = fieldCache.get(key);
-    if (cached) return cached;
-    const costs = costsOf(boardIndex);
+// Cost From One Cell To Every Cell Over A Grid Of Costs
+const distancesFrom = (costs: Float64Array, from: number): Float64Array => {
     const distances = new Float64Array(columns * rows).fill(Infinity);
     const heap: Heap = [];
-    const target = cellOf(boards[boardIndex].landmarks[landmarkIndex]);
-    distances[target] = 0;
-    heapPush(heap, 0, target);
+    distances[from] = 0;
+    heapPush(heap, 0, from);
     while (heap.length > 0) {
         const [distance, cell] = heapPop(heap);
         if (distance > distances[cell]) continue;
@@ -161,8 +156,33 @@ const fieldTo = (boardIndex: number, landmarkIndex: number): Float64Array => {
             heapPush(heap, distances[next], next);
         }
     }
+    return distances;
+};
+
+// Travel Cost From Every Cell To One Landmark
+const fieldTo = (boardIndex: number, landmarkIndex: number): Float64Array => {
+    const key = `${boardIndex} ${landmarkIndex}`;
+    const cached = fieldCache.get(key);
+    if (cached) return cached;
+    const distances = distancesFrom(costsOf(boardIndex), cellOf(boards[boardIndex].landmarks[landmarkIndex]));
     fieldCache.set(key, distances);
     return distances;
+};
+
+// The Page Ran This At Load Until 8 December 2026: Seconds Between Landmarks Around Lava, Mud At Half Speed, Less A Pad's Reach
+const searchHops = (board: Board): number[][] => {
+    const seconds = new Float64Array(columns * rows);
+    for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+            const point = { x: (column + 0.5) * cellSize, y: (row + 0.5) * cellSize };
+            const inside = point.x > 10 && point.x < boardWidth - 10 && point.y > hudHeight + 10 && point.y < boardHeight - 10;
+            seconds[row * columns + column] = !inside || nearestLava(board, point).distance <= cursorRadius + 6 ? Infinity : 1 / (cursorSpeed * zoneFactor(point, board.mud));
+        }
+    }
+    return board.landmarks.map((from) => {
+        const reach = distancesFrom(seconds, cellOf(from));
+        return board.landmarks.map((to) => Math.max(0, reach[cellOf(to)] - (landmarkRadius + cursorRadius) / cursorSpeed));
+    });
 };
 
 // Follows The Field Downhill A Little Ahead Of The Cursor
@@ -592,7 +612,7 @@ const talkRules = (check: Check) => {
     const voteView = game.view(state, voteAt);
     const votePanel = game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt)!;
     check("a vote for yourself is refused, and never offered", selfIgnored && votePanel.items!.every((item) => item.slot !== members[2]) && votePanel.items!.length === members.length - 1);
-    check("the vote panel counts only present players", game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt)!.text === `${`2 Of ${members.length}`} Voted`, game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt)!.text ?? undefined);
+    check("the vote panel counts only present players", game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt)!.text === `${`2 of ${members.length}`} Voted`, game.panel(voteView, game.secret(state, members[2], voteAt), members[2], voteAt)!.text ?? undefined);
     check("votes stay private while voting", !("votes" in voteView) && voteView.voted!.length === 2 && game.secret(state, members[0], voteAt)!.vote === members[1]);
     const voteEnds = state.endsAt;
     for (const slot of members) if (!(slot in state.votes)) game.input(state, slot, { kind: "vote", slot: slot === members[0] ? members[1] : members[0] }, voteAt + 50);
@@ -731,7 +751,7 @@ const newRules = (check: Check) => {
     game.leave(counted, 3, counted.endsAt - 1000);
     game.away(counted, 4, true, counted.endsAt - 1000);
     for (const slot of [0, 1]) game.input(counted, slot, { kind: "lock" }, counted.endsAt - 900);
-    check("Lock In counts Away players too, never leavers", game.panel(game.view(counted, 0), game.secret(counted, 2, 0), 2, 0)!.text === "2 Of 4 Locked In");
+    check("Lock In counts Away players too, never leavers", game.panel(game.view(counted, 0), game.secret(counted, 2, 0), 2, 0)!.text === "2 of 4 Locked In");
 
     // Everyone Away Mid Talk, Nothing Ends Early
     const idle = game.start(playersOf(4), { seed: 7, now: 0 });
@@ -856,6 +876,17 @@ const newRules = (check: Check) => {
     }
     check("routes take 11 to 20 s by path time, no hop under 1.5 s", inBand === total && hopsFine, `${inBand} of ${total}`);
     check("hop seconds never undercut the straight line", boards.every((board, index) => board.landmarks.every((from, fromIndex) => board.landmarks.every((to, toIndex) => fromIndex === toIndex || hopSeconds[index][fromIndex][toIndex] >= Math.max(0, Math.hypot(from.x - to.x, from.y - to.y) / cursorSpeed - 0.1)))));
+    // Changing A Board Fails This Until The Table Is Made Again: Run node Tests/games.ts whos And Paste The Table It Prints Over hopSeconds In WhosDrivingBoards.ts
+    const searched = boards.map(searchHops);
+    const stored = JSON.stringify(searched) === JSON.stringify(hopSeconds);
+    if (!stored) console.log(`export const hopSeconds: number[][][] = [\n${searched.map((table, index) => `    // ${boards[index].name}\n    [\n${table.map((row) => `        [${row.join(", ")}],`).join("\n")}\n    ],`).join("\n")}\n];`);
+    check("the stored hop seconds equal a fresh search of the boards", stored);
+    // Board, Start, Route And Seconds Seeds 1, 2, 3 And 11 Chose While Every Page Still Searched
+    const chosen = [1, 2, 3, 11].map((seed) => {
+        const round = game.start(playersOf(4), { seed, now: 0 });
+        return `${round.board} ${round.start} ${round.route.join(" ")} ${routeSeconds(round.board, round.start, round.route)}`;
+    });
+    check("seeds choose the routes and seconds they chose before the table", chosen.join() === "2 5 2 6 4 3 15.302232109474971,1 1 4 6 2 0 13.353804984728786,3 0 3 6 1 5 18.183625630482954,0 6 1 3 5 0 16.691529159315447", chosen.join(", "));
 
     // Final Standings Show Shared Places
     const final = game.start(playersOf(4), { seed: 15, now: 0 });

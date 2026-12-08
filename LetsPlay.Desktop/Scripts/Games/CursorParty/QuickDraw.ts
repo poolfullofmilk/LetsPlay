@@ -1,7 +1,7 @@
 import type { Control, Effect, MiniGame, MiniGameState, Random } from "../Contract.ts";
-import { drawMarkers } from "../Players.ts";
+import { isClick } from "../Contract.ts";
 import { between } from "../Random.ts";
-import { boardWidth, colours, depths, drawBoxes, drawText, ease, fadeFor, fitText, gap, radii, sizes } from "../Theme.ts";
+import { belowRound, boardWidth, colours, depths, drawBoxes, drawResultCards, drawRound, drawText, ease, fadeFor, revealFor, sizes } from "../Theme.ts";
 
 // A Number For Each Slot
 type BySlot = { [slot: number]: number };
@@ -43,18 +43,14 @@ export const clickFor = 1500;
 // Quicker Than This After The Signal Is A Guess
 export const guessUnder = 100;
 export const grace = 150;
-export const resultFor = 1500;
+export const resultFor = revealFor;
 const pointsByPlace = [3, 2, 1];
 const pointer: Control = { mode: "point" };
 
-// The Lamp Sits Under The Countdown, Cards Below It
+// The Lamp Sits In The Middle, The Result Cards Below It
 const middle = boardWidth / 2;
 const lampY = 540;
 const lampRadius = 150;
-const roundY = 330;
-const cardsY = 740;
-const cardWidth = 200;
-const cardHeight = 128;
 
 // A Hidden Wait, 1.5 To 4.5 S
 const roundFrom = (random: Random, now: number) => ({ roundStart: now, signalAt: Math.round(now + between(random, waitFrom, waitTo)), announced: false, endedAt: null, reactions: {}, early: [] });
@@ -86,6 +82,7 @@ export default {
     title: "Quick Draw",
     rule: "Click the moment the light turns green, too soon sits the round out",
     blurb: "Click first when it turns green",
+    noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundFrom(random, goAt), nextAt: goAt, totals: Object.fromEntries(slots.map((slot) => [slot, 0])), best: {} }),
 
@@ -105,10 +102,10 @@ export default {
     },
 
     click: (game, slot, message, now, effects) => {
-        if (game.endedAt !== null || !game.slots.includes(slot) || slot in game.reactions || game.early.includes(slot)) return;
+        if (!isClick(message) || game.endedAt !== null || !game.slots.includes(slot) || slot in game.reactions || game.early.includes(slot)) return;
         // A Click Counts At Its Arrival Minus That Player's Lag
         // Clicks Before The Round Meant The Previous Screen
-        const at = now - Math.min(Math.max(Number(message.lag) || 0, 0), grace);
+        const at = now - message.lag;
         if (at < game.roundStart) return;
         if (at < game.signalAt + guessUnder) {
             game.early.push(slot);
@@ -136,7 +133,7 @@ export default {
     control: () => pointer,
 
     draw: (context, view, page) => {
-        drawText(context, `Round ${view.round} Of ${rounds}`, middle, roundY, { size: sizes.title, weight: 700, colour: colours.textSoft, align: "center" });
+        drawRound(context, view.round, rounds);
         // The Lamp Turns Green On Every Page At Once
         const lit = view.signalAt === null ? 0 : ease((page.now - view.signalAt) / fadeFor);
         drawBoxes(context, [{ x: middle - lampRadius, y: lampY - lampRadius, width: lampRadius * 2, height: lampRadius * 2, radius: lampRadius }], { depth: depths.panel });
@@ -158,25 +155,19 @@ export default {
         }
         context.globalAlpha = 1;
         // Results As Cards After The Round, Fastest First
-        if (view.endedAt === null) return;
-        context.globalAlpha = ease((page.now - view.endedAt) / fadeFor);
+        const endedAt = view.endedAt;
+        if (endedAt === null) return;
         const slots = [...Object.keys(view.reactions).map(Number).sort((first, second) => view.reactions[first] - view.reactions[second]), ...view.early];
-        const scored = (slot: number) => (view.endedAt !== null && slot in view.reactions ? pointsOf(view.reactions, slot) : 0);
-        const boxes = slots.map((slot, place) => ({ x: middle + (place - (slots.length - 1) / 2) * (cardWidth + gap) - cardWidth / 2, y: cardsY, width: cardWidth, height: cardHeight, radius: radii.panel, tint: scored(slot) ? colours.goodTonal : null }));
-        drawBoxes(context, boxes);
-        drawMarkers(
+        drawResultCards(
             context,
-            slots.map((slot, place) => ({ slot, x: boxes[place].x + cardWidth / 2, y: cardsY + 36, size: 14 })),
+            slots.map((slot) => {
+                const reacted = slot in view.reactions;
+                const scored = reacted ? pointsOf(view.reactions, slot) : 0;
+                const value = !reacted ? "Too Soon" : scored ? `${view.reactions[slot]} ms +${scored}` : `${view.reactions[slot]} ms`;
+                return { slot, value, colour: !reacted ? colours.danger : scored ? colours.good : colours.text, scored: scored > 0, since: endedAt };
+            }),
+            page,
         );
-        slots.forEach((slot, place) => {
-            const x = boxes[place].x + cardWidth / 2;
-            const name = page.players?.find((player) => player.slot === slot)?.name ?? "";
-            drawText(context, fitText(context, name, cardWidth - 32, sizes.label, 500), x, cardsY + 76, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
-            const reacted = slot in view.reactions;
-            const text = !reacted ? "Too Soon" : scored(slot) ? `${view.reactions[slot]} ms +${scored(slot)}` : `${view.reactions[slot]} ms`;
-            drawText(context, text, x, cardsY + 108, { size: sizes.title, weight: 700, colour: !reacted ? colours.danger : scored(slot) ? colours.good : colours.text, align: "center" });
-        });
-        context.globalAlpha = 1;
     },
 
     scoreOf: (view, slot) => String(view.totals[slot] ?? 0),

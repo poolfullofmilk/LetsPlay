@@ -1,6 +1,6 @@
-import type { DrawPage, Effect, Marks, MiniGame, MiniGameState, Point } from "../Contract.ts";
+import type { Effect, Marks, MiniGame, MiniGameState, Point } from "../Contract.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, countFrom, depths, drawCount, drawNotice, drawShadowOf, ease, fadeFor, goFor } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, countFrom, depths, drawBetweenRounds, drawGlow, drawShadowOf, ease, fadeFor, revealFor, strokes } from "../Theme.ts";
 
 // A Number For Each Slot
 type BySlot = { [slot: number]: number };
@@ -56,7 +56,7 @@ export const sumoShove = 1200;
 const glowReach = 160;
 
 // The Result Shows, Then A Count Like The Party's
-export const showFor = 1500;
+export const showFor = revealFor;
 export const breakFor = showFor + countFrom * 1000;
 
 const startsOf = (slots: readonly number[]) =>
@@ -91,20 +91,6 @@ const nextRound = (game: SumoRingGame, effects: Effect[]) => {
     // Back On Their Spots, Frozen Until Go
     for (const slot of game.slots) effects.push({ slot, kind: "snap", x: game.starts[slot].x, y: game.starts[slot].y });
     effects.push({ kind: "note", text: `Started Round ${game.round}` });
-};
-
-// One Line: The Result, The Next Round Or Out
-const noticeOf = (view: SumoRingView, page: DrawPage) => {
-    const you = page.you ?? -1;
-    const out = view.out[you];
-    if (view.points[you] === undefined) return null;
-    if (view.endedAt !== null) {
-        const name = page.players?.find((player) => player.slot === view.winner)?.name;
-        return { text: name ? `${name} wins round ${view.round}` : `Round ${view.round} is over`, since: view.endedAt, soft: false };
-    }
-    if (view.round > 1 && page.now < view.goAt) return { text: `Round ${view.round} of ${rounds}`, since: view.goAt - countFrom * 1000, soft: false };
-    if (out !== undefined) return { text: "You are out this round", since: out, soft: true };
-    return null;
 };
 
 export default {
@@ -199,7 +185,7 @@ export default {
         context.arc(middle.x, middle.y, radius, 0, Math.PI * 2);
         context.fillStyle = colours.lifted;
         context.fill();
-        context.lineWidth = 6;
+        context.lineWidth = strokes.bold;
         context.strokeStyle = colours.lineStrong;
         context.stroke();
         // The Edge Glows Red As Your Own Runner Nears It
@@ -210,30 +196,15 @@ export default {
             const angle = Math.atan2(spot.y - middle.y, spot.x - middle.x);
             const edgeX = middle.x + Math.cos(angle) * radius;
             const edgeY = middle.y + Math.sin(angle) * radius;
-            const glow = context.createRadialGradient(edgeX, edgeY, 0, edgeX, edgeY, glowReach);
-            glow.addColorStop(0, "rgba(242, 100, 90, 0.45)");
-            glow.addColorStop(1, "rgba(242, 100, 90, 0)");
             context.globalAlpha = near;
-            context.fillStyle = glow;
-            context.beginPath();
-            context.arc(edgeX, edgeY, glowReach, 0, Math.PI * 2);
-            context.fill();
+            drawGlow(context, edgeX, edgeY, glowReach, colours.danger);
             context.strokeStyle = colours.danger;
             context.beginPath();
             context.arc(middle.x, middle.y, radius, angle - glowReach / radius, angle + glowReach / radius);
             context.stroke();
             context.globalAlpha = 1;
         }
-        const notice = noticeOf(view, page);
-        if (notice) {
-            context.globalAlpha = ease((page.now - notice.since) / fadeFor);
-            drawNotice(context, { text: notice.text, soft: notice.soft });
-            context.globalAlpha = 1;
-        }
-        // 3 2 1 Go, Round 1 Counts With The Party
-        const left = view.goAt - page.now;
-        if (view.round > 1 && left > 0 && left <= countFrom * 1000) drawCount(context, String(Math.ceil(left / 1000)), Math.ceil(left / 1000) * 1000 - left);
-        else if (view.round > 1 && left <= 0 && -left < goFor) drawCount(context, "Go", -left);
+        drawBetweenRounds(context, view, page, rounds);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

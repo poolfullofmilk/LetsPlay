@@ -188,7 +188,7 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 3;
+const protocol = 4;
 
 let party: Party | null = null;
 const now = () => performance.now();
@@ -426,7 +426,8 @@ const lobbyOf = (): Lobby => ({
     startsIn: party!.startsAt ? Math.max(0, (party!.startsAt - now()) / 1000) : null,
     players: [...party!.players.values()]
         .sort((first, second) => first.slot - second.slot)
-        .map(({ slot, name, look, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, look, ...looks[look], ready, away, watching, reconnecting, ping, route })),
+        // Pings Only Show In The Lobby, So A Game Sends No Lobby Each Second
+        .map(({ slot, name, look, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, look, ...looks[look], ready, away, watching, reconnecting, ping: party!.phase === "lobby" ? ping : null, route })),
 });
 
 const show = (lobby: Lobby | undefined) => {

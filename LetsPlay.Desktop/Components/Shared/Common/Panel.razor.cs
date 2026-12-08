@@ -11,8 +11,5 @@ public partial class Panel
     public string? Count { get; set; }
 
     [Parameter]
-    public string? Class { get; set; }
-
-    [Parameter]
     public RenderFragment? ChildContent { get; set; }
 }

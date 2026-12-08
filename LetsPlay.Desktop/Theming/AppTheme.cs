@@ -7,6 +7,9 @@ public static class AppTheme
     // The One Icon For Details, Notes And About
     public const string InfoIcon = Icons.Material.Rounded.Notes;
 
+    // The One Icon For Updates, In The Menu, The Panel And The Dialog
+    public const string UpdateIcon = Icons.Material.Rounded.SystemUpdateAlt;
+
     // Application Font First, System Fonts Until It Loads
     private static readonly string[] s_fontFamily =
     [
@@ -32,6 +35,11 @@ public static class AppTheme
     private const string AccentLight = "#b1d1fe";
     private const string AccentBlueDarken = "#2b74e0";
 
+    // Good, Warning And Danger, The Same As The Board's
+    private const string GoodGreen = "#5cc98c";
+    private const string WarningAmber = "#f5b544";
+    private const string DangerRed = "#f2645a";
+
     // Shared White Overlay Steps
     private const string TextStrong = "rgba(255,255,255, 0.85)";
     private const string TextMedium = "rgba(255,255,255, 0.60)";
@@ -54,7 +62,9 @@ public static class AppTheme
 
             // Status Colors
             Info = AccentLight,
-            Warning = "#f5b544",
+            Success = GoodGreen,
+            Warning = WarningAmber,
+            Error = DangerRed,
 
             // UI Elements
             AppbarBackground = ChromeSurface,

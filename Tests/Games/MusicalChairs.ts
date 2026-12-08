@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MusicalChairs, { type MusicalChairsGame, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, stopLead } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MusicalChairs.ts";
+import MusicalChairs, { type MusicalChairsGame, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, stopLead, twoOutFrom } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MusicalChairs.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, edge, gap, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -108,7 +108,7 @@ const musicChecks = (check: Check) => {
     check("the stop and its chairs reach the view 150 ms ahead, never sooner", hidden);
     check("every page hears the stop together, music volume or not", heard);
 
-    // One Chair Fewer Than Players, Apart And Clear Of Pills
+    // One Chair Fewer Than Players, Two Fewer From 6, Apart And Clear Of Pills
     let wrong = 0;
     const near: number[] = [];
     const baseline: number[] = [];
@@ -120,7 +120,7 @@ const musicChecks = (check: Check) => {
             const runners = game.starts;
             simulate(game, goAt, game.stopAt - stopLead + frame, () => runners);
             const chairs = game.chairs;
-            if (chairs.length !== Math.max(1, count - 1)) wrong++;
+            if (chairs.length !== (count >= twoOutFrom ? count - 2 : Math.max(1, count - 1))) wrong++;
             if (chairs.some((chair, index) => chairs.slice(index + 1).some((other) => apart(chair, other) < chairGap))) wrong++;
             if (chairs.some((chair) => chair.x - chairRadius < edge || chair.x + chairRadius > boardWidth - edge || chair.y - chairRadius < top || chair.y + chairRadius > boardHeight - hudHeight)) wrong++;
             const nearest = (spot: Point) => Math.min(...Object.values(runners).map((runner) => apart(runner, spot)));
@@ -128,7 +128,7 @@ const musicChecks = (check: Check) => {
             baseline.push(...chairs.map(() => nearest({ x: between(random, edge + chairRadius, boardWidth - edge - chairRadius), y: between(random, top + chairRadius, boardHeight - hudHeight - chairRadius) })));
         }
     }
-    check("one chair fewer than the players still in, 200 px apart, clear of the pills", wrong === 0, `${wrong} wrong`);
+    check("one chair fewer than the players still in, two fewer from 6, 200 px apart, clear of the pills", wrong === 0 && twoOutFrom === 6, `${wrong} wrong`);
     check("chairs land away from runners", average(near) > average(baseline) * 1.3, `mean ${average(near).toFixed(0)} px against ${average(baseline).toFixed(0)} px at random`);
 };
 
@@ -221,7 +221,7 @@ const seatChecks = (check: Check) => {
     simulate(quick, quick.stopAt, quick.stopAt + 1200, (now) => idle(3, { ...(now >= quick.stopAt + 300 ? { 0: seatA } : {}), ...(now >= quick.stopAt + 700 ? { 1: seatB } : {}) }), { 0: 60 });
     const award = MusicalChairs.award(quick);
     const entry = (slot: number) => award?.entries.find((candidate) => candidate.slot === slot);
-    check("quick sit goes to the fastest seat after the chairs appeared, lowest wins", award?.title === "Quick Sit" && award.lowest && award.entries.length === 2 && Math.abs((entry(0)?.value ?? 0) - 240) < 1 && entry(0)?.text === "0.24 s" && Math.abs((entry(1)?.value ?? 0) - 700) < 1 && !entry(2), JSON.stringify(award));
+    check("quick sit goes to the fastest seat after the chairs appeared, lowest wins", award?.title === "Quick Sit" && award.lowest && award.entries.length === 2 && Math.abs((entry(0)?.value ?? 0) - 240) < 1 && entry(0)?.text === "0.2 s" && Math.abs((entry(1)?.value ?? 0) - 700) < 1 && !entry(2), JSON.stringify(award));
 };
 
 const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
@@ -234,6 +234,26 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
     const hidden = [...spans].every(([stopAt, span]) => stopAt <= goAt + length - lastStopRoom && span >= musicFor[0] && span <= musicFor[1]);
     const ending = ends.every((end) => end <= length && end > length - lastStopRoom - musicFor[0] - frame) && ends.some((end) => end < length);
     check("every stop comes after 3 s of music and 2 s before the end, which comes once no set fits", hidden && ending, `ends ${ends.join(", ")} ms after go`);
+
+    // From 6 Still In Two Go Out A Set, Fewer Sit As Before
+    let unfit = 0;
+    const wins: number[] = [];
+    for (let count = 2; count <= 8; count++) {
+        for (let seed = 1; seed <= 5; seed++) {
+            let placed: number | null = null;
+            let won = Infinity;
+            play(count, 50 + seed * 10 + count, (game, now) => {
+                const left = game.slots.length - game.out.length;
+                if (game.chairs.length && placed !== game.stopAt) {
+                    placed = game.stopAt;
+                    if (game.chairs.length !== (left >= twoOutFrom ? left - 2 : Math.max(1, left - 1))) unfit++;
+                }
+                if (game.winner !== null) won = Math.min(won, now - goAt);
+            });
+            if (count === 8) wins.push(won);
+        }
+    }
+    check("from 6 still in two go out a set, so 8 bots win a round inside the 45 s, and fewer sit as before", unfit === 0 && wins.every((win) => win <= length), `${unfit} sets wrong, 8 bots won at ${wins.map((win) => (win / 1000).toFixed(1)).join(", ")} s`);
 
     // A Set Still Open At The End Is Judged Then
     const late = fresh(3, 31);

@@ -11,14 +11,14 @@
 
 <MudLayout>
     <MudAppBar Elevation="4"
-               Style="background-color:color-mix(in srgb, var(--mud-palette-appbar-background) var(--glass-opacity), transparent); backdrop-filter:var(--glass-blur)">
+               Gutters="false">
         <MudElement HtmlTag="div"
-                    Class="app-bar mud-width-full px-2">
+                    Class="app-bar mud-width-full">
             <MudStack Row
                       AlignItems="AlignItems.Center"
                       Spacing="2">
                 <MudText Typo="Typo.h6"
-                         Class="mud-typography-nowrap mr-2">
+                         Class="mud-typography-nowrap">
                     @AppInfo.DisplayName
                 </MudText>
 
@@ -40,7 +40,7 @@
                                      Label="Open Logs Folder"
                                      OnClick="OpenLogs" />
                         @* Check For Updates *@
-                        <MudMenuItem Icon="@Icons.Material.Rounded.SystemUpdateAlt"
+                        <MudMenuItem Icon="@AppTheme.UpdateIcon"
                                      Label="Check For Updates"
                                      OnClick="() => CheckForUpdatesAsync(true)" />
                         <MudDivider />
@@ -52,8 +52,8 @@
                 </MudMenu>
             </MudStack>
 
-            @* Party Code Row *@
-            @if (Party.State == PartyState.Live && Party.IsHost && Party.Room == RoomState.Open && Party.Code is { } code)
+            @* Party Code Row, Up Here During A Game, In Your Party Before *@
+            @if (InGame && Party.IsHost && Party.Code is { } code)
             {
                 <MudStack @key="code"
                           Row
@@ -79,7 +79,6 @@
                 {
                     @* Cancel Button *@
                     <MudButton Variant="Variant.Text"
-                               Color="Color.Error"
                                Size="Size.Small"
                                OnClick="Party.LeaveAsync">
                         Cancel
@@ -132,13 +131,12 @@
                           Class="rounded-panel">
                     <EmptyState Icon="@Icons.Material.Rounded.Error"
                                 Color="Color.Error"
-                                Text="Something went wrong on this page">
+                                Text="Something went wrong">
                         @* Back Home Button *@
                         <MudButton Variant="Variant.Filled"
                                    Color="Color.Info"
-                                   Size="Size.Small"
                                    StartIcon="@Icons.Material.Rounded.ArrowBack"
-                                   OnClick="() => _errorBoundary?.BackHome()">
+                                   OnClick="() => _errorBoundary?.Recover()">
                             Back Home
                         </MudButton>
                     </EmptyState>

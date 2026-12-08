@@ -2,7 +2,7 @@ import type { Effect, MiniGame, MiniGameState, Point, Positions, Random } from "
 import { lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, drawShadows, drawText, ease, fadeFor, hudHeight, sizes } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, drawPop, drawShadows, ease, fadeFor, fadeOutFor, hudHeight, popFor, strokes } from "../Theme.ts";
 
 // Size, Worth And Life Of Each Kind
 export const kinds = {
@@ -64,7 +64,7 @@ export const most = 30;
 
 // Announced Ahead So Pages Show Them With The Host
 export const spawnLead = 150;
-export const fadeOutFor = 1000;
+export { fadeOutFor };
 
 // A Dash Hit Knocks A Fifth Loose, 1 To 5
 export const dropShare = 0.2;
@@ -74,7 +74,6 @@ export const scatter: [number, number] = [80, 140];
 // Loose Coins Fly Out This Long, Then Anyone Takes Them
 export const flyFor = 400;
 const spotTries = 8;
-const popFor = 600;
 
 export const rateOf = (present: number) => baseRate + perPlayer * Math.max(0, present - 2);
 
@@ -240,19 +239,15 @@ export default {
             }
             context.beginPath();
             context.arc(spot.x, spot.y, spot.radius * 0.62, 0, Math.PI * 2);
-            context.lineWidth = 3;
+            context.lineWidth = strokes.hair;
             context.strokeStyle = colours.hover;
             context.stroke();
         }
         // Taken Coins Rise As Points In The Taker's Colour
-        for (const coin of coins) {
-            if (coin.takenAt === undefined || coin.takenBy === undefined) continue;
-            const age = (page.now - coin.takenAt) / popFor;
-            if (age < 0 || age >= 1) continue;
-            context.globalAlpha = 1 - ease(age);
-            drawText(context, `+${kinds[coin.kind].points}`, coin.x, coin.y - ease(age) * 40, { size: sizes.body, weight: 700, colour: lookOf(coin.takenBy).colour, align: "center" });
-        }
         context.globalAlpha = 1;
+        for (const coin of coins) {
+            if (coin.takenAt !== undefined && coin.takenBy !== undefined) drawPop(context, `+${kinds[coin.kind].points}`, coin.x, coin.y, page.now - coin.takenAt, lookOf(coin.takenBy).colour);
+        }
     },
 
     scoreOf: (view, slot) => String(view.held[slot] ?? 0),

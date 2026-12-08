@@ -2,7 +2,7 @@ import type { Lags, MiniGame, MiniGameState, Point, Random } from "../Contract.t
 import type { Shape } from "../Players.ts";
 import { drawShape } from "../Players.ts";
 import { shuffle, whole } from "../Random.ts";
-import { boardWidth, colours, drawBoxes, drawShadows, drawText, ease, fadeFor, gap, hudHeight, pillHeight, radii, sizes, textWidth } from "../Theme.ts";
+import { belowCue, boardWidth, colours, cueTop, drawBoxes, drawCue, drawShadows, ease, fadeFor, gap, markers, pillHeight, radii, secondsText, strokes, tileGap } from "../Theme.ts";
 
 // Colour And Symbol Both, So Colour Blind Players Play
 interface Kind {
@@ -60,18 +60,19 @@ export const columns = 8;
 export const rows = 4;
 export const tileSize = 200;
 export const gridLeft = (boardWidth - columns * tileSize) / 2;
-export const gridTop = hudHeight + gap + pillHeight + gap;
+export const gridTop = belowCue;
 export const callLead = 150;
 
-// Each Call 0.25 S Shorter, 1.2 S At Least
+// Each Call 0.25 S Shorter, 0.8 S At Least, So Slow Players Go Out
 export const firstCallFor = 3000;
 export const callStep = 250;
-export const shortestCall = 1200;
+export const shortestCall = 800;
 export const restFor = 1000;
 export const downFor = 1000;
 export const rewindCap = 150;
-export const closeFor = 1000;
-const tileGap = 8;
+
+// Under The Shortest Call, So Standing Safe From The Call Is Never Close
+export const closeFor = 500;
 const symbolSize = 44;
 
 export const kinds: Kind[] = [
@@ -112,8 +113,6 @@ const onCalled = (game: ColorCallGame, point: Point | undefined) => {
 
 const lagOf = (lags: Lags, slot: number) => Math.min(Math.max(lags[slot] ?? 0, 0), rewindCap);
 
-const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(2)} s`;
-
 // Runners Start On The Grid, Never Over The Void
 const onGrid = (spot: Point): Point => ({
     x: Math.min(Math.max(spot.x, gridLeft + tileSize / 2), gridLeft + (columns - 0.5) * tileSize),
@@ -134,7 +133,7 @@ const drawKind = (context: CanvasRenderingContext2D, kind: number, at: Point, si
     context.restore();
 };
 
-const boxOf = (tile: number) => ({ x: gridLeft + (tile % columns) * tileSize + tileGap / 2, y: gridTop + Math.floor(tile / columns) * tileSize + tileGap / 2, width: tileSize - tileGap, height: tileSize - tileGap, radius: radii.panel });
+const boxOf = (tile: number) => ({ x: gridLeft + (tile % columns) * tileSize + tileGap / 2, y: gridTop + Math.floor(tile / columns) * tileSize + tileGap / 2, width: tileSize - tileGap, height: tileSize - tileGap, radius: radii.inner });
 
 // Old Safe Tiles Fade Out, Fresh Ones In, Others Drop
 const tilesAt = (view: ColorCallView, now: number) => {
@@ -160,21 +159,17 @@ const drawCall = (context: CanvasRenderingContext2D, view: ColorCallView, now: n
     const alpha = ease((now - view.callAt) / fadeFor) * (1 - ease((now - view.dropAt - downFor / 2) / fadeFor));
     if (alpha <= 0) return;
     const look = kinds[view.kind];
-    const width = gap * 3 + 32 + textWidth(context, look.name, sizes.title, 700);
-    const box = { x: (boardWidth - width) / 2, y: hudHeight + gap, width, height: pillHeight, radius: radii.pill, tint: look.tint };
-    const middle = box.y + pillHeight / 2 - 2;
     context.globalAlpha = alpha;
-    drawBoxes(context, [box]);
-    drawKind(context, view.kind, { x: box.x + gap + 16, y: middle }, 14);
-    drawText(context, look.name, box.x + gap * 2 + 32, middle, { size: sizes.title, weight: 700, colour: look.colour });
+    const box = drawCue(context, look.name, look.colour, look.tint, markers.card * 2);
+    drawKind(context, view.kind, { x: box.x + gap + markers.card, y: cueTop + pillHeight / 2 }, markers.card);
     const left = Math.min(1, Math.max(0, (view.dropAt - now) / (view.dropAt - view.callAt)));
     if (left > 0) {
         context.strokeStyle = look.colour;
-        context.lineWidth = 4;
+        context.lineWidth = strokes.thin;
         context.lineCap = "round";
         context.beginPath();
-        context.moveTo(box.x + gap, box.y + pillHeight - 6);
-        context.lineTo(box.x + gap + (width - gap * 2) * left, box.y + pillHeight - 6);
+        context.moveTo(box.x + gap, cueTop + pillHeight - 6);
+        context.lineTo(box.x + gap + (box.width - gap * 2) * left, cueTop + pillHeight - 6);
         context.stroke();
     }
     context.globalAlpha = 1;
@@ -312,7 +307,7 @@ export default {
         lowest: true,
         entries: game.slots.flatMap((slot) => {
             const close = game.closest[slot];
-            return close === undefined ? [] : [{ slot, value: close, text: seconds(close) }];
+            return close === undefined ? [] : [{ slot, value: close, text: secondsText(close) }];
         }),
     }),
 } satisfies MiniGame<ColorCallGame, ColorCallView>;

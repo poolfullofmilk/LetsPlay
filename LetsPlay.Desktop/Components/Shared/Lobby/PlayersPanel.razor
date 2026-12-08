@@ -2,14 +2,13 @@
        Count="@Count">
     @if (Lobby is null)
     {
-        <MudSkeleton Animation="Animation.Wave"
-                     Height="48px"
-                     Class="mb-2" />
+        <MudSkeleton Animation="Animation.False"
+                     Height="var(--row-height)" />
     }
     else
     {
         <MudElement HtmlTag="div"
-                    Class="player-list pb-2">
+                    Class="player-list">
             @foreach (var player in Lobby.Players)
             {
                 var state = StateOf(player);
@@ -29,7 +28,7 @@
                             <MudPopover Open="_picking"
                                         AnchorOrigin="Origin.BottomLeft"
                                         TransformOrigin="Origin.TopLeft"
-                                        Class="pa-2">
+                                        Class="pa-4">
                                 <MudStack Spacing="1">
                                     @foreach (var row in LookRows)
                                     {
@@ -60,12 +59,13 @@
                     else
                     {
                         <MudIcon Icon="@PlayerShapes.Of(player.Shape)"
+                                 Size="Size.Small"
                                  Style="@($"color:{player.Colour}")"
                                  Class="mx-auto" />
                     }
                     <MudStack Row
                               AlignItems="AlignItems.Center"
-                              Spacing="3">
+                              Spacing="2">
                         <MudText Typo="Typo.subtitle2"
                                  Class="mud-typography-nowrap">
                             @player.Name
@@ -82,8 +82,7 @@
                         {
                             <MudChip T="string"
                                      Size="Size.Small"
-                                     Variant="Variant.Text"
-                                     Color="Color.Info">
+                                     Variant="Variant.Text">
                                 Host
                             </MudChip>
                         }
@@ -91,7 +90,8 @@
                     <MudChip T="string"
                              Size="Size.Small"
                              Variant="Variant.Text"
-                             Color="state.Color">
+                             Color="state.Color"
+                             Class="status-chip">
                         @state.Text
                     </MudChip>
                     @if (player.Route is { } route)
@@ -99,7 +99,8 @@
                         <MudChip T="string"
                                  Size="Size.Small"
                                  Variant="Variant.Text"
-                                 Color="@(route == "Relayed" ? Color.Info : Color.Default)">
+                                 Color="@(route == "Relayed" ? Color.Info : Color.Default)"
+                                 Class="status-chip">
                             @route
                         </MudChip>
                     }

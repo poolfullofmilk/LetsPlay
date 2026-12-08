@@ -24,6 +24,9 @@ public static partial class Updater
     // The Downloaded Copy Needs A Moment To Exit
     private const int DownloadDeleteAttempts = 10;
 
+    // One Exit Wakes One Copy, Never This Many Run At Once
+    private const int MostCopies = 16;
+
     // The Owner's Public Key, The Private Half Stays Off GitHub
     private const string SigningKey =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXXoatCwgNyKB0RB8SG/Zl+fBafsEYAK9b2H0h8lhNtN2bhflF+Axo71awLiDw68gIfn5UxXr1pyJ5e9TVzwsOg==";
@@ -45,6 +48,12 @@ public static partial class Updater
     // The Old Version Says Goodbye To Its Party First
     private static readonly TimeSpan s_previousExitWait = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_stallTimeout = TimeSpan.FromMinutes(1);
+
+    // Every Copy Asked At Once, The Uninstall Waits This Long In All
+    private static readonly TimeSpan s_uninstallWait = TimeSpan.FromSeconds(5);
+
+    // Copied Here Whole First, So A Copy Cut Off Midway Never Takes The Installed Exe's Name
+    private static readonly string s_newInstallPath = AppInfo.InstallPath + ".new";
 
     static Updater()
     {
@@ -79,59 +88,6 @@ public static partial class Updater
         {
             // Unreachable Means Unknown, Never Up To Date
             s_logger.Info($"Failed To Check For Updates {exception.GetType().Name}");
-            return null;
-        }
-    }
-
-    public static async Task<IReadOnlyList<string>?> ChangesAsync(string? from, string? to)
-    {
-        // Commit Titles Between Two Builds, Newest First, Null When Unreadable
-        if (from is null || to is null || from == to)
-        {
-            return [];
-        }
-
-        try
-        {
-            // Ponytail: GitHub Compares 250 Commits At Most, Page Beyond That
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                $"{AppInfo.CompareApiUrl}{from}...{to}"
-            );
-            request.Headers.UserAgent.ParseAdd(AppInfo.DisplayName);
-            using var response = await s_checkClient.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-            using var comparison = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            return
-            [
-                .. comparison
-                    .RootElement.GetProperty("commits")
-                    .EnumerateArray()
-                    .Reverse()
-                    .Select(entry =>
-                        entry
-                            .GetProperty("commit")
-                            .GetProperty("message")
-                            .GetString()
-                            ?.Split('\n')[0]
-                            .Trim()
-                    )
-                    .OfType<string>()
-                    .Where(title => title.Length > 0)
-                    .Distinct(),
-            ];
-        }
-        catch (Exception exception)
-            when (exception
-                    is HttpRequestException
-                        or TaskCanceledException
-                        or JsonException
-                        or KeyNotFoundException
-                        or InvalidOperationException
-            )
-        {
-            // The Changes Are Extra, Asked Again Next Time
-            s_logger.Info($"Failed To Read What Changed {exception.GetType().Name}");
             return null;
         }
     }

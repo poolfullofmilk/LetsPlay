@@ -1,12 +1,13 @@
 // Cursor Party, Every Rule On A Simulated Host Clock
 import type { Harness, Check, FakeContext } from "../games.ts";
 import type { Effect, GameModule, GameMessage, MiniGameState, Point, Positions, Lags, Rectangle, Seat } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import CashOut, { grace, growth, meanWait, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CashOut.ts";
+import CashOut, { ceiling, ceilingFor, grace, growth, lead, meanWait, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CashOut.ts";
 import party, { type CursorPartyState, type CursorPartyView, awardsFor, chooseFor, miniGames, passedFor, podiumFor, resultsFor, warmUpFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import type { CursorTagGame, CursorTagView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorTag.ts";
 import type { CashOutGame, CashOutView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CashOut.ts";
 import type { KingOfTheHillGame } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/KingOfTheHill.ts";
 import type { MazeRaceGame } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MazeRace.ts";
+import type { MeteorShowerGame } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MeteorShower.ts";
 import type { PaintGrabGame, PaintGrabView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/PaintGrab.ts";
 import type { Target, TargetKind, TargetRushGame, TargetRushView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TargetRush.ts";
 import { frozenFor, itFactor, itGrowthCap, itSpeedOf, pillarCounts, pillarGap, pillarRadii } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorTag.ts";
@@ -16,7 +17,7 @@ import { cellSize, columns as paintColumns, gridTop, splashReach } from "../../L
 import TargetRush, { kinds, missLock, spawnLead, spawnsPerSecond, targetAt } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TargetRush.ts";
 import { between, seeded, whole } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { bumpSpeed, runnerRadius, runnerSpeed, shoveSpeed, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { boardHeight, boardWidth, goFor, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { boardHeight, boardWidth, goFor, hudHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 interface GameById {
     targetRush: TargetRushGame;
@@ -25,6 +26,7 @@ interface GameById {
     kingOfTheHill: KingOfTheHillGame;
     paintGrab: PaintGrabGame;
     cashOut: CashOutGame;
+    meteorShower: MeteorShowerGame;
 }
 type PartyOf<Game extends MiniGameState> = Omit<CursorPartyState, "game"> & { game: Game };
 type ViewOf<GameView> = Omit<CursorPartyView, "game"> & { game: GameView };
@@ -556,16 +558,18 @@ const paintChecks = (check: Check) => {
 
 const cashOutChecks = (check: Check) => {
     // Rounds Started By The Module, Crash Moments Read Back
-    const waits = [];
+    const waits: number[] = [];
     for (let seed = 1; seed <= 4000; seed++) {
         const game = CashOut.start([0, 1], seeded(seed), 0);
         CashOut.tick(game, 0, {}, {}, []);
         waits.push(game.crashAt! - game.roundStart!);
     }
-    const after = waits.map((wait) => wait - safeFor);
-    const later = after.filter((wait) => wait > meanWait).map((wait) => wait - meanWait);
+    const survive = (wait: number) => waits.filter((each) => each - safeFor > wait).length / waits.length;
+    const half = Math.exp(-0.5);
     check("cash out never crashes in the first 2 s", Math.min(...waits) >= safeFor);
-    check("after 2 s every moment carries the same crash chance", Math.abs(average(after) - meanWait) < 300 && Math.abs(average(later) - meanWait) < 500, `mean ${average(after).toFixed(0)} ms, ${average(later).toFixed(0)} ms after surviving 4 s`);
+    check("after 2 s every moment carries the same crash chance", Math.abs(survive(meanWait / 2) - half) < 0.03 && Math.abs(survive(meanWait) / survive(meanWait / 2) - half) < 0.03, `${survive(meanWait / 2).toFixed(3)} then ${(survive(meanWait) / survive(meanWait / 2)).toFixed(3)}, ${half.toFixed(3)} each`);
+    const capped = waits.filter((wait) => wait === ceilingFor).length / waits.length;
+    check("it crashes at the ceiling at the latest", Math.max(...waits) === ceilingFor && Math.round(potAt(0, ceilingFor)) === ceiling && capped > 0.12 && capped < 0.21, `${(capped * 100).toFixed(1)}% reach ${ceiling}`);
 
     // A Click From The Screen Before Banks Nothing
     const eager = partyIn("cashOut", 2, 23);
@@ -597,21 +601,28 @@ const cashOutChecks = (check: Check) => {
     const lagged = Math.round(potAt(game.roundStart!, crash - 20));
     check("banks count with lag taken off and 150 ms of grace", game.totals[0] - before[0] === lagged + Math.round(lagged * 0.5) && game.totals[1] === before[1] && game.totals[2] === before[2], `${game.totals[0] - before[0]} for ${lagged}`);
 
-    // The Crash Moment Never Shows Before It Happens
+    // The Crash Moment Shows 200 Ms Ahead, So No Page Runs Past It, And Never Earlier
     const quiet = partyIn("cashOut", 3, 20);
     let leaks = 0;
     let looked = 0;
+    let ahead = 0;
+    let late = 0;
     for (let now = 5000; quiet.gameId === "cashOut" && now < 200000; now += frame) {
         party.tick(quiet, now, {}, {});
+        const sounds = quiet.effects.filter((effect) => effect.kind === "sound" && effect.name === "crash");
         quiet.effects.length = 0;
         const running = quiet.game;
-        if (!running || !running.round || now >= running.crashAt!) continue;
+        if (!running || !running.round || running.endedAt !== null) continue;
+        const shown = viewOf<CashOutView>(quiet, now).game.crashAt;
+        if (sounds.some((sound) => sound.kind !== "sound" || sound.at !== running.crashAt)) late++;
+        if (now >= running.crashAt! - lead + frame && now < running.crashAt!) shown === running.crashAt ? ahead++ : late++;
+        if (now >= running.crashAt! - lead) continue;
         looked++;
         const text = JSON.stringify(party.view(quiet, now));
-        if (text.includes(String(running.crashAt)) || text.includes(String(Math.round(running.crashAt!))) || viewOf<CashOutView>(quiet, now).game.crashedAt !== null) leaks++;
+        if (text.includes(String(running.crashAt)) || text.includes(String(Math.round(running.crashAt!))) || shown !== null) leaks++;
         if ([0, 1, 2].some((slot) => partyModule.secret(quiet, slot, now) !== null)) leaks++;
     }
-    check("the crash moment is in no view or secret before it happens", leaks === 0 && looked > 300 && quiet.played.includes("cashOut"), `${leaks} leaks in ${looked} views`);
+    check("the crash reaches every page 200 ms ahead and never earlier", leaks === 0 && late === 0 && looked > 300 && ahead > 50 && quiet.played.includes("cashOut"), `${leaks} leaks in ${looked} views, ${ahead} ahead, ${late} late`);
 };
 
 // Simple Bots, Enough For Every Award But Bulldozer And Speedrunner
@@ -659,6 +670,29 @@ const partyChecks = (check: Check) => {
     const slippery = afk.awards.find((award) => award.title === "Slippery");
     check("a player Away to the end places last and wins no award", afk.results?.rows.find((row) => row.slot === 2)!.place === 3 && afk.players[2].gained === 1 && slippery !== undefined && slippery.slot !== 2, JSON.stringify(afk.results?.rows));
     check("an award keeps its winner's name", slippery?.name === names[slippery?.slot ?? -1]);
+
+    // A Blip Away In The Last Second Costs The Leader Nothing
+    const blip = partyIn("kingOfTheHill", 3, 33);
+    const hill = blip.game;
+    blip.played = miniGames.map((miniGame) => miniGame.id).filter((id) => id !== "kingOfTheHill").slice(0, blip.total - 1);
+    const onTop = (now: number) => ({ 0: hillsAt(hill, now)[0], 1: { x: 60, y: 1040 }, 2: { x: 1860, y: 1040 } });
+    simulate(blip, 5000, hill.endsAt - 1000, onTop);
+    party.away(blip, 0, true, hill.endsAt - 1000);
+    simulate(blip, hill.endsAt - 1000, hill.endsAt + frame * 2, onTop);
+    check("a blip Away in the last second costs the leader nothing, on the doubled last game too", blip.results?.doubled === true && blip.results.rows[0].slot === 0 && blip.results.rows[0].place === 1 && blip.players[0].gained === 6, JSON.stringify(blip.results?.rows));
+
+    // Away Half The Game And Back For The End Still Ranks Last
+    const half = partyIn("meteorShower", 3, 34);
+    const shower = half.game;
+    const still = () => ({ 0: { x: 400, y: 500 }, 1: { x: 1500, y: 500 }, 2: { x: 960, y: 800 } });
+    party.away(half, 2, true, 5000);
+    simulate(half, 5000, 30000, still);
+    party.away(half, 2, false, 30000);
+    simulate(half, 30000, shower.endsAt - frame, still);
+    // An Empty Record Against Two Rivals Hit, Once No Meteor Can Land
+    Object.assign(shower.hits, { 0: 2, 1: 3, 2: 0 });
+    simulate(half, shower.endsAt - frame, shower.endsAt + frame * 2, still);
+    check("a friend Away half of Meteor Shower and back for the end ranks last, not first with 0 hits", half.results?.rows.at(-1)?.slot === 2 && half.players[2].gained === 1 && half.players[0].gained === 3, JSON.stringify(half.results?.rows));
 
     const firstChoosers = new Set([...Array(30).keys()].map((seed) => party.start(playersOf(4), { seed: seed + 1, now: 0 }).chooser));
     check("the first pick goes to a random player", firstChoosers.size >= 3, `${firstChoosers.size} different players`);
@@ -760,7 +794,7 @@ const partyChecks = (check: Check) => {
         if (phase !== "choosing" && long.phase === "choosing") offersRight &&= long.offer.length === 2 && long.offer[0] !== long.offer[1] && long.offer.every((id) => !long.played.includes(id) && miniGames.some((miniGame) => miniGame.id === id));
         if (long.phase === "choosing" && long.played.length === 6 && !seventh) seventh = partyModule.panel(party.view(long, tick), null, 0, tick)!.text ?? "";
     }
-    check("there are 16 mini games, a long party plays 12 of them once", miniGames.length === 16 && new Set(miniGames.map((miniGame) => miniGame.id)).size === 16 && long.played.length === 12 && new Set(long.played).size === 12 && seventh === "Mini Game 7 Of 12" && party.over(long), `${long.played.join()} ${seventh}`);
+    check("there are 22 mini games, a long party plays 12 of them once", miniGames.length === 22 && new Set(miniGames.map((miniGame) => miniGame.id)).size === 22 && long.played.length === 12 && new Set(long.played).size === 12 && seventh === "Mini Game 7 of 12" && party.over(long), `${long.played.join()} ${seventh}`);
     check("every choice offers two mini games not played yet", offersRight);
     check("a long party's twelfth counts double", gainedLong.length === 12 && gainedLong[11].every((gained) => gained % 2 === 0 && gained >= 2) && gainedLong.slice(0, 11).every((gains) => gains.every((gained) => gained >= 1 && gained <= 3)), JSON.stringify(gainedLong));
     check("a long party keeps one award of each kind", new Set(long.awards.map((award) => award.title)).size === long.awards.length, JSON.stringify(long.awards));
@@ -783,6 +817,17 @@ const partyChecks = (check: Check) => {
     const lowest = Math.min(late.players[0].score, late.players[1].score);
     party.input(late, late.chooser!, { kind: "pick", game: late.offer[0] }, late.endsAt - 5000);
     check("a late joiner watches, then starts at the lowest score", watching && late.players[2].score === lowest && !late.players[2].watching && late.game.slots.includes(2));
+
+    // A Returning Player Keeps Their Score, A Stranger In The Seat Starts Low
+    const back = partyIn("cashOut", 3, 28);
+    toChoosing(back, 5000, true);
+    const had = back.players[0].score;
+    partyModule.leave(back, 0, back.endsAt - 9000);
+    partyModule.join(back, { slot: 0, name: "Sam", returning: true }, back.endsAt - 8000);
+    partyModule.leave(back, 1, back.endsAt - 9000);
+    partyModule.join(back, { slot: 1, name: "Kim" }, back.endsAt - 8000);
+    party.input(back, back.chooser!, { kind: "pick", game: back.offer[0] }, back.endsAt - 5000);
+    check("a returning player keeps their score, someone new in a seat starts at the lowest", had > 0 && back.players[0].score === had && back.players[1].score === back.players[2].score && back.game.slots.includes(0), `${had} then ${back.players.map((player) => player.score).join()}`);
 
     // Away Players Are Skipped For Choosing
     const away = partyIn("cashOut", 3, 27);
@@ -887,10 +932,12 @@ const changeChecks = (check: Check) => {
     const quitting = partyIn("cashOut", 3, 51);
     party.away(quitting, 2, true, 5000);
     simulate(quitting, 5000, 5100, () => ({}));
-    click(quitting, 0, 10, 500, 5100);
-    click(quitting, 1, 10, 500, 5110);
-    simulate(quitting, 5110, 5300, () => ({}));
-    check("cash out ends a round early once every present player banked", quitting.game.endedAt !== null && !quitting.game.crashed && quitting.game.banks.length === 2);
+    const opened = quitting.game.roundStart!;
+    simulate(quitting, 5100, opened + 100, () => ({}));
+    click(quitting, 0, 10, 500, opened + 100);
+    click(quitting, 1, 10, 500, opened + 110);
+    simulate(quitting, opened + 110, opened + 300, () => ({}));
+    check("cash out ends a round early once every present player banked", quitting.game.endedAt !== null && !quitting.game.shown && quitting.game.banks.length === 2);
 
     // The Nearest Runner In Reach Is Tagged
     const reach = partyIn("cursorTag", 3, 41);
@@ -932,7 +979,7 @@ const changeChecks = (check: Check) => {
     // Cash Out Is Flat Against The Crash Hazard
     const worth = (seconds: number) => (potAt(0, seconds * 1000) * Math.exp((-(seconds - 2) * 1000) / meanWait)) / startWorth;
     const startWorth = potAt(0, 2000);
-    check("cash out growth makes banking later worth the same on average", Math.abs(growth - Math.exp(1000 / meanWait)) < 1e-12 && [2, 4, 7, 12].every((seconds) => Math.abs(worth(seconds) - 1) < 1e-9) && resultFor === 2000);
+    check("cash out growth makes banking later worth the same on average", Math.abs(growth - Math.exp(1000 / meanWait)) < 1e-12 && [2, 4, 7, 12].every((seconds) => Math.abs(worth(seconds) - 1) < 1e-9) && resultFor === revealFor);
 
     // Every Countdown Is 4 S, The Double Notice
     check("every mini game counts down 4 s", partyIn("cashOut", 2, 62).game.goAt === warmUpFor && partyIn("cursorTag", 2, 63).game.goAt === warmUpFor && warmUpFor === 4000);

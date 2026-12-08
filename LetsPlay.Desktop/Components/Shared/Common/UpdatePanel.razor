@@ -2,12 +2,10 @@
 @using LetsPlay.Desktop.Interop
 
 @* Update Panel *@
-<Panel Title="Update LetsPlay"
-       Class="fade-in">
+<Panel Title="Update LetsPlay">
     <MudStack Row
               AlignItems="AlignItems.Center"
-              Spacing="4"
-              Class="pb-4">
+              Spacing="4">
         <MudText Typo="Typo.body2"
                  Class="mud-text-secondary">
             This version is out of date, update to keep playing
@@ -16,7 +14,7 @@
         @* Get The New Version Button *@
         <MudButton Variant="Variant.Filled"
                    Color="Color.Info"
-                   StartIcon="@Icons.Material.Rounded.Download"
+                   StartIcon="@AppTheme.UpdateIcon"
                    OnClick="UpdateAsync">
             Update Now
         </MudButton>

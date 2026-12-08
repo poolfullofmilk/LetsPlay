@@ -5,7 +5,6 @@ using LetsPlay.Desktop.Components.Shared.Dialogs;
 using LetsPlay.Desktop.Install;
 using LetsPlay.Desktop.Interop;
 using LetsPlay.Services.Session;
-using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
@@ -14,6 +13,13 @@ namespace LetsPlay.Desktop.Components.Layout;
 
 public partial class MainLayout : IDisposable
 {
+    // Every Dialog Shares One Width
+    private static readonly DialogOptions s_dialogOptions = new()
+    {
+        MaxWidth = MaxWidth.ExtraSmall,
+        FullWidth = true,
+    };
+
     [Inject]
     public required Party Party { get; set; }
 
@@ -25,6 +31,9 @@ public partial class MainLayout : IDisposable
 
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
+
+    // Once A Run, Not Again When The Page Reloads
+    private static bool s_started;
 
     private SelfHealingBoundary? _errorBoundary;
     private MudMenu? _moreMenu;
@@ -44,7 +53,24 @@ public partial class MainLayout : IDisposable
 
         // Only A Reloaded Page Starts With A Party On
         _ = Party.EndAfterReloadAsync();
-        _ = StartUpdatesAsync();
+        _ = CheckForUpdatesAsync(false);
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // The Page Showed: An Update Says So, And The Exe A Failed One Would Hand Back To Can Go
+        if (!firstRender || s_started)
+        {
+            return;
+        }
+
+        s_started = true;
+        if (Updater.IsAfterUpdate)
+        {
+            Party.Say($"Updated to {AppInfo.VersionText}", NoticeLevel.Info);
+        }
+
+        _ = Task.Run(Updater.DeleteOtherVersions);
     }
 
     private void OnChanged()
@@ -69,9 +95,16 @@ public partial class MainLayout : IDisposable
         return _moreMenu?.ToggleMenuAsync(EventArgs.Empty) ?? Task.CompletedTask;
     }
 
-    private async Task<bool> ConfirmAsync(string title, string text, string yes, bool ends = false)
+    // Shared With Dialogs That Ask Too, Like Update Now During A Party
+    internal static async Task<bool> ConfirmAsync(
+        IDialogService dialogs,
+        string title,
+        string text,
+        string yes,
+        bool ends = false
+    )
     {
-        var dialog = await DialogService.ShowAsync<ConfirmDialog>(
+        var dialog = await dialogs.ShowAsync<ConfirmDialog>(
             (string?)null,
             new DialogParameters<ConfirmDialog>
             {
@@ -80,7 +113,7 @@ public partial class MainLayout : IDisposable
                 { shown => shown.Yes, yes },
                 { shown => shown.Ends, ends },
             },
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true }
+            s_dialogOptions
         );
         return (await dialog.Result)?.Canceled == false;
     }
@@ -92,6 +125,7 @@ public partial class MainLayout : IDisposable
         {
             return Alone
                 || await ConfirmAsync(
+                    DialogService,
                     "End The Party",
                     "This sends every friend home",
                     "End Party",
@@ -102,6 +136,7 @@ public partial class MainLayout : IDisposable
         // A Friend Between Games Leaves Without Asking
         return !InGame
             || await ConfirmAsync(
+                DialogService,
                 "Leave The Party",
                 "You lose your seat and score",
                 "Leave Party",
@@ -119,7 +154,14 @@ public partial class MainLayout : IDisposable
 
     private async Task BackToLobbyAsync()
     {
-        if (await ConfirmAsync("Back To Lobby", "The game ends for everyone", "Back To Lobby"))
+        if (
+            await ConfirmAsync(
+                DialogService,
+                "Back To Lobby",
+                "The game ends for everyone",
+                "Back To Lobby"
+            )
+        )
         {
             await Party.BackToLobbyAsync();
         }
@@ -128,33 +170,6 @@ public partial class MainLayout : IDisposable
     private Task FullScreenAsync()
     {
         return JavaScript.CallAsync("letsPlay.fullScreen");
-    }
-
-    private async Task StartUpdatesAsync()
-    {
-        // What Changed Shows First And Once, The Offer Of A Newer Release After It Closes
-        var settings = UserSettings.Load();
-        if (
-            Updater.CanInstall
-            && AppInfo.Commit is { } commit
-            && settings.SeenCommit != commit
-            && await Updater.ChangesAsync(settings.SeenCommit, commit) is { } changes
-        )
-        {
-            // Unreadable Now, The Next Start Asks Again; A First Install Has Nothing To List
-            (UserSettings.Load() with { SeenCommit = commit }).Save();
-            if (changes.Count > 0)
-            {
-                var shown = await DialogService.ShowAsync<ChangesDialog>(
-                    (string?)null,
-                    new DialogParameters<ChangesDialog> { { dialog => dialog.Changes, changes } },
-                    new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true }
-                );
-                await shown.Result;
-            }
-        }
-
-        await CheckForUpdatesAsync(false);
     }
 
     private async Task CheckForUpdatesAsync(bool asked)
@@ -182,7 +197,7 @@ public partial class MainLayout : IDisposable
         return dialogs.ShowAsync<UpdateDialog>(
             (string?)null,
             new DialogParameters<UpdateDialog> { { shown => shown.Release, release } },
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true }
+            s_dialogOptions
         );
     }
 
@@ -193,10 +208,7 @@ public partial class MainLayout : IDisposable
 
     private async Task ShowAboutAsync()
     {
-        await DialogService.ShowAsync<AboutDialog>(
-            (string?)null,
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true }
-        );
+        await DialogService.ShowAsync<AboutDialog>((string?)null, s_dialogOptions);
     }
 
     public void Dispose()

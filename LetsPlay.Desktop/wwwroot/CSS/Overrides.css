@@ -34,56 +34,40 @@
     box-shadow: var(--mud-elevation-4);
 }
 
-/* Snackbars And Notices: One Dark Fill, Coloured By Severity */
-.mud-snackbar[class*="mud-alert-filled-"],
-.mud-alert[class*="mud-alert-text-"] {
+/* Snackbars: One Dark Fill, Coloured By Severity */
+.mud-snackbar[class*="mud-alert-filled-"] {
     background-color: color-mix(in srgb, var(--severity) 16%, var(--mud-palette-surface));
     color: var(--severity);
 }
 
-    .mud-snackbar[class*="mud-alert-filled-"] .mud-snackbar-icon,
-    .mud-alert[class*="mud-alert-text-"] .mud-alert-icon {
+    .mud-snackbar[class*="mud-alert-filled-"] .mud-snackbar-icon {
         color: var(--severity);
     }
 
 /* Each Severity Takes The Theme's Colour */
-.mud-snackbar.mud-alert-filled-success,
-.mud-alert-text-success {
+.mud-snackbar.mud-alert-filled-success {
     --severity: var(--mud-palette-success);
 }
 
-.mud-snackbar.mud-alert-filled-info,
-.mud-alert-text-info {
+.mud-snackbar.mud-alert-filled-info {
     --severity: var(--mud-palette-info);
 }
 
-.mud-snackbar.mud-alert-filled-warning,
-.mud-alert-text-warning {
+.mud-snackbar.mud-alert-filled-warning {
     --severity: var(--mud-palette-warning);
 }
 
-.mud-snackbar.mud-alert-filled-error,
-.mud-alert-text-error {
+.mud-snackbar.mud-alert-filled-error {
     --severity: var(--mud-palette-error);
 }
 
-/* Chips Carry A Slight Shadow, Icon Clear Of Text */
+/* Chips Carry A Slight Shadow */
 .mud-chip {
     margin: 0;
     border-radius: var(--radius-pill) !important;
     box-shadow: var(--mud-elevation-1);
     transition: background-color var(--quick);
 }
-
-    .mud-chip .mud-chip-icon {
-        margin-inline-end: 6px;
-    }
-
-    /* A Chip That Opens Its Fix Is Underlined */
-    .mud-chip.action-chip .mud-chip-content {
-        text-decoration: underline;
-        text-underline-offset: 2px;
-    }
 
 /* No Material Ripple, Buttons Fade Their Colour Instead */
 .mud-ripple-effect {
@@ -96,8 +80,8 @@
     transition: background-color var(--quick), color var(--quick), opacity var(--quick);
 }
 
-/* Small Buttons Keep Their Padding, Not Their Smaller Text */
-:is(.mud-button-text-size-small, .mud-button-filled-size-small) {
+/* The App Bar's Small Text Buttons Keep Their Padding, Not Their Smaller Text */
+.mud-button-text-size-small {
     font-size: var(--mud-typography-button-size);
 }
 
@@ -109,28 +93,12 @@
     box-shadow: var(--mud-elevation-1);
 }
 
-/* Filled Icon Buttons Match The Plain 26 Px Circle */
-.mud-icon-button.mud-button-filled {
-    width: 26px;
-    height: 26px;
-    padding: 3px;
-    border-radius: var(--radius-pill);
-}
-
-/* Square Icon Buttons Match Full Buttons, As Tall, As Rounded */
-.mud-icon-button.square {
-    width: var(--action-size);
-    height: var(--action-size);
-    padding: 0;
-    border-radius: var(--mud-default-borderradius);
-}
-
 /* A Select Is Picked, Never Typed In */
 .mud-select input {
     caret-color: transparent;
 }
 
-/* Blue Buttons, Picks And Info Alerts Are Tonal */
+/* Blue Buttons Are Tonal */
 .mud-button-filled.mud-button-filled-info:not(:disabled, .mud-disabled) {
     background-color: var(--tonal-info);
     color: var(--mud-palette-info);
@@ -140,46 +108,34 @@
         background-color: var(--tonal-info-hover);
     }
 
-/* MudBlazor's Own Movements Take The App's Two Speeds */
+/* MudBlazor's Own Movements Take The App's Two Speeds, Eased Out */
 .mud-icon-root,
 .mud-input-label {
     transition-duration: var(--quick-time);
+    transition-timing-function: ease-out;
 }
 
 .mud-input.mud-input-outlined .mud-input-outlined-border {
     transition-duration: 0s, var(--quick-time);
+    transition-timing-function: ease-out;
 }
 
-.mud-paper,
-.mud-tabs-tabbar-content .mud-tabs-tabbar-wrapper,
-.mud-tabs-panels {
+.mud-paper {
     transition-duration: var(--fade-time);
+    transition-timing-function: ease-out;
 }
 
-/* The Tab Line's Speed Is Written Inline */
-.mud-tab-slider {
-    transition-duration: var(--fade-time) !important;
+.mud-slider .mud-slider-input::-webkit-slider-thumb {
+    transition: box-shadow var(--quick);
 }
 
-/* What Arrives Fades In, Notices Alike */
-.appear,
-.mud-alert {
-    animation: appear var(--fade);
-}
-
-@keyframes appear {
-    from {
-        opacity: 0;
-        translate: 0 4px;
-    }
-}
-
-/* Nothing Pops In: Pages, The Board, Panels, Rows, App Bar Buttons And Dialogs Only Fade, Moving Could Add Scrollbars */
+/* Nothing Pops In: Pages, The Board, Panels, Rows, App Bar Buttons, Dialogs And Their Scrim Only Fade, Moving Could Add Scrollbars */
 .fade-in,
 .page-gutter > *,
 .player-row,
 .app-bar .mud-button-root,
-.mud-dialog {
+.mud-dialog,
+.mud-overlay .mud-overlay-scrim {
     animation: fade-in var(--fade);
 }
 
@@ -197,13 +153,12 @@
 
 /* When Windows Shows No Animations, Neither Does LetsPlay */
 @media (prefers-reduced-motion: reduce) {
-    .appear,
-    .mud-alert,
     .fade-in,
     .page-gutter > *,
     .player-row,
     .app-bar .mud-button-root,
-    .mud-dialog {
+    .mud-dialog,
+    .mud-overlay .mud-overlay-scrim {
         animation: none;
     }
 
@@ -213,38 +168,6 @@
         animation-duration: 1ms;
     }
 }
-
-/* Alerts Keep The Same 16 Px Edge As Buttons */
-.mud-alert.mud-dense {
-    padding-inline: 16px;
-}
-
-/* Alerts Read At Body Size, Centred Like The Save Button */
-.mud-alert .mud-alert-message {
-    flex: 1;
-    padding-inline: 28px;
-    font-size: var(--mud-typography-body2-size);
-    line-height: var(--mud-typography-body2-lineheight);
-    text-align: center;
-    text-wrap: balance;
-}
-
-    /* Icon Left, Text Centred In The Same Width */
-    .mud-alert .mud-alert-position {
-        position: relative;
-        align-items: center;
-    }
-
-    .mud-alert .mud-alert-icon {
-        position: absolute;
-        left: 0;
-        margin: 0;
-    }
-
-        .mud-alert .mud-alert-icon svg {
-            width: 20px;
-            height: 20px;
-        }
 
 /* Fields Sit Inset At Row Size, Blue Edge On Focus */
 .mud-input.mud-input-outlined {
@@ -277,19 +200,10 @@
     color: inherit;
 }
 
-    /* Small Buttons Hold 18 Px Icons, Square Ones 24 */
-    .mud-button-icon-size-small .button-spinner {
-        width: 18px;
-        height: 18px;
-    }
-
-    .square .button-spinner {
-        width: 24px;
-        height: 24px;
-    }
-
-/* Progress Bars Run Rounded */
+/* Progress Bars Run Rounded, Track And Fill */
 .mud-progress-linear,
+.mud-progress-linear::before,
+.mud-progress-linear .mud-progress-linear-bars,
 .mud-progress-linear .mud-progress-linear-bar {
     border-radius: var(--radius-pill);
 }

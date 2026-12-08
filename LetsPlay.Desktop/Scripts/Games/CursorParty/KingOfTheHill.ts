@@ -1,7 +1,7 @@
 import type { Effect, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { between } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, hudHeight } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, drawZone, hudHeight } from "../Theme.ts";
 
 // One Wave Of A Wander: Its Period And Start
 type Wave = [period: number, start: number];
@@ -161,21 +161,8 @@ export default {
     control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
 
     draw: (context, view, page) => {
-        // A Light Blue Glow, Brightest In The Middle
-        for (const hill of hillsAt(view, page.now)) {
-            const glow = context.createRadialGradient(hill.x, hill.y, 0, hill.x, hill.y, hill.radius);
-            glow.addColorStop(0, "rgba(177, 209, 254, 0.30)");
-            glow.addColorStop(1, "rgba(177, 209, 254, 0.12)");
-            context.fillStyle = glow;
-            context.beginPath();
-            context.arc(hill.x, hill.y, hill.radius, 0, Math.PI * 2);
-            context.fill();
-            context.globalAlpha = 0.7;
-            context.lineWidth = 5;
-            context.strokeStyle = colours.accent;
-            context.stroke();
-            context.globalAlpha = 1;
-        }
+        // Each Hill A Light Blue Zone
+        for (const hill of hillsAt(view, page.now)) drawZone(context, hill.x, hill.y, hill.radius, colours.accent, colours.tonal);
     },
 
     scoreOf: (view, slot) => String(Math.floor(view.points[slot] ?? 0)),

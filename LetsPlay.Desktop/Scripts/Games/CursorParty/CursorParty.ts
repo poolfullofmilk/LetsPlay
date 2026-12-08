@@ -2,10 +2,13 @@ import type { AwardEntry, Control, Effect, GameModule, Marks, MiniGame, MiniGame
 import { drawMarkers, placementPoints, standingsText } from "../Players.ts";
 import { seeded, shuffle } from "../Random.ts";
 import { boardHeight, boardWidth, colours, countFrom, drawBoxes, drawCount, drawHud, drawSurface, drawText, edge, fitText, gap, goFor, hudHeight, pillHeight, radii, sizes, textWidth } from "../Theme.ts";
+import BlindStop from "./BlindStop.ts";
 import CashOut from "./CashOut.ts";
 import CoinRush from "./CoinRush.ts";
 import ColorCall from "./ColorCall.ts";
+import CupShuffle from "./CupShuffle.ts";
 import CursorTag from "./CursorTag.ts";
+import GemHeist from "./GemHeist.ts";
 import KingOfTheHill from "./KingOfTheHill.ts";
 import LightTrails from "./LightTrails.ts";
 import MazeRace from "./MazeRace.ts";
@@ -15,9 +18,12 @@ import MusicalChairs from "./MusicalChairs.ts";
 import OddOneOut from "./OddOneOut.ts";
 import PaintGrab from "./PaintGrab.ts";
 import QuickDraw from "./QuickDraw.ts";
+import Statues from "./Statues.ts";
 import SteadyHand from "./SteadyHand.ts";
 import SumoRing from "./SumoRing.ts";
 import TargetRush from "./TargetRush.ts";
+import TreasureDig from "./TreasureDig.ts";
+import WordTrap from "./WordTrap.ts";
 
 export type CursorPartyPhase = "choosing" | "warmUp" | "play" | "results" | "podium" | "awards";
 
@@ -67,6 +73,10 @@ export interface CursorPartyState {
     results: CursorPartyResults | null;
     gameId: string | null;
     game: MiniGameState | null;
+
+    // Ticks Of The Running Mini Game, And Each Player's Ticks Away In It
+    ticks: number;
+    awayTicks: { [slot: number]: number };
     over: boolean;
     phase: CursorPartyPhase;
     endsAt: number;
@@ -94,13 +104,16 @@ export interface CursorPartyView {
     awards: CursorPartyAward[];
 }
 
-export const miniGames = [TargetRush, CursorTag, MazeRace, KingOfTheHill, PaintGrab, CashOut, MeteorShower, LightTrails, SumoRing, MusicalChairs, ColorCall, CoinRush, SteadyHand, QuickDraw, MemoryLights, OddOneOut];
+export const miniGames = [TargetRush, CursorTag, MazeRace, KingOfTheHill, PaintGrab, CashOut, MeteorShower, LightTrails, SumoRing, MusicalChairs, ColorCall, CoinRush, SteadyHand, QuickDraw, MemoryLights, OddOneOut, GemHeist, TreasureDig, Statues, WordTrap, BlindStop, CupShuffle];
 export const chooseFor = 10000;
 export const warmUpFor = 4000;
 export const podiumFor = 10000;
 export const awardsFor = 10000;
 export const resultsFor = 4000;
 export const passedFor = 5000;
+
+// Away For More Than This Share Of The Play Ranks Last
+export const awayShare = 0.25;
 const none: Control = { mode: "none" };
 // Awards Past This Many Take A Second Column
 const awardsPerColumn = 6;
@@ -132,18 +145,20 @@ const chooserOf = (state: FreshState) => {
 };
 
 const begin = (state: FreshState, id: string, now: number) => {
-    // Late Joiners Start Now, At The Lowest Score
+    // Late Joiners Start Now, At The Lowest Score, Returning Players Keep A Higher One
     const scores = state.players.filter((player) => !player.gone && !player.watching).map((player) => player.score);
     const lowest = scores.length ? Math.min(...scores) : 0;
     for (const player of state.players.filter((entry) => entry.watching && !entry.gone)) {
         player.watching = false;
-        player.score = lowest;
+        player.score = Math.max(player.score, lowest);
     }
     const slots = state.players.filter((player) => !player.gone).map((player) => player.slot);
     state.phase = "warmUp";
     state.gameId = id;
     state.endsAt = now + warmUpFor;
     state.game = miniGameOf(id).start(slots, state.random, state.endsAt, spotsFor(slots));
+    state.ticks = 0;
+    state.awayTicks = {};
     // Runners Wait On Their Spots, Every Page Counts Together
     snapRunners(state);
     for (let count = countFrom; count > 0; count--) state.effects.push({ kind: "sound", name: "count", at: state.endsAt - count * 1000 });
@@ -182,11 +197,13 @@ const passChoice = (state: CursorPartyState, slot: number, now: number) => {
 // Placement Points, The Last Mini Game Counts Double
 const finish = (state: CursorPartyState, now: number) => {
     const miniGame = miniGameOf(state.gameId);
-    // Leavers Are Unranked, Away At The End Ranks Below Players
+    // Away Over A Quarter Of The Play Sat It Out, A Blip Did Not
+    const satOut = (slot: number) => (state.awayTicks[slot] ?? 0) > state.ticks * awayShare;
+    // Leavers Are Unranked, Those Who Sat Out Rank Below Players
     const standings = miniGame
         .standings(state.game!)
         .filter((standing) => !playerOf(state, standing.slot)?.gone)
-        .map((standing) => (playerOf(state, standing.slot)?.away ? { ...standing, score: -Infinity } : standing));
+        .map((standing) => (satOut(standing.slot) ? { ...standing, score: -Infinity } : standing));
     const points = placementPoints(standings);
     const factor = state.played.length === state.total - 1 ? 2 : 1;
     for (const player of state.players) {
@@ -199,7 +216,7 @@ const finish = (state: CursorPartyState, now: number) => {
         rows: standings.map((standing) => ({ slot: standing.slot, place: 1 + standings.filter((other) => other.score > standing.score).length })).sort((first, second) => first.place - second.place || first.slot - second.slot),
     };
     const award = miniGame.award(state.game!);
-    const playing = (slot: number) => playerOf(state, slot) && !playerOf(state, slot)!.gone && !playerOf(state, slot)!.away;
+    const playing = (slot: number) => playerOf(state, slot) && !playerOf(state, slot)!.gone && !satOut(slot);
     const winner = award && winnerOf(state.random, award.lowest, award.entries.filter((entry) => playing(entry.slot)));
     // The Name Stays With The Award, Whoever Takes The Seat
     if (winner) state.awards.push({ title: award.title, slot: winner.slot, name: playerOf(state, winner.slot)!.name, text: winner.text });
@@ -229,18 +246,23 @@ const standingsOf = (view: CursorPartyView) => view.players.filter((player) => !
 
 // Cards And Podium Stand Clear Of The Score Row
 const floor = boardHeight - (hudHeight - pillHeight) / 2 - pillHeight - gap;
+// Awards Centre Between The Hud And The Score Row
+const middle = (hudHeight + floor + gap) / 2;
 
 const scoresOf = (players: CursorPartyPlayer[], valueOf: (player: CursorPartyPlayer) => string) => players.map((player) => ({ slot: player.slot, name: player.name, value: valueOf(player), away: player.away }));
 
-// Mini Games As Cards In Two Rows, Played Ones Faded
+// Mini Games As Cards In Three Rows Under The Panel, Played Ones Faded
 const drawLineup = (context: CanvasRenderingContext2D, view: CursorPartyView) => {
-    const perRow = Math.ceil(miniGames.length / 2);
+    const rows = 3;
+    const perRow = Math.ceil(miniGames.length / rows);
     const width = (boardWidth - edge * 2 - gap * (perRow - 1)) / perRow;
-    const height = 56;
-    const boxes = miniGames.map((miniGame, place) => ({ x: edge + (place % perRow) * (width + gap), y: floor - height * 2 - gap + Math.floor(place / perRow) * (height + gap), width, height, radius: radii.panel }));
+    const height = pillHeight;
+    // A Shorter Last Row Sits Centred
+    const shortBy = (place: number) => perRow - Math.min(perRow, miniGames.length - place + (place % perRow));
+    const boxes = miniGames.map((miniGame, place) => ({ x: edge + (place % perRow) * (width + gap) + (shortBy(place) * (width + gap)) / 2, y: floor - height * rows - gap * (rows - 1) + Math.floor(place / perRow) * (height + gap), width, height, radius: radii.pill }));
     drawBoxes(context, boxes);
     miniGames.forEach((miniGame, place) => {
-        // Long Titles Shrink To Fit Their Card
+        // Long Titles Shrink To Fit Their Card, Never Cut
         const size = Math.min(sizes.label, Math.floor((sizes.label * (width - gap * 2)) / textWidth(context, miniGame.title, sizes.label, 700)));
         drawText(context, miniGame.title, boxes[place].x + width / 2, boxes[place].y + height / 2, { size, weight: 700, colour: view.played.includes(miniGame.id) ? colours.textFaint : colours.text, align: "center" });
     });
@@ -251,9 +273,9 @@ const drawPodium = (context: CanvasRenderingContext2D, view: CursorPartyView) =>
     // Tied Players Stand At The Same Height
     const heights = [360, 260, 190];
     const blocks = [
-        { place: 0, x: 960 },
-        { place: 1, x: 640 },
-        { place: 2, x: 1280 },
+        { place: 0, x: boardWidth / 2 },
+        { place: 1, x: boardWidth / 2 - 320 },
+        { place: 2, x: boardWidth / 2 + 320 },
     ]
         .filter((block) => top[block.place])
         .map((block) => ({ ...block, height: heights[top.findIndex((other) => other.score === top[block.place].score)] }));
@@ -278,7 +300,7 @@ const drawPodium = (context: CanvasRenderingContext2D, view: CursorPartyView) =>
 
 const drawAwards = (context: CanvasRenderingContext2D, view: CursorPartyView) => {
     if (!view.awards.length) {
-        drawText(context, "No awards this time", 960, 544, { size: sizes.heading, weight: 700, colour: colours.textSoft, align: "center" });
+        drawText(context, "No awards this time", boardWidth / 2, middle, { size: sizes.heading, weight: 700, colour: colours.textSoft, align: "center" });
         return;
     }
     // One Column Of Rows, Two Past Six Awards
@@ -286,7 +308,7 @@ const drawAwards = (context: CanvasRenderingContext2D, view: CursorPartyView) =>
     const rows = Math.ceil(view.awards.length / columns);
     const width = columns === 1 ? 1200 : (boardWidth - edge * 2 - gap) / 2;
     const height = 104;
-    const top = 544 - (rows * (height + gap) - gap) / 2;
+    const top = middle - (rows * (height + gap) - gap) / 2;
     const left = columns === 1 ? 360 : edge;
     // Title, Shape And Name, Then The Number Right
     const markerAt = columns === 1 ? 540 : 360;
@@ -326,6 +348,8 @@ export default {
             results: null,
             gameId: null,
             game: null,
+            ticks: 0,
+            awayTicks: {},
             over: false,
         };
         choose(state, now);
@@ -347,6 +371,9 @@ export default {
             // Away Players Sit Out The Running Mini Game
             const away = new Set(state.players.filter((player) => player.away).map((player) => player.slot));
             state.game!.away = away;
+            // Every Tick Is The Same Step, So Ticks Add Up Away Time
+            state.ticks += 1;
+            for (const slot of away) state.awayTicks[slot] = (state.awayTicks[slot] ?? 0) + 1;
             // Object.entries Forgets Key Types, The Kept Ones Are Still Positions
             const present = Object.fromEntries(Object.entries(positions).filter(([slot]) => !away.has(Number(slot)))) as Positions;
             miniGame.tick(state.game!, now, present, lags, state.effects);
@@ -407,7 +434,7 @@ export default {
         const chooser = view.players.find((player) => player.slot === view.chooser);
         return {
             title: mine ? "Pick The Next Game" : chooser ? `${chooser.name} Is Choosing` : "Picking The Next Game",
-            text: `Mini Game ${view.number} Of ${view.total}`,
+            text: `Mini Game ${view.number} of ${view.total}`,
             items: view.offer.map((id) => ({ id, label: miniGameOf(id).title, detail: miniGameOf(id).blurb, ...(mine ? { message: { kind: "pick", game: id } } : {}) })),
             endsAt: view.endsAt,
         };
@@ -442,7 +469,8 @@ export default {
         const fresh = { slot: player.slot, name: player.name, score: 0, gained: 0, away: false, gone: false, watching: true };
         const known = state.players.findIndex((entry) => entry.slot === player.slot);
         if (known < 0) state.players.push(fresh);
-        else if (state.players[known].gone) state.players[known] = fresh;
+        // A Returning Player Keeps Their Score, Someone Else In The Seat Starts At 0
+        else if (state.players[known].gone) state.players[known] = player.returning ? { ...state.players[known], name: player.name, gone: false, away: false, watching: true } : fresh;
         return state;
     },
 

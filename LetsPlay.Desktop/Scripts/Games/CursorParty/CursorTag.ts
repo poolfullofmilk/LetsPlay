@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Pillar, Point, Random } from "../Contract.ts";
 import { shuffle, whole } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, drawShadows, hudHeight } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, drawGlow, drawShadows, hudHeight, secondsText } from "../Theme.ts";
 
 // Who Is It, Since When, And Who Passed It On
 interface It {
@@ -90,8 +90,6 @@ const positionAt = (trail: Sample[], time: number) => {
 };
 
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
-
-const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s`;
 
 export default {
     id: "cursorTag",
@@ -182,18 +180,11 @@ export default {
         // A Soft Red Glow Under Every It
         for (const it of view.its) {
             const position = page.positions?.[it.slot];
-            if (!position) continue;
-            const glow = context.createRadialGradient(position.x, position.y, 0, position.x, position.y, runnerRadius * 3);
-            glow.addColorStop(0, "rgba(242, 100, 90, 0.40)");
-            glow.addColorStop(1, "rgba(242, 100, 90, 0)");
-            context.fillStyle = glow;
-            context.beginPath();
-            context.arc(position.x, position.y, runnerRadius * 3, 0, Math.PI * 2);
-            context.fill();
+            if (position) drawGlow(context, position.x, position.y, runnerRadius * 3, colours.danger);
         }
     },
 
-    scoreOf: (view, slot, now) => seconds(itTimeOf(view, slot, now)),
+    scoreOf: (view, slot, now) => secondsText(itTimeOf(view, slot, now)),
 
     done: (game, now) => now >= game.endsAt,
 
@@ -204,7 +195,7 @@ export default {
         lowest: true,
         entries: game.slots.map((slot) => {
             const time = itTimeOf(game, slot, game.endsAt);
-            return { slot, value: time, text: seconds(time) };
+            return { slot, value: time, text: secondsText(time) };
         }),
     }),
 } satisfies MiniGame<CursorTagGame, CursorTagView>;

@@ -18,7 +18,7 @@ public partial class PlayersPanel
 
     private bool _picking;
 
-    private string? Count => Lobby is null ? null : $"{Lobby.Players.Length} Of {MostPlayers}";
+    private string? Count => Lobby is null ? null : $"{Lobby.Players.Length} of {MostPlayers}";
 
     // Four Looks A Row, Each With Its Index
     private IEnumerable<(LookView Look, int Index)[]> LookRows =>

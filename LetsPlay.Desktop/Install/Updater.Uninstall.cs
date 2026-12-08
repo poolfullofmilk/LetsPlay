@@ -8,7 +8,7 @@ public static partial class Updater
 {
     public static void Uninstall()
     {
-        // The Running LetsPlay Exits First, So Its Files Let Go
+        // Every Running LetsPlay Exits First, So Its Files Let Go
         Signal(ExitSignal);
         WaitForOtherCopies();
         WindowsRegistration.Remove();
@@ -58,7 +58,8 @@ public static partial class Updater
             return;
         }
 
-        // Every Other LetsPlay, Any Version, Gets Its Half Minute
+        // Every Other LetsPlay, Any Version, Was Asked At Once, So A Few Seconds In All, Then The Uninstall Goes On
+        var waited = Stopwatch.StartNew();
         foreach (var process in Process.GetProcesses())
         {
             using (process)
@@ -67,7 +68,8 @@ public static partial class Updater
                 {
                     try
                     {
-                        process.WaitForExit(s_previousExitWait);
+                        var left = s_uninstallWait - waited.Elapsed;
+                        process.WaitForExit(left > TimeSpan.Zero ? left : TimeSpan.Zero);
                     }
                     catch (Exception exception)
                         when (exception is Win32Exception or InvalidOperationException)

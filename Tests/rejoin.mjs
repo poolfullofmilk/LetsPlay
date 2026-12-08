@@ -42,9 +42,12 @@ const [host, amy, ben, cleo] = await Promise.all([9401, 9402, 9403, 9404].map((p
 // 1. Host, Amy And Ben Start Cursor Party
 await host.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Host Party")`, 30);
 await host.clickText("button", "Host Party");
-const code = await host.until(`document.querySelector(".app-bar .tabular")?.textContent.trim()`, 30);
+const code = await host.until(`document.querySelector(".code-row .tabular, .app-bar .tabular")?.textContent.trim()`, 30);
 const joined = await Promise.all([amy, ben].map((friend) => join(friend, code)));
 check("Amy And Ben Join", joined.every(Boolean));
+
+// Ready Only Once The Host's Lobby Shows Both Linked: A Slow PC Draws It Late, And A Ready Before That Missed
+await host.until(`(() => { const shown = [...document.querySelectorAll(".player-row")]; return shown.length === 3 && shown.slice(1).every((row) => / ms/.test(row.innerText)); })()`, 40).catch(() => false);
 await host.evaluate(`letsPlay.choose("cursorParty")`);
 await wait(300);
 for (const page of [host, amy, ben]) await page.clickText("button", "Ready");

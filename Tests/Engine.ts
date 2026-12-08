@@ -569,6 +569,7 @@ const hitchChecks = async (check: Check) => {
 // A Driver Dips Into Lava: One Splash At Every Ping
 const lavaChecks = async (check: Check) => {
     const counts: string[] = [];
+    const uncaptured: string[] = [];
     for (const delay of [0, 20, 50, 80]) {
         const players: Seat[] = [
             { slot: 0, name: "Host" },
@@ -593,12 +594,22 @@ const lavaChecks = async (check: Check) => {
         const pool = [...board.lava].sort((first, second) => Math.hypot(first.x - cursor.x, first.y - cursor.y) - Math.hypot(second.x - cursor.x, second.y - cursor.y))[0];
         const inLava = pool.radius != null ? { x: pool.x, y: pool.y } : { x: pool.x + pool.width / 2, y: pool.y + pool.height / 2 };
         const splashesBefore = wired.sent.filter((sent) => sent.slot === 1 && sent.json.includes('"name":"splash"')).length;
-        pointerAt(wired.canvases.get(driver)!, "pointermove", inLava);
+        // Only A Captured Mouse Steers, Moving From Where The Cursor Is
+        const canvas = wired.canvases.get(driver)!;
+        pointerAt(canvas, "pointermove", inLava);
+        await advance(1000);
+        const held = (driver === 0 ? wired.host.peek() : wired.guests.get(driver)!.peek()).cursor;
+        if (!held || Math.hypot(held.x - cursor.x, held.y - cursor.y) > 1) uncaptured.push(`${delay} ms: moved`);
+        const fakeDocument = (globalThis as unknown as { document: { pointerLockElement: unknown } }).document;
+        fakeDocument.pointerLockElement = canvas;
+        canvas.listeners.get("pointermove")?.({ clientX: 0, clientY: 0, movementX: inLava.x - cursor.x, movementY: inLava.y - cursor.y, button: 0, preventDefault: () => {} });
         await advance(3000);
+        fakeDocument.pointerLockElement = null;
         const splashes = wired.sent.filter((sent) => sent.slot === 1 && sent.json.includes('"name":"splash"')).length - splashesBefore;
         counts.push(`${delay} ms: ${splashes}`);
         wired.stop();
     }
+    check("an uncaptured mouse leaves the shared cursor where it is", uncaptured.length === 0, uncaptured.join(", "));
     check("one splash per lava dip at 0, 20, 50 and 80 ms one way", counts.every((count) => count.endsWith(": 1")), counts.join(", "));
 };
 

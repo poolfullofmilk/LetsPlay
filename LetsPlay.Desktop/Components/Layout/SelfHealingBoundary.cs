@@ -1,5 +1,3 @@
-using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
 using NLog;
 
@@ -13,9 +11,6 @@ public sealed class SelfHealingBoundary : ErrorBoundary
 
     private DateTime _lastHealed;
 
-    [Inject]
-    public required NavigationManager NavigationManager { get; set; }
-
     protected override Task OnErrorAsync(Exception exception)
     {
         s_logger.Error(exception, "Failed In A Page");
@@ -24,32 +19,13 @@ public sealed class SelfHealingBoundary : ErrorBoundary
             return Task.CompletedTask;
         }
 
-        // Back To Allow Control, Once The Boundary Holds The Error
+        // The One Page Again, Once The Boundary Holds The Error
         _lastHealed = DateTime.UtcNow;
         _ = InvokeAsync(async () =>
         {
             await Task.Yield();
-            BackHome();
+            Recover();
         });
         return Task.CompletedTask;
-    }
-
-    public void BackHome()
-    {
-        if (NavigationManager.ToBaseRelativePath(NavigationManager.Uri) is "")
-        {
-            Recover();
-            return;
-        }
-
-        NavigationManager.LocationChanged += OnArrived;
-        NavigationManager.NavigateTo("");
-    }
-
-    private void OnArrived(object? sender, LocationChangedEventArgs eventArgs)
-    {
-        // Only Now, The Failed Page Would Throw Again
-        NavigationManager.LocationChanged -= OnArrived;
-        _ = InvokeAsync(Recover);
     }
 }

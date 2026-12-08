@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Point, Random, Rectangle } from "../Contract.ts";
 import { between, shuffle, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, hudHeight, radii } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, drawFinish, hudHeight, radii, secondsText, strokes } from "../Theme.ts";
 
 // A Sliding Gate: Its Fixed End, Reach And Rhythm
 interface Bar extends Point {
@@ -314,8 +314,6 @@ const progressOf = (game: MazeRaceGame, point: Point) => {
     return best < 0 ? 0 : Math.max(0, Math.min(1, 1 - best / game.startDistance));
 };
 
-const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s`;
-
 export default {
     id: "mazeRace",
     title: "Maze Race",
@@ -403,10 +401,9 @@ export default {
     draw: (context, view, page) => {
         context.fillStyle = colours.tonal;
         context.fillRect(0, hudHeight, mazeLeft, boardHeight - hudHeight);
-        context.fillStyle = colours.goodTonal;
-        context.fillRect(finishLine, hudHeight, boardWidth - finishLine, boardHeight - hudHeight);
+        drawFinish(context, finishLine);
         // Deadly Walls As One Soft Shape, So Overlaps Never Darken
-        context.globalAlpha = 0.45;
+        context.globalAlpha = alphas.faded;
         context.fillStyle = colours.danger;
         context.beginPath();
         for (const wall of view.walls) context.roundRect(wall.x, wall.y, wall.width, wall.height, radii.small);
@@ -419,7 +416,7 @@ export default {
         }
         context.fill();
         // Checkpoint Lines Across The Doors Between Thirds
-        context.lineWidth = 6;
+        context.lineWidth = strokes.bold;
         context.lineCap = "round";
         context.strokeStyle = colours.accent;
         context.beginPath();
@@ -430,7 +427,7 @@ export default {
         context.stroke();
     },
 
-    scoreOf: (view, slot) => (view.finished[slot] !== undefined ? seconds(view.finished[slot]) : `Checkpoint ${(view.reached[slot] ?? 0) + 1}`),
+    scoreOf: (view, slot) => (view.finished[slot] !== undefined ? secondsText(view.finished[slot]) : `Checkpoint ${(view.reached[slot] ?? 0) + 1}`),
 
     done: (game, now) => now >= game.endsAt || game.slots.every((slot) => game.runners[slot].finished !== null || game.away?.has(slot)),
 
@@ -446,6 +443,6 @@ export default {
     award: (game) => ({
         title: "Speedrunner",
         lowest: true,
-        entries: game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => ({ slot, value: game.runners[slot].finished!, text: seconds(game.runners[slot].finished!) })),
+        entries: game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => ({ slot, value: game.runners[slot].finished!, text: secondsText(game.runners[slot].finished!) })),
     }),
 } satisfies MiniGame<MazeRaceGame, MazeRaceView>;

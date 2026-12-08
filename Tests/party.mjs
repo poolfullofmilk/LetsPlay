@@ -29,15 +29,19 @@ const mouse = async (page, type, x, y) => {
     await page.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
 };
 
-// A Copy's Window By Debug Port: Minimise, Restore Or Focus
+// Every Copy's Window By Debug Port, Found Once: The Search Takes Seconds On A Laptop
+const found = execFileSync("powershell", ["-NoProfile", "-Command", `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | ForEach-Object { if ($_.CommandLine -match '--remote-debugging-port=([0-9]+)') { @{ port = [int]$Matches[1]; window = [long](Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue).MainWindowHandle } } })`], { windowsHide: true, encoding: "utf8" });
+const windows = new Map(JSON.parse(found).filter(({ window }) => window).map(({ port, window }) => [port, window]));
+
+// A Copy's Window: Minimise, Restore Or Focus
 const onWindow = (port, call) =>
-    execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);'; $browser = Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match '--remote-debugging-port=${port}' } | Select-Object -First 1; $window = (Get-Process -Id $browser.ParentProcessId).MainWindowHandle; [W.U]::${call} | Out-Null`], { windowsHide: true });
+    execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);'; $window = [System.IntPtr]${windows.get(port)}; [W.U]::${call} | Out-Null`], { windowsHide: true });
 const portOf = (page) => 9401 + pages.indexOf(page);
 
 // 1. The Host Opens A Party
 await host.until(`!!window.letsPlay && [...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Host Party")`, 30);
 await host.clickText("button", "Host Party");
-const code = await host.until(`document.querySelector(".app-bar .tabular")?.textContent.trim()`, 30);
+const code = await host.until(`document.querySelector(".code-row .tabular, .app-bar .tabular")?.textContent.trim()`, 30);
 check("Shows A Code", /^\d{3} \d{3} \d{3}$/.test(code), code);
 
 // 2. Friends Join At Once, Let In One By One
@@ -81,38 +85,47 @@ check("Keeps Its Pace Minimised", hidden >= 45, `${hidden.toFixed(0)} a second`)
 
 // 6. Who's Driving: The Driver Steers The Cursor Everyone Sees
 if (game === "whosDriving") {
-    let driver = null;
-    for (let tries = 0; tries < 300 && !driver; tries++) {
+    // Pointer Lock Needs The Window In Front, Only A Captured Mouse Steers: Captured And Moved In One Leg, Again In A Later One When Another Window Took The Front
+    let handed = false;
+    let locked = false;
+    let farthest = 0;
+    const deadline = Date.now() + 60000;
+    while (farthest <= 50 && Date.now() < deadline) {
         const looks = await Promise.all(pages.map(peek));
-        driver = pages.find((_, index) => looks[index]?.board?.mode === "drive" && looks[index].board.active) ?? null;
-        if (!driver) await wait(100);
-    }
+        const driver = pages.find((_, index) => looks[index]?.board?.mode === "drive" && looks[index].board.active);
+        if (!driver) {
+            await wait(100);
+            continue;
+        }
 
-    check("Hands Someone The Wheel", Boolean(driver));
-    if (driver) {
+        handed = true;
+        onWindow(portOf(driver), "SetForegroundWindow($window)");
+        await wait(300);
+        await mouse(driver, "mousePressed", 960, 540);
+        await mouse(driver, "mouseReleased", 960, 540);
+        if (!(await driver.until(`window.letsPlay.peek()?.board?.locked`, 1).catch(() => false))) continue;
+        locked = true;
+
+        // Captured Moves Come As Movement, So The Page Gets Them As Pointer Events
         const watcher = pages.find((page) => page !== driver);
         const start = (await peek(watcher)).board.cursor;
-        let farthest = 0;
-        for (const [x, y] of [[960, 300], [400, 540], [1500, 800]]) {
-            await mouse(driver, "mouseMoved", x, y);
+        for (const [x, y] of [[300, -200], [-500, 200], [600, 250]]) {
+            await driver.evaluate(`document.querySelector("canvas").dispatchEvent(new PointerEvent("pointermove", { movementX: ${x}, movementY: ${y}, bubbles: true }))`);
             await wait(300);
             const seen = (await peek(watcher)).board.cursor;
             if (start && seen) farthest = Math.max(farthest, Math.hypot(seen.x - start.x, seen.y - start.y));
         }
 
-        check("Moves The Cursor For Everyone", farthest > 50, `${farthest.toFixed(0)} px at most`);
-
-        // Pointer Lock Needs The Window In Front
-        onWindow(portOf(driver), "SetForegroundWindow($window)");
-        await wait(300);
-        await mouse(driver, "mousePressed", 960, 540);
-        await mouse(driver, "mouseReleased", 960, 540);
-        const locked = await driver.until(`window.letsPlay.peek()?.board?.locked`, 3).catch(() => false);
-        check("Locks The Pointer To Drive", Boolean(locked));
-        await driver.evaluate("document.exitPointerLock()");
-        await shot(driver, "Driving");
-        await shot(watcher, "Watching");
+        if (farthest > 50) {
+            await driver.evaluate("document.exitPointerLock()");
+            await shot(driver, "Driving");
+            await shot(watcher, "Watching");
+        }
     }
+
+    check("Hands Someone The Wheel", handed);
+    check("Locks The Pointer To Drive", locked);
+    check("Moves The Cursor For Everyone", farthest > 50, `${farthest.toFixed(0)} px at most`);
 }
 
 // 6. Cursor Party: A Mini Game Starts, Friends Show

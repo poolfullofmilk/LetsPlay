@@ -23,12 +23,14 @@
     --radius-panel: 20px;
     --radius-inner: 10px;
     --radius-pill: 999px;
-    --page-gutter: 28px;
-    --page-top: 80px;
-    --page-bottom: 28px;
-    /* Every Field */
+    /* One Gutter Round The Page, Under The App Bar And Between Panels */
+    --page-gutter: 24px;
+    --page-top: calc(var(--mud-appbar-height) + var(--page-gutter));
+    /* Every Field And Every List Row */
     --field-height: 40px;
-    --action-size: calc(var(--mud-typography-button-size) * var(--mud-typography-button-lineheight) + 12px);
+    --row-height: 48px;
+    /* Popovers, And Tooltips Before They Wrap */
+    --popover-width: 320px;
     --glass-opacity: 66%;
     --glass-blur: blur(12px);
     --row-hover-amount: 12%;
@@ -38,13 +40,10 @@
     --tonal-info: color-mix(in srgb, var(--mud-palette-secondary) 20%, transparent);
     --tonal-info-hover: color-mix(in srgb, var(--mud-palette-secondary) 30%, transparent);
     --lifted-surface: color-mix(in srgb, var(--mud-palette-white) 10%, var(--mud-palette-surface));
-    --grip: color-mix(in srgb, var(--mud-palette-white) 85%, var(--mud-palette-surface));
     /* One Screen Pixel In CSS Pixels, Kept Current By Script */
     --device-pixel: 1px;
     /* The Scrollbar As Drawn, Whole Screen Pixels Rounded Down */
     --scrollbar-width: round(down, 10px, var(--device-pixel));
-    --scrollbar-thumb: color-mix(in srgb, var(--mud-palette-white) 15%, transparent);
-    --scrollbar-thumb-hover: color-mix(in srgb, var(--mud-palette-white) 35%, transparent);
     /* Hovers And Presses Answer Quicker Than Crossfades */
     --quick-time: 120ms;
     --quick: var(--quick-time) ease-out;
@@ -54,17 +53,10 @@
     --fade: var(--fade-time) ease-out;
 }
 
-/* Scaled 1080p Screens Get A Slimmer Frame */
-@media (max-width: 1440px) {
-    :root {
-        --nav-width: 200px;
-        --page-gutter: 20px;
-    }
-}
-
-/* Popovers Open And Close In The Crossfades' Time */
+/* Popovers Fade In Like Every Crossfade */
 .mud-popover {
     transition-duration: var(--fade-time) !important;
+    transition-timing-function: ease-out;
 }
 
     /* A Waiting Tooltip Still Closes At Once */
@@ -108,11 +100,11 @@
     border: 3px solid transparent;
     border-radius: var(--radius-pill);
     background-clip: padding-box;
-    background-color: var(--scrollbar-thumb);
+    background-color: var(--mud-palette-lines-default);
 }
 
     ::-webkit-scrollbar-thumb:hover {
-        background-color: var(--scrollbar-thumb-hover);
+        background-color: var(--mud-palette-text-disabled);
     }
 
 /* Dialogs Blur The Page Behind Them */
@@ -123,20 +115,38 @@
 /* A Panel Scrolled Into View Keeps The Page's Bottom Gap */
 .rounded-panel {
     border-radius: var(--radius-panel) !important;
-    scroll-margin-bottom: var(--page-bottom);
+    scroll-margin-bottom: var(--page-gutter);
 }
 
-/* Page Gutters, Top Clears The App Bar */
+/* One Gutter Round The Page And Between Its Panels, The Top Clear Of The App Bar */
 .page-gutter {
-    padding: var(--page-top) var(--page-gutter) var(--page-bottom) !important;
+    display: flex;
+    flex-direction: column;
+    gap: var(--page-gutter);
+    padding: var(--page-top) var(--page-gutter) var(--page-gutter) !important;
 }
 
-/* The App Bar's Middle, The Party Code, Stays Centred Whatever Each Side Holds */
+/* The Lobby: Players Wide, The Party Beside */
+.lobby {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    align-items: start;
+    gap: var(--page-gutter);
+}
+
+/* The App Bar Frosts The Page Below */
+.mud-appbar {
+    background-color: color-mix(in srgb, var(--mud-palette-appbar-background) var(--glass-opacity), transparent);
+    backdrop-filter: var(--glass-blur);
+}
+
+/* The App Bar's Middle, The Party Code, Stays Centred Whatever Each Side Holds; Its Edges Keep The Page's Gutter */
 .app-bar {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     column-gap: 16px;
+    padding-inline: var(--page-gutter);
 }
 
     .app-bar > :first-child {
@@ -148,9 +158,9 @@
         justify-self: end;
     }
 
-/* Setting Rows Share One Height, Switch Or Button Alike */
+/* Setting Rows Share One Height, A Field With 8 Px Above And Below */
 .setting-row {
-    min-height: 56px;
+    min-height: calc(var(--field-height) + 16px);
     padding-block: 8px;
 }
 
@@ -174,14 +184,13 @@
 /* Tooltips Rise On A Lighter Surface, Long Ones Wrap */
 .mud-tooltip.mud-tooltip-default {
     width: max-content;
-    max-width: 320px !important;
+    max-width: var(--popover-width) !important;
     padding: 6px 10px;
-    border-radius: var(--radius-inner);
     background-color: var(--lifted-surface);
     color: var(--mud-palette-text-primary);
     box-shadow: var(--mud-elevation-4);
     font-size: var(--mud-typography-caption-size);
-    font-weight: 400;
+    font-weight: var(--mud-typography-caption-weight);
 }
 
     .mud-tooltip.mud-tooltip-default.mud-tooltip-arrow::after {
@@ -191,6 +200,15 @@
 /* Tooltips Step Aside While A Menu Is Open */
 .mud-popover-provider:has(.mud-popover-open .mud-menu-list) .mud-tooltip {
     visibility: hidden;
+}
+
+/* Volume Rows: Label, Slider And Percent In Fixed Columns, So Sliding Moves Nothing */
+.volume-popover {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: 8px;
+    width: var(--popover-width);
 }
 
 /* Blazor Shows This Only After A Crash */
@@ -221,12 +239,23 @@
     height: var(--field-height);
 }
 
-/* Players Share Columns, Whatever Each Row Holds */
+/* Players Share Columns, Fixed So A Changing Chip Moves Nothing; Rows Reach Into The Panel's Padding, Their Content In Line With Its Title */
 .player-list {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
-    column-gap: 12px;
-    margin-inline: -12px;
+    grid-template-columns: auto minmax(0, 1fr) 112px 80px 64px;
+    column-gap: 8px;
+    margin-inline: -16px;
+}
+
+    /* Status Chips Fill Their Column, Words Centred: Ready And Reconnecting Alike */
+    .player-list .status-chip {
+        justify-self: stretch;
+        justify-content: center;
+    }
+
+/* The Code Row Stands As Tall With A Code, A Message Or A Button */
+.code-row {
+    min-height: var(--field-height);
 }
 
 /* A Player's Row, Darkening Like Every Row */
@@ -236,8 +265,8 @@
     grid-template-columns: subgrid;
     align-items: center;
     justify-items: start;
-    min-height: 48px;
-    padding: 0 12px 0 20px;
+    min-height: var(--row-height);
+    padding-inline: 16px;
     border-radius: var(--radius-inner);
     transition: background-color var(--quick);
 }
@@ -249,14 +278,13 @@
 /* Pings Line Up Whatever Their Digits */
 .ping {
     justify-self: end;
-    min-width: 56px;
     text-align: right;
 }
 
 /* A Hero Surface, 16 By 9, As Large As Fits */
 .board {
     display: block;
-    width: min(100%, calc((100vh - var(--page-top) - var(--page-bottom)) * 16 / 9));
+    width: min(100%, calc((100vh - var(--page-top) - var(--page-gutter)) * 16 / 9));
     aspect-ratio: 16 / 9;
     margin: 0 auto;
     border-radius: var(--radius-video);

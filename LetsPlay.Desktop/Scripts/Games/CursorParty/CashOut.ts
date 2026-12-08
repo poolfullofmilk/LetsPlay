@@ -1,6 +1,7 @@
 import type { Control, MiniGame, MiniGameState, Random } from "../Contract.ts";
+import { isClick } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
-import { colours, drawBoxes, drawText, fitText, gap, radii, sizes } from "../Theme.ts";
+import { belowRound, colours, drawBoxes, drawResultCards, drawRound, drawText, ease, fadeFor, gap, markers, pillHeight, revealFor, shownFor, sizes } from "../Theme.ts";
 
 // The Last Bank Gets Its Bonus When The Round Settles
 export interface Bank {
@@ -20,7 +21,7 @@ export interface CashOutGame extends MiniGameState {
     round: number;
     roundStart: number | null;
     crashAt: number | null;
-    crashed: boolean;
+    shown: boolean;
     banks: Bank[];
     endedAt: number | null;
     nextAt: number;
@@ -32,30 +33,45 @@ export interface CashOutView {
     endsAt: null;
     round: number;
     roundStart: number | null;
-    crashedAt: number | null;
+    crashAt: number | null;
     endedAt: number | null;
-    banks: { slot: number; amount: number; bonus: number }[];
+    banks: { slot: number; at: number; amount: number; bonus: number }[];
     totals: BySlot;
 }
 
-export const rounds = 5;
+export const rounds = 8;
 export const safeFor = 2000;
 export const meanWait = 4000;
 export const growth = Math.exp(1000 / meanWait);
 export const startPot = 100;
+export const ceiling = 1000;
+// 9.2 S From The Floor To The Ceiling
+export const ceilingFor = meanWait * Math.log(ceiling / startPot);
+// Rounds And Crashes Reach Every Page Before They Happen, So The Number Never Runs Past A Crash
+// A Modified Client Learns A Crash 200 Ms Early, About What The 150 Ms Grace Already Gives
+export const lead = 200;
 export const grace = 150;
 export const bonus = 0.5;
-export const resultFor = 2000;
+export const resultFor = revealFor;
 const pointer: Control = { mode: "point" };
+
+// The Gauge Between A Notice And The Cards, The Pot And Its Note Beside Its Middle
+const gaugeX = 720;
+const gaugeTop = belowRound + pillHeight + gap;
+const gaugeBottom = 680;
+const gaugeWidth = 56;
+const potX = 1080;
+const potY = 400;
+const noteY = 496;
 
 export const potAt = (roundStart: number, time: number) => startPot * growth ** (Math.max(0, time - roundStart) / 1000);
 
-// Safe For 2 S, Then The Same Chance Every Moment
+// Safe For 2 S, Then The Same Chance Every Moment, At The Ceiling At The Latest
 const startRound = (game: CashOutGame, now: number) => {
     game.round += 1;
-    game.roundStart = now;
-    game.crashAt = now + safeFor - Math.log(1 - game.random()) * meanWait;
-    game.crashed = false;
+    game.roundStart = now + lead;
+    game.crashAt = game.roundStart + Math.min(safeFor - Math.log(1 - game.random()) * meanWait, ceilingFor);
+    game.shown = false;
     game.banks = [];
     game.endedAt = null;
 };
@@ -78,6 +94,7 @@ export default {
     title: "Cash Out",
     rule: "Click to bank before it crashes, last bank gets +50%",
     blurb: "Bank before the crash",
+    noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
         random,
@@ -86,7 +103,7 @@ export default {
         round: 0,
         roundStart: null,
         crashAt: null,
-        crashed: false,
+        shown: false,
         banks: [],
         endedAt: null,
         nextAt: goAt,
@@ -96,71 +113,99 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         if (game.round > 0 && game.endedAt === null) {
-            if (!game.crashed && now >= game.crashAt!) {
-                game.crashed = true;
-                effects.push({ kind: "sound", name: "crash" });
+            if (!game.shown && now >= game.crashAt! - lead) {
+                game.shown = true;
+                effects.push({ kind: "sound", name: "crash", at: game.crashAt! });
             }
             // Banks Still On Their Way Get 150 Ms
-            // Away Players Never Hold A Round Up
+            // Away Players Never Hold A Round Up, A Shown Crash Plays Out
             const everyone = game.slots.every((slot) => game.away?.has(slot) || game.banks.some((bank) => bank.slot === slot));
-            if (everyone || now >= game.crashAt! + grace) settle(game, now);
+            if ((everyone && !game.shown) || now >= game.crashAt! + grace) settle(game, now);
             return;
         }
         if (game.round < rounds && now >= game.nextAt) startRound(game, now);
     },
 
     click: (game, slot, message, now, effects) => {
-        if (game.round === 0 || game.endedAt !== null || !game.slots.includes(slot) || game.banks.some((bank) => bank.slot === slot)) return;
+        if (!isClick(message) || game.round === 0 || game.endedAt !== null || !game.slots.includes(slot) || game.banks.some((bank) => bank.slot === slot)) return;
         // A Bank Counts At Its Arrival Minus That Player's Lag
         // Clicks Before The Round Meant The Previous Screen, Bank Nothing
-        const at = now - Math.min(Math.max(Number(message.lag) || 0, 0), grace);
+        const at = now - message.lag;
         if (at < game.roundStart! || at >= game.crashAt!) return;
         game.banks.push({ slot, at, amount: Math.round(potAt(game.roundStart!, at)) });
         effects.push({ kind: "sound", name: "bank", slot });
     },
 
-    // The Crash Moment Shows Only Once It Happened
+    // The Crash Moment Shows 200 Ms Before It Happens
     view: (game) => ({
         endsAt: null,
         round: game.round,
         roundStart: game.roundStart,
-        crashedAt: game.crashed ? game.crashAt : null,
+        crashAt: game.shown ? game.crashAt : null,
         endedAt: game.endedAt,
-        banks: game.banks.map((bank) => ({ slot: bank.slot, amount: bank.amount, bonus: bank.bonus ?? 0 })),
+        banks: game.banks.map((bank) => ({ slot: bank.slot, at: Math.round(bank.at), amount: bank.amount, bonus: bank.bonus ?? 0 })),
         totals: game.totals,
     }),
 
     control: () => pointer,
 
     draw: (context, view, page) => {
-        const middle = 960;
-        if (view.round === 0) {
-            drawText(context, `Round 1 Of ${rounds}`, middle, 440, { size: sizes.heading, weight: 700, colour: colours.textSoft, align: "center" });
-            drawText(context, "Click anywhere to bank", middle, 512, { size: sizes.title, colour: colours.textSoft, align: "center" });
-            return;
+        const from = view.roundStart ?? page.now;
+        const until = Math.max(from, Math.min(page.now, view.crashAt ?? Infinity, view.endedAt ?? Infinity));
+        const pot = Math.round(potAt(from, until));
+        const crashed = view.crashAt !== null && page.now >= view.crashAt;
+        const mine = view.endedAt === null ? view.banks.find((bank) => bank.slot === page.you) : undefined;
+        const steady = view.round === 0 ? colours.textSoft : colours.accent;
+        const tone = view.round === 0 ? steady : crashed ? colours.danger : view.endedAt !== null ? colours.good : steady;
+        // The Crash And The End Fade Their Colour In Over The Light Blue
+        const toned = tone === steady ? 0 : ease((page.now - (crashed ? view.crashAt! : view.endedAt!)) / fadeFor);
+        drawRound(context, Math.max(view.round, 1), rounds);
+
+        // The Gauge Rises At A Steady Pace From The Floor To The Ceiling
+        const inner = gaugeWidth - 12;
+        const travel = gaugeBottom - gaugeTop - 12 - inner;
+        const levelOf = (share: number) => gaugeBottom - gaugeWidth / 2 - travel * Math.min(1, Math.max(0, share));
+        drawBoxes(context, [{ x: gaugeX - gaugeWidth / 2, y: gaugeTop, width: gaugeWidth, height: gaugeBottom - gaugeTop, radius: gaugeWidth / 2 }]);
+        const level = levelOf((until - from) / ceilingFor);
+        context.beginPath();
+        context.roundRect(gaugeX - inner / 2, level - inner / 2, inner, gaugeBottom - 6 - level + inner / 2, inner / 2);
+        for (const [colour, strength] of [
+            [steady, 1],
+            [tone, toned],
+        ] as const) {
+            context.globalAlpha = strength;
+            context.fillStyle = colour;
+            context.fill();
         }
-        const stopped = view.crashedAt ?? view.endedAt;
-        const pot = Math.round(potAt(view.roundStart!, stopped === null ? page.now : Math.min(page.now, stopped)));
-        const crashed = view.crashedAt !== null && page.now >= view.crashedAt;
-        drawText(context, `Round ${view.round} Of ${rounds}`, middle, 216, { size: sizes.title, weight: 700, colour: colours.textSoft, align: "center" });
-        drawText(context, String(pot), middle, 416, { size: 192, weight: 700, colour: crashed ? colours.danger : colours.text, align: "center" });
-        const note = crashed ? "Crashed" : view.endedAt !== null ? "Everyone Banked" : "Click to bank";
-        drawText(context, note, middle, 560, { size: sizes.heading, weight: 700, colour: crashed ? colours.danger : view.endedAt !== null ? colours.good : colours.accent, align: "center" });
-        // Banks As Cards In A Row, The Bonus Green
-        const width = 200;
-        const height = 128;
-        const boxes = view.banks.map((bank, place) => ({ x: middle + (place - (view.banks.length - 1) / 2) * (width + gap) - width / 2, y: 640, width, height, radius: radii.panel, tint: bank.bonus ? colours.goodTonal : null }));
-        drawBoxes(context, boxes);
-        drawMarkers(
+        context.globalAlpha = 1;
+        const side = gaugeX - gaugeWidth / 2 - gap;
+        drawText(context, String(ceiling), side, levelOf(1), { size: sizes.title, weight: 700, colour: colours.textSoft, align: "right" });
+        drawText(context, String(startPot), side, levelOf(0), { size: sizes.title, weight: 700, colour: colours.textSoft, align: "right" });
+        // Banks Close Together Sit Side By Side
+        const marks: { slot: number; x: number; y: number; size: number }[] = [];
+        for (const bank of view.banks) {
+            const y = levelOf(Math.log(bank.amount / startPot) / Math.log(ceiling / startPot));
+            marks.push({ slot: bank.slot, x: gaugeX + gaugeWidth / 2 + gap + markers.card + marks.filter((mark) => Math.abs(mark.y - y) < 28).length * 32, y, size: markers.card });
+        }
+        drawMarkers(context, marks);
+
+        drawText(context, String(pot), potX, potY, { size: sizes.huge, weight: 700, colour: colours.text, align: "center" });
+        if (crashed) {
+            context.globalAlpha = toned;
+            drawText(context, String(pot), potX, potY, { size: sizes.huge, weight: 700, colour: colours.danger, align: "center" });
+        }
+        // The Note Fades In Each Time It Changes
+        const note = crashed ? "Crashed" : view.endedAt !== null ? "Everyone Banked" : mine ? `Banked ${mine.amount}` : "Click to bank";
+        context.globalAlpha = ease(shownFor("cashOutNote", note, page.now) / fadeFor);
+        drawText(context, note, potX, noteY, { size: sizes.heading, weight: 700, colour: mine ? colours.good : tone, align: "center" });
+        context.globalAlpha = 1;
+
+        // Banks As Cards In A Row, Each Fading In, The Bonus Green
+        drawResultCards(
             context,
-            view.banks.map((bank, place) => ({ slot: bank.slot, x: boxes[place].x + width / 2, y: 676, size: 14 })),
+            view.banks.map((bank) => ({ slot: bank.slot, value: bank.bonus ? `${bank.amount} +${bank.bonus}` : String(bank.amount), colour: bank.bonus ? colours.good : colours.text, scored: bank.bonus > 0, since: bank.at })),
+            page,
         );
-        view.banks.forEach((bank, place) => {
-            const x = boxes[place].x + width / 2;
-            const name = page.players?.find((player) => player.slot === bank.slot)?.name ?? "";
-            drawText(context, fitText(context, name, width - 32, sizes.label, 500), x, 716, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
-            drawText(context, bank.bonus ? `${bank.amount} +${bank.bonus}` : String(bank.amount), x, 748, { size: sizes.title, weight: 700, colour: bank.bonus ? colours.good : colours.text, align: "center" });
-        });
     },
 
     scoreOf: (view, slot) => String(view.totals[slot] ?? 0),

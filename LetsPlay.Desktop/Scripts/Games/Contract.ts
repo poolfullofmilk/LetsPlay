@@ -123,6 +123,15 @@ export interface GameMessage {
     [field: string]: unknown;
 }
 
+// A Click As Board.ts Passes It: On The Board, lag 0 To 150 Ms
+export interface Click extends GameMessage, Point {
+    kind: "click";
+    lag: number;
+}
+
+// Board.ts Checked The Click, This Only Tells The Types
+export const isClick = (message: GameMessage): message is Click => message.kind === "click" && typeof message.x === "number" && typeof message.y === "number" && typeof message.lag === "number";
+
 export interface PanelItem {
     id: string;
     label: string;

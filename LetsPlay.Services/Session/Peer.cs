@@ -24,6 +24,12 @@ public sealed class TooManyTriesException() : Exception("Too Many Tries");
 
 public sealed class OutdatedException() : Exception("Outdated");
 
+// The Host Said No At The Door, Locked Or Full
+public sealed class RefusedException(bool locked) : Exception(locked ? "Locked" : "Full")
+{
+    public bool Locked => locked;
+}
+
 public sealed class Peer : IAsyncDisposable
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
@@ -44,6 +50,10 @@ public sealed class Peer : IAsyncDisposable
     {
         _socket = socket;
     }
+
+    // Said At The Door Instead Of A Proof, Never Valid J-PAKE
+    public static readonly byte[] Locked = "\"locked\""u8.ToArray();
+    public static readonly byte[] Full = "\"full\""u8.ToArray();
 
     // Set Once The Relay Refused This Version, Until LetsPlay Closes
     public static bool Outdated { get; private set; }
@@ -170,7 +180,11 @@ public sealed class Peer : IAsyncDisposable
                         code,
                         isHost,
                         message => SendBytesAsync(message, limit.Token),
-                        () => ReceiveBytesAsync(limit.Token)
+                        // Only A Host Turns Anyone Away
+                        async () =>
+                            isHost
+                                ? await ReceiveBytesAsync(limit.Token)
+                                : Unrefused(await ReceiveBytesAsync(limit.Token))
                     ),
                 limit.Token
             );
@@ -184,6 +198,34 @@ public sealed class Peer : IAsyncDisposable
             // The Other Side Joined But Never Finished Proving The Code
             throw new TimeoutException("Handshake Timed Out", exception);
         }
+    }
+
+    public async Task RefuseAsync(byte[] reason, CancellationToken cancellation)
+    {
+        // Told Why, Then Heard Leaving Before The Next Comes In
+        await SendBytesAsync(reason, cancellation);
+        while (true)
+        {
+            var (type, message) = await ReceiveMessageAsync(cancellation);
+            if (type != WebSocketMessageType.Text)
+            {
+                // Their First Proof, Sent Before They Heard
+                continue;
+            }
+
+            using var document = JsonDocument.Parse(message);
+            if (document.RootElement.TryGetProperty("left", out _))
+            {
+                return;
+            }
+        }
+    }
+
+    private static byte[] Unrefused(byte[] message)
+    {
+        return message.AsSpan().SequenceEqual(Locked) ? throw new RefusedException(locked: true)
+            : message.AsSpan().SequenceEqual(Full) ? throw new RefusedException(locked: false)
+            : message;
     }
 
     public async Task SendAsync(object message, CancellationToken cancellation = default)

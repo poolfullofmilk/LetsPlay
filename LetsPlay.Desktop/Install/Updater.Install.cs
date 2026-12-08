@@ -39,7 +39,8 @@ public static partial class Updater
                 return true;
             }
 
-            File.Copy(running, AppInfo.InstallPath, overwrite: true);
+            File.Copy(running, s_newInstallPath, overwrite: true);
+            File.Move(s_newInstallPath, AppInfo.InstallPath, overwrite: true);
             Start(AppInfo.InstallPath, [.. arguments, InstalledFromArgument, running]);
             return true;
         }
@@ -61,16 +62,17 @@ public static partial class Updater
             return true;
         }
 
-        // Set Aside Until The New One Starts, Asked To Exit
+        // Copied In Whole First, Then The Installed Exe Is Set Aside Until The New One Starts, Asked To Exit
+        File.Copy(running, s_newInstallPath, overwrite: true);
         var aside = AsidePath(installed);
         File.Move(AppInfo.InstallPath, aside, overwrite: true);
         try
         {
-            File.Copy(running, AppInfo.InstallPath);
+            File.Move(s_newInstallPath, AppInfo.InstallPath, overwrite: true);
         }
         catch
         {
-            File.Move(aside, AppInfo.InstallPath);
+            File.Move(aside, AppInfo.InstallPath, overwrite: true);
             throw;
         }
 
@@ -138,7 +140,7 @@ public static partial class Updater
 
     private static void Signal(string signal)
     {
-        // The Running LetsPlay Listens, Nothing Happens If None Runs
+        // Every Running LetsPlay Listens, Nothing Happens If None Runs
         if (
             EventWaitHandle.TryOpenExisting(
                 AppInfo.SignalName(signal, everyVersion: true),
@@ -148,7 +150,15 @@ public static partial class Updater
         {
             using (handle)
             {
-                handle.Set();
+                // Auto Reset Since v1.0.1, So One Set Wakes One Copy: Set Again While Each Is Taken, And The One Nobody Took Is Taken Back, Or A Copy Started Later Would Exit At Once
+                for (var copy = 0; copy < MostCopies; copy++)
+                {
+                    handle.Set();
+                    if (handle.WaitOne(0))
+                    {
+                        break;
+                    }
+                }
             }
         }
     }
@@ -298,9 +308,13 @@ public static partial class Updater
         return previousPath;
     }
 
+    // Started By The Version It Replaced, Which Updates Do
+    public static bool IsAfterUpdate =>
+        Environment.GetCommandLineArgs().Contains(AfterUpdateArgument);
+
     public static void DeleteOtherVersions()
     {
-        // Started Well As The Installed Exe, Older Ones Go
+        // The Installed Exe Showed Its Page, So Older Ones Go, Kept Until Then To Hand Back To
         if (
             AppInfo.SandboxRoot is not null
             || !AreSame(Environment.ProcessPath, AppInfo.InstallPath)
@@ -309,9 +323,12 @@ public static partial class Updater
             return;
         }
 
-        // Older Versions And Downloads Cut Off Midway Alike
+        // Older Versions, Downloads And Copies Cut Off Midway Alike
         foreach (
-            var older in Directory.EnumerateFiles(AppInfo.InstallDirectory, ExecutablePrefix + "*")
+            var older in Directory
+                .EnumerateFiles(AppInfo.InstallDirectory, ExecutablePrefix + "*")
+                .Append(s_newInstallPath)
+                .Where(File.Exists)
         )
         {
             try

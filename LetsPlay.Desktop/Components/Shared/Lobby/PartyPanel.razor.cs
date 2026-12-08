@@ -2,6 +2,7 @@ using LetsPlay.Data.Enums;
 using LetsPlay.Data.ViewModels.Party;
 using LetsPlay.Services.Session;
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using MudBlazor;
 
 namespace LetsPlay.Desktop.Components.Shared.Lobby;
@@ -18,7 +19,12 @@ public partial class PartyPanel : IDisposable
     [Inject]
     public required Party Party { get; set; }
 
+    [Inject]
+    public required IJSRuntime JavaScript { get; set; }
+
     private LobbyView? Lobby => Party.Lobby;
+
+    private bool Locked => Party.Room == RoomState.Locked;
 
     private bool IsReady =>
         Lobby?.Players.FirstOrDefault(player => player.Slot == Lobby.You)?.Ready == true;
@@ -26,82 +32,37 @@ public partial class PartyPanel : IDisposable
     private string HostName =>
         Lobby?.Players.FirstOrDefault(player => player.Slot == 0)?.Name ?? "-";
 
+    // Only While No Code Shows
     private string RoomText =>
         Party.Room switch
         {
-            RoomState.Connecting => "Getting a code",
-            RoomState.Open => "Friends join with the code at the top",
             RoomState.Offline => "Cannot reach the server, trying again",
-            RoomState.Locked => "Locked, nobody new can join",
-            RoomState.Full => "Party full",
             RoomState.Outdated => "Update to let friends join",
-            _ => "",
+            _ => "Getting a code",
         };
 
     private Color RoomColor =>
         Party.Room is RoomState.Offline or RoomState.Outdated ? Color.Warning : Color.Default;
 
-    private string? OpenText =>
-        Party.Room switch
-        {
-            RoomState.Locked => "Open Party",
-            RoomState.Offline => "Try Now",
-            _ => null,
-        };
-
-    // Who Can Play The Chosen Game, Away Players Left Out
-    private string? FitText
-    {
-        get
-        {
-            if (Lobby?.Games.FirstOrDefault(game => game.Id == Lobby.Game) is not { } game)
-            {
-                return null;
-            }
-
-            if (Waiting)
-            {
-                return null;
-            }
-
-            var playing = Lobby.Players.Count(player => !player.Away);
-            if (playing >= game.Fewest && Lobby.Players.Length <= game.Most)
-            {
-                return null;
-            }
-
-            // Enough Are Listed, So Say Why They Do Not Count
-            var away = Lobby.Players.Length - playing;
-            var why = away switch
-            {
-                0 => "",
-                1 => ", 1 is away",
-                _ => $", {away} are away",
-            };
-            return $"{game.Title} needs {game.Fewest} to {game.Most} players{why}";
-        }
-    }
-
-    // Too Few Players Here At All, Nothing Wrong Yet
-    private bool Waiting =>
+    // Players Still Needed, Away Players Left Out
+    private int Missing =>
         Lobby?.Games.FirstOrDefault(game => game.Id == Lobby.Game) is { } game
-        && Lobby.Players.Length < game.Fewest;
+            ? Math.Max(0, game.Fewest - Lobby.Players.Count(player => !player.Away))
+            : 0;
 
-    private string StartText =>
-        Lobby?.StartsIn is { } seconds ? $"Starting in {Math.Ceiling(seconds)} s"
-        : Waiting ? WaitingText
-        : "Starts when everyone is ready";
+    private string ReadyText =>
+        Missing > 0 ? $"Need {Missing} More {(Missing == 1 ? "Player" : "Players")}"
+        : IsReady ? "Not Ready"
+        : "Ready";
 
-    // How Many More, So Two Friends Ready For A Game Of Three Know Why Nothing Starts
-    private string WaitingText
-    {
-        get
-        {
-            var game = Lobby!.Games.First(game => game.Id == Lobby.Game);
-            var missing = game.Fewest - Lobby.Players.Length;
-            return $"{game.Title} needs {missing} more {(missing == 1 ? "player" : "players")}";
-        }
-    }
+    private string ReadyIcon =>
+        Missing > 0 ? Icons.Material.Rounded.GroupAdd
+        : IsReady ? Icons.Material.Rounded.Close
+        : Icons.Material.Rounded.Check;
+
+    // Beside The Title, So Nothing Below Moves
+    private string? StartsText =>
+        Lobby?.StartsIn is { } seconds ? $"Starting in {Math.Ceiling(seconds)} s" : null;
 
     protected override void OnInitialized()
     {
@@ -116,14 +77,15 @@ public partial class PartyPanel : IDisposable
     // Only Cursor Party Has A Length
     private bool HasLength => Lobby?.Game == "cursorParty";
 
-    private string? Rule =>
-        Lobby?.Game switch
+    private static string AboutOf(string id)
+    {
+        return id switch
         {
-            "cursorParty" when Lobby.Long => "12 of 16 mini games, most points wins",
-            "cursorParty" => "6 of 16 mini games, most points wins",
-            "whosDriving" => "Share one cursor, spot the saboteur",
-            _ => null,
+            "cursorParty" => "Mini games for points",
+            "whosDriving" => "Spot the saboteur",
+            _ => "",
         };
+    }
 
     private static string LengthOf(bool isLong)
     {

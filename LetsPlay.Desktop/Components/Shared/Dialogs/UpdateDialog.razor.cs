@@ -4,6 +4,7 @@ using System.Windows;
 using LetsPlay.Data.Enums;
 using LetsPlay.Data.Helpers;
 using LetsPlay.Data.ViewModels;
+using LetsPlay.Desktop.Components.Layout;
 using LetsPlay.Desktop.Install;
 using LetsPlay.Desktop.Interop;
 using LetsPlay.Services.Session;
@@ -23,6 +24,9 @@ public partial class UpdateDialog
     [Inject]
     public required Party Party { get; set; }
 
+    [Inject]
+    public required IDialogService DialogService { get; set; }
+
     [Parameter]
     public required ReleaseInfo Release { get; set; }
 
@@ -37,6 +41,21 @@ public partial class UpdateDialog
         {
             Explorer.Open(AppInfo.ReleasesPage);
             MudDialog.Close();
+            return;
+        }
+
+        // Updating Restarts LetsPlay, So During A Party It Asks First, Red Like End Party
+        if (
+            Party.State != PartyState.Off
+            && !await MainLayout.ConfirmAsync(
+                DialogService,
+                "Update LetsPlay",
+                "Updating restarts LetsPlay and ends the party",
+                "Update Now",
+                ends: true
+            )
+        )
+        {
             return;
         }
 
@@ -96,12 +115,7 @@ public partial class UpdateDialog
 
     private Task SetClosableAsync(bool closable)
     {
-        return MudDialog.SetOptionsAsync(
-            MudDialog.Options with
-            {
-                CloseOnEscapeKey = closable,
-                CloseButton = closable,
-            }
-        );
+        // Redraws The Title Too, Whose Close Button Follows The Download
+        return MudDialog.SetOptionsAsync(MudDialog.Options with { CloseOnEscapeKey = closable });
     }
 }

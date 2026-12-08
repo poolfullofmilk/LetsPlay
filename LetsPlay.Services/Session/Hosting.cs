@@ -12,12 +12,18 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
     private readonly Lock _gate = new();
     private CancellationTokenSource? _room;
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private RoomState _served = RoomState.Connecting;
     private volatile bool _locked;
     private volatile bool _full;
 
-    public RoomState State { get; private set; }
+    // A Served Room Says Who It Lets In, The Code Stays Either Way
+    public RoomState State =>
+        _served != RoomState.Open ? _served
+        : _locked ? RoomState.Locked
+        : _full ? RoomState.Full
+        : RoomState.Open;
 
-    // Read Aloud To Friends, Gone While The Room Is Closed
+    // Read Aloud To Friends, Gone Only While No Room Is Served
     public string? Code { get; private set; }
 
     public event Action? Changed;
@@ -28,15 +34,8 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
     {
         while (!stop.IsCancellationRequested)
         {
-            // Taken First, So A Change Meanwhile Still Wakes Us
+            // Taken First, So A Try Now Meanwhile Still Wakes Us
             var wake = _wake.Task;
-            if (_locked || _full)
-            {
-                Set(_locked ? RoomState.Locked : RoomState.Full, null);
-                await Task.WhenAny(wake, Task.Delay(Timeout.Infinite, stop));
-                continue;
-            }
-
             var room = CancellationTokenSource.CreateLinkedTokenSource(stop);
             lock (_gate)
             {
@@ -49,7 +48,7 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
             }
             catch (OperationCanceledException) when (room.IsCancellationRequested)
             {
-                // Locked, Full, Opened Again Or Stopped
+                // A New Code Or Stopped
             }
             catch (OutdatedException)
             {
@@ -66,6 +65,13 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
                 Set(RoomState.Offline, null);
                 await Task.WhenAny(wake, Task.Delay(s_retryAfter, stop));
             }
+            catch (Exception exception) when (!stop.IsCancellationRequested)
+            {
+                // Anything Else Shows Offline And Tries Again, The Loop Never Dies Unseen
+                s_logger.Error(exception, "Failed To Host");
+                Set(RoomState.Offline, null);
+                await Task.WhenAny(wake, Task.Delay(s_retryAfter, stop));
+            }
             finally
             {
                 lock (_gate)
@@ -78,17 +84,24 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
         }
     }
 
-    public void Lock()
+    public void Lock(bool locked)
     {
-        _locked = true;
-        CloseRoom();
+        // The Door Shuts, The Code Stays For Opening Again
+        _locked = locked;
+        Changed?.Invoke();
     }
 
-    public void Open()
+    public void NewCode()
     {
-        // Always A Fresh Code, Even If The Room Was Open
-        _locked = false;
-        CloseRoom();
+        // A Fresh Room, Or Right Away When Offline
+        lock (_gate)
+        {
+            _room?.Cancel();
+        }
+
+        var wake = _wake;
+        _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        wake.TrySetResult();
     }
 
     public void SetFull(bool full)
@@ -99,7 +112,7 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
         }
 
         _full = full;
-        CloseRoom();
+        Changed?.Invoke();
     }
 
     private async Task ServeRoomAsync(Uri server, CancellationToken room)
@@ -113,6 +126,16 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
             try
             {
                 await peer.WaitForPeerAsync(room);
+
+                // Locked Or Full, Told At The Door Before Any Proof
+                if (_locked || _full)
+                {
+                    s_logger.Info(
+                        _locked ? "Turned Away A Join, Locked" : "Turned Away A Join, Full"
+                    );
+                    await peer.RefuseAsync(_locked ? Peer.Locked : Peer.Full, room);
+                    continue;
+                }
             }
             catch (RelayClosedException)
             {
@@ -140,6 +163,7 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
             when (exception is WrongCodeException or TimeoutException or InvalidDataException)
         {
             // One Guess Per Code, Leaving Mid Proof Counts
+            var wrong = exception is WrongCodeException;
             s_logger.Warn(
                 exception switch
                 {
@@ -148,21 +172,14 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
                     _ => "Refused A Wrong Code",
                 }
             );
-            Say("Someone entered a wrong code, here is a new one", NoticeLevel.Warning);
+            Say(
+                wrong
+                    ? "Someone entered a wrong code, here is a new one"
+                    : "A join did not finish, here is a new code",
+                NoticeLevel.Warning
+            );
             return false;
         }
-    }
-
-    private void CloseRoom()
-    {
-        lock (_gate)
-        {
-            _room?.Cancel();
-        }
-
-        var wake = _wake;
-        _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        wake.TrySetResult();
     }
 
     private void Say(string text, NoticeLevel level)
@@ -172,14 +189,14 @@ public sealed class Hosting(Func<SecureChannel, Task> joined)
         Said?.Invoke(text, level);
     }
 
-    private void Set(RoomState state, string? code)
+    private void Set(RoomState served, string? code)
     {
-        if (State == state && Code == code)
+        if (_served == served && Code == code)
         {
             return;
         }
 
-        (State, Code) = (state, code);
+        (_served, Code) = (served, code);
         Changed?.Invoke();
     }
 }

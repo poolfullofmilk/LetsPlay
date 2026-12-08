@@ -4,7 +4,7 @@
 
 ## Features
 - Hosts a party of 2 to 8 with one 9 digit code, nothing to sign up for
-- Plays Cursor Party, 16 quick mini games for everyone's mouse
+- Plays Cursor Party, 22 quick mini games for everyone's mouse
 - Plays Who's Driving, one shared cursor and a secret Saboteur among you
 - Connects straight between the PCs, through a relay only when a network needs it
 - Keeps a friend's seat and score when their connection drops for a moment

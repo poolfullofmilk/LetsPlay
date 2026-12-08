@@ -162,8 +162,8 @@ public partial class App : Application
                 .Position
                 .BottomRight;
 
-            // Slightly See-Through With A Quick Fade
-            configuration.SnackbarConfiguration.MaximumOpacity = 90;
+            // As See-Through As Menus, With A Quick Fade
+            configuration.SnackbarConfiguration.MaximumOpacity = 92;
             configuration.SnackbarConfiguration.ShowTransitionDuration = 150;
             configuration.SnackbarConfiguration.HideTransitionDuration = 150;
         });
@@ -178,7 +178,7 @@ public partial class App : Application
         catch (Exception exception)
             when (File.Exists(previousVersion) && previousVersion != Environment.ProcessPath)
         {
-            // A Failed Update Hands Back To The Version It Replaced
+            // An Update Whose Window Cannot Be Built Hands Back To The Version It Replaced; A Failure Later, In The Page, Does Not
             s_logger.Fatal(exception, "Failed To Start");
             Updater.Launch(previousVersion);
             Shutdown(1);
@@ -209,12 +209,11 @@ public partial class App : Application
         );
         window.Show();
 
-        // Started Well: Shortcuts And The Apps Entry Point Here, Older Exes And Unpacked Copies Go
+        // Started Well: Shortcuts And The Apps Entry Point Here, Unpacked Copies Go; Older Exes Wait For The Page (MainLayout)
         var download = Updater.DownloadOf(eventArgs.Args);
         _ = Task.Run(() =>
         {
             WindowsRegistration.Apply(isInstall: download is not null);
-            Updater.DeleteOtherVersions();
             Updater.DeleteOldUnpackedVersions();
             if (download is not null)
             {

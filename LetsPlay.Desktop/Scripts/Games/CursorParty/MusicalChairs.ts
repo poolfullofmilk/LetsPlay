@@ -2,7 +2,7 @@ import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Positions,
 import { lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, drawBoxes, drawShadows, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, pillHeight, radii, sizes, textWidth } from "../Theme.ts";
+import { belowCue, boardHeight, boardWidth, colours, drawMusicCue, drawShadows, ease, edge, fadeFor, hudHeight, secondsText, strokes } from "../Theme.ts";
 
 // A Chair, Its Sitter, And Touches Racing For It
 export interface Chair extends Point {
@@ -69,20 +69,17 @@ export const outFor = 1500;
 
 // The Last Stop Leaves 2 S To Sit
 export const lastStopRoom = 2000;
+
+// From 6 Players Still In Two Go Out A Set, So 8 Finish A Round
+export const twoOutFrom = 6;
 const spotTries = 10;
-const pillTop = hudHeight + gap;
-const bars = 5;
-const barWidth = 6;
-const barSpace = 4;
 
 // Chairs Stay Clear Of The Music Pill And Score Pills
-const area = { left: edge + chairRadius, right: boardWidth - edge - chairRadius, top: pillTop + pillHeight + gap + chairRadius, bottom: boardHeight - hudHeight - chairRadius };
+const area = { left: edge + chairRadius, right: boardWidth - edge - chairRadius, top: belowCue + chairRadius, bottom: boardHeight - hudHeight - chairRadius };
 
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 
 const lagOf = (lags: Lags, slot: number) => Math.min(Math.max(lags[slot] ?? 0, 0), rewindCap);
-
-const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(2)} s`;
 
 // Rivals Outlasted: Banked, Plus This Round's Outs While Still In
 export const pointsOf = (game: Pick<MusicalChairsView, "points" | "out">, slot: number) => (game.points[slot] ?? 0) + (game.out.includes(slot) ? 0 : game.out.length);
@@ -116,11 +113,11 @@ const spotFor = (random: Random, runners: Point[], chairs: Point[]) => {
     return best;
 };
 
-// One Chair Fewer Than Players Still In, At Least One
+// One Chair Fewer Than Players Still In, Two Fewer From 6, At Least One
 const placeChairs = (game: MusicalChairsGame, positions: Positions) => {
     const present = game.slots.filter((slot) => !game.out.includes(slot) && !game.away?.has(slot));
     const runners = present.flatMap((slot) => positions[slot] ?? []);
-    for (let count = Math.max(1, present.length - 1); count > 0; count--) game.chairs.push({ ...spotFor(game.random, runners, game.chairs), slot: null, claimedAt: null, claims: [] });
+    for (let count = Math.max(1, present.length - (present.length >= twoOutFrom ? 2 : 1)); count > 0; count--) game.chairs.push({ ...spotFor(game.random, runners, game.chairs), slot: null, claimedAt: null, claims: [] });
 };
 
 // Touches Count When Their Player Saw Them
@@ -201,7 +198,7 @@ const drawChairs = (context: CanvasRenderingContext2D, view: MusicalChairsView, 
     }
     context.fill();
     // Free Chairs Ring Light Blue, Taken Ones Their Sitter's Colour
-    context.lineWidth = 6;
+    context.lineWidth = strokes.bold;
     for (const chair of view.chairs) {
         context.strokeStyle = chair.slot === null ? colours.accent : lookOf(chair.slot).colour;
         context.beginPath();
@@ -211,28 +208,14 @@ const drawChairs = (context: CanvasRenderingContext2D, view: MusicalChairsView, 
     context.globalAlpha = 1;
 };
 
-// Bars Dance While The Music Plays, So Sound Is Optional
-const drawCue = (context: CanvasRenderingContext2D, view: MusicalChairsView, page: DrawPage) => {
+// The Cue Fades In At Go, Blue While Playing, Amber To Sit, Plain Once Judged
+const drawStatus = (context: CanvasRenderingContext2D, view: MusicalChairsView, page: DrawPage) => {
     const now = page.now;
     const playing = playingAt(view, now);
     const sitting = !playing && view.judgedAt === null;
     const nameOf = (slot: number) => page.players?.find((player) => player.slot === slot)?.name ?? "";
-    const text = fitText(context, statusOf(view, now, nameOf), 880, sizes.body, 700);
-    const barsWidth = bars * barWidth + (bars - 1) * barSpace;
-    const width = gap * 3 + barsWidth + textWidth(context, text, sizes.body, 700);
-    const box = { x: (boardWidth - width) / 2, y: pillTop, width, height: pillHeight, radius: radii.pill, tint: playing ? colours.tonal : sitting ? colours.warningTonal : null };
-    const colour = playing ? colours.accent : sitting ? colours.warning : colours.textSoft;
-    const middle = pillTop + pillHeight / 2;
     context.globalAlpha = ease((now - view.goAt) / fadeFor);
-    drawBoxes(context, [box]);
-    context.fillStyle = colour;
-    context.beginPath();
-    for (let bar = 0; bar < bars; bar++) {
-        const height = playing ? 8 + 20 * (0.5 + 0.5 * Math.sin(now / 140 + bar * 1.9)) : barWidth;
-        context.roundRect(box.x + gap + bar * (barWidth + barSpace), middle - height / 2, barWidth, height, barWidth / 2);
-    }
-    context.fill();
-    drawText(context, text, box.x + gap * 2 + barsWidth, middle, { size: sizes.body, weight: 700, colour: playing || sitting ? colour : colours.text });
+    drawMusicCue(context, statusOf(view, now, nameOf), playing ? colours.accent : sitting ? colours.warning : colours.text, playing ? colours.tonal : sitting ? colours.warningTonal : null, playing, now);
     context.globalAlpha = 1;
 };
 
@@ -241,7 +224,7 @@ export default {
     title: "Musical Chairs",
     rule: "Grab a chair when the music stops",
     blurb: "Don't be the one left standing",
-    noticeTop: pillTop + pillHeight + gap,
+    noticeTop: belowCue,
 
     start: (slots, random, goAt, spots) => ({
         random,
@@ -306,7 +289,7 @@ export default {
 
     draw: (context, view, page) => {
         drawChairs(context, view, page.now);
-        if (page.now >= view.goAt) drawCue(context, view, page);
+        if (page.now >= view.goAt) drawStatus(context, view, page);
     },
 
     scoreOf: (view, slot) => String(pointsOf(view, slot)),
@@ -320,7 +303,7 @@ export default {
         lowest: true,
         entries: game.slots.flatMap((slot) => {
             const quickest = game.quickest[slot];
-            return quickest === undefined ? [] : [{ slot, value: quickest, text: seconds(quickest) }];
+            return quickest === undefined ? [] : [{ slot, value: quickest, text: secondsText(quickest) }];
         }),
     }),
 } satisfies MiniGame<MusicalChairsGame, MusicalChairsView>;

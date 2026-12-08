@@ -54,7 +54,8 @@ public sealed class Party
 
     public async Task HostAsync(IJSRuntime page)
     {
-        if (State != PartyState.Off)
+        // A Second Click While The Page Starts Finds It Begun
+        if (State != PartyState.Off || _stop is not null)
         {
             return;
         }
@@ -145,6 +146,15 @@ public sealed class Party
         {
             Say("Too many tries, wait a minute and try again", NoticeLevel.Warning);
         }
+        catch (RefusedException refused)
+        {
+            Say(
+                refused.Locked
+                    ? "This party is locked, ask the host to open it"
+                    : "This party is full",
+                NoticeLevel.Warning
+            );
+        }
         catch (OutdatedException)
         {
             // The Page Shows How To Get The Newest
@@ -156,7 +166,7 @@ public sealed class Party
         }
         catch (Exception exception) when (exception is RelayClosedException or InvalidDataException)
         {
-            // Lock, New Code, Full And A Wrong Guess By Someone Else All Close The Room Mid Join, The Party Goes On
+            // New Code And A Wrong Guess By Someone Else Close The Room Mid Join, The Party Goes On
             Say("This code stopped working, ask the host for the current one", NoticeLevel.Warning);
         }
         catch (Exception exception) when (Peer.IsNetworkFailure(exception))
@@ -186,14 +196,14 @@ public sealed class Party
         return CallAsync("letsPlay.lobby");
     }
 
-    public void Lock()
+    public void Lock(bool locked)
     {
-        _hosting?.Lock();
+        _hosting?.Lock(locked);
     }
 
-    public void Open()
+    public void NewCode()
     {
-        _hosting?.Open();
+        _hosting?.NewCode();
     }
 
     public Task SetReadyAsync(bool ready)
@@ -399,7 +409,11 @@ public sealed class Party
         }
 
         Say(
-            reason == "bye" ? "The host ended the party" : "Lost the connection to the host",
+            reason == "bye" ? "The host ended the party"
+                // Never In, So Nothing Was Lost
+                : State == PartyState.Joining
+                    ? "Could not connect to the host, check the internet on both PCs"
+                : "Lost the connection to the host",
             reason == "bye" ? NoticeLevel.Info : NoticeLevel.Warning
         );
         await EndAsync();

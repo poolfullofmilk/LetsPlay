@@ -1,7 +1,7 @@
 import type { Control, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
-import { boardHeight, boardWidth, colours, drawText, ease, edge, fadeFor, gap, hudHeight, sizes } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, drawText, drawZone, ease, edge, fadeFor, gap, hudHeight, secondsText, sizes } from "../Theme.ts";
 
 // A Turn: Its Radius And Signed Angle In Radians
 type Arc = [radius: number, turn: number];
@@ -175,15 +175,9 @@ export default {
     control: () => pointer,
 
     draw: (context, view, page) => {
-        // A Light Blue Ring, Tinted Inside
+        // A Light Blue Zone
         const ring = ringAt(view, page.now);
-        context.beginPath();
-        context.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
-        context.fillStyle = colours.tonal;
-        context.fill();
-        context.lineWidth = 6;
-        context.strokeStyle = colours.accent;
-        context.stroke();
+        drawZone(context, ring.x, ring.y, ring.radius, colours.accent, colours.tonal);
         // Your Multiplier By Your Pointer, Fading In
         const you = page.you;
         const position = you === undefined ? undefined : page.positions?.[you];
@@ -208,6 +202,6 @@ export default {
     award: (game) => ({
         title: "Surgeon",
         lowest: false,
-        entries: game.slots.filter((slot) => game.longest[slot] >= surgeonFrom).map((slot) => ({ slot, value: game.longest[slot], text: `${(game.longest[slot] / 1000).toFixed(1)} s` })),
+        entries: game.slots.filter((slot) => game.longest[slot] >= surgeonFrom).map((slot) => ({ slot, value: game.longest[slot], text: secondsText(game.longest[slot]) })),
     }),
 } satisfies MiniGame<SteadyHandGame, SteadyHandView>;

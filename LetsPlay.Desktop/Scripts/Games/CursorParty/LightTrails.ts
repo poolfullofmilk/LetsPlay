@@ -1,7 +1,7 @@
-import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Rectangle } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Rectangle } from "../Contract.ts";
 import type { Look } from "../Players.ts";
 import { lookOf, trace } from "../Players.ts";
-import { boardHeight, boardWidth, colours, countFrom, drawCount, drawNotice, ease, fadeFor, goFor, hudHeight } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, countFrom, drawBetweenRounds, ease, fadeFor, hudHeight, revealFor, strokes } from "../Theme.ts";
 import { cellSize, columns } from "./PaintGrab.ts";
 
 // A Number For Each Slot
@@ -58,7 +58,7 @@ const walls: Rectangle[] = [
 ];
 
 // The Result Shows, Then A Count Like The Party's
-export const showFor = 1500;
+export const showFor = revealFor;
 export const breakFor = showFor + countFrom * 1000;
 const trailAlpha = 0.85;
 
@@ -153,26 +153,12 @@ const drawCells = (context: CanvasRenderingContext2D, look: Look, cells: readonl
     context.beginPath();
     for (const cell of cells) context.rect((cell % columns) * cellSize + 1, gridTop + Math.floor(cell / columns) * cellSize + 1, cellSize - 2, cellSize - 2);
     context.fill();
-    context.globalAlpha = alpha * 0.35;
+    context.globalAlpha = alpha * alphas.faded;
     context.fillStyle = colours.chrome;
     context.beginPath();
     for (const cell of cells) trace(context, look.shape, ((cell % columns) + 0.5) * cellSize, gridTop + (Math.floor(cell / columns) + 0.5) * cellSize, 6);
     context.fill();
     context.globalAlpha = 1;
-};
-
-// One Line: The Result, The Next Round Or Out
-const noticeOf = (view: LightTrailsView, page: DrawPage) => {
-    const you = page.you ?? -1;
-    const out = view.out[you];
-    if (view.points[you] === undefined) return null;
-    if (view.endedAt !== null) {
-        const name = page.players?.find((player) => player.slot === view.winner)?.name;
-        return { text: name ? `${name} wins round ${view.round}` : `Round ${view.round} is over`, since: view.endedAt, soft: false };
-    }
-    if (view.round > 1 && page.now < view.goAt) return { text: `Round ${view.round} of ${rounds}`, since: view.goAt - countFrom * 1000, soft: false };
-    if (out !== undefined) return { text: "You are out this round", since: out, soft: true };
-    return null;
 };
 
 export default {
@@ -228,7 +214,7 @@ export default {
 
     draw: (context, view, page) => {
         // The Ceiling And Floor No Runner Passes
-        context.lineWidth = 2;
+        context.lineWidth = strokes.hair;
         context.strokeStyle = colours.lineStrong;
         context.beginPath();
         for (const y of [gridTop, gridBottom]) {
@@ -247,16 +233,7 @@ export default {
             }
             drawCells(context, look, settled, 1);
         }
-        const notice = noticeOf(view, page);
-        if (notice) {
-            context.globalAlpha = ease((page.now - notice.since) / fadeFor);
-            drawNotice(context, { text: notice.text, soft: notice.soft });
-            context.globalAlpha = 1;
-        }
-        // 3 2 1 Go, Round 1 Counts With The Party
-        const left = view.goAt - page.now;
-        if (view.round > 1 && left > 0 && left <= countFrom * 1000) drawCount(context, String(Math.ceil(left / 1000)), Math.ceil(left / 1000) * 1000 - left);
-        else if (view.round > 1 && left <= 0 && -left < goFor) drawCount(context, "Go", -left);
+        drawBetweenRounds(context, view, page, rounds);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

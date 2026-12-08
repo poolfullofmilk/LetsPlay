@@ -11,4 +11,8 @@ public partial class DialogTitle
 
     [Parameter]
     public required string Text { get; set; }
+
+    // Off While The Dialog Must Stay Open, Like An Update Downloading
+    [Parameter]
+    public bool Closable { get; set; } = true;
 }

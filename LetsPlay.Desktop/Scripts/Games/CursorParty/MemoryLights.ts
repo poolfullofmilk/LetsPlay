@@ -1,7 +1,8 @@
-import type { Control, Effect, GameMessage, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
-import { drawMarkers, drawShape, lookOf } from "../Players.ts";
+import type { Control, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
+import { isClick } from "../Contract.ts";
+import { drawMarkers, drawShape, looks } from "../Players.ts";
 import { whole } from "../Random.ts";
-import { boardHeight, boardWidth, colours, drawBoxes, drawShadows, drawText, drawTimerIn, ease, fadeFor, pillHeight, radii, sizes, timerWidth } from "../Theme.ts";
+import { alphas, belowRound, boardWidth, colours, drawBoxes, drawRound, drawShadows, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, timerWidth } from "../Theme.ts";
 
 // One Light Of The Sequence And When It Lights
 export interface Light {
@@ -89,15 +90,15 @@ export const briskFor = 500;
 // Lights And Tones Announced Ahead, So Pages Show Them Together
 export const lead = 150;
 
-// Lag Cap, Also The Wait For Clicks In Flight
+// The Wait For Clicks In Flight, As Long As The Board's Most Lag
 export const grace = 150;
+export const doubleFor = 300;
 const flashFor = 300;
-const idleAlpha = 0.22;
-const hoverAlpha = 0.4;
 const shapeSize = 34;
-const pointerSize = 12;
 const pointer: Control = { mode: "point" };
-const middle = { x: boardWidth / 2, y: boardHeight / 2 };
+
+// The Ring Sits Midway Between The Notice And The Pills
+export const middle: Point = { x: boardWidth / 2, y: 600 };
 
 // Six Pads Clockwise From Upper Right, Clear Of The Hud
 export const padSpots: Point[] = [...Array(pads).keys()].map((pad) => {
@@ -111,12 +112,6 @@ export const litOf = (round: number) => Math.max(litShortest, litLongest - (roun
 
 // From A Round's Start Until Its Last Light Goes Out
 export const showFor = (round: number) => leadIn + lightsIn(round) * (litOf(round) + darkFor) - darkFor;
-
-// Two Finite Numbers Or Nothing, A Page's Message Is Unchecked
-const spotOf = (message: GameMessage): Point | null => {
-    const { x, y } = message;
-    return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-};
 
 // Present And Not Out, Away Players Take No Part
 const inPlay = (game: MemoryLightsGame) => game.slots.filter((slot) => !game.away?.has(slot) && game.out[slot] === undefined);
@@ -163,15 +158,15 @@ const statusOf = (view: MemoryLightsView, now: number, you: number | undefined):
     return { text: "Your Turn", colour: colours.accent, steps };
 };
 
-// Opaque Base, Its Colour Over It, Then Its Shape
-const drawPad = (context: CanvasRenderingContext2D, pad: number, lit: number, hovered: boolean) => {
+// Opaque Base, Its Colour Over It, Brighter Hovered, Then Its Shape
+const drawPad = (context: CanvasRenderingContext2D, pad: number, lit: number, hover: number) => {
     const { x, y } = padSpots[pad];
-    const look = lookOf(pad);
+    const look = looks[pad];
     context.beginPath();
     context.arc(x, y, padRadius, 0, Math.PI * 2);
     context.fillStyle = colours.lifted;
     context.fill();
-    context.globalAlpha = Math.max(lit, hovered ? hoverAlpha : idleAlpha);
+    context.globalAlpha = Math.max(lit, alphas.tint + (alphas.faded - alphas.tint) * hover);
     context.fillStyle = look.colour;
     context.fill();
     context.globalAlpha = 1;
@@ -182,22 +177,22 @@ const drawPad = (context: CanvasRenderingContext2D, pad: number, lit: number, ho
 
 const drawMiddle = (context: CanvasRenderingContext2D, view: MemoryLightsView, now: number, status: Status | null) => {
     if (!status) return;
-    drawText(context, `Round ${view.round}`, middle.x, middle.y - 72, { size: sizes.title, weight: 700, colour: colours.textSoft, align: "center" });
+    drawRound(context, view.round);
     const steps = status.steps;
     // Your Turn Fades In As Playback Opens
     context.globalAlpha = steps === undefined ? 1 : ease((now - view.playFrom) / fadeFor);
-    drawText(context, status.text, middle.x, middle.y - 16, { size: sizes.heading, weight: 700, colour: status.colour, align: "center" });
-    if (status.hint) drawText(context, status.hint, middle.x, middle.y + 40, { size: sizes.body, colour: colours.textSoft, align: "center" });
+    drawText(context, status.text, middle.x, middle.y - 56, { size: sizes.heading, weight: 700, colour: status.colour, align: "center" });
+    if (status.hint) drawText(context, status.hint, middle.x, middle.y, { size: sizes.body, colour: colours.textSoft, align: "center" });
     if (steps === undefined) return;
     // Your Right Pads As Dots, Then The Time Left
     view.lights.forEach((light, index) => {
         context.beginPath();
-        context.arc(middle.x + (index - (view.lights.length - 1) / 2) * 28, middle.y + 40, 7, 0, Math.PI * 2);
+        context.arc(middle.x + (index - (view.lights.length - 1) / 2) * 28, middle.y, 7, 0, Math.PI * 2);
         context.fillStyle = index < steps ? colours.accent : colours.lineStrong;
         context.fill();
     });
     const width = timerWidth(context);
-    const box = { x: middle.x - width / 2, y: middle.y + 72, width, height: pillHeight, radius: radii.pill };
+    const box = { x: middle.x - width / 2, y: middle.y + 32, width, height: pillHeight, radius: radii.pill };
     drawBoxes(context, [box]);
     drawTimerIn(context, box, Math.min(view.playUntil, view.endsAt) - now);
     context.globalAlpha = 1;
@@ -208,6 +203,7 @@ export default {
     title: "Memory Lights",
     rule: "Watch the lights, then play them back",
     blurb: "Play the lights back in order",
+    noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
         random,
@@ -250,14 +246,14 @@ export default {
     },
 
     click: (game, slot, message, now, effects) => {
-        const spot = spotOf(message);
-        if (!spot || between(game) || !game.slots.includes(slot) || game.out[slot] !== undefined) return;
+        if (!isClick(message) || between(game) || !game.slots.includes(slot) || game.out[slot] !== undefined) return;
         // A Click Counts At Its Arrival Minus That Player's Lag
-        const seen = now - Math.min(Math.max(Number(message.lag) || 0, 0), grace);
+        const seen = now - message.lag;
         const step = game.steps[slot] ?? 0;
         if (seen < game.playFrom || seen >= Math.min(game.playUntil, game.endsAt) || step >= game.lights.length) return;
-        const pad = padAt(spot);
-        if (pad < 0) return;
+        const pad = padAt(message);
+        // A Double Click On The Pad Just Pressed Is One Press, The Sequence Never Repeats A Pad
+        if (pad < 0 || (step > 0 && pad === game.lights[step - 1].pad && now - (game.stepAt[slot] ?? -Infinity) < doubleFor)) return;
         if (pad !== game.lights[step].pad) {
             putOut(game, slot, effects);
             return;
@@ -306,11 +302,12 @@ export default {
         const last = view.lights[(you === undefined ? 0 : (view.steps[you] ?? 0)) - 1];
         if (last && stepAt !== undefined) lit[last.pad] = Math.max(lit[last.pad], litAt(page.now - stepAt, flashFor));
         const hovered = status?.steps !== undefined && spot ? padAt(spot) : -1;
+        const hover = ease(shownFor("memoryLights", hovered >= 0 ? hovered : null, page.now) / pressFor);
         drawShadows(
             context,
             padSpots.map((pad) => ({ x: pad.x - padRadius, y: pad.y - padRadius, width: padRadius * 2, height: padRadius * 2, radius: padRadius })),
         );
-        padSpots.forEach((pad, index) => drawPad(context, index, lit[index], index === hovered));
+        padSpots.forEach((pad, index) => drawPad(context, index, lit[index], index === hovered ? hover : 0));
         drawMiddle(context, view, page.now, status);
         // Every Pointer Is Hidden, So Yours Is Drawn Here
         if (view.hidden && spot && you !== undefined) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);

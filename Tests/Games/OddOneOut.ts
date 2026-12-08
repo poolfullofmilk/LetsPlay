@@ -134,7 +134,7 @@ const lockChecks = (check: Check) => {
     const game = gameOf(2, 5);
     const field = toField(game, goAt);
     const before = clickAt(game, 1, oddOf(field), field.at - 10);
-    const lagged = clickAt(game, 1, oddOf(field), field.at + 100, 400);
+    const lagged = clickAt(game, 1, oddOf(field), field.at + 100, 150);
     const empty = clickAt(game, 1, { x: 20, y: 600 }, field.at + 200);
     const miss = clickAt(game, 0, wrongOf(field), field.at + 200);
     const locked = clickAt(game, 0, oddOf(field), field.at + 900);

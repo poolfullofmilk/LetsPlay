@@ -48,7 +48,7 @@ for (;;) {
 
         if (look.home) {
             // Joins Whatever Code Your Window Shows, Again After 10 S If It Failed
-            const code = await host.evaluate(`document.querySelector(".app-bar .tabular")?.textContent.trim() ?? ""`).catch(() => "");
+            const code = await host.evaluate(`document.querySelector(".code-row .tabular, .app-bar .tabular")?.textContent.trim() ?? ""`).catch(() => "");
             if (/^\d{3} \d{3} \d{3}$/.test(code) && (code !== tried || Date.now() - triedAt > 10000)) {
                 tried = code;
                 triedAt = Date.now();

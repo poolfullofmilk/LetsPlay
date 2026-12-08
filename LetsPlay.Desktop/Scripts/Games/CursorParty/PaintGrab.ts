@@ -3,7 +3,7 @@ import type { Shape } from "../Players.ts";
 import { lookOf, trace } from "../Players.ts";
 import { whole } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, edge, gap, hudHeight, radii } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, drawBoxes, edge, gap, hudHeight, radii, strokes } from "../Theme.ts";
 
 // A Bucket Sits In The Middle Of Its Cell
 export interface Bucket extends Point {
@@ -181,7 +181,7 @@ export default {
                 const code = view.grid.charCodeAt(index);
                 if (code === wet + slot || code === dry + slot) trace(context, look.shape, (index % columns) * cellSize + cellSize / 2, gridTop + Math.floor(index / columns) * cellSize + cellSize / 2, 6);
             }
-            context.globalAlpha = 0.35;
+            context.globalAlpha = alphas.faded;
             context.fillStyle = colours.chrome;
             context.fill();
             context.globalAlpha = 1;
@@ -196,7 +196,7 @@ export default {
             context.arc(bucket.x, bucket.y, bucketRadius, 0, Math.PI * 2);
             context.fillStyle = colours.text;
             context.fill();
-            context.lineWidth = 6;
+            context.lineWidth = strokes.bold;
             context.strokeStyle = colours.accent;
             context.stroke();
         }
@@ -204,11 +204,10 @@ export default {
         const total = Object.values(view.counts).reduce((sum, count) => sum + count, 0);
         const top = hudHeight + (gridTop - hudHeight - shareHeight) / 2;
         const width = boardWidth - edge * 2;
+        drawBoxes(context, [{ x: edge, y: top, width, height: shareHeight, radius: shareHeight / 2 }]);
         context.save();
         context.beginPath();
         context.roundRect(edge, top, width, shareHeight, shareHeight / 2);
-        context.fillStyle = colours.glass;
-        context.fill();
         context.clip();
         let left = edge;
         for (const [slot, count] of Object.entries(view.counts)) {
@@ -217,7 +216,7 @@ export default {
             const look = lookOf(Number(slot));
             context.fillStyle = look.colour;
             context.fillRect(left, top, share, shareHeight);
-            context.globalAlpha = 0.6;
+            context.globalAlpha = alphas.soft;
             if (share > 28) drawShapeAt(context, look.shape, left + share / 2, top + shareHeight / 2);
             context.globalAlpha = 1;
             left += share;

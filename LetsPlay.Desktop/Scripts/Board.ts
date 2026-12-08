@@ -1,9 +1,9 @@
 // The Board: The Host Runs Games, Every Page Draws Them
-import { boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, pillHeight, pressFor, radii, sizes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
-import { lookOf, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
+import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, drawProgressRing, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
+import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
 import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, pushMilliseconds } from "./Games/Runner.ts";
 import { music, play } from "./Sound.ts";
-import type { Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat } from "./Games/Contract.ts";
+import type { Click, Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat } from "./Games/Contract.ts";
 import type { Box } from "./Games/Theme.ts";
 import type { Marker } from "./Games/Players.ts";
 import type { Runner } from "./Games/Runner.ts";
@@ -209,6 +209,14 @@ const clockWindow = 2000;
 const hostFrame = 16;
 const starTurn = 1200;
 const centre = { x: boardWidth / 2, y: boardHeight / 2 };
+
+// Headings Read The Last 100 Ms, Full At 300 Px/s, Hidden When Nearly Still
+const headingWindow = 100;
+const headingPace = 300;
+const headingLeast = 0.15;
+
+// Further In One Frame Is A Snap, Not A Move
+const jumpDistance = 150;
 
 // Runners And The Cursor Stay Below The Hud
 const hudWall = { x: 0, y: -boardHeight, width: boardWidth, height: boardHeight + hudHeight };
@@ -422,6 +430,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
                 page.pointer = { x: page.driving.x, y: page.driving.y };
             }
 
+            // Uncaptured, The Aim Stays On The Cursor Until The Click
+            if (document.pointerLockElement !== canvas) page.pointer = { x: page.driving.x, y: page.driving.y };
             step(page.driving, page.pointer, milliseconds, page.now(), fenced(control));
             report({ kind: "drive", x: page.driving.x, y: page.driving.y, snap: page.cursorSnap, at });
         } else {
@@ -456,18 +466,22 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         positions.cursor = page.driving ? { x: page.driving.x, y: page.driving.y } : page.cursor;
         noticeLog.bottom = 0;
         module.draw(context, page.view, page.secret, { now: page.now(), positions, you });
-        drawPlayers(positions);
+        const headings = headingsOf(positions);
+        // The Shared Cursor Shows Its Way On Every Page, Like Every Runner
+        const cursorHeading = headings.get("cursor");
+        if (positions.cursor && cursorHeading) drawHeading(context, positions.cursor.x, positions.cursor.y, runnerRadius, cursorHeading.angle, colours.text, cursorHeading.alpha);
+        drawPlayers(positions, headings);
         if (page.runner || page.driving) {
-            // A Faint Ring Where Your Runner Is Heading
+            // A Ring Where Your Runner Or The Cursor Is Heading, Your Mouse
             context.beginPath();
             context.arc(page.pointer.x, page.pointer.y, 8, 0, Math.PI * 2);
-            context.lineWidth = 3;
-            context.strokeStyle = colours.textFaint;
+            context.lineWidth = strokes.thin;
+            context.strokeStyle = colours.textSoft;
             context.stroke();
         }
 
-        // Asks For The Click That Captures The Mouse
-        if ((page.control.mode === "run" || page.control.mode === "drive") && document.pointerLockElement !== canvas) drawNotice(context, { text: "Click to capture your mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
+        // Asks For The Click That Captures The Mouse, Which The Driver Needs To Steer
+        if ((page.control.mode === "run" || page.control.mode === "drive") && document.pointerLockElement !== canvas) drawNotice(context, { text: page.control.active ? "Click to steer the cursor" : "Click to capture your mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
 
         page.hits = [];
         const panel = module.panel(page.view, page.secret, you, page.now());
@@ -475,12 +489,31 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         else page.panelTitle = null;
     };
 
-    const drawPlayers = (positions: { [key: string]: Position | null | undefined }) => {
-        const pointing = page.control.mode === "point";
-        const size = pointing ? 12 : runnerRadius;
+    // Each Mover's Spots Of The Last 100 Ms, For The Way It Heads
+    const moves = new Map<string, (Point & { at: number })[]>();
+    const headingsOf = (positions: Positions) => {
+        const time = now();
+        const headings = new Map<string, { angle: number; alpha: number }>();
+        const present = Object.entries(positions).filter((entry): entry is [string, Position] => Boolean(entry[1]));
+        for (const key of moves.keys()) if (!present.some(([other]) => other === key)) moves.delete(key);
+        for (const [key, spot] of present) {
+            const recent = moves.get(key) ?? [];
+            moves.set(key, recent);
+            const last = recent.at(-1);
+            if (last && Math.hypot(spot.x - last.x, spot.y - last.y) > jumpDistance) recent.length = 0;
+            recent.push({ x: spot.x, y: spot.y, at: time });
+            while (recent.length > 2 && time - recent[1].at >= headingWindow) recent.shift();
+            const from = recent[0];
+            const alpha = Math.min(1, (Math.hypot(spot.x - from.x, spot.y - from.y) * 1000) / Math.max(1, time - from.at) / headingPace);
+            if (alpha >= headingLeast) headings.set(key, { angle: Math.atan2(spot.y - from.y, spot.x - from.x), alpha });
+        }
+        return headings;
+    };
+
+    const drawPlayers = (positions: { [key: string]: Position | null | undefined }, headings: Map<string, { angle: number; alpha: number }>) => {
         const markers: Marker[] = [];
         const tags: Tag[] = [];
-        const dizzy: { x: number; y: number; alpha: number }[] = [];
+        const dizzy: { x: number; y: number; size: number; alpha: number }[] = [];
         // Trails And Rings Wait Until Every Shadow Is Down
         const rings: (() => void)[] = [];
         for (const [key, position] of Object.entries(positions)) {
@@ -488,16 +521,22 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             if (!Number.isInteger(slot) || !position) continue;
             const mark: Mark = page.view!.marks?.[slot] ?? {};
             if (mark.hidden) continue;
+            // Each Player's Own Mode, So A Watcher Sees Pointers As Pointers
+            const pointing = (slot === you ? page.control : module.control(page.view!, page.secret, slot, page.now())).mode === "point";
+            const size = pointing ? pointerSize : runnerRadius;
             // Your Own Stun Shows At Once, Others' With The View
             const stunned = mark.stunned || mark.frozen || (slot === you && page.runner && page.now() < page.runner.stunUntil);
-            const alpha = mark.ghost && slot !== you ? 0.35 : stunned ? 0.6 : 1;
-            if (stunned || mark.knocked) dizzy.push({ x: position.x, y: position.y, alpha: mark.ghost && slot !== you ? 0.5 : 1 });
-            if (position.dashing) rings.push(() => drawShape(context, lookOf(slot).shape, position.x, position.y, size * 1.6, lookOf(slot).colour, 0.25));
+            const alpha = mark.ghost && slot !== you ? alphas.faded : stunned ? alphas.soft : 1;
+            if (stunned || mark.knocked) dizzy.push({ x: position.x, y: position.y, size, alpha: mark.ghost && slot !== you ? 0.5 : 1 });
+            // Runners Show Which Way They Head, Free Pointers Need Not
+            const heading = pointing ? null : headings.get(key);
+            if (heading) rings.push(() => drawHeading(context, position.x, position.y, size, heading.angle, lookOf(slot).colour, heading.alpha * alpha));
+            if (position.dashing) rings.push(() => drawShape(context, lookOf(slot).shape, position.x, position.y, size * 1.6, lookOf(slot).colour, alphas.tint));
             if (mark.it) {
                 rings.push(() => {
                     context.beginPath();
-                    context.arc(position.x, position.y, size + 10, 0, Math.PI * 2);
-                    context.lineWidth = 5;
+                    context.arc(position.x, position.y, size + ringGap, 0, Math.PI * 2);
+                    context.lineWidth = strokes.ring;
                     context.strokeStyle = colours.danger;
                     context.stroke();
                 });
@@ -505,20 +544,12 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
             // A Thin Ring Fills Round Your Runner While Dash Recharges
             const charging = slot === you && page.runner ? (page.runner.readyAt - page.now()) / dashCooldown : 0;
-            if (charging > 0) {
-                rings.push(() => {
-                    context.beginPath();
-                    context.arc(position.x, position.y, size + 6, -Math.PI / 2, -Math.PI / 2 + (1 - charging) * Math.PI * 2);
-                    context.lineWidth = 3;
-                    context.strokeStyle = colours.textFaint;
-                    context.stroke();
-                });
-            }
+            if (charging > 0) rings.push(() => drawProgressRing(context, position.x, position.y, size, 1 - charging, colours.textFaint));
 
             markers.push({ slot, x: position.x, y: position.y, size, alpha });
             const name = fitText(context, nameOf(slot) ?? "", 240, sizes.label, 500);
             if (!name) continue;
-            const tagWidth = textWidth(context, name, sizes.label, 500) + 24;
+            const tagWidth = textWidth(context, name, sizes.label, 500) + gap * 2;
             // Flip Above Near The Score Row
             const below = position.y + size + 12;
             tags.push({ x: Math.min(Math.max(position.x - tagWidth / 2, gap), boardWidth - gap - tagWidth), y: below + tagHeight > boardHeight - hudHeight ? position.y - size - 12 - tagHeight : below, width: tagWidth, height: tagHeight, radius: radii.pill, tint: slot === you ? colours.tonal : null, name, you: slot === you, alpha });
@@ -531,7 +562,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
                     const angle = (page.now() / starTurn + star / 3) * Math.PI * 2;
                     const depth = Math.sin(angle);
                     if (depth >= 0 !== front) continue;
-                    drawShape(context, "star", spot.x + Math.cos(angle) * (size + 10), spot.y - size * 0.45 + depth * size * 0.42, 7 + depth * 2, colours.warning, spot.alpha * (0.8 + depth * 0.2));
+                    drawShape(context, "star", spot.x + Math.cos(angle) * (spot.size + 10), spot.y - spot.size * 0.45 + depth * spot.size * 0.42, 7 + depth * 2, colours.warning, spot.alpha * (0.8 + depth * 0.2));
                 }
             }
         };
@@ -575,7 +606,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         const perColumn = Math.ceil(items.length / columns);
         const width = columns === 2 ? 1120 : 800;
         const inside = 32;
-        const rowHeight = 56;
+        const rowHeight = pillHeight;
         const rowGap = 12;
         const height = inside * 2 + pillHeight + (panel.text ? 44 : 0) + (items.length ? 24 + perColumn * (rowHeight + rowGap) - rowGap : 0) + (panel.action ? 24 + pillHeight : 0);
         const left = (boardWidth - width) / 2;
@@ -609,15 +640,15 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             context.roundRect(box.x, box.y, box.width, box.height, radii.inner);
             context.fill();
             shade(box, item.message ? `item ${item.id ?? index}` : null);
-            let textLeft = box.x + 20;
+            let textLeft = box.x + padding;
             if (Number.isInteger(item.slot)) {
-                drawMarker(context, item.slot!, box.x + 32, box.y + rowHeight / 2, 12);
-                textLeft = box.x + 60;
+                drawMarker(context, item.slot!, box.x + padding + markers.small, box.y + rowHeight / 2, markers.small);
+                textLeft = box.x + padding + 32;
             }
 
             const detailWidth = item.detail ? textWidth(context, item.detail, sizes.label) : 0;
-            drawText(context, fitText(context, item.label ?? "", box.x + box.width - 20 - detailWidth - 16 - textLeft, sizes.body, 500), textLeft, box.y + rowHeight / 2, { size: sizes.body, weight: 500, colour: ink });
-            if (item.detail) drawText(context, item.detail, box.x + box.width - 20, box.y + rowHeight / 2, { size: sizes.label, colour: colours.textSoft, align: "right" });
+            drawText(context, fitText(context, item.label ?? "", box.x + box.width - padding - detailWidth - gap - textLeft, sizes.body, 500), textLeft, box.y + rowHeight / 2, { size: sizes.body, weight: 500, colour: ink });
+            if (item.detail) drawText(context, item.detail, box.x + box.width - padding, box.y + rowHeight / 2, { size: sizes.label, colour: colours.textSoft, align: "right" });
             if (item.message) page.hits.push({ ...box, message: item.message, key: `item ${item.id ?? index}` });
         });
 
@@ -634,14 +665,14 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         context.globalAlpha = 1;
     };
 
-    // Hover Darkens Over 150 Ms, Press For 120 Ms
+    // Hover And Press Darken Over 120 Ms
     const shade = (box: Area, key: string | null) => {
         if (!key) return;
         const time = now();
         const over = page.pointer.x >= box.x && page.pointer.x <= box.x + box.width && page.pointer.y >= box.y && page.pointer.y <= box.y + box.height;
         if (over && page.hoverKey !== key) Object.assign(page, { hoverKey: key, hoverSince: time });
         if (!over && page.hoverKey === key) page.hoverKey = null;
-        const hover = over ? ease((time - page.hoverSince!) / fadeFor) : 0;
+        const hover = over ? ease((time - page.hoverSince!) / pressFor) : 0;
         const press = page.pressKey === key ? 1 - ease((time - page.pressAt!) / pressFor) : 0;
         if (hover + press <= 0) return;
         const before = context.globalAlpha;
@@ -766,9 +797,11 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     // Clicks Judged With lags, Contacts With seen, Host Included
     const lags: Lags = {};
     const seen: Lags = {};
+    // Held To 0 To 150 Ms Here, Whoever Sets It, So No Game Checks A Click's Lag
     const setLag = (slot: number, milliseconds: number) => {
-        lags[slot] = milliseconds;
-        seen[slot] = Math.min(mostLag, milliseconds + glide);
+        const lag = Math.min(Math.max(milliseconds, 0), mostLag);
+        lags[slot] = lag;
+        seen[slot] = Math.min(mostLag, lag + glide);
     };
     setLag(0, hostFrame);
     for (const [slot, lag] of Object.entries(startLags)) if (Number(slot) !== 0 && finite(lag)) setLag(Number(slot), lag);
@@ -849,7 +882,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             const accepted = accept(cursor, onBoard(message), time - cursor.reportedAt, fenced(control));
             Object.assign(cursor, { x: accepted.x, y: accepted.y, reportedAt: time, stamp, at: hostTimeOf(slot, stamp, time) });
         } else if (message.kind === "click") {
-            if (control.mode === "point" && placed(message)) state = module.input(state, slot, { kind: "click", ...onBoard(message), lag: lags[slot] ?? 0 }, time);
+            if (control.mode === "point" && placed(message)) state = module.input(state, slot, { kind: "click", ...onBoard(message), lag: lags[slot] ?? 0 } satisfies Click, time);
         } else {
             state = module.input(state, slot, message, time);
         }

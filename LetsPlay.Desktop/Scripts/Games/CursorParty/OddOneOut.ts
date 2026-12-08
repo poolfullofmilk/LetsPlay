@@ -1,8 +1,9 @@
-import type { Control, Effect, GameMessage, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
+import type { Control, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
+import { isClick } from "../Contract.ts";
 import type { Shape } from "../Players.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
 import { between, pick, shuffle, whole } from "../Random.ts";
-import { boardHeight, boardWidth, colours, drawBoxes, drawText, ease, edge, fadeFor, gap, hudHeight, radii, sizes, tagHeight, textWidth } from "../Theme.ts";
+import { alphas, belowRound, boardHeight, boardWidth, colours, drawFinds, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight } from "../Theme.ts";
 
 export type OddKind = "shape" | "shade" | "turn";
 
@@ -86,7 +87,7 @@ export const rounds = plan.length;
 export const fewest = 16;
 export const most = 36;
 export const roundFor = 8000;
-export const revealFor = 1500;
+export { revealFor };
 export const lockFor = 1000;
 export const placePoints = [3, 2, 1];
 
@@ -108,21 +109,13 @@ export const nudge = 28;
 export const shapeSize = 40;
 export const reach = 64;
 const shadeAlpha = 0.7;
-const dimmed = 0.35;
-const labelY = hudHeight + 40;
-const pointerSize = 12;
+const ringRadius = shapeSize + 24;
 const pointer: Control = { mode: "point" };
 const shapes: Shape[] = ["circle", "square", "triangle", "diamond", "star", "hexagon", "plus", "ring"];
 
 // Round Shapes Look The Same At Any Turn
 const turnable: Shape[] = ["square", "triangle", "diamond", "star", "hexagon", "plus"];
 const fieldColours = [colours.accent, colours.good, colours.warning, colours.text];
-
-// Two Finite Numbers Or Nothing, A Page's Message Is Unchecked
-const spotOf = (message: GameMessage): Point | null => {
-    const { x, y } = message;
-    return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-};
 
 // Built Fair: Shapes Never Overlap, The Odd One Plainly Differs
 export const fieldOf = (random: Random, round: number, at: number): Field => {
@@ -168,26 +161,6 @@ const judge = (game: OddOneOutGame, field: Field, now: number) => {
     }
 };
 
-// Who Found It, In Order, Under The Odd One
-const drawFinds = (context: CanvasRenderingContext2D, finds: Find[], odd: Point) => {
-    if (!finds.length) return;
-    const padding = 16;
-    const texts = finds.map((find) => `+${find.points}`);
-    const widths = texts.map((text) => 28 + textWidth(context, text, sizes.label, 700));
-    const width = padding * 2 + widths.reduce((sum, each) => sum + each + gap, -gap);
-    // Above The Odd One When Below Would Reach The Pills
-    const below = odd.y + shapeSize + 40;
-    const y = below + tagHeight > boardHeight - hudHeight ? odd.y - shapeSize - 40 - tagHeight : below;
-    const x = Math.min(Math.max(odd.x - width / 2, edge), boardWidth - edge - width);
-    const lefts = widths.map((each, index) => x + padding + widths.slice(0, index).reduce((sum, earlier) => sum + earlier + gap, 0));
-    drawBoxes(context, [{ x, y, width, height: tagHeight, radius: radii.pill }]);
-    drawMarkers(
-        context,
-        finds.map((find, index) => ({ slot: find.slot, x: lefts[index] + 10, y: y + tagHeight / 2, size: 10 })),
-    );
-    texts.forEach((text, index) => drawText(context, text, lefts[index] + 28, y + tagHeight / 2, { size: sizes.label, weight: 700 }));
-};
-
 const drawField = (context: CanvasRenderingContext2D, view: OddOneOutView, field: Field, now: number, you: number | undefined) => {
     // Fades In As It Shows, Out Before The Next
     const fade = Math.min(ease((now - field.at) / fadeFor), view.endedAt === null ? 1 : ease((view.endedAt + revealFor - lead - now) / fadeFor));
@@ -200,20 +173,29 @@ const drawField = (context: CanvasRenderingContext2D, view: OddOneOutView, field
         context.translate(spot.x, spot.y);
         context.rotate((look.turn * Math.PI) / 180);
         // The Reveal Fades Every Shape But The Odd One
-        drawShape(context, look.shape, 0, 0, shapeSize, field.colour, look.alpha * (index === field.odd ? 1 : 1 - (1 - dimmed) * settled));
+        drawShape(context, look.shape, 0, 0, shapeSize, field.colour, look.alpha * (index === field.odd ? 1 : 1 - (1 - alphas.faded) * settled));
         context.restore();
     });
     const odd = field.spots[field.odd];
     const mine = you !== undefined && view.found.includes(you);
-    // Your Find Rings Green At Once, Everyone's At The Reveal
-    context.globalAlpha = fade * (mine ? 1 : settled);
+    // Your Find Rings Green At Once, Everyone's At The Reveal, Clear Of Corners Reaching Past shapeSize
+    const found = ease(shownFor("oddOneOut", mine ? field.round : null, now) / fadeFor);
+    context.globalAlpha = fade * (mine ? found : settled);
     context.beginPath();
-    context.arc(odd.x, odd.y, shapeSize + 24, 0, Math.PI * 2);
-    context.lineWidth = 5;
+    context.arc(odd.x, odd.y, ringRadius, 0, Math.PI * 2);
+    context.lineWidth = strokes.ring;
     context.strokeStyle = mine ? colours.good : colours.accent;
     context.stroke();
+    // Who Found It In Order, Under The Ring, Above It When Below Would Reach The Pills
     context.globalAlpha = fade * settled;
-    if (settled > 0) drawFinds(context, view.finds, odd);
+    const below = odd.y + ringRadius + gap;
+    if (settled > 0)
+        drawFinds(
+            context,
+            view.finds.map((find) => ({ slot: find.slot, text: `+${find.points}` })),
+            odd.x,
+            below + tagHeight > boardHeight - hudHeight ? odd.y - ringRadius - gap - tagHeight : below,
+        );
     context.globalAlpha = 1;
 };
 
@@ -222,7 +204,7 @@ export default {
     title: "Odd One Out",
     rule: "Click the shape that differs, the first three score",
     blurb: "Spot the shape that differs",
-    noticeTop: labelY + 24,
+    noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
         random,
@@ -256,12 +238,11 @@ export default {
 
     click: (game, slot, message, now, effects) => {
         const field = game.field;
-        const spot = spotOf(message);
-        if (!field || !spot || game.endedAt !== null || !game.slots.includes(slot) || game.found.includes(slot)) return;
+        if (!field || !isClick(message) || game.endedAt !== null || !game.slots.includes(slot) || game.found.includes(slot)) return;
         // A Click Counts At Its Arrival Minus That Player's Lag
-        const seen = now - Math.min(Math.max(Number(message.lag) || 0, 0), claimWindow);
+        const seen = now - message.lag;
         if (seen < field.at || seen >= field.until || seen < (game.lockedUntil[slot] ?? -Infinity)) return;
-        const index = field.spots.findIndex((other) => Math.hypot(spot.x - other.x, spot.y - other.y) < reach);
+        const index = field.spots.findIndex((other) => Math.hypot(message.x - other.x, message.y - other.y) < reach);
         if (index < 0) return;
         if (index === field.odd) {
             game.found.push(slot);
@@ -292,20 +273,15 @@ export default {
     control: () => pointer,
 
     draw: (context, view, page) => {
-        drawText(context, `Round ${Math.max(view.round, 1)} Of ${rounds}`, boardWidth / 2, labelY, { size: sizes.body, weight: 700, colour: colours.textSoft, align: "center" });
+        drawRound(context, Math.max(view.round, 1), rounds);
         const you = page.you;
         if (view.field) drawField(context, view, view.field, page.now, you);
         const spot = you === undefined ? undefined : page.positions?.[you];
         if (you === undefined || !spot) return;
         // Every Pointer Hidden, Yours Drawn Here, Faded While Locked
         const left = (view.locks[you] ?? 0) - page.now;
-        drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: left > 0 ? dimmed : 1 }]);
-        if (left <= 0) return;
-        context.beginPath();
-        context.arc(spot.x, spot.y, pointerSize + 6, -Math.PI / 2, -Math.PI / 2 + (1 - Math.min(1, left / lockFor)) * Math.PI * 2);
-        context.lineWidth = 3;
-        context.strokeStyle = colours.textFaint;
-        context.stroke();
+        drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: left > 0 ? alphas.faded : 1 }]);
+        if (left > 0) drawProgressRing(context, spot.x, spot.y, pointerSize, 1 - left / lockFor, colours.textFaint);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
