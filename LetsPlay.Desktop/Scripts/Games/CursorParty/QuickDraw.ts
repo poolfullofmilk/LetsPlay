@@ -1,7 +1,7 @@
 import type { Control, Effect, MiniGame, MiniGameState, Random } from "../Contract.ts";
 import { isClick } from "../Contract.ts";
 import { between } from "../Random.ts";
-import { belowRound, boardWidth, colours, depths, drawBoxes, drawResultCards, drawRound, drawText, ease, fadeFor, revealFor, sizes } from "../Theme.ts";
+import { belowRound, boardWidth, colours, countText, depths, drawBoxes, drawResultCards, drawRound, drawText, ease, fadeFor, revealFor, ringGap, sizes } from "../Theme.ts";
 
 // A Number For Each Slot
 type BySlot = { [slot: number]: number };
@@ -45,12 +45,14 @@ export const guessUnder = 100;
 export const grace = 150;
 export const resultFor = revealFor;
 const pointsByPlace = [3, 2, 1];
-const pointer: Control = { mode: "point" };
 
 // The Lamp Sits In The Middle, The Result Cards Below It
 const middle = boardWidth / 2;
-const lampY = 540;
-const lampRadius = 150;
+export const lampY = 540;
+export const lampRadius = 150;
+
+// Pointers Stay Out Of The Lamp, So Nobody Sits On It
+export const pointer: Control = { mode: "point", walls: [{ x: middle, y: lampY, radius: lampRadius + ringGap }] };
 
 // A Hidden Wait, 1.5 To 4.5 S
 const roundFrom = (random: Random, now: number) => ({ roundStart: now, signalAt: Math.round(now + between(random, waitFrom, waitTo)), announced: false, endedAt: null, reactions: {}, early: [] });
@@ -66,14 +68,14 @@ const settle = (game: QuickDrawGame, now: number, effects: Effect[]) => {
     game.endedAt = now;
     game.nextAt = now + resultFor;
     const quickest = Math.min(...Object.values(game.reactions));
-    effects.push({ kind: "note", text: `Finished Round ${game.round} Of ${rounds}, ${Number.isFinite(quickest) ? `Fastest ${quickest} ms` : "Nobody Reacted"}` });
+    effects.push({ kind: "note", text: `Finished Round ${game.round} Of ${rounds}, ${Number.isFinite(quickest) ? `Fastest ${quickest}ms` : "Nobody Reacted"}` });
 };
 
 // The Lamp's Words For You, Before And After The Signal
 const lampTexts = (view: QuickDrawView, you?: number) => {
     if (you === undefined) return ["Wait", "Click"];
     if (view.early.includes(you)) return ["Too Soon", "Too Soon"];
-    if (you in view.reactions) return ["Wait", `${view.reactions[you]} ms`];
+    if (you in view.reactions) return ["Wait", `${view.reactions[you]}ms`];
     return ["Wait", view.endedAt !== null && you in view.totals ? "Too Slow" : "Click"];
 };
 
@@ -82,6 +84,8 @@ export default {
     title: "Quick Draw",
     rule: "Click the moment the light turns green, too soon sits the round out",
     blurb: "Click first when it turns green",
+    track: "tense",
+    mouse: "point",
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundFrom(random, goAt), nextAt: goAt, totals: Object.fromEntries(slots.map((slot) => [slot, 0])), best: {} }),
@@ -163,7 +167,7 @@ export default {
             slots.map((slot) => {
                 const reacted = slot in view.reactions;
                 const scored = reacted ? pointsOf(view.reactions, slot) : 0;
-                const value = !reacted ? "Too Soon" : scored ? `${view.reactions[slot]} ms +${scored}` : `${view.reactions[slot]} ms`;
+                const value = !reacted ? "Too Soon" : scored ? `${view.reactions[slot]}ms +${scored}` : `${view.reactions[slot]}ms`;
                 return { slot, value, colour: !reacted ? colours.danger : scored ? colours.good : colours.text, scored: scored > 0, since: endedAt };
             }),
             page,
@@ -176,9 +180,12 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.totals[slot] })),
 
+    resultOf: (game, slot) => countText(game.totals[slot], "Point"),
+
     award: (game) => ({
         title: "Lightning",
+        lines: ["Clicked before the light finished", "Fastest finger at the table"],
         lowest: true,
-        entries: game.slots.filter((slot) => game.best[slot] !== undefined).map((slot) => ({ slot, value: game.best[slot]!, text: `${game.best[slot]} ms` })),
+        entries: game.slots.filter((slot) => game.best[slot] !== undefined).map((slot) => ({ slot, value: game.best[slot]!, text: `${game.best[slot]}ms` })),
     }),
 } satisfies MiniGame<QuickDrawGame, QuickDrawView>;

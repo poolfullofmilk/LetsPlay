@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MusicalChairs, { type MusicalChairsGame, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, outOf, stopLead } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MusicalChairs.ts";
+import MusicalChairs, { type MusicalChairsGame, chairClear, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, outOf, stopLead } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MusicalChairs.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, edge, gap, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -115,9 +115,10 @@ const musicChecks = (check: Check) => {
     const random = seeded(77);
     const top = hudHeight + gap + pillHeight + gap;
     for (let count = 2; count <= 10; count++) {
-        for (let seed = 1; seed <= 20; seed++) {
+        for (let seed = 1; seed <= 23; seed++) {
             const game = fresh(count, seed * 10 + count);
-            const runners = game.starts;
+            // Everyone Huddled On The Left, So A Chair Can Land Near Them Or Far Across The Board
+            const runners = Object.fromEntries(game.slots.map((slot) => [slot, { x: 300 + (slot % 4) * 60, y: 420 + Math.floor(slot / 4) * 80 }]));
             simulate(game, goAt, game.stopAt - stopLead + frame, () => runners);
             const chairs = game.chairs;
             if (chairs.length !== Math.max(1, count - Math.ceil(count / 4))) wrong++;
@@ -129,7 +130,7 @@ const musicChecks = (check: Check) => {
         }
     }
     check("a chair for all but a quarter of the players still in, two fewer from 5, three from 9, 200 px apart, clear of the pills", wrong === 0 && [4, 5, 8, 9, 10].map(outOf).join() === "1,2,2,3,3", `${wrong} wrong`);
-    check("chairs land away from runners", average(near) > average(baseline) * 1.3, `mean ${average(near).toFixed(0)} px against ${average(baseline).toFixed(0)} px at random`);
+    check("chairs land near and far, never under a runner", near.length >= 200 && near.some((distance) => distance < 400) && near.some((distance) => distance > 800) && Math.min(...near) >= chairClear, `${near.length} chairs, nearest runner ${Math.min(...near).toFixed(0)} to ${Math.max(...near).toFixed(0)} px, mean ${average(near).toFixed(0)} against ${average(baseline).toFixed(0)} at random`);
 };
 
 const seatChecks = (check: Check) => {
@@ -221,7 +222,7 @@ const seatChecks = (check: Check) => {
     simulate(quick, quick.stopAt, quick.stopAt + 1200, (now) => idle(3, { ...(now >= quick.stopAt + 300 ? { 0: seatA } : {}), ...(now >= quick.stopAt + 700 ? { 1: seatB } : {}) }), { 0: 60 });
     const award = MusicalChairs.award(quick);
     const entry = (slot: number) => award?.entries.find((candidate) => candidate.slot === slot);
-    check("quick sit goes to the fastest seat after the chairs appeared, lowest wins", award?.title === "Quick Sit" && award.lowest && award.entries.length === 2 && Math.abs((entry(0)?.value ?? 0) - 240) < 1 && entry(0)?.text === "0.2 s" && Math.abs((entry(1)?.value ?? 0) - 700) < 1 && !entry(2), JSON.stringify(award));
+    check("quick sit goes to the fastest seat after the chairs appeared, lowest wins", award?.title === "Quick Sit" && award.lowest && award.entries.length === 2 && Math.abs((entry(0)?.value ?? 0) - 240) < 1 && entry(0)?.text === "0.2s" && Math.abs((entry(1)?.value ?? 0) - 700) < 1 && !entry(2), JSON.stringify(award));
 };
 
 const gameChecks = (check: Check, fakeContext: () => FakeContext) => {

@@ -2,7 +2,7 @@ import type { Lags, MiniGame, MiniGameState, Point, Random } from "../Contract.t
 import type { Shape } from "../Players.ts";
 import { drawShape } from "../Players.ts";
 import { shuffle, whole } from "../Random.ts";
-import { belowCue, boardWidth, colours, cueTop, drawBoxes, drawCue, drawShadows, ease, fadeFor, gap, markers, pillHeight, radii, secondsText, strokes, tileGap } from "../Theme.ts";
+import { belowCue, boardWidth, colours, cueTop, drawBoxes, drawCue, drawShadows, drawText, durationText, ease, fadeFor, gap, markers, pillHeight, radii, sizes, strokes, textWidth, tileGap } from "../Theme.ts";
 
 // Colour And Symbol Both, So Colour Blind Players Play
 interface Kind {
@@ -12,6 +12,9 @@ interface Kind {
     shape: Shape;
     turned: boolean;
 }
+
+// A Mixed Call: See Means The Picture, Says Means The Name, The Other Shows The Decoy
+export type Task = "see" | "says";
 
 // The Last Call's Safe Tiles, Fading As Fresh Ones Come
 interface Kept {
@@ -32,6 +35,10 @@ export interface ColorCallGame extends MiniGameState {
     callAt: number;
     dropAt: number;
     kind: number | null;
+
+    // A Mixed Call's Task And The Kind Shown Beside The Answer, Picked With The Kind
+    task: Task | null;
+    decoy: number | null;
     dropping: boolean;
     last: Kept | null;
     judged: number[];
@@ -51,6 +58,8 @@ export interface ColorCallView {
     callAt: number;
     dropAt: number;
     kind: number | null;
+    task: Task | null;
+    decoy: number | null;
     last: Kept | null;
     out: { [slot: number]: number | undefined };
 }
@@ -70,6 +79,11 @@ export const shortestCall = 800;
 export const restFor = 1000;
 export const downFor = 1000;
 export const rewindCap = 150;
+
+// From The Third Call Half Are Mixed, Like Word Trap
+export const mixedFrom = 3;
+export const mixedShare = 0.5;
+const tasks: { [task in Task]: string } = { see: "See", says: "Says" };
 
 // Under The Shortest Call, So Standing Safe From The Call Is Never Close
 export const closeFor = 500;
@@ -153,18 +167,26 @@ const tilesAt = (view: ColorCallView, now: number) => {
     return tiles;
 };
 
-// The Call Fades In, Drains Until The Drop, Fades Away
+// What A Mixed Call Shows: See Pictures The Answer And Names The Decoy, Says The Other Way Round
+export const shownOf = (kind: number, task: Task, decoy: number) => (task === "see" ? { picture: kind, name: decoy } : { picture: decoy, name: kind });
+
+// The Call Fades In, Drains Until The Drop, Fades Away; A Mixed One Plain White Behind Its Task Word
 const drawCall = (context: CanvasRenderingContext2D, view: ColorCallView, now: number) => {
     if (view.kind === null || now < view.callAt) return;
     const alpha = ease((now - view.callAt) / fadeFor) * (1 - ease((now - view.dropAt - downFor / 2) / fadeFor));
     if (alpha <= 0) return;
     const look = kinds[view.kind];
+    const mixed = view.task !== null && view.decoy !== null ? { task: view.task, ...shownOf(view.kind, view.task, view.decoy) } : null;
+    const word = mixed ? tasks[mixed.task] : "";
+    const wordWidth = mixed ? textWidth(context, word, sizes.body, 700) + gap : 0;
+    const ink = mixed ? colours.text : look.colour;
     context.globalAlpha = alpha;
-    const box = drawCue(context, look.name, look.colour, look.tint, markers.card * 2);
-    drawKind(context, view.kind, { x: box.x + gap + markers.card, y: cueTop + pillHeight / 2 }, markers.card);
+    const box = drawCue(context, kinds[mixed?.name ?? view.kind].name, ink, mixed ? null : look.tint, wordWidth + markers.card * 2);
+    if (mixed) drawText(context, word, box.x + gap, cueTop + pillHeight / 2, { size: sizes.body, weight: 700, colour: colours.accent });
+    drawKind(context, mixed?.picture ?? view.kind, { x: box.x + gap + wordWidth + markers.card, y: cueTop + pillHeight / 2 }, markers.card);
     const left = Math.min(1, Math.max(0, (view.dropAt - now) / (view.dropAt - view.callAt)));
     if (left > 0) {
-        context.strokeStyle = look.colour;
+        context.strokeStyle = ink;
         context.lineWidth = strokes.thin;
         context.lineCap = "round";
         context.beginPath();
@@ -178,8 +200,10 @@ const drawCall = (context: CanvasRenderingContext2D, view: ColorCallView, now: n
 export default {
     id: "colorCall",
     title: "Color Call",
-    rule: "Stand on the called tile before the others drop",
+    rule: "Stand on the called tile, See means the picture, Says the words",
     blurb: "Find the called tile in time",
+    track: "think",
+    mouse: "run",
     noticeTop: gridTop,
 
     start: (slots, random, goAt, spots) => ({
@@ -195,6 +219,8 @@ export default {
         callAt: goAt + restFor,
         dropAt: goAt + restFor + firstCallFor,
         kind: null,
+        task: null,
+        decoy: null,
         dropping: false,
         last: null,
         judged: [],
@@ -207,6 +233,10 @@ export default {
         // The Call And The Drop, Heard Together On Every Page
         if (game.kind === null && now >= game.callAt - callLead) {
             game.kind = whole(game.random, 0, kinds.length - 1);
+            // From The Third Call Half Are Mixed, Each Task Alike, The Decoy Always Another Kind
+            const mixed = game.number >= mixedFrom && game.random() < mixedShare;
+            game.task = mixed ? (game.random() < 0.5 ? "see" : "says") : null;
+            game.decoy = mixed ? (game.kind + whole(game.random, 1, kinds.length - 1)) % kinds.length : null;
             effects.push({ kind: "sound", name: "signal", at: game.callAt });
         }
         if (!game.dropping && now >= game.dropAt - callLead) {
@@ -249,6 +279,8 @@ export default {
         game.callAt = callAt;
         game.dropAt = dropAt;
         game.kind = null;
+        game.task = null;
+        game.decoy = null;
         game.dropping = false;
         game.judged = [];
         game.safeSince = {};
@@ -263,6 +295,8 @@ export default {
         callAt: game.callAt,
         dropAt: game.dropAt,
         kind: game.kind,
+        task: game.task,
+        decoy: game.decoy,
         last: game.last,
         out: game.out,
     }),
@@ -302,12 +336,15 @@ export default {
     // Ranked By The Call Out At, Survivors Share First
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.out[slot] ?? game.number + 1 })),
 
+    resultOf: (game, slot) => (game.out[slot] === undefined ? "Still In" : `Out At Call ${game.out[slot]}`),
+
     award: (game) => ({
         title: "Closest Call",
+        lines: ["Made it with nothing to spare", "Lives for the last moment"],
         lowest: true,
         entries: game.slots.flatMap((slot) => {
             const close = game.closest[slot];
-            return close === undefined ? [] : [{ slot, value: close, text: secondsText(close) }];
+            return close === undefined ? [] : [{ slot, value: close, text: durationText(close) }];
         }),
     }),
 } satisfies MiniGame<ColorCallGame, ColorCallView>;

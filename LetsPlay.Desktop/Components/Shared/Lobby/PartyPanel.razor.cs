@@ -9,11 +9,11 @@ namespace LetsPlay.Desktop.Components.Shared.Lobby;
 
 public partial class PartyPanel : IDisposable
 {
-    // About A Minute A Mini Game, Choosing And Results Included
+    // Simulated Parties, A Pick 5 s In And Ready Clicks 2 To 4 s In: Short 5.7 To 8.2 Minutes, Long 11.4 To 13.8
     private static readonly (bool Long, string Label, string About)[] s_lengths =
     [
-        (false, "Short", "About 6 min"),
-        (true, "Long", "About 12 min"),
+        (false, "Short", "6 Games, About 7m"),
+        (true, "Long", "12 Games, About 13m"),
     ];
 
     [Inject]
@@ -62,7 +62,7 @@ public partial class PartyPanel : IDisposable
 
     // Beside The Title, So Nothing Below Moves
     private string? StartsText =>
-        Lobby?.StartsIn is { } seconds ? $"Starting in {Math.Ceiling(seconds)} s" : null;
+        Lobby?.StartsIn is { } seconds ? $"Starting in {Math.Ceiling(seconds)}s" : null;
 
     protected override void OnInitialized()
     {
@@ -74,15 +74,12 @@ public partial class PartyPanel : IDisposable
         _ = InvokeAsync(StateHasChanged);
     }
 
-    // Only Cursor Party Has A Length
-    private bool HasLength => Lobby?.Game == "cursorParty";
-
     private static string AboutOf(string id)
     {
         return id switch
         {
-            "cursorParty" => "Mini games for points",
-            "whosDriving" => "Spot the saboteur",
+            "cursorParty" => "Mini games for stars",
+            "treasureTrail" => "Mini games and a treasure board",
             _ => "",
         };
     }

@@ -221,9 +221,10 @@ public sealed class Party
         return CallAsync("letsPlay.length", isLong);
     }
 
-    public Task ChooseLookAsync(int look)
+    // A Shape Or A Colour, Whichever Is Not Null
+    public Task ChooseLookAsync(int? shape, int? colour)
     {
-        return CallAsync("letsPlay.look", look);
+        return CallAsync("letsPlay.look", shape, colour);
     }
 
     [JSInvokable]

@@ -14,9 +14,9 @@ public partial class GuideDialog
             false,
             ["2 to 10 Players", "6 or 12 Mini Games"],
             [
-                "A party of mini games, 6 when Short and 12 when Long, each paying a point for every player you beat",
-                "Before each one the last placed player picks one of two, and the last one counts double",
-                "In runner games click the board to capture your mouse: it steers your runner, right click dashes and Escape lets go",
+                "A party of 6 or 12 mini games, each paying a star for every player you beat, the last one double",
+                "The last placed player picks one of two, then everyone clicks when ready and it counts 3 2 1 Go",
+                "In runner games your mouse steers, right click dashes and Escape lets go",
                 "In pointer games your mouse is your pointer and left clicks count",
             ]
         ),
@@ -24,7 +24,7 @@ public partial class GuideDialog
             "targetRush",
             "Target Rush",
             true,
-            ["45 s", "Pointer"],
+            ["45s", "Pointer"],
             [
                 "Click targets before they shrink away: smaller ones pay more and gold pays 5",
                 "Red bombs cost 3, and three hits in a row double the next one",
@@ -35,7 +35,7 @@ public partial class GuideDialog
             "cursorTag",
             "Cursor Tag",
             true,
-            ["60 s", "Runner"],
+            ["1m", "Runner"],
             [
                 "Whoever is It passes it on by touching another runner, two are It from 6 players",
                 "The least time as It wins; It runs faster but freezes a moment after a tag",
@@ -46,18 +46,18 @@ public partial class GuideDialog
             "mazeRace",
             "Maze Race",
             true,
-            ["90 s", "Runner"],
+            ["1m30s", "Runner"],
             [
-                "Race through a fresh maze to the finish on the right",
-                "Walls stun you for a moment, and a sweeping bar sends you back to your last checkpoint",
-                "The first finish leaves everyone else 20 s",
+                "Race through a fresh maze of tight corridors to the finish on the right, the long way round",
+                "Walls stun you for a moment, and 4 to 6 sweeping bars send you back to your last checkpoint",
+                "The first finish leaves everyone else 20s",
             ]
         ),
         new(
             "kingOfTheHill",
             "King Of The Hill",
             true,
-            ["45 s", "Runner"],
+            ["45s", "Runner"],
             [
                 "Stay on the wandering hill to score, its points shared by everyone on it",
                 "Right click dashes to shove rivals off, and from 6 players there are two hills",
@@ -67,7 +67,7 @@ public partial class GuideDialog
             "paintGrab",
             "Paint Grab",
             true,
-            ["45 s", "Runner"],
+            ["45s", "Runner"],
             [
                 "Run over cells to paint them your colour, even over others' paint",
                 "Fresh paint stays wet a moment so nobody paints over it, and buckets splash a big patch",
@@ -89,10 +89,10 @@ public partial class GuideDialog
             "meteorShower",
             "Meteor Shower",
             true,
-            ["45 s", "Runner"],
+            ["45s", "Runner"],
             [
-                "Dodge the meteors, a red shadow shows where each one lands",
-                "A hit stuns you for a moment, and the fewest hits wins",
+                "Dodge the meteors, a red shadow shows where each one lands, and most are aimed at a runner",
+                "A hit stuns you for a moment and flashes your rim red, and the fewest hits wins",
             ]
         ),
         new(
@@ -101,8 +101,9 @@ public partial class GuideDialog
             true,
             ["3 Rounds", "Runner"],
             [
-                "Your runner leaves a trail, and running into any trail, yours included, puts you out",
-                "A point for every cell you mark, 20 more for the last one standing",
+                "Your runner never stops and leaves a trail, your mouse only steers it round",
+                "Touching any trail, yours included, or the wall puts you out",
+                "Every rival you outlast scores a point",
             ]
         ),
         new(
@@ -119,9 +120,9 @@ public partial class GuideDialog
             "musicalChairs",
             "Musical Chairs",
             true,
-            ["45 s", "Runner"],
+            ["45s", "Runner"],
             [
-                "When the music stops chairs appear, but not enough for everyone",
+                "When the music stops chairs appear anywhere, but not enough for everyone",
                 "Grab one before they are gone, or you are out until the next round",
                 "Outlasting rivals scores, and the last one left wins the round",
             ]
@@ -130,9 +131,10 @@ public partial class GuideDialog
             "colorCall",
             "Color Call",
             true,
-            ["45 s", "Runner"],
+            ["45s", "Runner"],
             [
                 "Stand on a tile of the called kind before the others drop",
+                "From the third call See means the picture and Says means the words",
                 "Calls come quicker each time, and anyone off a called tile is out",
             ]
         ),
@@ -140,7 +142,7 @@ public partial class GuideDialog
             "coinRush",
             "Coin Rush",
             true,
-            ["45 s", "Runner"],
+            ["45s", "Runner"],
             [
                 "Grab coins as they appear, gold ones pay 3",
                 "Dash into a rival to knock some of their coins loose for anyone to take",
@@ -150,10 +152,10 @@ public partial class GuideDialog
             "steadyHand",
             "Steady Hand",
             true,
-            ["40 s", "Pointer"],
+            ["40s", "Pointer"],
             [
                 "Keep your pointer inside the gliding ring to score",
-                "Staying in for 2 s doubles your points and 5 s triples them, while the ring speeds up and shrinks",
+                "Staying in for 2s doubles your points and 5s triples them, while the ring speeds up and shrinks",
             ]
         ),
         new(
@@ -170,7 +172,7 @@ public partial class GuideDialog
             "memoryLights",
             "Memory Lights",
             true,
-            ["60 s", "Pointer"],
+            ["1m", "Pointer"],
             [
                 "Watch the pads light up, then click them back in the same order",
                 "Each round adds a light, and a wrong pad puts you out",
@@ -190,7 +192,7 @@ public partial class GuideDialog
             "gemHeist",
             "Gem Heist",
             true,
-            ["45 s", "Runner"],
+            ["45s", "Runner"],
             [
                 "Carry the gem to your own pad to score, it slows you down",
                 "Dash into the carrier to steal it",
@@ -200,7 +202,7 @@ public partial class GuideDialog
             "treasureDig",
             "Treasure Dig",
             true,
-            ["45 s", "Runner"],
+            ["45s", "Runner"],
             [
                 "Stand on a tile to dig it, and an empty hole shows how many tiles away the nearest treasure is",
                 "Every treasure found scores 1, and another hides at once",
@@ -210,7 +212,7 @@ public partial class GuideDialog
             "statues",
             "Statues",
             true,
-            ["60 s", "Runner"],
+            ["1m", "Runner"],
             [
                 "Run for the finish on the right while the music plays, freeze when it stops",
                 "Moving while it is quiet sends you back to the start",
@@ -233,7 +235,7 @@ public partial class GuideDialog
             ["6 Rounds", "Pointer"],
             [
                 "Click the moment the ball reaches the flag, it rolls on hidden in the fog",
-                "The three closest score, early or late",
+                "Every pointer is hidden, yours too, and the three closest score, early or late",
             ]
         ),
         new(
@@ -247,15 +249,15 @@ public partial class GuideDialog
             ]
         ),
         new(
-            "whosDriving",
-            "Who's Driving",
+            "treasureTrail",
+            "Treasure Trail",
             false,
-            ["3 to 10 Players", "One Shared Cursor"],
+            ["2 to 10 Players", "6 or 12 Mini Games"],
             [
-                "Everyone steers one cursor in short secret turns, to touch 4 landmarks in order",
-                "One player, two from 7, is the Saboteur and wants the route to fail without being caught",
-                "Afterwards everyone claims the legs they drove, talks it over and votes on who it was",
-                "A done route pays the honest players, a failed route or a Saboteur not caught pays the Saboteur",
+                "Cursor Party's mini games with a board between them: after each one everyone rolls 1 to 6 and walks toward the gem",
+                "Whoever placed better rolls first, and reaches a gem in range first",
+                "Landing on a gem takes it, and a new one appears far from the leader",
+                "The most treasures wins, stars break a tie",
             ]
         ),
     ];

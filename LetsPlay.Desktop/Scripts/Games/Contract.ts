@@ -11,10 +11,13 @@ export interface Point {
 // Where The Host Accepted A Runner Or Pointer
 export interface Position extends Point {
     dashing?: boolean;
+
+    // Where It Stood The Tick Before, So A Dash's Whole Path Counts; Never On The Wire
+    from?: Point;
 }
 
-// By Slot, Plus The Shared Cursor While Someone Drives
-export type Positions = { [slot: number]: Position | undefined; cursor?: Point | null };
+// By Slot
+export type Positions = { [slot: number]: Position | undefined };
 
 // What Each Player Sees Behind The Host, In Milliseconds
 export type Lags = { [slot: number]: number | undefined };
@@ -32,13 +35,6 @@ export interface Pillar extends Point {
 
 export type Wall = Rectangle | Pillar;
 
-// Speed Multiplied Inside, Who's Driving's Mud
-export interface Zone extends Point {
-    width: number;
-    height: number;
-    factor: number;
-}
-
 export interface Seat {
     slot: number;
     name: string;
@@ -54,7 +50,6 @@ export interface Seat {
 export interface SnapEffect extends Point {
     kind: "snap";
     slot: number;
-    cursor?: boolean;
     correction?: boolean;
 
     // Set By The Board, So Older Reports Are Dropped
@@ -64,21 +59,18 @@ export interface SnapEffect extends Point {
 export interface PushEffect extends Point {
     kind: "push";
     slot: number;
-    cursor?: undefined;
 }
 
 export interface StunEffect {
     kind: "stun";
     slot: number;
     until: number;
-    cursor?: undefined;
 }
 
 export interface SoundEffect {
     kind: "sound";
     name: string;
     slot?: number;
-    cursor?: undefined;
 
     // Host Time To Play It, So Every Page Plays Together
     at?: number;
@@ -89,20 +81,23 @@ export interface NoteEffect {
     kind: "note";
     text: string;
     slot?: undefined;
-    cursor?: undefined;
 }
 
 export type Effect = SnapEffect | PushEffect | StunEffect | SoundEffect | NoteEffect;
 
 // How A Page's Mouse Works Right Now
 export interface Control {
-    mode: "none" | "point" | "run" | "drive";
+    mode: "none" | "point" | "run";
     walls?: Wall[];
-    zones?: Zone[];
     speed?: number;
     at?: Point;
     frozen?: boolean;
-    active?: boolean;
+
+    // A Left Click Also Captures The Mouse, As In run Mode
+    capture?: boolean;
+
+    // The Runner Always Moves Along Its Heading, Turning Toward The Pointer At Most turn Rad/s; heading Is Where It Faces Until First Steered
+    steer?: { turn: number; heading: number };
 }
 
 // How The Board Draws One Player
@@ -139,6 +134,9 @@ export interface PanelItem {
     slot?: number;
     state?: "on" | "off" | "red" | "orange" | "win";
     message?: GameMessage;
+
+    // A Table Row's Cells, Under The Panel's columns
+    cells?: string[];
 }
 
 export interface Panel {
@@ -147,6 +145,9 @@ export interface Panel {
     items?: PanelItem[];
     action?: { label: string; message: GameMessage } | null;
     endsAt?: number | null;
+
+    // Headers Of A Table: One Column Of Rows, Each Row's cells Right Aligned Under Them
+    columns?: string[];
 }
 
 // What draw Gets Beside The View
@@ -204,6 +205,9 @@ export interface AwardEntry {
 
 export interface Award {
     title: string;
+
+    // Two Funny Lines, One Drawn By The Seed When It Is Won
+    lines: string[];
     lowest: boolean;
     entries: AwardEntry[];
 }
@@ -219,15 +223,24 @@ export interface MiniGameState {
     away?: Set<number>;
 }
 
-// One Of Cursor Party's Mini Games, music False Silences It
+// One Of Cursor Party's Mini Games, music False In Its View Silences Its Loop
 export interface MiniGame<Game extends MiniGameState, View extends { endsAt: number | null; music?: boolean }> {
     id: string;
     title: string;
     rule: string;
     blurb: string;
 
+    // The Music Loop It Plays, A Name Sound.ts Knows
+    track: string;
+
+    // How The Mouse Works In It, Said On The Ready Screen
+    mouse: "run" | "point";
+
     // Where A Notice Sits When Something Is Under The Hud
     noticeTop?: number;
+
+    // Every Runner Judged As Old As The Slowest Friend's, For Games Of Contact
+    level?: boolean;
     start(slots: number[], random: Random, goAt: number, spots: { [slot: number]: Point }): Game;
     tick(game: Game, now: number, positions: Positions, lags: Lags, effects: Effect[]): void;
     click?(game: Game, slot: number, message: GameMessage, now: number, effects: Effect[]): void;
@@ -238,5 +251,8 @@ export interface MiniGame<Game extends MiniGameState, View extends { endsAt: num
     scoreOf(view: View, slot: number, now: number): string;
     done(game: Game, now: number): boolean;
     standings(game: Game): Standing[];
+
+    // What That Player Did, Said Whole For The Results Table: 34 Points, 12.3s As It
+    resultOf(game: Game, slot: number): string;
     award(game: Game): Award | null;
 }

@@ -2,8 +2,10 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Harness } from "../games.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import QuickDraw, { type QuickDrawGame, type QuickDrawView, clickFor, grace, guessUnder, pointsOf, resultFor, rounds, signalLead, waitFrom, waitTo } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/QuickDraw.ts";
+import QuickDraw, { type QuickDrawGame, type QuickDrawView, clickFor, grace, guessUnder, lampRadius, lampY, pointsOf, resultFor, rounds, signalLead, waitFrom, waitTo } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/QuickDraw.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { keepOut } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { pointerSize, ringGap } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 const frame = 1000 / 60;
 const goAt = 5000;
@@ -48,6 +50,14 @@ const lampFor = (view: QuickDrawView, you: number | undefined, now: number) => {
 };
 
 export async function run({ check, fakeContext }: Harness) {
+    // Pointers Stay Out Of The Lamp: Pushed To Its Edge On Every Page And The Host, A Click There Still Counts
+    const lamped = fresh(2, 90);
+    const walls = QuickDraw.control().walls ?? [];
+    const edge = keepOut({ x: 960, y: lampY + 30 }, pointerSize, walls);
+    simulate(lamped, goAt, lamped.signalAt + 200);
+    QuickDraw.click(lamped, 0, { kind: "click", ...edge, lag: 0 }, lamped.signalAt + 200, []);
+    check("a pointer inside the lamp is drawn and judged on its edge, a click there still counts", walls.length === 1 && walls[0].radius === lampRadius + ringGap && Math.abs(Math.hypot(edge.x - 960, edge.y - lampY) - lampRadius - ringGap - pointerSize) < 0.01 && edge.y > lampY && lamped.reactions[0] === 200, `${edge.x.toFixed(0)}, ${edge.y.toFixed(0)}, reacted ${lamped.reactions[0]} ms`);
+
     // A Hidden Wait Of 1.5 To 4.5 S
     const waits = [...Array(3000).keys()].map((seed) => {
         const game = fresh(2, seed + 1);
@@ -120,7 +130,7 @@ export async function run({ check, fakeContext }: Harness) {
     click(prompt, 0, prompt.signalAt + 100);
     click(prompt, 1, prompt.signalAt + 140);
     const notes = simulate(prompt, prompt.signalAt + 140, prompt.signalAt + 140 + frame);
-    check("a round ends once everyone present clicked, an away player never holds it up", prompt.endedAt !== null && prompt.endedAt < prompt.signalAt + 140 + frame && prompt.nextAt === prompt.endedAt + resultFor && prompt.totals[0] === 3 && prompt.totals[1] === 2 && notes.some((effect) => effect.kind === "note" && effect.text === `Finished Round 1 Of ${rounds}, Fastest 100 ms`), JSON.stringify(prompt.totals));
+    check("a round ends once everyone present clicked, an away player never holds it up", prompt.endedAt !== null && prompt.endedAt < prompt.signalAt + 140 + frame && prompt.nextAt === prompt.endedAt + resultFor && prompt.totals[0] === 3 && prompt.totals[1] === 2 && notes.some((effect) => effect.kind === "note" && effect.text === `Finished Round 1 Of ${rounds}, Fastest 100ms`), JSON.stringify(prompt.totals));
 
     // 1.5 S After The Signal, Plus 150 Ms Grace
     const slow = fresh(2, 6);
@@ -183,7 +193,7 @@ export async function run({ check, fakeContext }: Harness) {
     click(sitter, 0, sitter.signalAt + 150);
     simulate(sitter, sitter.signalAt + 150, sitter.signalAt + 200);
     const onlyOne = QuickDraw.award(sitter).entries;
-    check("lightning goes to the fastest reaction in ms, only to players who reacted", lightning.title === "Lightning" && lightning.lowest && lightning.entries.length === 3 && lightning.entries[0].value === best && best >= 200 && best < 200 + frame && lightning.entries[0].text === `${best} ms` && onlyOne.length === 1 && onlyOne[0].slot === 0, JSON.stringify(lightning.entries));
+    check("lightning goes to the fastest reaction in ms, only to players who reacted", lightning.title === "Lightning" && lightning.lowest && lightning.entries.length === 3 && lightning.entries[0].value === best && best >= 200 && best < 200 + frame && lightning.entries[0].text === `${best}ms` && onlyOne.length === 1 && onlyOne[0].slot === 0, JSON.stringify(lightning.entries));
 
     // The Lamp Says Wait, Click, Your Time Or Too Slow
     const lamp = fresh(3, 11);
@@ -195,5 +205,5 @@ export async function run({ check, fakeContext }: Harness) {
     simulate(lamp, lamp.signalAt, lamp.signalAt + clickFor + grace + frame);
     const slowPage = lampFor(QuickDraw.view(lamp), 1, lamp.signalAt + clickFor + 300);
     const watcher = lampFor(QuickDraw.view(lamp), 9, lamp.signalAt + clickFor + 300);
-    check("the lamp says wait, click, your time or too slow", waiting === "Wait" && lit === "Click" && timed === "214 ms" && slowPage === "Too Slow" && watcher === "Click", [waiting, lit, timed, slowPage, watcher].join(", "));
+    check("the lamp says wait, click, your time or too slow", waiting === "Wait" && lit === "Click" && timed === "214ms" && slowPage === "Too Slow" && watcher === "Click", [waiting, lit, timed, slowPage, watcher].join(", "));
 }

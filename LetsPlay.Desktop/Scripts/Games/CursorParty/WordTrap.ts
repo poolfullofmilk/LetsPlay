@@ -4,7 +4,7 @@ import type { Shape } from "../Players.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
 import { pick, shuffle } from "../Random.ts";
 import type { Box } from "../Theme.ts";
-import { alphas, belowRound, boardWidth, colours, drawBoxes, drawFinds, drawRound, drawText, ease, fadeFor, gap, pointerSize, radii, revealFor, ringGap, shownFor, sizes, strokes, textWidth } from "../Theme.ts";
+import { alphas, belowRound, boardWidth, colours, countText, drawBoxes, drawFinds, drawRound, drawText, ease, fadeFor, gap, pointerSize, radii, revealFor, ringGap, shownFor, sizes, strokes, textWidth } from "../Theme.ts";
 
 export type Task = "see" | "says";
 
@@ -188,6 +188,8 @@ export default {
     title: "Word Trap",
     rule: "Click what you see or what it says, the first three score",
     blurb: "Don't fall for the word",
+    track: "think",
+    mouse: "point",
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
@@ -268,12 +270,15 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
+
     award: (game) => ({
         title: "Quick Wit",
+        lines: ["Read it right, first", "The word never fooled them"],
         lowest: true,
         entries: game.slots.flatMap((slot) => {
             const fastest = game.fastest[slot];
-            return fastest === undefined ? [] : [{ slot, value: fastest, text: `${fastest} ms` }];
+            return fastest === undefined ? [] : [{ slot, value: fastest, text: `${fastest}ms` }];
         }),
     }),
 } satisfies MiniGame<WordTrapGame, WordTrapView>;

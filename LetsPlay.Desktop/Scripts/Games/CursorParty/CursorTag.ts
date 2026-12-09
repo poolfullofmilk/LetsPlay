@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Pillar, Point, Random } from "../Contract.ts";
 import { shuffle, whole } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, drawGlow, drawShadows, hudHeight, secondsText } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, drawGlow, drawShadows, durationText, hudHeight } from "../Theme.ts";
 
 // Who Is It, Since When, And Who Passed It On
 interface It {
@@ -96,6 +96,8 @@ export default {
     title: "Cursor Tag",
     rule: "Touch to pass it on, right click dashes, least time as it wins",
     blurb: "Pass it on, least time wins",
+    track: "chase",
+    mouse: "run",
 
     start: (slots, random, goAt, spots) => ({
         random,
@@ -184,18 +186,21 @@ export default {
         }
     },
 
-    scoreOf: (view, slot, now) => secondsText(itTimeOf(view, slot, now)),
+    scoreOf: (view, slot, now) => durationText(itTimeOf(view, slot, now)),
 
     done: (game, now) => now >= game.endsAt,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: -itTimeOf(game, slot, game.endsAt) })),
 
+    resultOf: (game, slot) => `${durationText(itTimeOf(game, slot, game.endsAt))} As It`,
+
     award: (game) => ({
         title: "Slippery",
+        lines: ["Nobody laid a finger on them", "Like a bar of soap"],
         lowest: true,
         entries: game.slots.map((slot) => {
             const time = itTimeOf(game, slot, game.endsAt);
-            return { slot, value: time, text: secondsText(time) };
+            return { slot, value: time, text: durationText(time) };
         }),
     }),
 } satisfies MiniGame<CursorTagGame, CursorTagView>;

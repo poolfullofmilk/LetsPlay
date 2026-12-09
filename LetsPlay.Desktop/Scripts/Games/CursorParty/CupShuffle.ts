@@ -2,7 +2,7 @@ import type { Control, Effect, MiniGame, MiniGameState, Point, Random } from "..
 import { isClick } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { whole } from "../Random.ts";
-import { belowRound, boardWidth, colours, depths, drawFinds, drawRound, drawShadowOf, ease, fadeFor, gap, pointerSize, pressFor, radii, revealFor, ringGap, shownFor, strokes } from "../Theme.ts";
+import { belowRound, boardWidth, colours, countText, depths, drawFinds, drawRound, drawShadowOf, ease, fadeFor, gap, pointerSize, pressFor, radii, revealFor, ringGap, shownFor, strokes } from "../Theme.ts";
 
 // One Round's Cups And Swaps, Enough For Every Page To Animate The Same
 export interface Shuffle {
@@ -232,6 +232,8 @@ export default {
     title: "Cup Shuffle",
     rule: "Follow the ball's cup, click it once the cups stop",
     blurb: "Keep your eye on the ball",
+    track: "tense",
+    mouse: "point",
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
@@ -301,12 +303,15 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
+
     award: (game) => ({
         title: "Tracker",
+        lines: ["Never lost the cup", "Eyes on the ball"],
         lowest: true,
         entries: game.slots.flatMap((slot) => {
             const fastest = game.fastest[slot];
-            return fastest === undefined ? [] : [{ slot, value: fastest, text: `${fastest} ms` }];
+            return fastest === undefined ? [] : [{ slot, value: fastest, text: `${fastest}ms` }];
         }),
     }),
 } satisfies MiniGame<CupShuffleGame, CupShuffleView>;

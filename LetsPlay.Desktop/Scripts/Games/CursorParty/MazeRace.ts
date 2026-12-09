@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Point, Random, Rectangle } from "../Contract.ts";
 import { between, shuffle, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
-import { alphas, boardHeight, boardWidth, colours, drawFinish, hudHeight, radii, secondsText, strokes } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, drawFinish, durationText, hudHeight, radii, strokes } from "../Theme.ts";
 
 // A Sliding Gate: Its Fixed End, Reach And Rhythm
 interface Bar extends Point {
@@ -64,19 +64,26 @@ export interface MazeRaceView {
 }
 
 export const length = 90000;
-export const cell = 112;
-export const columns = 15;
-export const rows = 9;
-export const mazeLeft = 120;
-// Thicker Walls Each Third, So Corridors Narrow
-export const thickness = [16, 36, 52];
-export const corridorWidths = thickness.map((wall) => cell - wall);
+// 21 By 12 Cells Of 78 Px From The Top Bar To The Score Pills, y 72 To 1008
+export const cell = 78;
+export const columns = 21;
+export const rows = 12;
+export const mazeLeft = 141;
+// One Wall Everywhere, So The Whole Maze Is As Tight
+export const wall = 16;
+export const corridor = cell - wall;
 export const doorWidth = 48;
 export const stunFor = 500;
 export const firstFinishLeft = 20000;
 export const barThickness = 14;
 export const gridStep = 8;
-export const finishLine = mazeLeft + columns * cell + thickness[2] / 2;
+export const finishLine = mazeLeft + columns * cell + wall / 2;
+
+// Start Spots 40 Px Apart In One Column
+const startGap = 40;
+
+// Under The Maze A Fence Like The Top Bar's, Never Drawn, So Nobody Runs Beneath It Under The Score Pills
+export const floor: Rectangle = { x: 0, y: hudHeight + rows * cell + wall / 2, width: boardWidth, height: boardHeight };
 const thirdColumns = columns / 3;
 const clearance = runnerRadius + 1;
 const returnGrace = 300;
@@ -157,7 +164,7 @@ const rectOf = (piece: Piece): Rectangle =>
 const buildWalls = (open: Set<string>, forkKeys: (string | null)[], startRow: number, exitRow: number) => {
     const pieces: Piece[] = [];
     const doors: Rectangle[] = [];
-    const add = (horizontal: boolean, line: number, from: number, wall: number, key: string | null) => {
+    const add = (horizontal: boolean, line: number, from: number, key: string | null) => {
         const half = wall / 2;
         if (!forkKeys.includes(key)) {
             pieces.push({ horizontal, line, from, to: from + cell, wall, before: half, after: half });
@@ -169,18 +176,17 @@ const buildWalls = (open: Set<string>, forkKeys: (string | null)[], startRow: nu
         doors.push(rectOf({ horizontal, line, from: middle - doorWidth / 2, to: middle + doorWidth / 2, wall, before: 0, after: 0 }));
     };
     for (let column = 0; column <= columns; column++) {
-        const wall = thickness[Math.max(thirdOf(Math.max(column - 1, 0)), thirdOf(Math.min(column, columns - 1)))];
         for (let row = 0; row < rows; row++) {
             const inside = column > 0 && column < columns;
             const key = inside ? edgeKey(cellIndex(column - 1, row), cellIndex(column, row)) : null;
             const passage = column === 0 ? row === startRow : column === columns ? row === exitRow : open.has(key!);
-            if (!passage) add(false, mazeLeft + column * cell, hudHeight + row * cell, wall, key);
+            if (!passage) add(false, mazeLeft + column * cell, hudHeight + row * cell, key);
         }
     }
     for (let row = 0; row <= rows; row++) {
         for (let column = 0; column < columns; column++) {
             const key = row > 0 && row < rows ? edgeKey(cellIndex(column, row - 1), cellIndex(column, row)) : null;
-            if (!key || !open.has(key)) add(true, hudHeight + row * cell, mazeLeft + column * cell, thickness[thirdOf(column)], key);
+            if (!key || !open.has(key)) add(true, hudHeight + row * cell, mazeLeft + column * cell, key);
         }
     }
     pieces.sort((first, second) => Number(first.horizontal) - Number(second.horizontal) || first.line - second.line || first.from - second.from);
@@ -252,8 +258,14 @@ export const build = (random: Random): Maze => {
         for (const third of [0, 1, 2]) carve(random, open, third);
         // The Way In Moves Too, Never A Corner Row
         const startRow = whole(random, 1, rows - 2);
-        const doorRows = [whole(random, 0, rows - 1), whole(random, 0, rows - 1)];
-        const exitRow = whole(random, 0, rows - 1);
+        // Each Door And The Way Out On The Row Farthest From Where Its Third Is Entered, Counted In Cells Before Any Door Opens (The Owner's Pick Of 9 December 2026)
+        const farthest = (entry: number, column: number) => {
+            const away = [...Array(rows).keys()].map((row) => cellPath(open, entry, cellIndex(column, row)).length);
+            return away.indexOf(Math.max(...away));
+        };
+        const firstDoor = farthest(cellIndex(0, startRow), thirdColumns - 1);
+        const doorRows = [firstDoor, farthest(cellIndex(thirdColumns, firstDoor), thirdColumns * 2 - 1)];
+        const exitRow = farthest(cellIndex(thirdColumns * 2, doorRows[1]), columns - 1);
         doorRows.forEach((row, index) => open.add(edgeKey(cellIndex((index + 1) * thirdColumns - 1, row), cellIndex((index + 1) * thirdColumns, row))));
         const path = cellPath(open, cellIndex(0, startRow), cellIndex(columns - 1, exitRow));
         const order = new Map(path.map((index, place) => [index, place]));
@@ -275,22 +287,22 @@ export const build = (random: Random): Maze => {
             const ways = neighbours(index).filter((next) => open.has(edgeKey(index, next)));
             return ways.length === 2 && (Math.abs(ways[0] - ways[1]) === 2 || Math.abs(ways[0] - ways[1]) === columns * 2);
         });
-        if (forks.includes(null) || straight.length < 2) continue;
+        if (forks.includes(null) || straight.length < 4) continue;
         const bars = shuffle(random, straight)
-            .slice(0, whole(random, 2, 4))
+            .slice(0, whole(random, 4, 6))
             .map((index) => {
                 const column = index % columns;
                 const row = Math.floor(index / columns);
                 const vertical = open.has(edgeKey(index, index + 1)) && column < columns - 1;
-                const half = thickness[2] / 2;
+                const half = wall / 2;
                 const period = Math.round(between(random, 2000, 2800));
                 const phase = Math.round(random() * period);
                 return vertical
-                    ? { x: mazeLeft + (column + 0.5) * cell, y: hudHeight + row * cell + half, length: cell - thickness[2], vertical, period, phase }
-                    : { x: mazeLeft + column * cell + half, y: rowMiddle(row), length: cell - thickness[2], vertical, period, phase };
+                    ? { x: mazeLeft + (column + 0.5) * cell, y: hudHeight + row * cell + half, length: corridor, vertical, period, phase }
+                    : { x: mazeLeft + column * cell + half, y: rowMiddle(row), length: corridor, vertical, period, phase };
             });
         const { walls, doors } = buildWalls(open, forks, startRow, exitRow);
-        const distances = distancesToFinish(walls);
+        const distances = distancesToFinish([...walls, floor]);
         const checkpoints = [
             { x: mazeLeft / 2, y: rowMiddle(startRow), line: 0 },
             { x: mazeLeft + (thirdColumns + 0.5) * cell, y: rowMiddle(doorRows[0]), line: mazeLeft + thirdColumns * cell },
@@ -319,16 +331,22 @@ export default {
     title: "Maze Race",
     rule: "Reach the finish, walls stun, bars send you back",
     blurb: "Race through the maze",
+    track: "party",
+    mouse: "run",
+    level: true,
 
     start: (slots, random, goAt) => {
         const maze = build(random);
         const spot = maze.checkpoints[0];
+        // The Start Column Moved Whole To Stay Between The Top Bar And The Score Pills
+        const half = ((slots.length - 1) / 2) * startGap;
+        const centre = Math.min(Math.max(spot.y, hudHeight + runnerRadius + half), boardHeight - hudHeight - runnerRadius - half);
         return {
             slots,
             goAt,
             endsAt: goAt + length,
             ...maze,
-            starts: Object.fromEntries(slots.map((slot, place) => [slot, { x: spot.x, y: Math.round(spot.y + (place - (slots.length - 1) / 2) * 40) }])),
+            starts: Object.fromEntries(slots.map((slot, place) => [slot, { x: spot.x, y: Math.round(centre + (place - (slots.length - 1) / 2) * startGap) }])),
             runners: Object.fromEntries(slots.map((slot) => [slot, { checkpoint: 0, finished: null, returnAt: null, stunnedUntil: 0, safeUntil: goAt + returnGrace, last: spot }])),
         };
     },
@@ -393,7 +411,7 @@ export default {
     // Walls Block On The Page, The Host Stuns On Contact
     control: (view, slot, now) => ({
         mode: "run",
-        walls: [...view.walls, ...view.bars.map((bar) => barRect(bar, now)).filter(Boolean) as Rectangle[]],
+        walls: [...view.walls, floor, ...view.bars.map((bar) => barRect(bar, now)).filter(Boolean) as Rectangle[]],
         at: view.starts[slot] ?? view.checkpoints[0],
         frozen: view.finished[slot] !== undefined,
     }),
@@ -421,14 +439,14 @@ export default {
         context.strokeStyle = colours.accent;
         context.beginPath();
         for (const checkpoint of view.checkpoints.slice(1)) {
-            context.moveTo(checkpoint.line, checkpoint.y - cell / 2 + thickness[2] / 2 + 3);
-            context.lineTo(checkpoint.line, checkpoint.y + cell / 2 - thickness[2] / 2 - 3);
+            context.moveTo(checkpoint.line, checkpoint.y - cell / 2 + wall / 2 + 3);
+            context.lineTo(checkpoint.line, checkpoint.y + cell / 2 - wall / 2 - 3);
         }
         context.stroke();
     },
 
     // The Checkpoint Reached, 1 of 3, Short Enough For 10 Pills
-    scoreOf: (view, slot) => (view.finished[slot] !== undefined ? secondsText(view.finished[slot]) : `${(view.reached[slot] ?? 0) + 1} of ${view.checkpoints.length}`),
+    scoreOf: (view, slot) => (view.finished[slot] !== undefined ? durationText(view.finished[slot]) : `${(view.reached[slot] ?? 0) + 1} of ${view.checkpoints.length}`),
 
     done: (game, now) => now >= game.endsAt || game.slots.every((slot) => game.runners[slot].finished !== null || game.away?.has(slot)),
 
@@ -441,9 +459,16 @@ export default {
             return { slot, score: Math.round(progressOf(game, spot) * 1000) };
         }),
 
+    resultOf: (game, slot) => {
+        const runner = game.runners[slot];
+        if (runner.finished !== null) return durationText(runner.finished);
+        return `${Math.round(progressOf(game, runner.returnAt !== null ? game.checkpoints[runner.checkpoint] : runner.last) * 100)}% Of The Way`;
+    },
+
     award: (game) => ({
         title: "Speedrunner",
+        lines: ["Knew the way before the walls did", "Left the maze behind"],
         lowest: true,
-        entries: game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => ({ slot, value: game.runners[slot].finished!, text: secondsText(game.runners[slot].finished!) })),
+        entries: game.slots.filter((slot) => game.runners[slot].finished !== null).map((slot) => ({ slot, value: game.runners[slot].finished!, text: durationText(game.runners[slot].finished!) })),
     }),
 } satisfies MiniGame<MazeRaceGame, MazeRaceView>;

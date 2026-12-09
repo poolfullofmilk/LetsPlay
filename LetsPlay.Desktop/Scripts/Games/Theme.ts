@@ -57,10 +57,10 @@ export const ringGap = 12;
 // Tiles Of A Grid Sit Half A Gap Apart
 export const tileGap = gap / 2;
 
-// Two Depths Only, Even On Every Side
+// Two Depths Only, Even On Every Side, Wide And Faint (Option A, The Owner's Pick Of 9 December 2026)
 export const depths = {
-    slight: { reach: 24, alpha: 0.18 },
-    panel: { reach: 40, alpha: 0.22 },
+    slight: { reach: 32, alpha: 0.1 },
+    panel: { reach: 72, alpha: 0.14 },
 };
 
 export type Depth = typeof depths.slight;
@@ -161,8 +161,18 @@ export const timeText = (milliseconds: number): string => {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
-// A Time Taken As 1.3 s
-export const secondsText = (milliseconds: number): string => `${(milliseconds / 1000).toFixed(1)} s`;
+// A Time Taken, As LetsClip Writes It: 0.3s, 45s, 1m5.2s, 1h2m, Zero Parts Left Out
+export const durationText = (milliseconds: number): string => {
+    const tenths = Math.round(Math.max(0, milliseconds) / 100);
+    const hours = Math.floor(tenths / 36000);
+    const minutes = Math.floor(tenths / 600) % 60;
+    const rest = (tenths % 600) / 10;
+    const text = `${hours ? `${hours}h` : ""}${minutes ? `${minutes}m` : ""}`;
+    return rest > 0 || !text ? `${text}${rest}s` : text;
+};
+
+// A Count With Its Noun, 1 Hit Or 3 Hits
+export const countText = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
 // How Long A Role Has Shown Its Current Thing On This Page, For Fades The View Cannot Time: Hovers And Your Own Picks
 const showing = new Map<string, { what: string | number; since: number }>();
@@ -195,8 +205,8 @@ export const drawSurface = (context: CanvasRenderingContext2D, gridSize = 120): 
     context.stroke();
 };
 
-// Depth As Soft Rings Round The Outline, Never A Blur
-const rings = 6;
+// Depth As Soft Rings Round The Outline, Never A Blur: 12 Of Them, So No Step Shows
+const rings = 12;
 
 export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, outline: () => void): void => {
     const base = context.globalAlpha;
@@ -286,6 +296,58 @@ export const drawFinish = (context: CanvasRenderingContext2D, x: number): void =
     context.fillStyle = colours.lineStrong;
     context.beginPath();
     for (let row = 0; hudHeight + row * square < boardHeight - hudHeight; row++) context.rect(x + (row % 2) * square, hudHeight + row * square, square, square);
+    context.fill();
+};
+
+// The Board's Rim In One Colour: Amber While Statues Freezes, Red On Your Own Hit
+const rimWidth = 12;
+export const drawRim = (context: CanvasRenderingContext2D, colour: string, alpha: number): void => {
+    if (alpha <= 0) return;
+    const base = context.globalAlpha;
+    context.globalAlpha = base * Math.min(1, alpha);
+    context.strokeStyle = colour;
+    context.lineWidth = rimWidth;
+    context.beginPath();
+    context.roundRect(rimWidth / 2, rimWidth / 2, boardWidth - rimWidth, boardHeight - rimWidth, radii.board - rimWidth / 2);
+    context.stroke();
+    context.globalAlpha = base;
+};
+
+// A Hit Shows 300 Ms: A Ring Bursts 40 Px Round The Runner On Every Page, Your Own Also Flashes The Rim
+export const hitFor = 300;
+export const hitGrowth = 40;
+
+// A Gold Gem With Facets, Gem Heist's And Treasure Trail's: Its Outline, Then The Gem
+const traceGem = (context: CanvasRenderingContext2D, x: number, y: number, reach: number) => {
+    context.moveTo(x - reach, y - reach * 0.25);
+    context.lineTo(x - reach * 0.55, y - reach * 0.75);
+    context.lineTo(x + reach * 0.55, y - reach * 0.75);
+    context.lineTo(x + reach, y - reach * 0.25);
+    context.lineTo(x, y + reach);
+    context.closePath();
+};
+
+export const drawGem = (context: CanvasRenderingContext2D, x: number, y: number, reach: number): void => {
+    drawShadowOf(context, depths.slight, () => traceGem(context, x, y, reach));
+    context.beginPath();
+    traceGem(context, x, y, reach);
+    context.fillStyle = colours.warning;
+    context.fill();
+    // Facets: The Table, Then Lines Down To The Point
+    context.beginPath();
+    context.moveTo(x - reach, y - reach * 0.25);
+    context.lineTo(x + reach, y - reach * 0.25);
+    for (const side of [-1, 1]) {
+        context.moveTo(x + side * reach * 0.55, y - reach * 0.75);
+        context.lineTo(x + side * reach * 0.3, y - reach * 0.25);
+        context.lineTo(x, y + reach);
+    }
+    context.lineWidth = strokes.hair;
+    context.strokeStyle = colours.hover;
+    context.stroke();
+    context.beginPath();
+    context.arc(x - reach * 0.45, y - reach * 0.48, reach * 0.14, 0, Math.PI * 2);
+    context.fillStyle = colours.text;
     context.fill();
 };
 

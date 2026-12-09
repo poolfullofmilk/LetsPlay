@@ -1,7 +1,7 @@
 import type { Control, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
-import { boardHeight, boardWidth, colours, drawText, drawZone, ease, edge, fadeFor, gap, hudHeight, secondsText, sizes } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, countText, drawText, drawZone, durationText, ease, edge, fadeFor, gap, hudHeight, sizes } from "../Theme.ts";
 
 // A Turn: Its Radius And Signed Angle In Radians
 type Arc = [radius: number, turn: number];
@@ -40,10 +40,10 @@ export interface SteadyHandView {
 }
 
 export const length = 40000;
-export const largest = 70;
-export const smallest = 46;
-export const slowest = 220;
-export const fastest = 420;
+export const largest = 62;
+export const smallest = 38;
+export const slowest = 260;
+export const fastest = 500;
 export const pointsPerSecond = 10;
 export const doubleAfter = 2000;
 export const tripleAfter = 5000;
@@ -129,8 +129,10 @@ export const multiplierOf = (held: number) => (held >= tripleAfter ? 3 : held >=
 export default {
     id: "steadyHand",
     title: "Steady Hand",
-    rule: "Keep your pointer inside the ring, 2 s doubles, 5 s triples",
+    rule: "Keep your pointer inside the ring, 2s doubles, 5s triples",
     blurb: "Follow the gliding ring",
+    track: "tense",
+    mouse: "point",
 
     start: (slots, random, goAt) => ({
         slots,
@@ -199,9 +201,12 @@ export default {
     // Ranked By The Points Shown, Equal Is A Tie
     standings: (game) => game.slots.map((slot) => ({ slot, score: Math.floor(game.points[slot]) })),
 
+    resultOf: (game, slot) => countText(Math.floor(game.points[slot]), "Point"),
+
     award: (game) => ({
         title: "Surgeon",
+        lines: ["A hand that never shook", "Steady as a rock"],
         lowest: false,
-        entries: game.slots.filter((slot) => game.longest[slot] >= surgeonFrom).map((slot) => ({ slot, value: game.longest[slot], text: secondsText(game.longest[slot]) })),
+        entries: game.slots.filter((slot) => game.longest[slot] >= surgeonFrom).map((slot) => ({ slot, value: game.longest[slot], text: durationText(game.longest[slot]) })),
     }),
 } satisfies MiniGame<SteadyHandGame, SteadyHandView>;

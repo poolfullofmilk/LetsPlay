@@ -80,6 +80,18 @@ const playOut = (count: number, seed: number, context?: FakeContext) => {
 };
 
 export async function run({ check, fakeContext }: Harness) {
+    // Every Pointer Hidden In Every Phase, Yours Too, So No Hand Follows The Ball
+    const hiding = fresh(3, 41);
+    let showing = 0;
+    let looked = 0;
+    for (let now = goAt; !BlindStop.done(hiding, now) && now < goAt + 120000; now += 250) {
+        simulate(hiding, now, now + 250);
+        const marks = BlindStop.marks(hiding);
+        looked++;
+        if (!hiding.slots.every((slot) => marks[slot]?.hidden === true)) showing++;
+    }
+    check("every pointer is hidden in every phase, yours too", showing === 0 && looked > 100 && BlindStop.done(hiding, goAt + 120000), `${showing} of ${looked} moments showed one`);
+
     // A Flag On The Right Part, A Roll Of 2.5 To 4.5 S After 1.2 S On The Line
     const firsts = [...Array(3000).keys()].map((seed) => fresh(2, seed + 1));
     const travels = firsts.map((game) => game.arriveAt - game.startAt);
@@ -118,7 +130,7 @@ export async function run({ check, fakeContext }: Harness) {
 
     // The Ball Rolls At One Speed From The Line To The Flag, Each Stop Where The Ball Was Then
     const path = { flagX: 1240, startAt: 1000, arriveAt: 3000 };
-    check("the ball rolls evenly from the line to the flag, a stop shows where the ball was then", ballAt(path, 500) === startX && ballAt(path, 2000) === (startX + 1240) / 2 && ballAt(path, 3000) === 1240 && ballAt(path, 3200) > 1240 && ballAt({ ...path, startAt: null, arriveAt: null }, 2000) === startX && stopX(path, 0) === 1240 && stopX(path, 200) === 1340 && stopX(path, -400) === 1040 && errorText(120) === "+120 ms" && errorText(-80) === "-80 ms" && errorText(0) === "0 ms");
+    check("the ball rolls evenly from the line to the flag, a stop shows where the ball was then", ballAt(path, 500) === startX && ballAt(path, 2000) === (startX + 1240) / 2 && ballAt(path, 3000) === 1240 && ballAt(path, 3200) > 1240 && ballAt({ ...path, startAt: null, arriveAt: null }, 2000) === startX && stopX(path, 0) === 1240 && stopX(path, 200) === 1340 && stopX(path, -400) === 1040 && errorText(120) === "+120ms" && errorText(-80) === "-80ms" && errorText(0) === "0ms");
 
     // Lag Taken Off, 150 Ms At Most As The Board Holds It, The Tick To The Clicker Alone
     const arrive = quiet.arriveAt;
@@ -147,7 +159,7 @@ export async function run({ check, fakeContext }: Harness) {
     click(prompt, 0, prompt.arriveAt - 60);
     click(prompt, 1, prompt.arriveAt + 90);
     const notes = simulate(prompt, prompt.arriveAt + 90, prompt.arriveAt + 90 + frame);
-    check("a round ends once everyone present stopped, an away player never holds it up", prompt.endedAt !== null && prompt.endedAt < prompt.arriveAt + 90 + frame && prompt.nextAt === prompt.endedAt + resultFor && prompt.totals[0] === 3 && prompt.totals[1] === 2 && prompt.totals[2] === 0 && notes.some((effect) => effect.kind === "note" && effect.text === `Finished Round 1 Of ${rounds}, Closest 60 ms`), JSON.stringify(prompt.totals));
+    check("a round ends once everyone present stopped, an away player never holds it up", prompt.endedAt !== null && prompt.endedAt < prompt.arriveAt + 90 + frame && prompt.nextAt === prompt.endedAt + resultFor && prompt.totals[0] === 3 && prompt.totals[1] === 2 && prompt.totals[2] === 0 && notes.some((effect) => effect.kind === "note" && effect.text === `Finished Round 1 Of ${rounds}, Closest 60ms`), JSON.stringify(prompt.totals));
 
     // 2 S After The Arrival, Plus 150 Ms Grace
     const slow = fresh(2, 6);
@@ -177,7 +189,7 @@ export async function run({ check, fakeContext }: Harness) {
     click(reveal, 1, reveal.arriveAt - 80);
     simulate(reveal, reveal.arriveAt, reveal.arriveAt + lateFor + grace + frame);
     const cards = textsFor(BlindStop.view(reveal), 0, reveal.endedAt! + 500);
-    check("the page says the round, your stop, then each error and its points", yours.includes(`Round 1 of ${rounds}`) && yours.includes("Stopped") && !theirs.includes("Stopped") && cards.includes("-80 ms +3") && cards.includes("+120 ms +2") && cards.includes("No Stop") && !cards.includes("Stopped"), cards.join(", "));
+    check("the page says the round, your stop, then each error and its points", yours.includes(`Round 1 of ${rounds}`) && yours.includes("Stopped") && !theirs.includes("Stopped") && cards.includes("-80ms +3") && cards.includes("+120ms +2") && cards.includes("No Stop") && !cards.includes("Stopped"), cards.join(", "));
 
     // The Next Round 1.5 S After The Results, Hidden Again
     const next = fresh(2, 10);
@@ -205,5 +217,5 @@ export async function run({ check, fakeContext }: Harness) {
     click(sitter, 0, sitter.arriveAt + 18);
     simulate(sitter, sitter.arriveAt + 18, sitter.arriveAt + lateFor + grace + frame);
     const onlyOne = BlindStop.award(sitter);
-    check("clockwork goes to the smallest single error in ms, only to players who stopped", clockwork.title === "Clockwork" && clockwork.lowest && clockwork.entries.length === 8 && clockwork.entries.every((entry) => entry.value === crowd.best[entry.slot] && entry.text === `${entry.value} ms`) && onlyOne.entries.length === 1 && onlyOne.entries[0].slot === 0 && onlyOne.entries[0].text === "18 ms", JSON.stringify(clockwork.entries));
+    check("clockwork goes to the smallest single error in ms, only to players who stopped", clockwork.title === "Clockwork" && clockwork.lowest && clockwork.entries.length === 8 && clockwork.entries.every((entry) => entry.value === crowd.best[entry.slot] && entry.text === `${entry.value}ms`) && onlyOne.entries.length === 1 && onlyOne.entries[0].slot === 0 && onlyOne.entries[0].text === "18ms", JSON.stringify(clockwork.entries));
 }

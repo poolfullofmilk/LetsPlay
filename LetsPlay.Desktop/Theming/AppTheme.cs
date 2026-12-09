@@ -48,8 +48,8 @@ public static class AppTheme
     private const string LineFaint = "rgba(255,255,255, 0.10)";
 
     // Two Depths, Even On Every Side Like The Board's
-    private const string SlightShadow = "0 0 16px rgba(0,0,0, 0.3)";
-    private const string PanelShadow = "0 0 40px rgba(0,0,0, 0.4)";
+    private const string SlightShadow = "0 0 24px rgba(0,0,0, 0.18)";
+    private const string PanelShadow = "0 0 72px rgba(0,0,0, 0.26)";
 
     public static readonly MudTheme Custom = new()
     {

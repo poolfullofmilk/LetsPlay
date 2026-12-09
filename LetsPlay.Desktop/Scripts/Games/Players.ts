@@ -17,29 +17,24 @@ export interface Marker {
     alpha?: number;
 }
 
-// Ten Colour And Shape Pairs, Never Colour Alone
-export const looks: Look[] = [
-    { colour: "#e69f00", shape: "circle" },
-    { colour: "#56b4e9", shape: "square" },
-    { colour: "#009e73", shape: "triangle" },
-    { colour: "#f0e442", shape: "diamond" },
-    { colour: "#d55e00", shape: "star" },
-    { colour: "#cc79a7", shape: "hexagon" },
-    { colour: "#f2f2f2", shape: "plus" },
-    { colour: "#a78bfa", shape: "ring" },
-    { colour: "#7bd389", shape: "heart" },
-    { colour: "#3a7bd5", shape: "moon" },
-];
+// Ten Shapes And Ten Colours, Each Claimed Apart, A Player Never Told Apart By Colour Alone
+export const playerShapes: Shape[] = ["circle", "square", "triangle", "diamond", "star", "hexagon", "plus", "ring", "heart", "moon"];
+export const playerColours: string[] = ["#e69f00", "#56b4e9", "#009e73", "#f0e442", "#d55e00", "#cc79a7", "#f2f2f2", "#a78bfa", "#7bd389", "#3a7bd5"];
+
+// A Seat's Own Pair, The Shape And Colour Of The Same Number
+export const looks: Look[] = playerShapes.map((shape, index) => ({ shape, colour: playerColours[index] }));
 
 // Lobby Claimed Looks By Slot, Else The Seat's Own
-const claimed = new Map<number, number>();
+const claimed = new Map<number, Look>();
 
-export const useLooks = (bySlot: { [slot: number]: unknown }): void => {
+const isIndex = (value: unknown, count: number): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) < count;
+
+export const useLooks = (bySlot: { [slot: number]: { shape?: unknown; colour?: unknown } }): void => {
     claimed.clear();
-    for (const [slot, look] of Object.entries(bySlot)) if (Number.isInteger(look) && looks[look as number]) claimed.set(Number(slot), look as number);
+    for (const [slot, { shape, colour }] of Object.entries(bySlot)) if (isIndex(shape, playerShapes.length) && isIndex(colour, playerColours.length)) claimed.set(Number(slot), { shape: playerShapes[shape], colour: playerColours[colour] });
 };
 
-export const lookOf = (slot: number): Look => looks[claimed.get(slot) ?? slot % looks.length];
+export const lookOf = (slot: number): Look => claimed.get(slot) ?? looks[slot % looks.length];
 
 // One Per Player Beaten Plus One, Ties Beat The Same
 export const placementPoints = (standings: readonly Standing[]): { [slot: number]: number } => {

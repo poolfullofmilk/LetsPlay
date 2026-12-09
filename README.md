@@ -5,7 +5,7 @@
 ## Features
 - Hosts a party of 2 to 10 with one 9 digit code, nothing to sign up for
 - Plays Cursor Party, 22 quick mini games for everyone's mouse
-- Plays Who's Driving, one shared cursor and a secret Saboteur among you
+- Plays Treasure Trail, the same mini games with a board and a gem to race for between them
 - Shows every game in a guide, a picture and a few lines each
 - Connects straight between the PCs, through a relay only when a network needs it
 - Keeps a friend's seat and score when their connection drops for a moment

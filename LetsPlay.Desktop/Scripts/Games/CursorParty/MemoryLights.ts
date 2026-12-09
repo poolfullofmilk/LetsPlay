@@ -2,7 +2,7 @@ import type { Control, Effect, MiniGame, MiniGameState, Point, Random } from "..
 import { isClick } from "../Contract.ts";
 import { drawMarkers, drawShape, looks } from "../Players.ts";
 import { whole } from "../Random.ts";
-import { alphas, belowRound, boardWidth, colours, drawBoxes, drawRound, drawShadows, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, timerWidth } from "../Theme.ts";
+import { alphas, belowRound, boardWidth, colours, countText, drawBoxes, drawRound, drawShadows, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, timerWidth } from "../Theme.ts";
 
 // One Light Of The Sequence And When It Lights
 export interface Light {
@@ -203,6 +203,8 @@ export default {
     title: "Memory Lights",
     rule: "Watch the lights, then play them back",
     blurb: "Play the lights back in order",
+    track: "think",
+    mouse: "point",
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
@@ -321,8 +323,11 @@ export default {
     // Rounds First, Then Less Time, Never Worth A Round
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.rounds[slot] * length - game.taken[slot] })),
 
+    resultOf: (game, slot) => countText(game.rounds[slot], "Round"),
+
     award: (game) => ({
         title: "Elephant",
+        lines: ["Never forgets a light", "A memory like a vault"],
         lowest: false,
         entries: game.slots.filter((slot) => game.longest[slot] > 0).map((slot) => ({ slot, value: game.longest[slot], text: `${game.longest[slot]} Lights` })),
     }),

@@ -1,4 +1,4 @@
-import type { Control, Effect, Point, Positions, Wall, Zone } from "./Contract.ts";
+import type { Control, Effect, Point, Position, Positions, Wall } from "./Contract.ts";
 import { boardHeight, boardWidth, hudHeight } from "./Theme.ts";
 
 // Runner Or Shared Cursor, Kept Alike By Page And Host
@@ -12,6 +12,9 @@ export interface Runner extends Point {
 
     // Travel Time Banked By accept
     credit?: number;
+
+    // Where A Steered Runner Faces, In Radians
+    heading?: number;
 }
 
 // What step And accept Move By: Control Plus Caller Extras
@@ -79,6 +82,9 @@ const pushOut = (point: Point, radius: number, wall: Wall): Point => {
     return exits.reduce((best, exit) => (exit.cost < best.cost ? exit : best));
 };
 
+// A Pointer Pushed Out Of Every Wall It Touches, Never Inside One
+export const keepOut = (point: Point, radius: number, walls?: readonly Wall[]): Point => (walls ?? []).reduce((kept, wall) => (touches(kept, radius, wall) ? pushOut(kept, radius, wall) : kept), point);
+
 // Moves From A Toward B, Sliding On Walls
 export const sweep = (from: Point, to: Point, radius: number, walls?: readonly Wall[]): Swept => {
     const distance = Math.hypot(to.x - from.x, to.y - from.y);
@@ -100,15 +106,6 @@ export const sweep = (from: Point, to: Point, radius: number, walls?: readonly W
         position = next;
     }
     return { x: position.x, y: position.y, touched };
-};
-
-// The Slowest Zone It Stands In Sets Its Speed
-export const zoneFactor = (point: Point, zones?: readonly Zone[]): number => {
-    let factor = 1;
-    for (const zone of zones ?? []) {
-        if (point.x >= zone.x && point.x <= zone.x + zone.width && point.y >= zone.y && point.y <= zone.y + zone.height) factor = Math.min(factor, zone.factor);
-    }
-    return factor;
 };
 
 export const newRunner = (at: Point): Runner => ({ x: at.x, y: at.y, dashUntil: 0, readyAt: 0, pushX: 0, pushY: 0, pushAt: 0, stunUntil: 0 });
@@ -136,13 +133,22 @@ export const step = (runner: Runner, target: Point, milliseconds: number, now: n
     if (rules.frozen || (stunned && pushLeft <= 0)) return { touched: false };
     const seconds = Math.min(milliseconds, 100) / 1000;
     const dashing = now < runner.dashUntil;
-    const speed = stunned ? 0 : (rules.speed ?? runnerSpeed) * (dashing ? dashFactor : 1) * zoneFactor(runner, rules.zones);
+    const speed = stunned ? 0 : (rules.speed ?? runnerSpeed) * (dashing ? dashFactor : 1);
     const towardX = target.x - runner.x;
     const towardY = target.y - runner.y;
     const distance = Math.hypot(towardX, towardY);
     const reach = Math.min(distance, speed * seconds);
     let moveX = distance > 0 ? (towardX / distance) * reach : 0;
     let moveY = distance > 0 ? (towardY / distance) * reach : 0;
+    // A Steered Runner Never Stops: It Moves Along Its Heading, Turning Toward The Target No Faster Than Allowed
+    if (rules.steer) {
+        runner.heading ??= rules.steer.heading;
+        const want = distance > 1 ? Math.atan2(towardY, towardX) : runner.heading;
+        const off = Math.atan2(Math.sin(want - runner.heading), Math.cos(want - runner.heading));
+        runner.heading += Math.max(-rules.steer.turn * seconds, Math.min(rules.steer.turn * seconds, off));
+        moveX = Math.cos(runner.heading) * speed * seconds;
+        moveY = Math.sin(runner.heading) * speed * seconds;
+    }
     // A Shove Fades Out Over Its Time
     if (pushLeft > 0) {
         moveX += runner.pushX * pushLeft * seconds;
@@ -159,8 +165,7 @@ export const accept = (previous: Pick<Runner, "x" | "y" | "credit">, claimed: Po
     const radius = rules.radius ?? runnerRadius;
     if (rules.frozen) return { x: previous.x, y: previous.y, touched: false };
     const seconds = Math.min(Math.max(milliseconds, 0), 250) / 1000;
-    const fastest = Math.max(1, ...(rules.zones ?? []).map((zone) => zone.factor));
-    const rate = (rules.speed ?? runnerSpeed) * (rules.dashing ? dashFactor : 1) * fastest;
+    const rate = (rules.speed ?? runnerSpeed) * (rules.dashing ? dashFactor : 1);
     // The Clock Earns Travel, No Report Rate Beats It
     const credit = Math.min(creditSeconds, (previous.credit ?? creditSeconds) + seconds * creditRate);
     const allowed = rate * credit + (rules.slack ?? 0);
@@ -179,36 +184,72 @@ export const shoveSpeed = 3000;
 export const shoveStun = 600;
 const bumpPause = 250;
 
+// A Dasher's Path Since The Last Tick Counts, Unless Longer Than A Move Can Be: Then It Was A Snap
+const pathMost = 100;
+
 // Who Dashed Into Whom
 export interface Shoved {
     by: number;
     victim: number;
 }
 
-// Overlapping Runners Push Apart, A Dash Shoves Hard And Stuns
+// Where A Dasher Stood The Tick Before, Itself When Unknown Or After A Snap
+const pathFrom = (dasher: Position): Point => (dasher.from && Math.hypot(dasher.x - dasher.from.x, dasher.y - dasher.from.y) <= pathMost ? dasher.from : dasher);
+
+// The Nearest Spot To A Rival On A Dasher's Path Since The Last Tick
+const contactOf = (dasher: Position, rival: Point): Point => {
+    const from = pathFrom(dasher);
+    const alongX = dasher.x - from.x;
+    const alongY = dasher.y - from.y;
+    const length = alongX ** 2 + alongY ** 2;
+    const share = length > 0 ? Math.min(1, Math.max(0, ((rival.x - from.x) * alongX + (rival.y - from.y) * alongY) / length)) : 1;
+    return { x: from.x + alongX * share, y: from.y + alongY * share };
+};
+
+// A Unit Step From One Point To Another, Else The Fallback
+const unit = (from: Point, to: Point, fallback: Point): Point => {
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    return length > 0.5 ? { x: (to.x - from.x) / length, y: (to.y - from.y) / length } : fallback;
+};
+
+// Overlapping Runners Push Apart; A Dash That Touches Shoves A Rival Once, Stuns It And Sounds On Both Pages
 export const bump = (slots: readonly number[], positions: Positions, pauses: { [pair: string]: number | undefined }, now: number, effects: Effect[], shoveWith = shoveSpeed): Shoved[] => {
     const shoved: Shoved[] = [];
     for (const [index, first] of slots.entries()) {
         for (const second of slots.slice(index + 1)) {
-            const from = positions[first];
-            const to = positions[second];
+            const one = positions[first];
+            const other = positions[second];
+            if (!one || !other) continue;
             const pair = `${first}:${second}`;
-            if (!from || !to || now < (pauses[pair] ?? 0)) continue;
-            const distance = Math.hypot(to.x - from.x, to.y - from.y);
-            if (distance >= runnerRadius * 2) continue;
-            pauses[pair] = now + bumpPause;
-            const awayX = distance > 0 ? (to.x - from.x) / distance : 1;
-            const awayY = distance > 0 ? (to.y - from.y) / distance : 0;
-            const secondSpeed = from.dashing ? shoveWith : bumpSpeed;
-            const firstSpeed = to.dashing ? shoveWith : bumpSpeed;
-            effects.push({ slot: second, kind: "push", x: awayX * secondSpeed, y: awayY * secondSpeed });
-            effects.push({ slot: first, kind: "push", x: -awayX * firstSpeed, y: -awayY * firstSpeed });
-            // Stunned Under Stars, The Shove Carries Them Its Full Way
-            for (const [by, victim, dashing] of [[first, second, from.dashing], [second, first, to.dashing]] as const) {
-                if (!dashing) continue;
+            // A Dash Never Asks The Plain Pause: It Shoves A Rival Once, However Long They Overlap
+            let dashed = false;
+            for (const [by, victim, dasher, rival, side] of [
+                [first, second, one, other, 1],
+                [second, first, other, one, -1],
+            ] as const) {
+                const key = `dash ${by}:${victim}`;
+                if (!dasher.dashing || now < (pauses[key] ?? 0)) continue;
+                const contact = contactOf(dasher, rival);
+                if (Math.hypot(rival.x - contact.x, rival.y - contact.y) >= runnerRadius * 2) continue;
+                pauses[key] = now + dashMilliseconds + bumpPause;
+                // Away From Where They Touched, Along The Dash When That Was Dead Centre
+                const away = unit(contact, rival, unit(pathFrom(dasher), dasher, { x: side, y: 0 }));
+                // Stunned Under Stars, The Shove Carries Them Its Full Way; The Dasher Recoils As From A Bump
+                effects.push({ slot: victim, kind: "push", x: away.x * shoveWith, y: away.y * shoveWith });
+                if (!rival.dashing) effects.push({ slot: by, kind: "push", x: -away.x * bumpSpeed, y: -away.y * bumpSpeed });
                 effects.push({ slot: victim, kind: "stun", until: now + shoveStun });
+                effects.push({ kind: "sound", name: "hit", slot: by }, { kind: "sound", name: "bump", slot: victim });
                 shoved.push({ by, victim });
+                dashed = true;
             }
+            // A Plain Bump Pushes Both Apart, Only When Neither Shoved; A Shove Holds It Off Too, Or It Would Replace The Shove
+            const distance = Math.hypot(other.x - one.x, other.y - one.y);
+            if (dashed) pauses[pair] = now + bumpPause;
+            if (dashed || distance >= runnerRadius * 2 || now < (pauses[pair] ?? 0)) continue;
+            pauses[pair] = now + bumpPause;
+            const away = unit(one, other, { x: 1, y: 0 });
+            effects.push({ slot: second, kind: "push", x: away.x * bumpSpeed, y: away.y * bumpSpeed });
+            effects.push({ slot: first, kind: "push", x: -away.x * bumpSpeed, y: -away.y * bumpSpeed });
         }
     }
     return shoved;

@@ -3,7 +3,7 @@ import { isClick } from "../Contract.ts";
 import type { Shape } from "../Players.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
 import { between, pick, shuffle, whole } from "../Random.ts";
-import { alphas, belowRound, boardHeight, boardWidth, colours, drawFinds, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight } from "../Theme.ts";
+import { alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight } from "../Theme.ts";
 
 export type OddKind = "shape" | "shade" | "turn";
 
@@ -204,6 +204,8 @@ export default {
     title: "Odd One Out",
     rule: "Click the shape that differs, the first three score",
     blurb: "Spot the shape that differs",
+    track: "think",
+    mouse: "point",
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
@@ -290,12 +292,15 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
+
     award: (game) => ({
         title: "Eagle Eye",
+        lines: ["Spotted it at once", "Nothing hides from them"],
         lowest: true,
         entries: game.slots.flatMap((slot) => {
             const fastest = game.fastest[slot];
-            return fastest === undefined ? [] : [{ slot, value: fastest, text: `${fastest} ms` }];
+            return fastest === undefined ? [] : [{ slot, value: fastest, text: `${fastest}ms` }];
         }),
     }),
 } satisfies MiniGame<OddOneOutGame, OddOneOutView>;

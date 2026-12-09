@@ -2,9 +2,10 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { lookOf, looks, placementPoints } from "../LetsPlay.Desktop/Scripts/Games/Players.ts";
+import { lookOf, looks, placementPoints, playerColours, playerShapes, useLooks } from "../LetsPlay.Desktop/Scripts/Games/Players.ts";
 import { seeded, shuffle, whole } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, creditSeconds, dashCooldown, newRunner, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { countText, durationText } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 // What Each Game's Checks Get From Here
 export type Check = (name: string, passed: boolean, detail?: string) => void;
@@ -44,8 +45,18 @@ const sharedChecks = () => {
     const dice = Array.from({ length: 2000 }, () => whole(seeded(9), 1, 6));
     check("whole includes both ends", dice.every((value) => value >= 1 && value <= 6));
     check("shuffle keeps every item", shuffle(seeded(3), [1, 2, 3, 4, 5]).sort().join() === "1,2,3,4,5");
+    // LetsClip's Own Cases: Zero Parts Left Out, The Unit Against The Number
+    const durations = [0, 250, 30300, 59960, 65200, 3725000].map(durationText);
+    check("a time reads as LetsClip writes it", durations.join() === "0s,0.3s,30.3s,1m,1m5.2s,1h2m5s", durations.join());
+    check("a count takes its noun, one or many", countText(1, "Hit") === "1 Hit" && countText(3, "Hit") === "3 Hits" && countText(0, "Catch", "Catches") === "0 Catches" && countText(1, "Catch", "Catches") === "1 Catch");
 
     check("ten looks, all different", new Set(looks.map((look) => look.colour)).size === 10 && new Set(looks.map((look) => look.shape)).size === 10 && lookOf(11) === looks[1]);
+    // A Shape And A Colour Claimed Apart Make One Look, Half A Claim Or A Wild Number Counts For Nothing
+    useLooks({ 0: { shape: 3, colour: 7 }, 1: { shape: 4 }, 2: { shape: 1.5, colour: 2 }, 3: { shape: 10, colour: 0 } });
+    const claimed = [lookOf(0), lookOf(1), lookOf(2), lookOf(3)];
+    check("a claimed shape and colour make one look, anything half or out of range is the seat's own", claimed[0].shape === "diamond" && claimed[0].colour === "#a78bfa" && claimed[1] === looks[1] && claimed[2] === looks[2] && claimed[3] === looks[3], JSON.stringify(claimed));
+    useLooks({});
+    check("no claims leave every seat its own look", lookOf(0) === looks[0] && playerShapes.length === 10 && playerColours.length === 10);
     const points = placementPoints([
         { slot: 0, score: 10 },
         { slot: 1, score: 7 },
@@ -72,6 +83,17 @@ const sharedChecks = () => {
         step(held, { x: 200, y: 500 }, 1000 / 60, frame * (1000 / 60));
     }
     check("a stun takes the steering, a shove still carries", knocked.x > 1150 && held.x === 500, `shoved to ${knocked.x.toFixed(0)}, held at ${held.x}`);
+    // A Steered Runner Never Stops, Turning 8 Rad/s At Most Toward An Aim Behind It
+    const steered = { ...newRunner({ x: 960, y: 540 }), heading: 0 };
+    let turned = 0;
+    let slowest = Infinity;
+    for (let frame = 0; frame < 60; frame++) {
+        const before = { x: steered.x, y: steered.y, heading: steered.heading };
+        step(steered, { x: steered.x - 200, y: steered.y + 1 }, 1000 / 60, frame * (1000 / 60), { speed: 480, steer: { turn: 8, heading: 0 } });
+        turned = Math.max(turned, Math.abs(steered.heading - before.heading));
+        slowest = Math.min(slowest, Math.hypot(steered.x - before.x, steered.y - before.y));
+    }
+    check("a steered runner turns no faster than 8 rad/s and never stops", turned <= 8 / 60 + 1e-9 && turned > 8 / 60 - 1e-9 && Math.abs(slowest - 8) < 0.01, `${(turned * 60).toFixed(2)} rad/s at most, ${slowest.toFixed(2)} px a frame at least`);
     check("a dash doubles speed, then waits 4 s", dashed && !again && dasher.x - 200 > runnerSpeed * 0.3 * 1.9 && startDash(dasher, dashCooldown), `${(dasher.x - 200).toFixed(0)} px in 0.3 s`);
 
     // Walls Block, Pillars Push Round

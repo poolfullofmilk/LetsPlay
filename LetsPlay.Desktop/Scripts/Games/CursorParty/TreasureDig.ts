@@ -2,7 +2,7 @@ import type { MiniGame, MiniGameState, Point, Random, Wall } from "../Contract.t
 import { drawShape, lookOf } from "../Players.ts";
 import { pick } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { type Box, boardHeight, boardWidth, colours, drawBoxes, drawPop, drawProgressRing, drawText, ease, edge, fadeFor, fadeOutFor, hudHeight, popFor, radii, sizes, strokes, tileGap } from "../Theme.ts";
+import { type Box, boardHeight, boardWidth, colours, countText, drawBoxes, drawPop, drawProgressRing, drawText, ease, edge, fadeFor, fadeOutFor, hudHeight, popFor, radii, sizes, strokes, tileGap } from "../Theme.ts";
 
 // A Number For Each Slot
 type BySlot = { [slot: number]: number };
@@ -92,7 +92,6 @@ export const gapOf = (first: number, second: number) => Math.max(Math.abs((first
 // Never More Than The Grid Is Wide, Even With Nothing Hidden
 export const nearOf = (treasures: readonly number[], tile: number) => Math.min(columns, ...treasures.map((treasure) => gapOf(tile, treasure)));
 
-const tilesText = (count: number) => (count === 1 ? "1 Tile" : `${count} Tiles`);
 
 // Under Sand, Apart From The Others, Not Under A Runner; The Rules Ease Only If Nothing Fits
 const hide = (game: TreasureDigGame, runners: Point[]) => {
@@ -117,6 +116,9 @@ export default {
     title: "Treasure Dig",
     rule: "Stand on a tile to dig, a number tells how far the nearest treasure is",
     blurb: "Follow the numbers to the treasure",
+    track: "think",
+    mouse: "run",
+    level: true,
 
     start: (slots, random, goAt, spots) => {
         const game: TreasureDigGame = {
@@ -234,9 +236,12 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.found[slot] })),
 
+    resultOf: (game, slot) => countText(game.found[slot], "Treasure"),
+
     award: (game) => ({
         title: "Prospector",
+        lines: ["Dug up half the beach", "No tile left unturned"],
         lowest: false,
-        entries: game.slots.filter((slot) => game.tilesDug[slot] > 0).map((slot) => ({ slot, value: game.tilesDug[slot], text: tilesText(game.tilesDug[slot]) })),
+        entries: game.slots.filter((slot) => game.tilesDug[slot] > 0).map((slot) => ({ slot, value: game.tilesDug[slot], text: countText(game.tilesDug[slot], "Tile") })),
     }),
 } satisfies MiniGame<TreasureDigGame, TreasureDigView>;

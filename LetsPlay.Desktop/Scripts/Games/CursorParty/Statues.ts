@@ -1,6 +1,6 @@
 import type { Lags, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { between } from "../Random.ts";
-import { belowCue, boardHeight, boardWidth, colours, drawFinish, drawMusicCue, ease, fadeFor, hudHeight, radii } from "../Theme.ts";
+import { belowCue, boardHeight, colours, countText, drawFinish, drawMusicCue, drawRim, durationText, ease, fadeFor, hudHeight } from "../Theme.ts";
 
 // A Number For Each Slot
 type BySlot = { [slot: number]: number };
@@ -54,7 +54,6 @@ export const caughtFor = 600;
 export const speed = 260;
 export const startX = 140;
 export const finishX = 1780;
-const frameWidth = 12;
 
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 
@@ -63,7 +62,6 @@ const lagOf = (lags: Lags, slot: number) => Math.min(Math.max((lags[slot] ?? 0) 
 
 const progressOf = (x: number) => Math.min(Math.max((x - startX) / (finishX - startX), 0), 1);
 
-export const catchesText = (count: number) => `${count} ${count === 1 ? "Catch" : "Catches"}`;
 
 // On The Start Line, Spread Between The Top Bar And The Score Pills
 export const startsOf = (slots: number[]) =>
@@ -79,14 +77,7 @@ const stoppedAt = (view: StatuesView, now: number) => view.stopAt !== null && no
 
 // The Board's Rim Glows Orange While Everyone Must Stand Still, Fading Out Before The Music
 const drawFrame = (context: CanvasRenderingContext2D, view: StatuesView, now: number) => {
-    if (!stoppedAt(view, now)) return;
-    context.globalAlpha = Math.min(ease((now - view.stopAt!) / fadeFor), view.restartAt === null ? 1 : ease((view.restartAt - now) / fadeFor));
-    context.strokeStyle = colours.warning;
-    context.lineWidth = frameWidth;
-    context.beginPath();
-    context.roundRect(frameWidth / 2, frameWidth / 2, boardWidth - frameWidth, boardHeight - frameWidth, radii.board - frameWidth / 2);
-    context.stroke();
-    context.globalAlpha = 1;
+    if (stoppedAt(view, now)) drawRim(context, colours.warning, Math.min(ease((now - view.stopAt!) / fadeFor), view.restartAt === null ? 1 : ease((view.restartAt - now) / fadeFor)));
 };
 
 // The Cue Fades In At Go, Blue While Running, Amber To Freeze
@@ -102,6 +93,8 @@ export default {
     title: "Statues",
     rule: "Run while the music plays, freeze when it stops",
     blurb: "Caught moving, back to the start",
+    track: "dance",
+    mouse: "run",
     noticeTop: belowCue,
 
     start: (slots, random, goAt) => ({
@@ -149,7 +142,8 @@ export default {
             }
             game.progress[slot] = progressOf(position.x);
             if (position.x >= finishX) {
-                game.finished[slot] = Math.round(now - game.goAt);
+                // The Finish As That Player Saw It, Their Lag Taken Off
+                game.finished[slot] = Math.round(now - game.goAt - lagOf(lags, slot));
                 effects.push({ kind: "sound", name: "finish" });
             }
         }
@@ -187,9 +181,12 @@ export default {
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.finished[slot] !== undefined ? 1000000 - game.finished[slot] : game.progress[slot] * 1000 })),
 
     // Fewest Catches, The Furthest Run Wins A Tie
+    resultOf: (game, slot) => (game.finished[slot] !== undefined ? durationText(game.finished[slot]) : `${Math.floor(game.progress[slot] * 100)}% Of The Way`),
+
     award: (game) => ({
         title: "Stone Cold",
+        lines: ["Did not move a muscle", "A statue among statues"],
         lowest: true,
-        entries: game.slots.filter((slot) => !game.wasAway[slot]).map((slot) => ({ slot, value: game.caught[slot], weight: game.progress[slot], text: catchesText(game.caught[slot]) })),
+        entries: game.slots.filter((slot) => !game.wasAway[slot]).map((slot) => ({ slot, value: game.caught[slot], weight: game.progress[slot], text: countText(game.caught[slot], "Catch", "Catches") })),
     }),
 } satisfies MiniGame<StatuesGame, StatuesView>;

@@ -236,8 +236,8 @@ const rankChecks = (check: Check) => {
     const order = [...standings].sort((first, second) => second.score - first.score).map((standing) => standing.slot);
     const award = CupShuffle.award(game);
     const tracker = award.title === "Tracker" && award.lowest && isDeepStrictEqual(award.entries, [
-        { slot: 0, value: 640, text: "640 ms" },
-        { slot: 2, value: 412, text: "412 ms" },
+        { slot: 0, value: 640, text: "640ms" },
+        { slot: 2, value: 412, text: "412ms" },
     ]);
     check("ranked by total, tracker goes to the fastest right guess, in ms", order[0] === 1 && standings[0].score === standings[2].score && tracker);
 };

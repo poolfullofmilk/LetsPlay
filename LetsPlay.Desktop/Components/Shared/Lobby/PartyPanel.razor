@@ -61,43 +61,44 @@
 
         @if (Lobby is { } lobby)
         {
-            @* Game Select, Only The Host Changes It *@
-            <MudSelect T="string"
-                       Value="lobby.Game"
-                       ValueChanged="Party.ChooseAsync"
-                       Label="Game"
-                       ReadOnly="!Party.IsHost"
-                       Variant="Variant.Outlined"
-                       Margin="Margin.Dense"
-                       Dense
-                       ToStringFunc="TitleOf">
-                @foreach (var game in lobby.Games)
-                {
-                    <MudSelectItem Value="game.Id">
-                        @ItemRow(game.Title, AboutOf(game.Id))
-                    </MudSelectItem>
-                }
-            </MudSelect>
-            @if (HasLength)
+            @* Game Select, Only The Host Changes It, Only While There Is A Choice *@
+            @if (lobby.Games.Length > 1)
             {
-                @* Length Select *@
-                <MudSelect T="bool"
-                           Value="lobby.Long"
-                           ValueChanged="Party.ChooseLengthAsync"
-                           Label="Length"
+                <MudSelect T="string"
+                           Value="lobby.Game"
+                           ValueChanged="Party.ChooseAsync"
+                           Label="Game"
                            ReadOnly="!Party.IsHost"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Dense
-                           ToStringFunc="LengthOf">
-                    @foreach (var (isLong, label, about) in s_lengths)
+                           ToStringFunc="TitleOf">
+                    @foreach (var game in lobby.Games)
                     {
-                        <MudSelectItem Value="isLong">
-                            @ItemRow(label, about)
+                        <MudSelectItem Value="game.Id">
+                            @ItemRow(game.Title, AboutOf(game.Id))
                         </MudSelectItem>
                     }
                 </MudSelect>
             }
+
+            @* Length Select *@
+            <MudSelect T="bool"
+                       Value="lobby.Long"
+                       ValueChanged="Party.ChooseLengthAsync"
+                       Label="Length"
+                       ReadOnly="!Party.IsHost"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Dense
+                       ToStringFunc="LengthOf">
+                @foreach (var (isLong, label, about) in s_lengths)
+                {
+                    <MudSelectItem Value="isLong">
+                        @ItemRow(label, about)
+                    </MudSelectItem>
+                }
+            </MudSelect>
         }
 
         @* Ready Button, Saying What Is Missing *@

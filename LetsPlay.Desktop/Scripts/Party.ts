@@ -1,6 +1,6 @@
 // The Party On This Page: Links, Lobby, Pings, Board
-import { looks, useLooks } from "./Games/Players.ts";
-import type { Look } from "./Games/Players.ts";
+import { looks, playerColours, playerShapes, useLooks } from "./Games/Players.ts";
+import { durationText } from "./Games/Theme.ts";
 import { createBoard, mostLag, patched } from "./Board.ts";
 import type { BoardMessage, BoardView, GuestBoard, HostBoard, PageInput, ViewMessage } from "./Board.ts";
 import type { Effect, GameModule } from "./Games/Contract.ts";
@@ -55,8 +55,9 @@ export interface Player {
     reconnecting: boolean;
     heldUntil: number;
 
-    // Which Of The Eight Looks, Never Two Alike
-    look: number;
+    // Which Of The Ten Shapes And Ten Colours, Each Never Held By Two
+    shape: number;
+    colour: number;
     ping: number | null;
     route: "Relayed" | "Direct" | null;
 
@@ -70,7 +71,7 @@ export interface Player {
     lastInput: number;
 }
 
-export type LobbyPlayer = Pick<Player, "slot" | "name" | "look" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route"> & Look;
+export type LobbyPlayer = Pick<Player, "slot" | "name" | "shape" | "colour" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route">;
 
 // The Party As The Host Tells It, Shown By .NET
 export type Lobby = {
@@ -96,7 +97,7 @@ export type WireMessage =
     | { t: "bye" }
     | { t: "input"; m: PageInput }
     | { t: "ready"; ready: boolean }
-    | { t: "look"; look: number }
+    | { t: "look"; shape?: number; colour?: number }
     | { t: "alive" }
     | BoardMessage;
 
@@ -155,7 +156,7 @@ export interface LetsPlayApi {
     ready(ready: boolean): void;
     choose(id: string): void;
     length(long: boolean): void;
-    look(look: number): void;
+    look(shape: number | null, colour: number | null): void;
     lobby(): void;
     peek(): { phase: Phase; you: number | null; players: number; board: unknown } | null;
     copy(text: string): Promise<boolean> | boolean;
@@ -175,7 +176,7 @@ declare global {
 }
 
 // A Game That Fails To Load Is Left Out
-const gamePaths = ["./Games/CursorParty/CursorParty.ts", "./Games/WhosDriving.ts"];
+const gamePaths = ["./Games/CursorParty/CursorParty.ts", "./Games/CursorParty/TreasureTrail.ts"];
 const games = (await Promise.all(gamePaths.map((path) => import(path).then((module: { default: Game }) => module.default, () => null)))).filter(Boolean) as Game[];
 
 const holdSeat = 30000;
@@ -188,7 +189,7 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 5;
+const protocol = 6;
 
 let party: Party | null = null;
 const now = () => performance.now();
@@ -225,17 +226,10 @@ const titled = (text: string) => text[0].toUpperCase() + text.slice(1);
 // How A Link's Paths Stand, For The Log
 const pathsOf = (connection: RTCPeerConnection | undefined) => (connection ? `ICE ${titled(connection.iceConnectionState)}, Gathering ${titled(connection.iceGatheringState)}, Signaling ${titled(connection.signalingState)}` : "No Connection");
 
-// The Two Largest Parts, 12m 5s
-const lasted = (milliseconds: number) => {
-    const seconds = Math.round(milliseconds / 1000);
-    if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds / 60) % 60}m`;
-    return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
-};
-
 // The Minute's Average, Fastest And Slowest, Then Started Again
 const pingsText = (pings: number[]) => {
     const taken = pings.splice(0);
-    return taken.length ? `${Math.round(taken.reduce((sum, ping) => sum + ping, 0) / taken.length)} ms (${Math.min(...taken)} To ${Math.max(...taken)})` : "No Ping";
+    return taken.length ? `${Math.round(taken.reduce((sum, ping) => sum + ping, 0) / taken.length)}ms (${Math.min(...taken)} To ${Math.max(...taken)})` : "No Ping";
 };
 
 // Once A Page, Calm 5 S Into Its First Party
@@ -260,7 +254,7 @@ const measurePage = async () => {
     clearInterval(timer);
     const screenSize = `${Math.round(screen.width * devicePixelRatio)}x${Math.round(screen.height * devicePixelRatio)}`;
     const pointerLock = "requestPointerLock" in HTMLCanvasElement.prototype ? "Pointer Lock Offered" : "No Pointer Lock";
-    note(`Measured The Page, ${String(renderer ?? "No WebGL")}, ${screenSize} At ${frames} Hz, Scale ${Math.round(devicePixelRatio * 100)}%, A 16 ms Timer Every ${ticks ? (1000 / ticks).toFixed(1) : "-"} ms, ${pointerLock}`);
+    note(`Measured The Page, ${String(renderer ?? "No WebGL")}, ${screenSize} At ${frames} Hz, Scale ${Math.round(devicePixelRatio * 100)}%, A 16ms Timer Every ${ticks ? (1000 / ticks).toFixed(1) : "-"}ms, ${pointerLock}`);
 };
 
 // Links
@@ -378,7 +372,7 @@ const noteLink = (peer: Peer, who: string) => {
 // Logged With How It Stood, Then Made Again From Scratch
 const retry = (peer: Peer) => {
     peer.retried = true;
-    note(`Found The Link To A Joining Friend ${titled(peer.connection?.connectionState ?? "new")} After ${lasted(now() - peer.since)} (${pathsOf(peer.connection)}), Trying Once More`);
+    note(`Found The Link To A Joining Friend ${titled(peer.connection?.connectionState ?? "new")} After ${durationText(now() - peer.since)} (${pathsOf(peer.connection)}), Trying Once More`);
     peer.connection?.close();
     signalOut(peer, { fresh: true });
     connect(peer);
@@ -427,7 +421,7 @@ const lobbyOf = (): Lobby => ({
     players: [...party!.players.values()]
         .sort((first, second) => first.slot - second.slot)
         // Pings Only Show In The Lobby, So A Game Sends No Lobby Each Second
-        .map(({ slot, name, look, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, look, ...looks[look], ready, away, watching, reconnecting, ping: party!.phase === "lobby" ? ping : null, route })),
+        .map(({ slot, name, shape, colour, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, shape, colour, ready, away, watching, reconnecting, ping: party!.phase === "lobby" ? ping : null, route })),
 });
 
 const show = (lobby: Lobby | undefined) => {
@@ -436,25 +430,25 @@ const show = (lobby: Lobby | undefined) => {
     if (json === party!.shown) return;
     party!.shown = json;
     // Every Page Draws The Looks The Lobby Holds
-    useLooks(Object.fromEntries(lobby.players.map((player) => [player.slot, player.look])));
-    party!.dotnet.invokeMethodAsync("Show", JSON.stringify({ ...lobby, you: party!.you, looks })).catch(() => {});
+    useLooks(Object.fromEntries(lobby.players.map((player) => [player.slot, { shape: player.shape, colour: player.colour }])));
+    party!.dotnet.invokeMethodAsync("Show", JSON.stringify({ ...lobby, you: party!.you, shapes: playerShapes, colours: playerColours })).catch(() => {});
 };
 
-// The Seat's Own Look If Free, Else The First Free
-const freeLook = (slot: number) => {
-    const taken = new Set([...party!.players.values()].map((player) => player.look));
+// The Seat's Own Shape Or Colour If Free, Else The First Free
+const freeOf = (key: "shape" | "colour", slot: number) => {
+    const taken = new Set([...party!.players.values()].map((player) => player[key]));
     return taken.has(slot % looks.length) ? looks.findIndex((look, index) => !taken.has(index)) : slot % looks.length;
 };
 
-// Only In The Lobby, Only To A Free Look
-const claimLook = (player: Player | undefined, look: unknown) => {
-    if (!player || party!.phase !== "lobby" || !Number.isInteger(look) || !looks[look as number]) return;
-    if ([...party!.players.values()].some((other) => other !== player && other.look === look)) return;
-    player.look = look as number;
+// Only In The Lobby, Only A Whole Number In Range, Never One Another Player Holds
+const claim = (player: Player | undefined, key: "shape" | "colour", index: unknown) => {
+    if (!player || party!.phase !== "lobby" || !Number.isInteger(index) || !looks[index as number]) return;
+    if ([...party!.players.values()].some((other) => other !== player && other[key] === index)) return;
+    player[key] = index as number;
     changed();
 };
 
-const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, look: freeLook(slot), ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now() });
+const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, shape: freeOf("shape", slot), colour: freeOf("colour", slot), ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now() });
 
 const welcome = (peer: Peer, hello: HeardMessage) => {
     const name = cleanName(hello.name);
@@ -581,7 +575,7 @@ const startGame = () => {
 };
 
 const endGame = () => {
-    note(`Ended ${titleOf(party!.game)} After ${lasted(now() - party!.startedAt)}`);
+    note(`Ended ${titleOf(party!.game)} After ${durationText(now() - party!.startedAt)}`);
     party!.board?.stop();
     party!.board = null;
     party!.phase = "lobby";
@@ -608,7 +602,7 @@ const tick = async () => {
     for (const peer of party.peers.values()) if (!peer.upOnce && !peer.retried && now() - peer.since > retryAfter) retry(peer);
     for (const player of party.players.values()) {
         const peer = party.peers.get(player.peerId!);
-        if (player.reconnecting && now() > player.heldUntil) drop(player.peerId!, true, true, "Not Back Within 30 s");
+        if (player.reconnecting && now() > player.heldUntil) drop(player.peerId!, true, true, "Not Back Within 30s");
         else if (!player.away && now() - player.lastInput > awayAfter) setAway(player, true);
         if (peer && isUp(peer)) {
             send(peer, { t: "ping", at: now(), lag: player.lag, ping: player.ping });
@@ -675,7 +669,10 @@ const fromFriend = (peer: Peer, message: HeardMessage, label: string) => {
     if (message.t === "hello") return welcome(peer, message);
     if (!player) return;
     if (message.t === "ready") setReady(player, message.ready === true);
-    else if (message.t === "look") claimLook(player, message.look);
+    else if (message.t === "look") {
+        claim(player, "shape", message.shape);
+        claim(player, "colour", message.colour);
+    }
     else if (message.t === "alive") active(player);
     else if (message.t === "pong" && typeof message.at === "number") {
         const roundTrip = Math.max(0, now() - message.at);
@@ -734,7 +731,7 @@ const followPhase = (lobby: Lobby) => {
         note(`Started ${module.title}`);
         if (party!.held.view) party!.board.receive(party!.held.view);
     } else if (lobby.phase !== "game" && party!.board) {
-        note(`Ended ${titleOf(lobby.game)} After ${lasted(now() - party!.startedAt)}`);
+        note(`Ended ${titleOf(lobby.game)} After ${durationText(now() - party!.startedAt)}`);
         party!.board.stop();
         party!.board = null;
         party!.held = {};
@@ -840,10 +837,12 @@ window.letsPlay = {
         checkStart();
         changed();
     },
-    look: (look) => {
+    look: (shape, colour) => {
         if (!party) return;
-        if (party.isHost) claimLook(party.players.get(0), look);
-        else send(party.host, { t: "look", look });
+        if (party.isHost) {
+            claim(party.players.get(0), "shape", shape);
+            claim(party.players.get(0), "colour", colour);
+        } else send(party.host, { t: "look", shape: shape ?? undefined, colour: colour ?? undefined });
     },
     lobby: () => {
         if (!party?.isHost || party.phase !== "game") return;

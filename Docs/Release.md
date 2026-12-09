@@ -1,6 +1,6 @@
 # Publish, Install And Updates
 
-How LetsPlay is published, how it installs, updates and uninstalls itself, and what the release of 7 December 2026 taught. Read before a release or before touching `Install`, `App` or the csproj. Part of `CLAUDE.md`, its rules bind the same way. The install and update code is LetsClip's, brought over on the owner's ask of 7 December 2026 without its tray and its start with Windows.
+How LetsPlay is published and how it installs, updates and uninstalls itself; what the first releases taught is in `Docs/History.md`. Read before a release or before touching `Install`, `App` or the csproj. Part of `CLAUDE.md`, its rules bind the same way. The install and update code is LetsClip's, brought over on the owner's ask of 7 December 2026 without its tray and its start with Windows.
 
 ## Publish
 
@@ -20,7 +20,7 @@ Only when the owner says publish. In order:
 6. Check that `releases/latest` redirects to the new tag, that the asset's `digest` matches the local exe's SHA-256 and that the body verifies: `openssl dgst -sha256 -verify <public key> -signature <decoded body> <exe>`.
 7. Two minutes later delete the previous release with its tag (`gh release delete <tag> --yes --cleanup-tag`) and the local tag. Delete every workflow run but the release commit's, whose Build run runs to its end and is the one kept.
 8. Never publish a version already out under the same tag, and never one lower than the latest: installs only take a higher version.
-9. The relay's `Latest` for LetsPlay is the owner's to raise. Copies of different versions must not share a party once the page, the board or a game changed. It went from `1.0` to `1.0.2` right after the v1.0.2 release and to `1.0.3` right after v1.0.3 (LetsRelay's `appsettings.json`, deployed as its `CLAUDE.md` says), so older copies see Out Of Date. Those two were deployed from a hand edit on the gaming PC that never reached GitHub; `1.0.4` was committed first and deployed from the work laptop right after v1.0.4 (8 December 2026), where 1.0.3 now hears 426. `1.0.5` followed the same way right after v1.0.5 the same day, with `Guests` raised from 7 to 9 for 10 players: 1.0.4 now hears 426 and 1.0.5 gets in. Discard that old hand edit on the gaming PC (`git checkout -- LetsRelay/appsettings.json`) before its next `git pull` there.
+9. The relay's `Latest` for LetsPlay is the owner's to raise. Copies of different versions must not share a party once the page, the board or a game changed. It went from `1.0` to `1.0.2` right after the v1.0.2 release and to `1.0.3` right after v1.0.3 (LetsRelay's `appsettings.json`, deployed as its `CLAUDE.md` says), so older copies see Out Of Date. Those two were deployed from a hand edit on the gaming PC that never reached GitHub; `1.0.4` was committed first and deployed from the work laptop right after v1.0.4 (8 December 2026), where 1.0.3 now hears 426. `1.0.5` followed the same way right after v1.0.5 the same day, with `Guests` raised from 7 to 9 for 10 players: 1.0.4 now hears 426 and 1.0.5 gets in. `1.0.6` followed right after v1.0.6 on 9 December 2026, protocol 6 needing every player on it. Discard that old hand edit on the gaming PC (`git checkout -- LetsRelay/appsettings.json`) before its next `git pull` there.
 
 ## Install, Update, Uninstall
 
@@ -49,21 +49,3 @@ The exe is not code signed, so SmartScreen warns on the first run of a download 
 - **SignPath Foundation** (free for open source): asks for an active user base and proof of it, which these apps cannot show yet.
 
 Try again when either changes: Belgium is added for individuals, the owner registers a business, or an app has the users SignPath asks for. A Microsoft Store listing, signed by the Store, was not looked into.
-
-## What 7 December 2026 Taught
-
-A review of the whole app before the owner's first session with friends, then v1.0.1. What was found and fixed is in `Docs/Games.md`, `Docs/Security.md` and `Docs/Verify.md` beside the rule it changed. What was tried and dropped, so nobody tries it again blind:
-
-- **Moving the games to C#** was weighed and dropped: WebRTC, the canvas and pointer lock come free in WebView2, a port rewrites about 6,600 lines for nothing a player sees. `// @ts-check` with JSDoc is the cheap step if types are wanted.
-- **Sending everything through the relay** to be fairer or steadier was weighed and dropped: a relayed link adds a hop and a server that can fail. Fairness comes from the host judging each action at the moment that player saw it.
-- **Push slack scaled by the time since the last report** (against a flood of reports after a shove) was tried and reverted: with uneven arrival it snapped honest runners back far more often. The flat slack stays; a modified copy can still gain a little after a shove.
-- **A silent audio stream to keep a minimised host's timers fine** was tried and made the pace worse; the dips in Who's Driving's pace were four cold copies on one PC (`Docs/Verify.md`).
-- **Skipping the host's correction while a runner is frozen** was proposed and refuted: the new It would teleport on every screen when the freeze ended.
-- **Refusing a newcomer when only freed seats are left** was proposed; instead the newcomer gets the freed seat and a fresh record, since a full party would otherwise read Full with a seat empty.
-- **Left open then, since closed:** two friends with the same name could take each other's seat during a hiccup, fixed by the `InstallId` each copy makes once; one late joiner in about fifteen failed to connect, and a link never up in 15 s is now made once more; `Tests/Party.cs`, which could not run on the work laptop, ran 21 of 21 on the gaming PC. Still open: Maze Race's bottom row runs under the score pills, judged readable.
-- **A layout split** (the board's layout sent once, only moving parts after) was planned for smaller views; view patches (only what changed since a page's last view) cover every game with no per game split and cut views by about three quarters.
-- **The 60 px stale gate** dropped reports that landed far from the host's runner after a snap, and with it honest reports after a long shove; snap numbers in views and reports replaced it, since a report from before the last snap is known exactly.
-- **The join miss:** one click of twenty late joins never reached the app, no log line at all, and 8 quick joins straight after all got in; not seen again, so nothing was changed for it.
-- **King of the Hill:** the hill wandered at under 630 px/s with a radius of 240 to 120 and a dash only shoved; the owner found it tame, so on 7 December 2026 a dash stuns for 0.6 s while the shove carries about 750 px, the hill rushes and lingers on a pace wave (0 to 714 px/s over 40 seeds), and it shrinks from 180 to 90.
-- **Smoothness, the owner's ask of 7 December 2026:** others moved in 30 steps a second (reports at 30, each held until the next host tick), and a 243 Hz screen drew 12 and 16 ms frames by turns. Reports went to 60 a second over the unreliable channel, each stamped with its own time, so every page draws each player between two of their own moves; frames take the same number of refreshes each time. An adaptive glide was weighed and left out: the fixed 50 ms rides out about 20 ms of jitter each way, and past that a frame catches up now and then.
-- **Slips of that release, fixed the same hour:** the first push was under the right account but unsigned, since the clone sat outside the folder `~/.gitconfig-personal` covers (the commit was signed again and replaced); the version was bumped to 1.1 where the next patch was meant; the older Actions runs were left until the owner asked.

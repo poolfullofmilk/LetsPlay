@@ -202,8 +202,8 @@ const rankChecks = (check: Check) => {
         award.title === "Quick Wit" &&
             award.lowest &&
             isDeepStrictEqual(award.entries, [
-                { slot: 0, value: 412, text: "412 ms" },
-                { slot: 1, value: 655, text: "655 ms" },
+                { slot: 0, value: 412, text: "412ms" },
+                { slot: 1, value: 655, text: "655ms" },
             ]),
     );
 };

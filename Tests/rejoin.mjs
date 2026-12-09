@@ -47,7 +47,7 @@ const joined = await Promise.all([amy, ben].map((friend) => join(friend, code)))
 check("Amy And Ben Join", joined.every(Boolean));
 
 // Ready Only Once The Host's Lobby Shows Both Linked: A Slow PC Draws It Late, And A Ready Before That Missed
-await host.until(`(() => { const shown = [...document.querySelectorAll(".player-row")]; return shown.length === 3 && shown.slice(1).every((row) => / ms/.test(row.innerText)); })()`, 40).catch(() => false);
+await host.until(`(() => { const shown = [...document.querySelectorAll(".player-row")]; return shown.length === 3 && shown.slice(1).every((row) => /[0-9]ms/.test(row.innerText)); })()`, 40).catch(() => false);
 await host.evaluate(`letsPlay.choose("cursorParty")`);
 await wait(300);
 for (const page of [host, amy, ben]) await page.clickText("button", "Ready");
@@ -93,7 +93,7 @@ let next = false;
 for (let tries = 0; tries < 240 && !next; tries++) {
     await jiggle([amy, back ?? ben], 1);
     const look = (await peek(cleo))?.board;
-    next = (look?.phase === "warmUp" || look?.phase === "play") && look.mode !== "none";
+    next = ["ready", "warmUp", "play"].includes(look?.phase) && look.mode !== "none";
     if (!next) await wait(400);
 }
 

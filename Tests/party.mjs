@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const [folder, friendCount = "3", game = "whosDriving", route = "Direct|Relayed"] = process.argv.slice(2);
+const [folder, friendCount = "3", game = "cursorParty", route = "Direct|Relayed"] = process.argv.slice(2);
 if (folder) fs.mkdirSync(folder, { recursive: true });
 const pages = [];
 for (let index = 0; index <= Number(friendCount); index++) pages.push(await connect(9401 + index));
@@ -33,10 +33,9 @@ const mouse = async (page, type, x, y) => {
 const found = execFileSync("powershell", ["-NoProfile", "-Command", `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | ForEach-Object { if ($_.CommandLine -match '--remote-debugging-port=([0-9]+)') { @{ port = [int]$Matches[1]; window = [long](Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue).MainWindowHandle } } })`], { windowsHide: true, encoding: "utf8" });
 const windows = new Map(JSON.parse(found).filter(({ window }) => window).map(({ port, window }) => [port, window]));
 
-// A Copy's Window: Minimise, Restore Or Focus
+// A Copy's Window: Minimise Or Restore, Never Activated
 const onWindow = (port, call) =>
-    execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);'; $window = [System.IntPtr]${windows.get(port)}; [W.U]::${call} | Out-Null`], { windowsHide: true });
-const portOf = (page) => 9401 + pages.indexOf(page);
+    execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);'; $window = [System.IntPtr]${windows.get(port)}; [W.U]::${call} | Out-Null`], { windowsHide: true });
 
 // 1. The Host Opens A Party
 await host.until(`!!window.letsPlay && [...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Host Party")`, 30);
@@ -56,7 +55,7 @@ await Promise.all(
 );
 const joined = await Promise.all(friends.map((friend) => friend.until(`!!document.getElementById("board")`, 60).catch(() => false)));
 check("Lets Every Friend In", joined.every(Boolean), `${joined.filter(Boolean).length} of ${friends.length}`);
-const linked = await host.until(`(() => { const shown = [...document.querySelectorAll(".player-row")]; return shown.length === ${pages.length} && shown.slice(1).every((row) => new RegExp(${JSON.stringify(route)}).test(row.innerText) && / ms/.test(row.innerText)); })()`, 40).catch(() => false);
+const linked = await host.until(`(() => { const shown = [...document.querySelectorAll(".player-row")]; return shown.length === ${pages.length} && shown.slice(1).every((row) => new RegExp(${JSON.stringify(route)}).test(row.innerText) && /[0-9]ms/.test(row.innerText)); })()`, 40).catch(() => false);
 check("Shows Each Route And Ping", linked, (await rows()).join(" | "));
 await shot(host, "Lobby");
 
@@ -83,65 +82,25 @@ const hidden = await dotsRate(friends[0]);
 onWindow(9401, "ShowWindow($window, 4)");
 check("Keeps Its Pace Minimised", hidden >= 45, `${hidden.toFixed(0)} a second`);
 
-// 6. Who's Driving: The Driver Steers The Cursor Everyone Sees
-if (game === "whosDriving") {
-    // Pointer Lock Needs The Window In Front, Only A Captured Mouse Steers: Captured And Moved In One Leg, Again In A Later One When Another Window Took The Front
-    let handed = false;
-    let locked = false;
-    let farthest = 0;
-    const deadline = Date.now() + 60000;
-    while (farthest <= 50 && Date.now() < deadline) {
-        const looks = await Promise.all(pages.map(peek));
-        const driver = pages.find((_, index) => looks[index]?.board?.mode === "drive" && looks[index].board.active);
-        if (!driver) {
-            await wait(100);
-            continue;
-        }
-
-        handed = true;
-        onWindow(portOf(driver), "SetForegroundWindow($window)");
-        await wait(300);
-        await mouse(driver, "mousePressed", 960, 540);
-        await mouse(driver, "mouseReleased", 960, 540);
-        if (!(await driver.until(`window.letsPlay.peek()?.board?.locked`, 1).catch(() => false))) continue;
-        locked = true;
-
-        // Captured Moves Come As Movement, So The Page Gets Them As Pointer Events
-        const watcher = pages.find((page) => page !== driver);
-        const start = (await peek(watcher)).board.cursor;
-        for (const [x, y] of [[300, -200], [-500, 200], [600, 250]]) {
-            await driver.evaluate(`document.querySelector("canvas").dispatchEvent(new PointerEvent("pointermove", { movementX: ${x}, movementY: ${y}, bubbles: true }))`);
-            await wait(300);
-            const seen = (await peek(watcher)).board.cursor;
-            if (start && seen) farthest = Math.max(farthest, Math.hypot(seen.x - start.x, seen.y - start.y));
-        }
-
-        if (farthest > 50) {
-            await driver.evaluate("document.exitPointerLock()");
-            await shot(driver, "Driving");
-            await shot(watcher, "Watching");
-        }
+// 6. Both Games: A Mini Game Starts, Friends Show
+// Each Board Clicked Once On The Ready Screen, Which Waits 15 s At Most
+if (await host.until(`window.letsPlay.peek()?.board?.phase === "ready"`, 20).catch(() => false)) {
+    for (const page of pages) {
+        await mouse(page, "mousePressed", 960, 540);
+        await mouse(page, "mouseReleased", 960, 540);
     }
-
-    check("Hands Someone The Wheel", handed);
-    check("Locks The Pointer To Drive", locked);
-    check("Moves The Cursor For Everyone", farthest > 50, `${farthest.toFixed(0)} px at most`);
+}
+const playing = await host.until(`window.letsPlay.peek()?.board?.phase === "play"`, 40).catch(() => false);
+check("Picks And Warms Up A Mini Game", Boolean(playing));
+for (let move = 0; move < 5; move++) {
+    await Promise.all(friends.map((friend, index) => mouse(friend, "mouseMoved", 400 + index * 300 + move * 40, 400 + move * 60)));
+    await wait(100);
 }
 
-// 6. Cursor Party: A Mini Game Starts, Friends Show
-if (game === "cursorParty") {
-    const playing = await host.until(`window.letsPlay.peek()?.board?.phase === "play"`, 40).catch(() => false);
-    check("Picks And Warms Up A Mini Game", Boolean(playing));
-    for (let move = 0; move < 5; move++) {
-        await Promise.all(friends.map((friend, index) => mouse(friend, "mouseMoved", 400 + index * 300 + move * 40, 400 + move * 60)));
-        await wait(100);
-    }
-
-    const seen = (await peek(host))?.board?.others ?? 0;
-    check("Shows Every Friend On The Host", seen === friends.length, `${seen} of ${friends.length}`);
-    await shot(friends[0], "Playing");
-    await shot(host, "Hosting");
-}
+const seen = (await peek(host))?.board?.others ?? 0;
+check("Shows Every Friend On The Host", seen === friends.length, `${seen} of ${friends.length}`);
+await shot(friends[0], "Playing");
+await shot(host, "Hosting");
 
 // 7. A Friend Leaves, Their Seat Frees
 const leaver = friends.at(-1);

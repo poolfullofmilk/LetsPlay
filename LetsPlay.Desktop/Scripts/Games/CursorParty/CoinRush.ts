@@ -2,7 +2,7 @@ import type { Effect, MiniGame, MiniGameState, Point, Positions, Random } from "
 import { lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, drawPop, drawShadows, ease, fadeFor, fadeOutFor, hudHeight, popFor, strokes } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, countText, drawPop, drawShadows, ease, fadeFor, fadeOutFor, hudHeight, popFor, strokes } from "../Theme.ts";
 
 // Size, Worth And Life Of Each Kind
 export const kinds = {
@@ -77,7 +77,6 @@ const spotTries = 8;
 
 export const rateOf = (present: number) => baseRate + perPlayer * Math.max(0, present - 2);
 
-export const coinsText = (count: number) => (count === 1 ? "1 Coin" : `${count} Coins`);
 
 // Not Taken, Not Yet Gone, Announced Ones Too
 const onBoard = (coin: Coin, now: number) => coin.takenAt === undefined && now < coin.ends;
@@ -126,7 +125,6 @@ const takerOf = (game: CoinRushGame, coin: Coin, positions: Positions) => {
 
 // A Fifth Of The Victim's Coins, Scattered Around Them
 const knockLoose = (game: CoinRushGame, by: number, victim: number, at: Point, now: number, effects: Effect[]) => {
-    effects.push({ kind: "sound", name: "hit", slot: by });
     const count = game.held[victim] > 0 ? Math.min(dropMost, Math.max(1, Math.round(game.held[victim] * dropShare))) : 0;
     if (!count) return;
     game.held[victim] -= count;
@@ -165,6 +163,9 @@ export default {
     title: "Coin Rush",
     rule: "Grab coins, gold pays 3, right click dashes to knock coins loose",
     blurb: "Grab coins, rob your rivals",
+    track: "party",
+    mouse: "run",
+    level: true,
 
     start: (slots, random, goAt, spots) => ({
         random,
@@ -256,9 +257,12 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.held[slot] })),
 
+    resultOf: (game, slot) => countText(game.held[slot], "Coin"),
+
     award: (game) => ({
         title: "Pickpocket",
+        lines: ["Your coins, their pocket", "Light fingers"],
         lowest: false,
-        entries: game.slots.filter((slot) => game.loosened[slot] > 0).map((slot) => ({ slot, value: game.loosened[slot], text: coinsText(game.loosened[slot]) })),
+        entries: game.slots.filter((slot) => game.loosened[slot] > 0).map((slot) => ({ slot, value: game.loosened[slot], text: countText(game.loosened[slot], "Coin") })),
     }),
 } satisfies MiniGame<CoinRushGame, CoinRushView>;

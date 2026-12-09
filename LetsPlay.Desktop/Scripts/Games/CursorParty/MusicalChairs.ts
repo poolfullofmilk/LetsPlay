@@ -2,7 +2,7 @@ import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Positions,
 import { lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { belowCue, boardHeight, boardWidth, colours, drawMusicCue, drawShadows, ease, edge, fadeFor, hudHeight, secondsText, strokes } from "../Theme.ts";
+import { belowCue, boardHeight, boardWidth, colours, drawMusicCue, drawShadows, durationText, ease, edge, fadeFor, hudHeight, strokes } from "../Theme.ts";
 
 // A Chair, Its Sitter, And Touches Racing For It
 export interface Chair extends Point {
@@ -62,6 +62,9 @@ export const musicFor: [number, number] = [3000, 6000];
 export const stopLead = 150;
 export const chairRadius = 44;
 export const chairGap = 200;
+
+// A Chair Never Lands Under A Runner Still In
+export const chairClear = 160;
 export const chairsFor = 5000;
 export const claimFor = 100;
 export const rewindCap = 150;
@@ -72,7 +75,6 @@ export const lastStopRoom = 2000;
 
 // A Quarter Of Those Still In Go Out A Set, Rounded Up: Two From 5, Three From 9, So 10 Finish A Round
 export const outOf = (left: number) => Math.ceil(left / 4);
-const spotTries = 10;
 
 // Chairs Stay Clear Of The Music Pill And Score Pills
 const area = { left: edge + chairRadius, right: boardWidth - edge - chairRadius, top: belowCue + chairRadius, bottom: boardHeight - hudHeight - chairRadius };
@@ -96,21 +98,14 @@ const setOf = (random: Random, now: number, endsAt: number): SetFields => ({
     roundOver: false,
 });
 
-// Best Of 10 Spots Far From Runners, 200 Px Apart
+// Anywhere, Near Or Far: A Random Spot Kept Unless Within 200 Px Of A Chair Or 160 Px Of A Runner Still In, 200 Tries, Then The Last Tried
 const spotFor = (random: Random, runners: Point[], chairs: Point[]) => {
-    let best: Point = { x: area.left, y: area.top };
-    let bestRoom = -Infinity;
-    for (let attempt = 0, tried = 0; attempt < 200 && tried < spotTries; attempt++) {
-        const spot = { x: Math.round(between(random, area.left, area.right)), y: Math.round(between(random, area.top, area.bottom)) };
-        if (chairs.some((chair) => apart(chair, spot) < chairGap)) continue;
-        tried++;
-        const room = Math.min(Infinity, ...runners.map((runner) => apart(runner, spot)));
-        if (room > bestRoom) {
-            best = spot;
-            bestRoom = room;
-        }
+    let spot: Point = { x: area.left, y: area.top };
+    for (let attempt = 0; attempt < 200; attempt++) {
+        spot = { x: Math.round(between(random, area.left, area.right)), y: Math.round(between(random, area.top, area.bottom)) };
+        if (!chairs.some((chair) => apart(chair, spot) < chairGap) && !runners.some((runner) => apart(runner, spot) < chairClear)) return spot;
     }
-    return best;
+    return spot;
 };
 
 // A Chair For All But A Quarter Of Those Still In, At Least One
@@ -224,6 +219,8 @@ export default {
     title: "Musical Chairs",
     rule: "Grab a chair when the music stops",
     blurb: "Don't be the one left standing",
+    track: "dance",
+    mouse: "run",
     noticeTop: belowCue,
 
     start: (slots, random, goAt, spots) => ({
@@ -298,12 +295,15 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: pointsOf(game, slot) })),
 
+    resultOf: (game, slot) => `${pointsOf(game, slot)} Outlasted`,
+
     award: (game) => ({
         title: "Quick Sit",
+        lines: ["Sat before the music knew it stopped", "That chair never had a chance"],
         lowest: true,
         entries: game.slots.flatMap((slot) => {
             const quickest = game.quickest[slot];
-            return quickest === undefined ? [] : [{ slot, value: quickest, text: secondsText(quickest) }];
+            return quickest === undefined ? [] : [{ slot, value: quickest, text: durationText(quickest) }];
         }),
     }),
 } satisfies MiniGame<MusicalChairsGame, MusicalChairsView>;

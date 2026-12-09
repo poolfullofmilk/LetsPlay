@@ -1,12 +1,12 @@
 import type { Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { between, pick } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { alphas, boardHeight, boardWidth, colours, drawShield, ease, fadeFor, hudHeight, ringGap, strokes } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, countText, drawPop, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes } from "../Theme.ts";
 
 // Impact Radius And Warning Of Each Kind
 export const kinds = {
-    normal: { radius: 90, warning: 1100 },
-    big: { radius: 150, warning: 1500 },
+    normal: { radius: 90, warning: 950 },
+    big: { radius: 150, warning: 1300 },
 };
 
 // Lands When Every Page Expects, Judged Runner By Runner
@@ -52,10 +52,13 @@ export interface MeteorShowerView {
 }
 
 export const length = 45000;
-export const bigShare = 0.15;
+export const bigShare = 0.2;
+
+// The Share Aimed At A Present Runner, The Rest At Open Spots
+export const aimShare = 0.6;
 
 // Meteors A Second From Go To The End, 2 Players
-export const rates: [number, number] = [1.2, 3.2];
+export const rates: [number, number] = [1.5, 3.8];
 
 // Each Player Over 2 Adds A Twelfth
 export const perPlayer = 1 / 12;
@@ -86,7 +89,6 @@ export const rateAt = (game: Pick<MeteorShowerGame, "goAt">, time: number, prese
 // Stunned First, Then Safe Until This Moment
 export const safeUntil = (struck: number | undefined) => (struck ?? -Infinity) + stunFor + safeFor;
 
-export const hitsText = (count: number) => (count === 1 ? "1 Hit" : `${count} Hits`);
 
 // The Whole Circle Between Top Bar And Score Pills
 const inBand = (point: Point, radius: number): Point => ({
@@ -110,14 +112,14 @@ const openSpot = (game: MeteorShowerGame, radius: number, now: number) => {
     return best;
 };
 
-// Half Aim At A Runner, Half At An Open Spot
+// Most Aim At A Runner, The Rest At An Open Spot
 const spawn = (game: MeteorShowerGame, now: number, positions: Positions) => {
     const { radius, warning } = kinds[game.random() < bigShare ? "big" : "normal"];
     const shows = Math.round(now) + spawnLead;
     const lands = shows + warning;
     if (lands + judgeWindow > game.endsAt) return;
     const runners = game.slots.flatMap((slot) => positions[slot] ?? []);
-    const aimed = game.random() < 0.5 && runners.length > 0;
+    const aimed = game.random() < aimShare && runners.length > 0;
     const spot = aimed ? pick(game.random, runners) : openSpot(game, radius, now);
     game.meteors.push({ id: game.nextId++, ...inBand(spot, radius), radius, shows, lands, judged: [] });
 };
@@ -142,6 +144,8 @@ export default {
     title: "Meteor Shower",
     rule: "Dodge the meteors, a hit stuns you, fewest hits wins",
     blurb: "Dodge falling meteors",
+    track: "chase",
+    mouse: "run",
 
     start: (slots, random, goAt, spots) => ({
         random,
@@ -246,9 +250,13 @@ export default {
             drawShield(context, position.x, position.y, runnerRadius + ringGap);
         }
         context.globalAlpha = 1;
+        // Your Own Hit Says So, Rising Red Above Your Runner
+        const yours = page.you === undefined ? undefined : view.struck[page.you];
+        const spot = page.you === undefined ? undefined : page.positions?.[page.you];
+        if (yours !== undefined && spot) drawPop(context, "Hit", spot.x, spot.y - runnerRadius - gap, now - yours, colours.danger);
     },
 
-    scoreOf: (view, slot) => hitsText(view.hits[slot] ?? 0),
+    scoreOf: (view, slot) => countText(view.hits[slot] ?? 0, "Hit"),
 
     done: (game, now) => now >= game.endsAt,
 
@@ -256,9 +264,12 @@ export default {
     standings: (game) => game.slots.map((slot) => ({ slot, score: -game.hits[slot] })),
 
     // Only For Those Who Played The Whole Game
+    resultOf: (game, slot) => countText(game.hits[slot], "Hit"),
+
     award: (game) => ({
         title: "Untouchable",
+        lines: ["The sky missed every time", "The meteors gave up"],
         lowest: true,
-        entries: game.slots.filter((slot) => !game.wasAway[slot]).map((slot) => ({ slot, value: game.hits[slot], text: hitsText(game.hits[slot]) })),
+        entries: game.slots.filter((slot) => !game.wasAway[slot]).map((slot) => ({ slot, value: game.hits[slot], text: countText(game.hits[slot], "Hit") })),
     }),
 } satisfies MiniGame<MeteorShowerGame, MeteorShowerView>;

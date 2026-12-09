@@ -1,7 +1,7 @@
 // The Board: The Host Runs Games, Every Page Draws Them
-import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, drawProgressRing, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
+import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, drawProgressRing, drawRim, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
 import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
-import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, pushMilliseconds } from "./Games/Runner.ts";
+import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, pushMilliseconds, keepOut } from "./Games/Runner.ts";
 import { music, play } from "./Sound.ts";
 import type { Click, Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat } from "./Games/Contract.ts";
 import type { Box } from "./Games/Theme.ts";
@@ -14,8 +14,8 @@ export interface BoardView {
     players?: readonly { slot: number }[];
     marks?: Marks;
 
-    // The Quiet Loop Plays While This Is True
-    music?: boolean;
+    // The Loop Of This Name Plays, None While Null
+    music?: string | null;
 }
 
 type BoardState = { effects: Effect[] };
@@ -30,10 +30,10 @@ export interface Patch {
     into?: { [field: string]: Patch };
 }
 
-// What Changed, With The Page's Secret And Snap Numbers
-export type ViewMessage<Secret = unknown> = { t: "view"; patch: Patch; secret: Secret | null; now: number; snap: number; cursorSnap: number };
+// What Changed, With The Page's Secret And Snap Number
+export type ViewMessage<Secret = unknown> = { t: "view"; patch: Patch; secret: Secret | null; now: number; snap: number };
 
-// Positions By Slot Or cursor, Dots Add Their Age
+// Positions By Slot, Dots Add Their Age
 type Spots = { [key: string]: Position & { ago?: number } };
 
 // What The Host Sends A Page
@@ -47,7 +47,6 @@ export type BoardMessage<Secret = unknown> =
 export type PageInput =
     | { kind: "point"; x: number; y: number; at: number }
     | { kind: "run"; x: number; y: number; dash: boolean; snap: number; at: number }
-    | { kind: "drive"; x: number; y: number; snap: number; at: number }
     | { kind: "click"; x: number; y: number }
     | GameMessage;
 
@@ -76,9 +75,7 @@ type Tag = Box & { name: string; you: boolean; alpha: number };
 export interface Peek {
     phase: unknown;
     mode: Control["mode"];
-    active: boolean;
     locked: boolean;
-    cursor: Point | null;
     dots: number;
     others: number;
 }
@@ -88,17 +85,14 @@ export interface Page<View extends BoardView = BoardView, Secret = unknown> {
     view: View | null;
     secret: Secret | null;
     dots: Positions;
-    cursor: Point | null;
     offset: number | null;
     lag: number;
     pointer: Point;
     runner: Runner | null;
-    driving: Runner | null;
     dash: boolean;
 
-    // Last Snap Numbers Seen, Its Runner's And The Cursor's
+    // The Last Snap Number Seen
     snap: number;
-    cursorSnap: number;
 
     // Reports Earned, One Each 1000 / 60 Ms
     reports: number;
@@ -218,6 +212,13 @@ const headingLeast = 0.15;
 // Further In One Frame Is A Snap, Not A Move
 const jumpDistance = 150;
 
+// A Steered Runner's Aim Rides This Far Ahead, So It Never Catches It And The Mouse Only Swings It Round
+const aimReach = 160;
+
+// A Panel's Table: Its Header Line, And Its Columns' Widths, The First For What A Player Did
+const tableHeader = 32;
+const cellWidths = [220, 100, 100];
+
 // Runners And The Cursor Stay Below The Hud
 const hudWall = { x: 0, y: -boardHeight, width: boardWidth, height: boardHeight + hudHeight };
 const fenced = (control: Control) => ({ ...control, walls: [...(control.walls ?? []), hudWall] });
@@ -293,7 +294,7 @@ const beatEvery = (beat: () => void) => {
 const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canvas, you, module, send, nameOf }: PageOptions<State, View, Secret>): Page<View, Secret> => {
     const context = canvas.getContext("2d")!;
     // Its Functions Are Set Below, Before Anything Calls Them
-    const page = { view: null, secret: null, dots: {}, cursor: null, offset: null, lag: 0, pointer: { ...centre }, runner: null, driving: null, dash: false, snap: 0, cursorSnap: 0, reports: 0, lastFrame: now(), moved: false, hits: [] as Hit[], control: { mode: "none" }, dotsCount: 0, frames: 0, slowestFrame: 0, countedAt: now(), paused: false, place: () => {} } as Page<View, Secret>;
+    const page = { view: null, secret: null, dots: {}, offset: null, lag: 0, pointer: { ...centre }, runner: null, dash: false, snap: 0, reports: 0, lastFrame: now(), moved: false, hits: [] as Hit[], control: { mode: "none" }, dotsCount: 0, frames: 0, slowestFrame: 0, countedAt: now(), paused: false, place: () => {} } as Page<View, Secret>;
     page.now = () => now() + (page.offset ?? 0);
 
     // Others' Last Spots By Their Own Time, Dots May Overtake
@@ -330,9 +331,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             const from = older ?? newer;
             placed[key] = { x: from.x + (newer.x - from.x) * share, y: from.y + (newer.y - from.y) * share, dashing: newer.dashing };
         }
-        const { cursor, ...dots } = placed;
-        page.dots = dots;
-        page.cursor = cursor ?? null;
+        page.dots = placed;
     };
 
     const fit = () => {
@@ -362,7 +361,10 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
     const onDown = (event: PointerEvent) => {
         const mode = page.control.mode;
         if (event.button === 2) {
-            if (mode === "run" && page.runner && !page.control.frozen && startDash(page.runner, page.now())) page.dash = true;
+            if (mode === "run" && page.runner && !page.control.frozen && startDash(page.runner, page.now())) {
+                page.dash = true;
+                play("dash");
+            }
             return;
         }
 
@@ -375,7 +377,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         }
 
         if (mode === "point") send({ kind: "click", x: at.x, y: at.y });
-        if ((mode === "run" || mode === "drive") && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {});
+        // A Runner Needs The Mouse Captured, And A Click The Game Says So Captures It Too
+        if ((mode === "run" || page.control.capture) && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {});
     };
 
     const noMenu = (event: Event) => event.preventDefault();
@@ -389,27 +392,26 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
     page.effect = (effect: Effect) => {
         // Every Report Carries The Last Snap Number It Saw
-        if (effect.kind === "snap" && finite(effect.number)) {
-            if (effect.cursor) page.cursorSnap = effect.number;
-            else page.snap = effect.number;
-        }
+        if (effect.kind === "snap" && finite(effect.number)) page.snap = effect.number;
 
-        const target = effect.cursor ? page.driving : page.runner;
+        const target = page.runner;
         if (!target) return;
         if (effect.kind === "snap") {
             Object.assign(target, { x: effect.x, y: effect.y });
+            // A Steered Runner Faces Its Start Again
+            delete target.heading;
 
             // A Game's Snap Moves Your Aim, A Correction Does Not
             if (!effect.correction) page.pointer = { x: effect.x, y: effect.y };
-        } else if (!effect.cursor && effect.kind === "push") shove(target, effect.x, effect.y, page.now());
-        else if (!effect.cursor && effect.kind === "stun") target.stunUntil = effect.until;
+        } else if (effect.kind === "push") shove(target, effect.x, effect.y, page.now());
+        else if (effect.kind === "stun") target.stunUntil = effect.until;
     };
 
     const steer = (milliseconds: number, time: number) => {
         // The Host's Own Rules, Run Here At Once
         const control = (page.control = page.view ? module.control(page.view, page.secret, you, page.now()) : { mode: "none" });
         const mode = control.mode;
-        if (mode !== "run" && mode !== "drive" && document.pointerLockElement === canvas) document.exitPointerLock();
+        if (mode !== "run" && !control.capture && document.pointerLockElement === canvas) document.exitPointerLock();
         canvas.style.cursor = mode === "none" ? "default" : "none";
         // Up To 60 Reports A Second, Evenly On Any Screen
         page.reports = Math.min(1, page.reports + milliseconds / tickMilliseconds);
@@ -417,27 +419,20 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         const at = Math.round(time + (page.offset ?? 0));
         if (mode === "run") {
             page.runner ??= newRunner(control.at ?? centre);
+            // A Frozen Runner's Aim Waits On It, So It Stands Until The Mouse Moves
+            if (control.frozen) page.pointer = { x: page.runner.x, y: page.runner.y };
             step(page.runner, page.pointer, milliseconds, page.now(), fenced(control));
+            if (control.steer) {
+                const angle = Math.hypot(page.pointer.x - page.runner.x, page.pointer.y - page.runner.y) > 1 ? Math.atan2(page.pointer.y - page.runner.y, page.pointer.x - page.runner.x) : (page.runner.heading ?? control.steer.heading);
+                page.pointer = { x: page.runner.x + Math.cos(angle) * aimReach, y: page.runner.y + Math.sin(angle) * aimReach };
+            }
             report({ kind: "run", x: page.runner.x, y: page.runner.y, dash: page.dash, snap: page.snap, at });
         } else {
             page.runner = null;
         }
 
-        if (mode === "drive" && control.active) {
-            if (!page.driving) {
-                // Taking Over Where The Cursor Is, No Jump
-                page.driving = newRunner(page.cursor ?? control.at ?? centre);
-                page.pointer = { x: page.driving.x, y: page.driving.y };
-            }
-
-            // Uncaptured, The Aim Stays On The Cursor Until The Click
-            if (document.pointerLockElement !== canvas) page.pointer = { x: page.driving.x, y: page.driving.y };
-            step(page.driving, page.pointer, milliseconds, page.now(), fenced(control));
-            report({ kind: "drive", x: page.driving.x, y: page.driving.y, snap: page.cursorSnap, at });
-        } else {
-            page.driving = null;
-        }
-
+        // A Pointer Never Sits Inside A Wall, Here As On The Host
+        if (mode === "point") page.pointer = keepOut(page.pointer, pointerSize, control.walls);
         if (mode === "point" && page.moved) report({ kind: "point", x: page.pointer.x, y: page.pointer.y, at });
     };
 
@@ -463,16 +458,14 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         const positions = { ...page.dots };
         if (page.runner) positions[you] = { x: page.runner.x, y: page.runner.y, dashing: page.now() < page.runner.dashUntil };
         if (page.control.mode === "point") positions[you] = { ...page.pointer };
-        positions.cursor = page.driving ? { x: page.driving.x, y: page.driving.y } : page.cursor;
         noticeLog.bottom = 0;
         module.draw(context, page.view, page.secret, { now: page.now(), positions, you });
-        const headings = headingsOf(positions);
-        // The Shared Cursor Shows Its Way On Every Page, Like Every Runner
-        const cursorHeading = headings.get("cursor");
-        if (positions.cursor && cursorHeading) drawHeading(context, positions.cursor.x, positions.cursor.y, runnerRadius, cursorHeading.angle, colours.text, cursorHeading.alpha);
-        drawPlayers(positions, headings);
-        if (page.runner || page.driving) {
-            // A Ring Where Your Runner Or The Cursor Is Heading, Your Mouse
+        drawPlayers(positions, headingsOf(positions));
+        // Your Own Hit Flashes The Board's Rim Red
+        const hitAge = page.now() - (hitSince.get(you) ?? -Infinity);
+        if (hitAge < hitFor) drawRim(context, colours.danger, 1 - ease(hitAge / hitFor));
+        if (page.runner) {
+            // A Ring Where Your Runner Is Heading, Your Mouse
             context.beginPath();
             context.arc(page.pointer.x, page.pointer.y, 8, 0, Math.PI * 2);
             context.lineWidth = strokes.thin;
@@ -480,8 +473,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             context.stroke();
         }
 
-        // Asks For The Click That Captures The Mouse, Which The Driver Needs To Steer
-        if ((page.control.mode === "run" || page.control.mode === "drive") && document.pointerLockElement !== canvas) drawNotice(context, { text: page.control.active ? "Click to steer the cursor" : "Click to capture your mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
+        // Asks For The Click That Captures The Mouse, Which A Runner Needs To Steer
+        if (page.control.mode === "run" && document.pointerLockElement !== canvas) drawNotice(context, { text: "Click to capture your mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
 
         page.hits = [];
         const panel = module.panel(page.view, page.secret, you, page.now());
@@ -510,7 +503,11 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         return headings;
     };
 
+    // When Each Runner's Hit Began, Shown The Same On Every Page
+    const hitSince = new Map<number, number>();
+
     const drawPlayers = (positions: { [key: string]: Position | null | undefined }, headings: Map<string, { angle: number; alpha: number }>) => {
+        for (const slot of hitSince.keys()) if (!positions[slot]) hitSince.delete(slot);
         const markers: Marker[] = [];
         const tags: Tag[] = [];
         const dizzy: { x: number; y: number; size: number; alpha: number }[] = [];
@@ -529,10 +526,36 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             // Others At 80%, So Your Own Stands Out; Below 1 Means No Shadow, Which Would Show Through
             const alpha = (slot === you ? 1 : alphas.others) * (mark.ghost && slot !== you ? alphas.faded : stunned ? alphas.soft : 1);
             if (stunned || mark.knocked) dizzy.push({ x: position.x, y: position.y, size, alpha: mark.ghost && slot !== you ? 0.5 : 1 });
+            // Every Hit Looks The Same: A Ring Bursting Out As It Fades, From The Frame It Began
+            if (!stunned && !mark.knocked) hitSince.delete(slot);
+            else if (!hitSince.has(slot)) hitSince.set(slot, page.now());
+            const hitAge = page.now() - (hitSince.get(slot) ?? -Infinity);
+            const seen = (slot === you ? 1 : alphas.others) * (mark.ghost && slot !== you ? alphas.faded : 1);
+            if (hitAge < hitFor) {
+                rings.push(() => {
+                    const before = context.globalAlpha;
+                    context.globalAlpha = before * seen * (1 - ease(hitAge / hitFor));
+                    context.beginPath();
+                    context.arc(position.x, position.y, size + ringGap + hitGrowth * ease(hitAge / hitFor), 0, Math.PI * 2);
+                    context.lineWidth = strokes.ring;
+                    context.strokeStyle = colours.warning;
+                    context.stroke();
+                    context.globalAlpha = before;
+                });
+            }
             // Runners Show Which Way They Head, Free Pointers Need Not
             const heading = pointing ? null : headings.get(key);
             if (heading) rings.push(() => drawHeading(context, position.x, position.y, size, heading.angle, lookOf(slot).colour, heading.alpha * alpha));
-            if (position.dashing) rings.push(() => drawShape(context, lookOf(slot).shape, position.x, position.y, size * 1.6, lookOf(slot).colour, alphas.tint));
+            // A Dash Leaves A Streak: Three Fading Copies Behind It, Along Its Heading
+            if (position.dashing && heading) {
+                rings.push(() => {
+                    for (const [back, share] of [
+                        [12, alphas.faded],
+                        [24, alphas.tint],
+                        [36, alphas.tint / 2],
+                    ]) drawShape(context, lookOf(slot).shape, position.x - Math.cos(heading.angle) * back, position.y - Math.sin(heading.angle) * back, size, lookOf(slot).colour, share * alpha);
+                });
+            }
             if (mark.it) {
                 rings.push(() => {
                     context.beginPath();
@@ -603,13 +626,16 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         }
 
         const items = panel.items ?? [];
-        const columns = items.length > 6 ? 2 : 1;
+        // A Table Keeps One Column Of Rows, Its Headers Above Them
+        const table = panel.columns?.length ? panel.columns : null;
+        const columns = !table && items.length > 6 ? 2 : 1;
         const perColumn = Math.ceil(items.length / columns);
-        const width = columns === 2 ? 1120 : 800;
+        const width = table ? 960 : columns === 2 ? 1120 : 800;
         const inside = 32;
         const rowHeight = pillHeight;
         const rowGap = 12;
-        const height = inside * 2 + pillHeight + (panel.text ? 44 : 0) + (items.length ? 24 + perColumn * (rowHeight + rowGap) - rowGap : 0) + (panel.action ? 24 + pillHeight : 0);
+        const header = table ? tableHeader : 0;
+        const height = inside * 2 + pillHeight + (panel.text ? 44 : 0) + (items.length ? 24 + header + perColumn * (rowHeight + rowGap) - rowGap : 0) + (panel.action ? 24 + pillHeight : 0);
         const left = (boardWidth - width) / 2;
         const top = Math.max(hudHeight + gap, (boardHeight - height) / 2);
         context.globalAlpha = ease((time - page.panelSince!) / fadeFor);
@@ -632,6 +658,12 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
         y += 24;
         const columnWidth = (width - inside * 2 - gap * (columns - 1)) / columns;
+        // Each Cell Right Aligned In Its Column, Counted From The Row's Right Padding
+        const cellRight = (right: number, index: number) => right - padding - cellWidths.slice(index + 1, table?.length).reduce((sum, each) => sum + each, 0);
+        if (table) {
+            table.forEach((title, index) => drawText(context, title, cellRight(left + inside + columnWidth, index), y + header / 2, { size: sizes.label, colour: colours.textFaint, align: "right" }));
+            y += header;
+        }
         items.forEach((item, index) => {
             const column = Math.floor(index / perColumn);
             const box = { x: left + inside + column * (columnWidth + gap), y: y + (index % perColumn) * (rowHeight + rowGap), width: columnWidth, height: rowHeight };
@@ -648,8 +680,11 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             }
 
             const detailWidth = item.detail ? textWidth(context, item.detail, sizes.label) : 0;
-            drawText(context, fitText(context, item.label ?? "", box.x + box.width - padding - detailWidth - gap - textLeft, sizes.body, 500), textLeft, box.y + rowHeight / 2, { size: sizes.body, weight: 500, colour: ink });
+            const labelRight = table ? cellRight(box.x + box.width, 0) - cellWidths[0] - gap : box.x + box.width - padding - detailWidth - gap;
+            drawText(context, fitText(context, item.label ?? "", labelRight - textLeft, sizes.body, 500), textLeft, box.y + rowHeight / 2, { size: sizes.body, weight: 500, colour: ink });
             if (item.detail) drawText(context, item.detail, box.x + box.width - padding, box.y + rowHeight / 2, { size: sizes.label, colour: colours.textSoft, align: "right" });
+            // A Table Row: What They Did Soft, What They Gained Light Blue, Their Total Bold
+            if (table) (item.cells ?? []).slice(0, table.length).forEach((cell, index) => drawText(context, fitText(context, cell, (cellWidths[index] ?? cellWidths[1]) - gap, sizes.label, index === 2 ? 700 : 500), cellRight(box.x + box.width, index), box.y + rowHeight / 2, { size: sizes.label, weight: index === 2 ? 700 : 500, colour: index === 0 ? colours.textSoft : index === 1 ? colours.accent : ink, align: "right" }));
             if (item.message) page.hits.push({ ...box, message: item.message, key: `item ${item.id ?? index}` });
         });
 
@@ -714,10 +749,10 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
     });
 
     // What Tests Read, Nothing A Friend Could Not See
-    page.peek = () => ({ phase: page.view?.phase ?? null, mode: page.control.mode, active: Boolean(page.control.active), locked: document.pointerLockElement === canvas, cursor: page.driving ? { x: page.driving.x, y: page.driving.y } : page.cursor, dots: page.dotsCount, others: Object.keys(page.dots).length });
+    page.peek = () => ({ phase: page.view?.phase ?? null, mode: page.control.mode, locked: document.pointerLockElement === canvas, dots: page.dotsCount, others: Object.keys(page.dots).length });
 
     page.measure = () => {
-        const text = `${rate(page.frames, page.countedAt)} Frames A Second (Slowest ${Math.round(page.slowestFrame)} ms)`;
+        const text = `${rate(page.frames, page.countedAt)} Frames A Second (Slowest ${Math.round(page.slowestFrame)}ms)`;
         Object.assign(page, { frames: 0, slowestFrame: 0, countedAt: now() });
         return text;
     };
@@ -732,7 +767,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         // Full Screen Ends With The Game, Never Over The Lobby
         if (document.fullscreenElement === canvas) document.exitFullscreen().catch(() => {});
         canvas.style.cursor = "default";
-        music(false);
+        music(null);
     };
     return page;
 };
@@ -760,11 +795,10 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
                 // The Host's View And Secret Arrive Together, Never Apart
                 page.view = patched(isFields(page.view) ? page.view : {}, message.patch) as unknown as View;
                 // With The View, So A Hidden Page Stops It Too
-                music(page.view.music === true);
+                music(typeof page.view.music === "string" ? page.view.music : null);
                 page.secret = message.secret ?? null;
                 // Adopted Here Too, For A Page Joined After The Snap
                 if (finite(message.snap)) page.snap = message.snap;
-                if (finite(message.cursorSnap)) page.cursorSnap = message.cursorSnap;
                 if (finite(message.now)) sync(message.now);
             } else if (message.t === "effect" && message.effect) page.effect(message.effect);
             else if (message.t === "sound") play(message.name, finite(message.at) ? message.at - page.now() : 0);
@@ -785,7 +819,7 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
         },
         peek: () => page.peek(),
         measure: () => {
-            const text = `${page.measure()}, ${rate(counted.dots, counted.since)} Dots A Second (Longest Wait ${Math.round(counted.longestWait)} ms)`;
+            const text = `${page.measure()}, ${rate(counted.dots, counted.since)} Dots A Second (Longest Wait ${Math.round(counted.longestWait)}ms)`;
             Object.assign(counted, { dots: 0, longestWait: 0, since: now() });
             return text;
         },
@@ -815,8 +849,10 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
 
     const runners: { [slot: number]: HostRunner | undefined } = {};
     const pointers: { [slot: number]: (Point & Stamped) | undefined } = {};
-    let cursor: HostRunner | null = null;
     let positions: Spots = {};
+
+    // Where Each Runner Stood The Tick Before, So A Dash's Whole Path Counts
+    let before: { [key: string]: Point | undefined } = {};
 
     // When Each Position Was Taken, On The Host's Clock
     let takenAt: { [key: string]: number } = {};
@@ -830,7 +866,6 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
 
     // Raised On Every Game Snap, Older Reports Are Dropped
     const snaps: { [slot: number]: number | undefined } = {};
-    let cursorSnap = 0;
 
     // What Each Friend Last Got, So Only Changes Go
     const sentSecrets: { [slot: number]: string | undefined } = {};
@@ -861,7 +896,8 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         const stamp = finite(message.at) ? message.at : time;
         if (message.kind === "point") {
             if (control.mode !== "point" || !placed(message) || stamp <= (pointers[slot]?.stamp ?? -Infinity)) return;
-            pointers[slot] = { ...onBoard(message), stamp, at: hostTimeOf(slot, stamp, time) };
+            // A Pointer Never Sits Inside A Wall
+            pointers[slot] = { ...keepOut(onBoard(message), pointerSize, control.walls), stamp, at: hostTimeOf(slot, stamp, time) };
         } else if (message.kind === "run") {
             if (control.mode !== "run" || !placed(message)) return;
             // A Runner Starts Where The Game Says, Never Where Claimed
@@ -876,14 +912,8 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             const accepted = accept(runner, onBoard(message), time - runner.reportedAt, { ...fenced(control), frozen, dashing: time < runner.dashUntil, slack: pushing });
             Object.assign(runner, { x: accepted.x, y: accepted.y, reportedAt: time, stamp, at: hostTimeOf(slot, stamp, time) });
             if (Math.hypot(accepted.x - message.x, accepted.y - message.y) > snapDistance) effectTo(slot, { slot, kind: "snap", correction: true, x: accepted.x, y: accepted.y });
-        } else if (message.kind === "drive") {
-            if (control.mode !== "drive" || !control.active || !placed(message) || message.snap !== cursorSnap) return;
-            cursor ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time, stamp: -Infinity, at: time });
-            if (stamp <= cursor.stamp) return;
-            const accepted = accept(cursor, onBoard(message), time - cursor.reportedAt, fenced(control));
-            Object.assign(cursor, { x: accepted.x, y: accepted.y, reportedAt: time, stamp, at: hostTimeOf(slot, stamp, time) });
         } else if (message.kind === "click") {
-            if (control.mode === "point" && placed(message)) state = module.input(state, slot, { kind: "click", ...onBoard(message), lag: lags[slot] ?? 0 } satisfies Click, time);
+            if (control.mode === "point" && placed(message)) state = module.input(state, slot, { kind: "click", ...keepOut(onBoard(message), pointerSize, control.walls), lag: lags[slot] ?? 0 } satisfies Click, time);
         } else {
             state = module.input(state, slot, message, time);
         }
@@ -899,13 +929,12 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         ticked.count++;
         positions = {};
         takenAt = {};
-        let driven = false;
         for (const slot of slots()) {
             const mode = module.control(view, secretOf(slot, time), slot, time).mode;
             const runner = runners[slot];
             const pointer = pointers[slot];
             if (mode === "run" && runner) {
-                positions[slot] = { x: runner.x, y: runner.y, dashing: time < runner.dashUntil || undefined };
+                positions[slot] = { x: runner.x, y: runner.y, dashing: time < runner.dashUntil || undefined, from: before[slot] };
                 takenAt[slot] = runner.at;
             } else if (mode === "point" && pointer) {
                 positions[slot] = { x: pointer.x, y: pointer.y };
@@ -913,15 +942,9 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             }
             if (mode !== "run") delete runners[slot];
             if (mode !== "point") delete pointers[slot];
-            driven ||= mode === "drive";
         }
 
-        // The Shared Cursor Only Lives While A Drive Lasts
-        if (!driven) cursor = null;
-        if (cursor) {
-            positions.cursor = { x: cursor.x, y: cursor.y };
-            takenAt.cursor = cursor.at;
-        }
+        before = Object.fromEntries(Object.entries(positions).map(([key, spot]) => [key, { x: spot.x, y: spot.y }]));
         state = module.tick(state, time, positions, seen);
         for (const effect of state.effects ?? []) {
             if (effect.kind === "note") note(effect.text);
@@ -932,19 +955,13 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             } else if (effect.kind === "sound") {
                 play(effect.name, (effect.at ?? time) - time);
                 toAll({ t: "sound", name: effect.name, at: effect.at });
-            } else if (effect.cursor) {
-                if (effect.kind === "snap") {
-                    cursor = Object.assign(newRunner(effect), { reportedAt: time, stamp: -Infinity, at: time });
-                    effect.number = ++cursorSnap;
-                }
-                // Only The Driver's Page Moves, Its Slot Says Who Drives
-                if (Number.isInteger(effect.slot)) effectTo(effect.slot, effect);
             } else if (Number.isInteger(effect.slot)) {
                 const runner = runners[effect.slot];
                 if (effect.kind === "snap") {
                     effect.number = snaps[effect.slot] = (snaps[effect.slot] ?? 0) + 1;
-                    // A New Move Now, So Every Page Sees The Jump
+                    // A New Move Now, So Every Page Sees The Jump, A Steered Runner Facing Its Start Again
                     if (runner) Object.assign(runner, { x: effect.x, y: effect.y, at: time });
+                    if (runner) delete runner.heading;
                 }
                 if (runner && effect.kind === "push") shove(runner, effect.x, effect.y, time);
                 if (runner && effect.kind === "stun") runner.stunUntil = effect.until;
@@ -955,7 +972,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         if (state.effects) state.effects.length = 0;
         view = module.view(state, time);
         page.view = view;
-        music(view.music === true);
+        music(typeof view.music === "string" ? view.music : null);
         page.secret = secretOf(0, time);
         if (module.over(state)) {
             ended = true;
@@ -988,11 +1005,12 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             if (last) patches.set(last, patch);
             sentViews[slot] = shown;
             sentSecrets[slot] = secret;
-            send(slot, { t: "view", patch, secret: JSON.parse(secret), now: time, snap: snaps[slot] ?? 0, cursorSnap });
+            send(slot, { t: "view", patch, secret: JSON.parse(secret), now: time, snap: snaps[slot] ?? 0 });
         }
 
         // Whole Pixels And Each Spot's Age Go On The Wire
-        const dots: Spots = Object.fromEntries(Object.entries(positions).map(([key, spot]) => [key, { ...spot, x: Math.round(spot.x), y: Math.round(spot.y), ago: Math.round(time - (takenAt[key] ?? time)) }]));
+        // Where It Stood The Tick Before Stays Here
+        const dots: Spots = Object.fromEntries(Object.entries(positions).map(([key, spot]) => [key, { x: Math.round(spot.x), y: Math.round(spot.y), dashing: spot.dashing, ago: Math.round(time - (takenAt[key] ?? time)) }]));
         page.hear(time, dots);
         toAll({ t: "dots", now: time, dots }, true);
     };
@@ -1024,7 +1042,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         lag: (slot, milliseconds) => slot !== 0 && finite(milliseconds) && setLag(slot, milliseconds),
         peek: () => page.peek(),
         measure: () => {
-            const text = `${page.measure()}, ${rate(ticked.count, ticked.since)} Ticks A Second (Slowest ${Math.round(ticked.slowest)} ms)`;
+            const text = `${page.measure()}, ${rate(ticked.count, ticked.since)} Ticks A Second (Slowest ${Math.round(ticked.slowest)}ms)`;
             Object.assign(ticked, { count: 0, slowest: 0, since: now() });
             return text;
         },

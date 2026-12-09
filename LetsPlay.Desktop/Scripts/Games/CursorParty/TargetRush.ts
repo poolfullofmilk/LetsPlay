@@ -2,7 +2,7 @@ import type { Control, Effect, MiniGame, MiniGameState, Point, Positions, Random
 import { isClick } from "../Contract.ts";
 import { lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, drawPop, drawShadows, hudHeight, popFor } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawPop, drawShadows, hudHeight, popFor } from "../Theme.ts";
 
 // Size, Points And Life Of Each Kind
 export const kinds = {
@@ -175,6 +175,8 @@ export default {
     title: "Target Rush",
     rule: "Smaller pays more, gold 5, bombs -3, 3 in a row doubles the next",
     blurb: "Click targets, skip bombs",
+    track: "party",
+    mouse: "point",
 
     start: (slots, random, goAt) => ({
         random,
@@ -272,8 +274,11 @@ export default {
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
     // Sharpshooter Needs 5 Resolved Clicks
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
+
     award: (game) => ({
         title: "Sharpshooter",
+        lines: ["Every click a hit", "Could thread a needle"],
         lowest: false,
         entries: game.slots
             .filter((slot) => game.hits[slot] + game.misses[slot] >= 5)

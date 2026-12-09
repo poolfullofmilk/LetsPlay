@@ -62,9 +62,9 @@ export async function run({ check, fakeContext }: Harness) {
     const timed = fresh(2, 3);
     const speedAt = (time: number) => Math.hypot(ringAt(timed, time + 20).x - ringAt(timed, time).x, ringAt(timed, time + 20).y - ringAt(timed, time).y) / 0.02;
     const speeds = [speedAt(goAt), speedAt(goAt + length / 2 - 10), speedAt(goAt + length - 20)];
-    check("the ring speeds up from 220 to 420 px/s and never turns tighter than 150 px", Math.abs(speeds[0] - slowest) < 2 && Math.abs(speeds[1] - (slowest + fastest) / 2) < 3 && Math.abs(speeds[2] - fastest) < 3 && 1 / sharpest > tightest * 0.98 && speedAt(goAt - 500) === 0 && speedAt(goAt + length + 100) === 0, `${speeds.map((speed) => speed.toFixed(0)).join(", ")} px/s, tightest ${(1 / sharpest).toFixed(0)} px`);
+    check("the ring speeds up from 260 to 500 px/s and never turns tighter than 150 px", slowest === 260 && fastest === 500 && Math.abs(speeds[0] - slowest) < 2 && Math.abs(speeds[1] - (slowest + fastest) / 2) < 3 && Math.abs(speeds[2] - fastest) < 3 && 1 / sharpest > tightest * 0.98 && speedAt(goAt - 500) === 0 && speedAt(goAt + length + 100) === 0, `${speeds.map((speed) => speed.toFixed(0)).join(", ")} px/s, tightest ${(1 / sharpest).toFixed(0)} px`);
     const radii = [goAt - 1000, goAt, goAt + length / 2, goAt + length, goAt + length + 1000].map((time) => ringAt(timed, time).radius);
-    check("the ring shrinks from 70 to 46", radii.join() === `${largest},${largest},${(largest + smallest) / 2},${smallest},${smallest}`, radii.join());
+    check("the ring shrinks from 62 to 38", largest === 62 && smallest === 38 && radii.join() === `${largest},${largest},${(largest + smallest) / 2},${smallest},${smallest}`, radii.join());
 
     // 10 Points A Second, Then Doubled, Then Tripled
     const scoring = fresh();
@@ -118,7 +118,7 @@ export async function run({ check, fakeContext }: Harness) {
     const steady = fresh(3, 8);
     simulate(steady, goAt, goAt + 6000, (now) => ({ 0: now < goAt + 4500 ? ringAt(steady, now) : corner, 1: now < goAt + 800 ? ringAt(steady, now) : corner, 2: corner }));
     const surgeon = SteadyHand.award(steady);
-    check("surgeon goes to the longest unbroken streak, 1 s at least, in seconds", surgeon.title === "Surgeon" && !surgeon.lowest && surgeon.entries.length === 1 && surgeon.entries[0].slot === 0 && surgeon.entries[0].text === "4.5 s" && surgeonFrom === 1000, JSON.stringify(surgeon.entries));
+    check("surgeon goes to the longest unbroken streak, 1 s at least, in seconds", surgeon.title === "Surgeon" && !surgeon.lowest && surgeon.entries.length === 1 && surgeon.entries[0].slot === 0 && surgeon.entries[0].text === "4.5s" && surgeonFrom === 1000, JSON.stringify(surgeon.entries));
 
     // Your Multiplier Shows By Your Pointer, Fading In
     const shown = fresh();

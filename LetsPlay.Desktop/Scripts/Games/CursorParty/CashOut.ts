@@ -94,6 +94,8 @@ export default {
     title: "Cash Out",
     rule: "Click to bank before it crashes, last bank gets +50%",
     blurb: "Bank before the crash",
+    track: "tense",
+    mouse: "point",
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
@@ -214,8 +216,11 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.totals[slot] })),
 
+    resultOf: (game, slot) => `${game.totals[slot]} Banked`,
+
     award: (game) => ({
         title: "Daredevil",
+        lines: ["Banked at the very last moment", "Nerves of steel"],
         lowest: false,
         entries: game.slots.filter((slot) => game.biggest[slot] > 0).map((slot) => ({ slot, value: game.biggest[slot], text: String(game.biggest[slot]) })),
     }),

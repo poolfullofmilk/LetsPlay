@@ -163,24 +163,24 @@ const stealChecks = (check: Check) => {
     const effects = tickAt(robbed, 6100, { 0: { x: 940, y: 540, dashing: true }, 1: { x: 960, y: 540 } });
     const pushed = effects.some((effect) => effect.kind === "push" && effect.slot === 1 && effect.x === shoveSpeed) && effects.some((effect) => effect.kind === "stun" && effect.slot === 1 && effect.until === 6100 + shoveStun);
     const knocked = GemHeist.marks(robbed, 6200)[1]?.knocked === true && GemHeist.marks(robbed, 6100 + shoveStun)[1] === undefined;
-    check("a dash into the carrier steals the gem, shoving and stunning them, hit to the thief and drop to the victim", robbed.gem?.carrier === 0 && robbed.gem.since === 6100 && robbed.gem.x === 940 && robbed.steals[0] === 1 && sounds(effects) === "hit 0,drop 1" && pushed && knocked, sounds(effects));
+    check("a dash into the carrier steals the gem, shoving and stunning them: the shove sounds on both pages, then the thief hears the gem and the victim the drop", robbed.gem?.carrier === 0 && robbed.gem.since === 6100 && robbed.gem.x === 940 && robbed.steals[0] === 1 && sounds(effects) === "hit 0,bump 1,coin 0,drop 1" && pushed && knocked, sounds(effects));
 
     // A Plain Bump Only Pushes
     const bumped = holding(2, 1, 5000);
     const bumping = tickAt(bumped, 6100, { 0: { x: 940, y: 540 }, 1: { x: 960, y: 540 } });
     check("a plain bump into the carrier only pushes", bumped.gem?.carrier === 1 && bumped.steals[0] === 0 && !bumping.some((effect) => effect.kind === "stun" || effect.kind === "sound") && bumping.some((effect) => effect.kind === "push"));
 
-    // A Fresh Carrier Is Safe 0.5 S, A Thief Too, Each Try 300 Ms Apart For The Bump Pause
+    // A Fresh Carrier Is Safe 0.5 S, A Thief Too, Each Try 600 Ms Apart, Past The Pause That Keeps A Dash To One Shove A Rival
     const guarded = holding(2, 1, 5000);
     const together = (dasher: number) => ({ [dasher]: { x: 940, y: 540, dashing: true }, [1 - dasher]: { x: 960, y: 540 } });
     const shoved = tickAt(guarded, 5000 + protectFor - 10, together(0));
-    const safe = guarded.gem?.carrier === 1 && shoved.some((effect) => effect.kind === "stun" && effect.slot === 1) && !sounds(shoved);
-    const stealAt = 5000 + protectFor + 300;
+    const safe = guarded.gem?.carrier === 1 && shoved.some((effect) => effect.kind === "stun" && effect.slot === 1) && sounds(shoved) === "hit 0,bump 1";
+    const stealAt = 5000 + protectFor + 600;
     tickAt(guarded, stealAt, together(0));
     const stolen = guarded.gem?.carrier === 0;
     tickAt(guarded, stealAt + protectFor - 10, together(1));
     const kept = guarded.gem?.carrier === 0;
-    tickAt(guarded, stealAt + protectFor + 300, together(1));
+    tickAt(guarded, stealAt + protectFor + 600, together(1));
     check("a fresh carrier is safe from theft for 0.5 s, a thief too", safe && stolen && kept && guarded.gem?.carrier === 1 && guarded.steals[0] === 1 && guarded.steals[1] === 1 && protectFor === 500);
 
     // Away Or Gone, The Carrier Drops It Where They Last Were

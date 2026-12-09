@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, depths, drawPop, drawShadowOf, drawShield, drawZone, ease, fadeFor, gap, hudHeight, markers, popFor, ringGap, strokes } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGem, drawPop, drawShield, drawZone, ease, fadeFor, gap, hudHeight, markers, popFor, ringGap } from "../Theme.ts";
 
 // One Gem In Play, Loose Or Carried, Shown From born
 export interface Gem extends Point {
@@ -62,7 +62,6 @@ const spotTries = 6;
 // The Gem Rides Above Its Carrier, Clear Of The Way It Heads
 const carryAbove = 52;
 
-export const stealsText = (count: number) => (count === 1 ? "1 Steal" : `${count} Steals`);
 
 export const inMiddle = (point: Point) => ((point.x - middle.x) / middle.width) ** 2 + ((point.y - middle.y) / middle.height) ** 2 <= 1;
 
@@ -102,47 +101,14 @@ const takerOf = (game: GemHeistGame, gem: Gem, positions: Positions) => {
 
 const carry = (gem: Gem, slot: number, now: number) => Object.assign(gem, { carrier: slot, since: now });
 
-// A Faceted Gem In Gold, Over An Even Shadow
-const traceGem = (context: CanvasRenderingContext2D, x: number, y: number) => {
-    const reach = gemRadius;
-    context.moveTo(x - reach, y - reach * 0.25);
-    context.lineTo(x - reach * 0.55, y - reach * 0.75);
-    context.lineTo(x + reach * 0.55, y - reach * 0.75);
-    context.lineTo(x + reach, y - reach * 0.25);
-    context.lineTo(x, y + reach);
-    context.closePath();
-};
-
-const drawGem = (context: CanvasRenderingContext2D, x: number, y: number) => {
-    const reach = gemRadius;
-    drawShadowOf(context, depths.slight, () => traceGem(context, x, y));
-    context.beginPath();
-    traceGem(context, x, y);
-    context.fillStyle = colours.warning;
-    context.fill();
-    // Facets: The Table, Then Lines Down To The Point
-    context.beginPath();
-    context.moveTo(x - reach, y - reach * 0.25);
-    context.lineTo(x + reach, y - reach * 0.25);
-    for (const side of [-1, 1]) {
-        context.moveTo(x + side * reach * 0.55, y - reach * 0.75);
-        context.lineTo(x + side * reach * 0.3, y - reach * 0.25);
-        context.lineTo(x, y + reach);
-    }
-    context.lineWidth = strokes.hair;
-    context.strokeStyle = colours.hover;
-    context.stroke();
-    context.beginPath();
-    context.arc(x - reach * 0.45, y - reach * 0.48, 3, 0, Math.PI * 2);
-    context.fillStyle = colours.text;
-    context.fill();
-};
-
 export default {
     id: "gemHeist",
     title: "Gem Heist",
     rule: "Carry the gem to your pad, right click dashes to steal it",
     blurb: "Carry the gem home, steal it back",
+    track: "chase",
+    mouse: "run",
+    level: true,
 
     // The First Gem Waits In The Middle, Shown At Go
     start: (slots, random, goAt, spots) => ({
@@ -175,7 +141,8 @@ export default {
             if (gem?.carrier !== victim || now < gem.since + protectFor) continue;
             carry(gem, by, now);
             game.steals[by] += 1;
-            effects.push({ kind: "sound", name: "hit", slot: by }, { kind: "sound", name: "drop", slot: victim });
+            // The Shove Already Sounded, The Thief Hears The Gem
+            effects.push({ kind: "sound", name: "coin", slot: by }, { kind: "sound", name: "drop", slot: victim });
         }
         if (gem && gem.carrier === null && now >= gem.born) {
             const taker = takerOf(game, gem, positions);
@@ -227,7 +194,7 @@ export default {
             const carrier = gem.carrier === null ? null : page.positions?.[gem.carrier];
             if (gem.carrier === null || !carrier) {
                 context.globalAlpha = ease((page.now - gem.born) / fadeFor);
-                drawGem(context, gem.x, gem.y);
+                drawGem(context, gem.x, gem.y, gemRadius);
             } else {
                 // A Fresh Carrier's Shield, Fading Out
                 const safe = gem.since + protectFor - page.now;
@@ -236,7 +203,7 @@ export default {
                     drawShield(context, carrier.x, carrier.y, runnerRadius + ringGap);
                     context.globalAlpha = 1;
                 }
-                drawGem(context, carrier.x, carrier.y - carryAbove);
+                drawGem(context, carrier.x, carrier.y - carryAbove, gemRadius);
             }
             context.globalAlpha = 1;
         }
@@ -250,9 +217,12 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
+    resultOf: (game, slot) => countText(game.points[slot], "Gem"),
+
     award: (game) => ({
         title: "Master Thief",
+        lines: ["Stole it right out of their hands", "The gem was never safe"],
         lowest: false,
-        entries: game.slots.filter((slot) => game.steals[slot] > 0).map((slot) => ({ slot, value: game.steals[slot], text: stealsText(game.steals[slot]) })),
+        entries: game.slots.filter((slot) => game.steals[slot] > 0).map((slot) => ({ slot, value: game.steals[slot], text: countText(game.steals[slot], "Steal") })),
     }),
 } satisfies MiniGame<GemHeistGame, GemHeistView>;

@@ -182,7 +182,7 @@ const shoveChecks = (check: Check) => {
     };
     const shoves = [12, 3, 1, 40, 0].map(shove);
     const fair = shoves.map((result) => result.lost).join() === "2,1,1,5,0" && shoves.every((result) => result.loosened === result.lost && result.dropped === result.lost && result.pushed && result.knocked);
-    const heard = shoves.every((result) => result.sounds === (result.lost ? "hit 0,drop 1" : "hit 0"));
+    const heard = shoves.every((result) => result.sounds === (result.lost ? "hit 0,bump 1,drop 1" : "hit 0,bump 1"));
     check("a dash shoves and stuns, knocking a fifth of the victim's coins loose, 1 to 5", fair && heard && dropMost === 5, JSON.stringify(shoves));
 
     // Loose Coins Scatter, Fly Out, Then Anyone Takes Them

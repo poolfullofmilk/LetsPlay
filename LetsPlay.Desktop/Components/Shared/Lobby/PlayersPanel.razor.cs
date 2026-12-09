@@ -20,20 +20,38 @@ public partial class PlayersPanel
 
     private string? Count => Lobby is null ? null : $"{Lobby.Players.Length} of {MostPlayers}";
 
-    // Five Looks A Row, Each With Its Index
-    private IEnumerable<(LookView Look, int Index)[]> LookRows =>
-        Lobby!.Looks.Select((look, index) => (look, index)).Chunk(5);
+    // Five A Line, Each With Its Number
+    private IEnumerable<(string Shape, int Index)[]> ShapeRows =>
+        Lobby!.Shapes.Select((shape, index) => (shape, index)).Chunk(5);
 
-    private PlayerView? OwnerOf(int look)
+    private IEnumerable<(string Colour, int Index)[]> ColourRows =>
+        Lobby!.Colours.Select((colour, index) => (colour, index)).Chunk(5);
+
+    private string ShapeOf(PlayerView player)
     {
-        return Lobby!.Players.FirstOrDefault(player => player.Look == look);
+        return Lobby!.Shapes[player.Shape];
+    }
+
+    private string ColourOf(PlayerView player)
+    {
+        return Lobby!.Colours[player.Colour];
+    }
+
+    private PlayerView? ShapeHolder(int shape)
+    {
+        return Lobby!.Players.FirstOrDefault(player => player.Shape == shape);
+    }
+
+    private PlayerView? ColourHolder(int colour)
+    {
+        return Lobby!.Players.FirstOrDefault(player => player.Colour == colour);
     }
 
     // Taken Ones Grey Out, Yours Sits On A Tonal Fill
-    private static string? ChoiceStyle(LookView look, PlayerView? owner, PlayerView you)
+    private static string? ChoiceStyle(string colour, PlayerView? holder, PlayerView you)
     {
-        return owner is null ? $"color:{look.Colour}"
-            : owner == you ? $"color:{look.Colour};background-color:var(--tonal-info)"
+        return holder is null ? $"color:{colour}"
+            : holder == you ? $"color:{colour};background-color:var(--tonal-info)"
             : null;
     }
 
@@ -42,10 +60,15 @@ public partial class PlayersPanel
         _picking = !_picking;
     }
 
-    private async Task TakeAsync(int look)
+    // The Popover Stays Open, So A Shape And A Colour Can Be Set In One Visit
+    private Task TakeShapeAsync(int shape)
     {
-        _picking = false;
-        await Party.ChooseLookAsync(look);
+        return Party.ChooseLookAsync(shape, null);
+    }
+
+    private Task TakeColourAsync(int colour)
+    {
+        return Party.ChooseLookAsync(null, colour);
     }
 
     private static (string Text, Color Color) StateOf(PlayerView player)

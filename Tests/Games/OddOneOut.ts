@@ -182,8 +182,8 @@ const rankChecks = (check: Check) => {
     check("ranked by points, equal is a tie", order[0] === 1 && standings[0].score === standings[2].score);
     const award = OddOneOut.award(game);
     check("eagle eye goes to the fastest find, in ms", award.title === "Eagle Eye" && award.lowest && isDeepStrictEqual(award.entries, [
-        { slot: 0, value: 412, text: "412 ms" },
-        { slot: 1, value: 655, text: "655 ms" },
+        { slot: 0, value: 412, text: "412ms" },
+        { slot: 1, value: 655, text: "655ms" },
     ]));
 };
 

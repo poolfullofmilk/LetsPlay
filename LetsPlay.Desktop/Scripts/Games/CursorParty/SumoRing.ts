@@ -1,6 +1,6 @@
 import type { Effect, Marks, MiniGame, MiniGameState, Point } from "../Contract.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, countFrom, depths, drawBetweenRounds, drawGlow, drawShadowOf, ease, fadeFor, revealFor, strokes } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, countFrom, countText, depths, drawBetweenRounds, drawGlow, drawShadowOf, ease, fadeFor, revealFor, strokes } from "../Theme.ts";
 
 // A Number For Each Slot
 type BySlot = { [slot: number]: number };
@@ -98,6 +98,9 @@ export default {
     title: "Sumo Ring",
     rule: "Stay in the ring, right click dashes to shove rivals out",
     blurb: "Shove rivals out of the ring",
+    track: "chase",
+    mouse: "run",
+    level: true,
 
     start: (slots, random, goAt) => ({
         slots,
@@ -133,10 +136,7 @@ export default {
                 game.touched[second] = { by: first, at: now };
             }
         }
-        for (const { by, victim } of bump(placed, positions, game.pauses, now, effects, sumoShove)) {
-            game.knocked[victim] = now + shoveStun;
-            effects.push({ kind: "sound", name: "hit", slot: by });
-        }
+        for (const { victim } of bump(placed, positions, game.pauses, now, effects, sumoShove)) game.knocked[victim] = now + shoveStun;
         // Past The Edge Is Out, The Last Toucher Credited
         const radius = radiusAt(game, now);
         const fallen = placed.filter((slot) => Math.hypot(positions[slot]!.x - middle.x, positions[slot]!.y - middle.y) > radius);
@@ -214,9 +214,12 @@ export default {
     // Ranked By Rivals Outlasted Over The Three Rounds
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
+    resultOf: (game, slot) => `${game.points[slot]} Outlasted`,
+
     award: (game) => ({
         title: "Heavyweight",
+        lines: ["Out of the ring you go", "Shoved first, asked later"],
         lowest: false,
-        entries: game.slots.filter((slot) => game.knockouts[slot] > 0).map((slot) => ({ slot, value: game.knockouts[slot], text: game.knockouts[slot] === 1 ? "1 Knockout" : `${game.knockouts[slot]} Knockouts` })),
+        entries: game.slots.filter((slot) => game.knockouts[slot] > 0).map((slot) => ({ slot, value: game.knockouts[slot], text: countText(game.knockouts[slot], "Knockout") })),
     }),
 } satisfies MiniGame<SumoRingGame, SumoRingView>;

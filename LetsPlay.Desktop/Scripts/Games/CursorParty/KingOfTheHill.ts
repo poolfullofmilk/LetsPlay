@@ -1,7 +1,7 @@
-import type { Effect, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
+import type { MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { between } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, drawZone, hudHeight } from "../Theme.ts";
+import { boardHeight, boardWidth, colours, countText, drawZone, hudHeight } from "../Theme.ts";
 
 // One Wave Of A Wander: Its Period And Start
 type Wave = [period: number, start: number];
@@ -92,12 +92,11 @@ export const hillsAt = (game: Pick<KingOfTheHillView, "goAt" | "hills" | "wander
 
 const within = (point: Point, hill: Hill) => Math.hypot(point.x - hill.x, point.y - hill.y) <= hill.radius;
 
-const watchShove = (game: KingOfTheHillGame, by: number, victim: number, now: number, positions: Positions, effects: Effect[]) => {
+const watchShove = (game: KingOfTheHillGame, by: number, victim: number, now: number, positions: Positions) => {
     // Only A Rival On A Hill, One Watch Per Dash
     if (now < (game.shoveAt[by] ?? 0) || !hillsAt(game, now).some((hill) => within(positions[victim]!, hill))) return;
     game.shoveAt[by] = now + dashSpacing;
     game.shoves.push({ by, victim, until: now + shoveWatch });
-    effects.push({ kind: "sound", name: "hit", slot: by });
 };
 
 export default {
@@ -105,6 +104,9 @@ export default {
     title: "King Of The Hill",
     rule: "Stay on the hill, right click dashes to shove rivals off",
     blurb: "Hold the hill, shove rivals",
+    track: "party",
+    mouse: "run",
+    level: true,
 
     start: (slots, random, goAt, spots) => ({
         slots,
@@ -134,7 +136,7 @@ export default {
         // Dashes Knock The Rival, Counting If It Clears The Hill
         for (const { by, victim } of bump(game.slots, positions, game.pauses, now, effects)) {
             game.knocked[victim] = now + shoveStun;
-            watchShove(game, by, victim, now, positions, effects);
+            watchShove(game, by, victim, now, positions);
         }
         for (const shove of game.shoves) {
             const spot = positions[shove.victim];
@@ -172,9 +174,12 @@ export default {
     // Ranked By The Points Shown, Equal Is A Tie
     standings: (game) => game.slots.map((slot) => ({ slot, score: Math.floor(game.points[slot]) })),
 
+    resultOf: (game, slot) => countText(Math.floor(game.points[slot]), "Point"),
+
     award: (game) => ({
         title: "Bulldozer",
+        lines: ["Move or be moved", "The hill was never yours"],
         lowest: false,
-        entries: game.slots.filter((slot) => game.pushes[slot] > 0).map((slot) => ({ slot, value: game.pushes[slot], text: game.pushes[slot] === 1 ? "1 Push" : `${game.pushes[slot]} Pushes` })),
+        entries: game.slots.filter((slot) => game.pushes[slot] > 0).map((slot) => ({ slot, value: game.pushes[slot], text: countText(game.pushes[slot], "Push", "Pushes") })),
     }),
 } satisfies MiniGame<KingOfTheHillGame, KingOfTheHillView>;

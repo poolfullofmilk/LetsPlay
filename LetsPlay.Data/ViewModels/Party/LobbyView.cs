@@ -8,5 +8,6 @@ public sealed record LobbyView(
     PlayerView[] Players,
     GameView[] Games,
     double? StartsIn,
-    LookView[] Looks
+    string[] Shapes,
+    string[] Colours
 );

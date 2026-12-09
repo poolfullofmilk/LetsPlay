@@ -60,7 +60,7 @@
 
         const { createBoard, patched } = await import("/JS/Board.js");
         const { default: cursorParty, miniGames } = await import("/JS/Games/CursorParty/CursorParty.js");
-        const { default: whosDriving } = await import("/JS/Games/WhosDriving.js");
+        const { default: treasureTrail } = await import("/JS/Games/CursorParty/TreasureTrail.js");
         await Promise.all(["400 24px Nunito", "500 24px Nunito", "700 28px Nunito"].map((font) => document.fonts.load(font)));
 
         const advance = async (milliseconds) => {
@@ -90,7 +90,10 @@
             start: (players, options) => {
                 const state = cursorParty.start(players, options);
                 state.offer = [id, miniGames.find((miniGame) => miniGame.id !== id).id];
-                return cursorParty.input(state, state.chooser, { kind: "pick", game: id }, options.now);
+                const picked = cursorParty.input(state, state.chooser, { kind: "pick", game: id }, options.now);
+                // Everyone Ready At Once, So A Shot Never Waits On The Ready Screen
+                picked.ready = players.map((player) => player.slot);
+                return picked;
             },
         });
 
@@ -102,12 +105,11 @@
         window.shoot = async ({ game, count, seed = 7, phase = "play", waitMs = 4000, width = 1280, quality = 0.86, limit = 240000, measure = false, react = null }) => {
             board?.stop();
             cancel(botTimer);
-            const module = game === "whosDriving" ? whosDriving : game === "cursorParty" ? cursorParty : startingIn(game);
+            const module = game === "cursorParty" ? cursorParty : game === "treasureTrail" ? treasureTrail : startingIn(game);
             const players = names.slice(0, count).map((name, slot) => ({ slot, name }));
             const views = {};
             const secrets = {};
             const snaps = {};
-            let cursorSnap = 0;
             let signalAt = null;
             const random = (() => {
                 let value = seed * 7919;
@@ -127,14 +129,10 @@
                         views[slot] = patched(views[slot] ?? {}, message.patch);
                         secrets[slot] = message.secret;
                         snaps[slot] = message.snap;
-                        cursorSnap = message.cursorSnap;
                     } else if (message.t === "sound" && message.name === "signal") signalAt = message.at ?? performance.now();
                     else if (message.t === "effect" && message.effect.kind === "snap") {
-                        if (message.effect.cursor) cursorSnap = message.effect.number ?? cursorSnap;
-                        else {
-                            Object.assign(bots[slot], { x: message.effect.x, y: message.effect.y });
-                            snaps[slot] = message.effect.number ?? snaps[slot];
-                        }
+                        Object.assign(bots[slot], { x: message.effect.x, y: message.effect.y });
+                        snaps[slot] = message.effect.number ?? snaps[slot];
                     }
                     aside += wall() - started;
                 },
@@ -184,7 +182,6 @@
                         board.input(slot, { kind: "point", ...at, at: now });
                         if (click) board.input(slot, { kind: "click", ...at });
                     } else if (mode === "run") board.input(slot, { kind: "run", ...at, dash: false, snap: snaps[slot] ?? 0, at: now });
-                    else if (mode === "drive" && control.active) board.input(slot, { kind: "drive", ...at, snap: cursorSnap, at: now });
                 }
                 aside += wall() - started;
             }, frame, "bots");

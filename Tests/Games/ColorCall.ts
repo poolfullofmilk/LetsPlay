@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ColorCall, { type ColorCallGame, callFor, callLead, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ColorCall.ts";
+import ColorCall, { type ColorCallGame, type Task, callFor, mixedFrom, shownOf, callLead, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ColorCall.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -228,7 +228,7 @@ const awardChecks = (check: Check) => {
     const entry = (slot: number) => award.entries.find((candidate) => candidate.slot === slot);
     check(
         "closest call is the time from reaching the called kind to the drop, lag counted, lowest wins",
-        award.title === "Closest Call" && award.lowest && near(entry(0)?.value, 300) && entry(0)?.text === "0.3 s" && near(entry(1)?.value, 450) && !entry(2),
+        award.title === "Closest Call" && award.lowest && near(entry(0)?.value, 300) && entry(0)?.text === "0.3s" && near(entry(1)?.value, 450) && !entry(2),
         JSON.stringify(award),
     );
 
@@ -303,8 +303,43 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
     }
 };
 
+// From The Third Call Half Are Mixed: See Pictures The Answer, Says Names It, The Decoy Never The Answer
+const mixedChecks = (check: Check) => {
+    const calls: { number: number; task: Task | null; decoy: number | null; kind: number }[] = [];
+    for (let seed = 1; calls.filter((call) => call.number >= mixedFrom).length < 400 && seed < 200; seed++) {
+        const game = fresh(4, 500 + seed);
+        let seen = -1;
+        // Everyone Stands On A Called Tile, So Every Call Of The Game Comes
+        for (let now = goAt; now < goAt + length; now += frame) {
+            const spot = centreOf(Math.max(0, game.kind === null ? 0 : [...game.layout].findIndex((kind) => Number(kind) === game.kind)));
+            ColorCall.tick(game, now, Object.fromEntries(game.slots.map((slot) => [slot, spot])), {}, []);
+            if (game.kind === null || game.number === seen) continue;
+            seen = game.number;
+            calls.push({ number: game.number, task: game.task, decoy: game.decoy, kind: game.kind });
+        }
+    }
+    const later = calls.filter((call) => call.number >= mixedFrom);
+    const mixed = later.filter((call) => call.task !== null);
+    const sees = mixed.filter((call) => call.task === "see").length;
+    check("the first two calls are plain, from the third about half are mixed and split evenly between See and Says, the decoy never the answer", calls.filter((call) => call.number < mixedFrom).every((call) => call.task === null && call.decoy === null) && later.length >= 400 && Math.abs(mixed.length / later.length - 0.5) < 0.08 && Math.abs(sees / mixed.length - 0.5) < 0.1 && mixed.every((call) => call.decoy !== null && call.decoy !== call.kind && call.decoy >= 0 && call.decoy < kinds.length) && later.every((call) => (call.task === null) === (call.decoy === null)), `${mixed.length} mixed of ${later.length}, ${sees} See`);
+
+    // What Each Page Draws: The Task Word, Then The Picture And The Name The Table Says
+    const texts: string[] = [];
+    const recorder = new Proxy({ measureText: (text: unknown) => ({ width: String(text).length * 12 }) } as { [name: string | symbol]: unknown }, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string) => texts.push(text) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+    const game = fresh(2, 9);
+    Object.assign(game, { kind: 1, task: "see", decoy: 3 });
+    ColorCall.draw(recorder, ColorCall.view(game), { now: game.callAt + 200, you: 0 });
+    const seeTexts = texts.splice(0);
+    Object.assign(game, { task: "says" });
+    ColorCall.draw(recorder, ColorCall.view(game), { now: game.callAt + 200, you: 0 });
+    const see = shownOf(1, "see", 3);
+    const says = shownOf(1, "says", 3);
+    check("See shows the answer's picture and the decoy's name, Says the decoy's picture and the answer's name", see.picture === 1 && see.name === 3 && says.picture === 3 && says.name === 1 && seeTexts.includes("See") && seeTexts.includes(kinds[3].name) && !seeTexts.includes(kinds[1].name) && texts.includes("Says") && texts.includes(kinds[1].name) && !texts.includes(kinds[3].name), `${seeTexts.join(" ")} | ${texts.join(" ")}`);
+};
+
 export async function run({ check, fakeContext }: Harness) {
     layoutChecks(check);
+    mixedChecks(check);
     callChecks(check);
     judgeChecks(check);
     awardChecks(check);

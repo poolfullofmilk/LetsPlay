@@ -3,7 +3,7 @@ import type { Shape } from "../Players.ts";
 import { lookOf, trace } from "../Players.ts";
 import { whole } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { alphas, boardHeight, boardWidth, colours, drawBoxes, edge, gap, hudHeight, radii, strokes } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, countText, drawBoxes, edge, gap, hudHeight, radii, strokes } from "../Theme.ts";
 
 // A Bucket Sits In The Middle Of Its Cell
 export interface Bucket extends Point {
@@ -71,15 +71,25 @@ const paint = (game: PaintGrabGame, index: number, slot: number, now: number) =>
     game.wetUntil[index] = now + wetFor;
 };
 
-// The Cells A Runner Overlaps, Four At Most
-const covered = (position: Point) => {
+// A Grid Of Square Cells: Its Top, Cell Size And Counts
+export interface Grid {
+    top: number;
+    cell: number;
+    columns: number;
+    rows: number;
+}
+
+const paintGrid: Grid = { top: gridTop, cell: cellSize, columns, rows };
+
+// Every Cell Of A Grid Within radius Of A Point, Light Trails' Brush Too
+export const covered = (position: Point, radius: number, grid: Grid = paintGrid) => {
     const cells: number[] = [];
-    for (let row = Math.floor((position.y - gridTop - runnerRadius) / cellSize); row <= Math.floor((position.y - gridTop + runnerRadius) / cellSize); row++) {
-        for (let column = Math.floor((position.x - runnerRadius) / cellSize); column <= Math.floor((position.x + runnerRadius) / cellSize); column++) {
-            if (row < 0 || row >= rows || column < 0 || column >= columns) continue;
-            const nearestX = Math.max(column * cellSize, Math.min(position.x, (column + 1) * cellSize));
-            const nearestY = Math.max(gridTop + row * cellSize, Math.min(position.y, gridTop + (row + 1) * cellSize));
-            if (Math.hypot(position.x - nearestX, position.y - nearestY) < runnerRadius) cells.push(row * columns + column);
+    for (let row = Math.floor((position.y - grid.top - radius) / grid.cell); row <= Math.floor((position.y - grid.top + radius) / grid.cell); row++) {
+        for (let column = Math.floor((position.x - radius) / grid.cell); column <= Math.floor((position.x + radius) / grid.cell); column++) {
+            if (row < 0 || row >= grid.rows || column < 0 || column >= grid.columns) continue;
+            const nearestX = Math.max(column * grid.cell, Math.min(position.x, (column + 1) * grid.cell));
+            const nearestY = Math.max(grid.top + row * grid.cell, Math.min(position.y, grid.top + (row + 1) * grid.cell));
+            if (Math.hypot(position.x - nearestX, position.y - nearestY) < radius) cells.push(row * grid.columns + column);
         }
     }
     return cells;
@@ -117,6 +127,9 @@ export default {
     title: "Paint Grab",
     rule: "Paint the most cells, grab the buckets",
     blurb: "Paint the most cells",
+    track: "party",
+    mouse: "run",
+    level: true,
     noticeTop: gridTop + gap,
 
     start: (slots, random, goAt, spots) => ({
@@ -139,13 +152,23 @@ export default {
         }
         for (const slot of game.slots) {
             const position = positions[slot];
-            if (!position) continue;
-            for (const index of covered(position)) paint(game, index, slot, now);
-            const bucket = game.buckets.find((candidate) => Math.hypot(position.x - candidate.x, position.y - candidate.y) < runnerRadius + bucketRadius);
-            if (!bucket) continue;
-            splash(game, bucket, slot, now);
+            if (position) for (const index of covered(position, runnerRadius)) paint(game, index, slot, now);
+        }
+        // Each Bucket To The Nearest Runner Touching It, Never To The Lower Seat
+        for (const bucket of [...game.buckets]) {
+            let taker: number | null = null;
+            let nearest = runnerRadius + bucketRadius;
+            for (const slot of game.slots) {
+                const position = positions[slot];
+                const distance = position ? Math.hypot(position.x - bucket.x, position.y - bucket.y) : Infinity;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                taker = slot;
+            }
+            if (taker === null) continue;
+            splash(game, bucket, taker, now);
             game.buckets = game.buckets.filter((other) => other !== bucket);
-            effects.push({ kind: "sound", name: "splash", slot });
+            effects.push({ kind: "sound", name: "splash", slot: taker });
         }
     },
 
@@ -229,6 +252,8 @@ export default {
     done: (game, now) => now >= game.endsAt,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.counts[slot] })),
+
+    resultOf: (game, slot) => countText(game.counts[slot], "Cell"),
 
     award: () => null,
 } satisfies MiniGame<PaintGrabGame, PaintGrabView>;

@@ -1,9 +1,9 @@
 // The Real Board And Party On Fake Clock, Canvas, Links
 import { createBoard } from "../LetsPlay.Desktop/Scripts/Board.ts";
 import cursorParty from "../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
+import treasureTrail from "../LetsPlay.Desktop/Scripts/Games/CursorParty/TreasureTrail.ts";
 import { seeded } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import whosDriving from "../LetsPlay.Desktop/Scripts/Games/WhosDriving.ts";
-import { boards } from "../LetsPlay.Desktop/Scripts/Games/WhosDrivingBoards.ts";
+import { pointerSize } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import type { BoardView, GuestBoard, HostBoard } from "../LetsPlay.Desktop/Scripts/Board.ts";
 import type { DrawPage, Effect, GameModule, Point, Seat } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { DotNetReference, LetsPlayApi } from "../LetsPlay.Desktop/Scripts/Party.ts";
@@ -566,51 +566,63 @@ const hitchChecks = async (check: Check) => {
     check("a hitch catches up 5 ticks at most", burst >= 2 && burst <= 5, `${burst} at once`);
 };
 
-// A Driver Dips Into Lava: One Splash At Every Ping
-const lavaChecks = async (check: Check) => {
+// A Runner Past x 1000 Is Snapped Back To x 900: One Snap A Trip At Every Ping, A Report From Before It Never Drags The Runner Over The Line Again
+const snapChecks = async (check: Check) => {
     const counts: string[] = [];
-    const uncaptured: string[] = [];
+    const trips = 3;
     for (const delay of [0, 20, 50, 80]) {
-        const players: Seat[] = [
-            { slot: 0, name: "Host" },
-            { slot: 1, name: "Amy" },
-            { slot: 2, name: "Ben" },
-        ];
-        const wired = wire(whosDriving, players, () => delay);
-        let waited = 0;
-        while (wired.host.peek().phase !== "drive" && waited < 20000) {
-            await advance(100);
-            waited += 100;
+        const probe = probeOf(() => {});
+        let snaps = 0;
+        probe.control = () => ({ mode: "run", at: { x: 900, y: 500 } });
+        probe.tick = (state, now, positions) => {
+            if ((positions?.[1]?.x ?? 0) > 1000) {
+                snaps++;
+                state.effects.push({ slot: 1, kind: "snap", x: 900, y: 500 });
+            }
+            return state;
+        };
+        const wired = wire(probe, [{ slot: 0, name: "Host" }, { slot: 1, name: "Amy" }], () => delay);
+        const canvas = wired.canvases.get(1)!;
+        // Each Trip Steers Right Again, A Snap Moves The Aim Back With The Runner
+        await advance(500);
+        for (let trip = 0; trip < trips; trip++) {
+            pointerAt(canvas, "pointermove", { x: 1500, y: 500 });
+            await advance(1500);
         }
-        await advance(400);
-        const driver = [0, 1, 2].find((slot) => (slot === 0 ? wired.host.peek() : wired.guests.get(slot)!.peek()).active);
-        const board = boards.find((candidate) => candidate.lava.length > 0 && wired.sent.some((sent) => sent.json.includes(`"board":${boards.indexOf(candidate)},`)));
-        if (driver === undefined || !board) {
-            counts.push(`${delay} ms: no driver`);
-            wired.stop();
-            continue;
-        }
-        const cursor = (driver === 0 ? wired.host.peek() : wired.guests.get(driver)!.peek()).cursor ?? { x: 960, y: 540 };
-        const pool = [...board.lava].sort((first, second) => Math.hypot(first.x - cursor.x, first.y - cursor.y) - Math.hypot(second.x - cursor.x, second.y - cursor.y))[0];
-        const inLava = pool.radius != null ? { x: pool.x, y: pool.y } : { x: pool.x + pool.width / 2, y: pool.y + pool.height / 2 };
-        const splashesBefore = wired.sent.filter((sent) => sent.slot === 1 && sent.json.includes('"name":"splash"')).length;
-        // Only A Captured Mouse Steers, Moving From Where The Cursor Is
-        const canvas = wired.canvases.get(driver)!;
-        pointerAt(canvas, "pointermove", inLava);
-        await advance(1000);
-        const held = (driver === 0 ? wired.host.peek() : wired.guests.get(driver)!.peek()).cursor;
-        if (!held || Math.hypot(held.x - cursor.x, held.y - cursor.y) > 1) uncaptured.push(`${delay} ms: moved`);
-        const fakeDocument = (globalThis as unknown as { document: { pointerLockElement: unknown } }).document;
-        fakeDocument.pointerLockElement = canvas;
-        canvas.listeners.get("pointermove")?.({ clientX: 0, clientY: 0, movementX: inLava.x - cursor.x, movementY: inLava.y - cursor.y, button: 0, preventDefault: () => {} });
-        await advance(3000);
-        fakeDocument.pointerLockElement = null;
-        const splashes = wired.sent.filter((sent) => sent.slot === 1 && sent.json.includes('"name":"splash"')).length - splashesBefore;
-        counts.push(`${delay} ms: ${splashes}`);
+        counts.push(`${delay} ms: ${snaps}`);
         wired.stop();
     }
-    check("an uncaptured mouse leaves the shared cursor where it is", uncaptured.length === 0, uncaptured.join(", "));
-    check("one splash per lava dip at 0, 20, 50 and 80 ms one way", counts.every((count) => count.endsWith(": 1")), counts.join(", "));
+    check("one snap a trip at 0, 20, 50 and 80 ms one way", counts.every((count) => count.endsWith(`: ${trips}`)), counts.join(", "));
+};
+
+// A Pointer Inside A Wall Is Drawn And Judged On Its Edge, And A Click There Still Counts
+const wallChecks = async (check: Check) => {
+    const lamp = { x: 960, y: 540, radius: 162 };
+    const seen: { drawn?: Point; judged?: Point; clicked?: Point } = {};
+    const probe = probeOf((page) => {
+        const own = page.positions?.[1];
+        if (page.you === 1 && own) seen.drawn = { x: own.x, y: own.y };
+    });
+    probe.control = () => ({ mode: "point", walls: [lamp] });
+    probe.tick = (state, now, positions) => {
+        const spot = positions?.[1];
+        if (spot) seen.judged = { x: spot.x, y: spot.y };
+        return state;
+    };
+    probe.input = (state, slot, message) => {
+        if (slot === 1 && message.kind === "click" && typeof message.x === "number" && typeof message.y === "number") seen.clicked = { x: message.x, y: message.y };
+        return state;
+    };
+    const wired = wire(probe, [{ slot: 0, name: "Host" }, { slot: 1, name: "Amy" }], () => 20);
+    const canvas = wired.canvases.get(1)!;
+    await advance(300);
+    pointerAt(canvas, "pointermove", { x: 960, y: 570 });
+    await advance(300);
+    pointerAt(canvas, "pointerdown", { x: 960, y: 570 });
+    await advance(300);
+    wired.stop();
+    const gapOf = (point?: Point) => (point ? Math.hypot(point.x - lamp.x, point.y - lamp.y) - lamp.radius - pointerSize : NaN);
+    check("a pointer inside a wall is drawn and judged on its edge, a click there still counts", [seen.drawn, seen.judged, seen.clicked].every((point) => Math.abs(gapOf(point)) < 1.5), [seen.drawn, seen.judged, seen.clicked].map((point) => gapOf(point).toFixed(1)).join(", "));
 };
 
 // A Real Party, Each Page Its Own Party.ts
@@ -618,7 +630,7 @@ interface ShownLobby {
     phase: string;
     long: boolean;
     you: number;
-    players: { slot: number; name: string; look: number; ready: boolean; watching: boolean; reconnecting: boolean; ping: number | null }[];
+    players: { slot: number; name: string; shape: number; colour: number; ready: boolean; watching: boolean; reconnecting: boolean; ping: number | null }[];
 }
 
 interface PartyPage {
@@ -711,13 +723,17 @@ const partyChecks = async (check: Check) => {
     const names = host.shown?.players.map((player) => player.name) ?? [];
     check("a second player of the same name shows as Amy 2", names.includes("Amy") && names.includes("Amy 2"), names.join(", "));
 
-    // A Free Look Is Claimed, A Taken One Refused
-    amy.api.look(5);
+    // A Free Shape And A Free Colour Are Claimed Apart, Taken Ones Refused
+    amy.api.look(5, null);
     await advance(300);
-    ben.api.look(5);
+    ben.api.look(5, null);
     await advance(300);
-    const looked = [host, amy, ben, otherAmy].every((page) => seatOf(page, "Amy")?.look === 5 && seatOf(page, "Ben")?.look === 2);
-    check("a free look is claimed on every page, a taken one is refused", looked, JSON.stringify(host.shown?.players.map((player) => [player.name, player.look])));
+    ben.api.look(null, 7);
+    await advance(300);
+    ben.api.look(null, 1);
+    await advance(300);
+    const looked = [host, amy, ben, otherAmy].every((page) => seatOf(page, "Amy")?.shape === 5 && seatOf(page, "Amy")?.colour === 1 && seatOf(page, "Ben")?.shape === 2 && seatOf(page, "Ben")?.colour === 7);
+    check("a free shape and a free colour are claimed on every page, taken ones are refused", looked, JSON.stringify(host.shown?.players.map((player) => [player.name, player.shape, player.colour])));
 
     // A New Length Asks Everyone Again, Every Page Shows It
     for (const page of [host, amy, ben, otherAmy]) page.api.ready(true);
@@ -781,12 +797,12 @@ const killFriend = (page: PartyPage) => {
     page.api.stop();
 };
 
-// Bytes A Second To One Friend, Views Apart From Dots
+// Bytes A Second To One Friend, Views Apart From Dots, In Both Games
 const measureBytes = async () => {
     clock.frame = 1000 / 30;
-    for (const count of [4, 8, 10]) {
+    for (const [game, count] of [cursorParty, treasureTrail].flatMap((game) => [4, 8, 10].map((count) => [game, count] as const))) {
         const players: Seat[] = [...Array(count).keys()].map((slot) => ({ slot, name: `Player ${slot}` }));
-        const wired = wire(cursorParty, players, () => linkDelay);
+        const wired = wire(game, players, () => linkDelay);
         const bots = botsFor(wired.canvases);
         const started = clock.now;
         await advance(8 * 60000);
@@ -795,7 +811,7 @@ const measureBytes = async () => {
         const seconds = ((toFirst.at(-1)?.at ?? clock.now) - started) / 1000;
         const views = toFirst.filter((sent) => !sent.fast);
         const kilobytes = (sent: Sent[]) => (sent.reduce((sum, entry) => sum + entry.json.length, 0) / seconds / 1000).toFixed(1);
-        console.log(`${count} players: ${kilobytes(views)} KB/s views and effects (${views.length} messages), ${kilobytes(toFirst.filter((sent) => sent.fast))} KB/s dots, over ${seconds.toFixed(0)} s`);
+        console.log(`${game.title}, ${count} players: ${kilobytes(views)} KB/s views and effects (${views.length} messages), ${kilobytes(toFirst.filter((sent) => sent.fast))} KB/s dots, over ${seconds.toFixed(0)} s`);
         wired.stop();
     }
     clock.frame = 1000 / 60;
@@ -810,7 +826,8 @@ export const run = async (harness: Harness) => {
         await paceChecks(harness.check);
         await clockChecks(harness.check);
         await hitchChecks(harness.check);
-        await lavaChecks(harness.check);
+        await snapChecks(harness.check);
+        await wallChecks(harness.check);
         await partyChecks(harness.check);
     } finally {
         uninstall();

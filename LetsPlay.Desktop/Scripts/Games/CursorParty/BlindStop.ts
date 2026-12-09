@@ -2,7 +2,7 @@ import type { Control, Effect, MiniGame, MiniGameState, Random } from "../Contra
 import { isClick } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { between } from "../Random.ts";
-import { alpha, belowRound, boardWidth, colours, depths, drawBoxes, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes } from "../Theme.ts";
+import { alpha, belowRound, boardWidth, colours, countText, depths, drawBoxes, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
 
 // A Number For Each Slot
@@ -98,7 +98,7 @@ export const stopX = (view: Pick<BlindStopView, "flagX" | "startAt" | "arriveAt"
 };
 
 // Late Reads +120 Ms, Early -80 Ms
-export const errorText = (error: number): string => `${error > 0 ? "+" : ""}${error} ms`;
+export const errorText = (error: number): string => `${error > 0 ? "+" : ""}${error}ms`;
 
 const errorsOf = (stops: BySlot): BySlot => Object.fromEntries(Object.entries(stops).map(([slot, error]) => [slot, Math.abs(error)]));
 
@@ -111,7 +111,7 @@ const settle = (game: BlindStopGame, now: number, effects: Effect[]) => {
     game.endedAt = now;
     game.nextAt = now + resultFor;
     const closest = Math.min(...Object.values(errors));
-    effects.push({ kind: "note", text: `Finished Round ${game.round} Of ${rounds}, ${Number.isFinite(closest) ? `Closest ${closest} ms` : "Nobody Stopped"}` });
+    effects.push({ kind: "note", text: `Finished Round ${game.round} Of ${rounds}, ${Number.isFinite(closest) ? `Closest ${closest}ms` : "Nobody Stopped"}` });
 };
 
 const drawFlag = (context: CanvasRenderingContext2D, x: number) => {
@@ -144,6 +144,8 @@ export default {
     title: "Blind Stop",
     rule: "Click when the ball reaches the flag, it rolls on hidden in the fog",
     blurb: "Time the ball you cannot see",
+    track: "tense",
+    mouse: "point",
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundOf(random, 1, goAt), nextAt: goAt, totals: Object.fromEntries(slots.map((slot) => [slot, 0])), best: {} }),
@@ -184,6 +186,9 @@ export default {
         stops: game.stops,
         totals: game.totals,
     }),
+
+    // Every Pointer Hidden The Whole Game, Yours Too, So No Hand Follows The Ball
+    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
     control: () => pointer,
 
@@ -250,9 +255,12 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.totals[slot] })),
 
+    resultOf: (game, slot) => countText(game.totals[slot], "Point"),
+
     award: (game) => ({
         title: "Clockwork",
+        lines: ["Counted it to the millisecond", "Runs on a timer"],
         lowest: true,
-        entries: game.slots.filter((slot) => game.best[slot] !== undefined).map((slot) => ({ slot, value: game.best[slot]!, text: `${game.best[slot]} ms` })),
+        entries: game.slots.filter((slot) => game.best[slot] !== undefined).map((slot) => ({ slot, value: game.best[slot]!, text: `${game.best[slot]}ms` })),
     }),
 } satisfies MiniGame<BlindStopGame, BlindStopView>;

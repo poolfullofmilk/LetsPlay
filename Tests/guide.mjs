@@ -24,8 +24,8 @@ const seed = option("seed", null);
 // Moments Worth Showing, Each Game's Own Wait Into Its Play
 const shots = {
     cursorParty: { phase: "choosing", waitMs: 1500 },
-    whosDriving: { phase: "drive", waitMs: 6000 },
-    lightTrails: { waitMs: 2500 },
+    treasureTrail: { phase: "board", waitMs: 2500 },
+    lightTrails: { waitMs: 2000, seed: 5 },
     mazeRace: { seed: 3 },
     sumoRing: { waitMs: 700, seed: 1 },
     colorCall: { waitMs: 2500 },
@@ -60,7 +60,7 @@ try {
     }
     await page.until(`document.title === "Ready"`, 30);
     fs.mkdirSync(out, { recursive: true });
-    const games = ["cursorParty", ...(await page.evaluate("games()")).map((game) => game.id), "whosDriving"].filter((id) => !only || only.split(",").includes(id));
+    const games = ["cursorParty", ...(await page.evaluate("games()")).map((game) => game.id), "treasureTrail"].filter((id) => !only || only.split(",").includes(id));
     for (const game of games) {
         if (time) {
             const cost = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), waitMs: 10000, measure: true })})`);

@@ -3,9 +3,8 @@ namespace LetsPlay.Data.ViewModels.Party;
 public sealed record PlayerView(
     int Slot,
     string Name,
-    int Look,
-    string Colour,
-    string Shape,
+    int Shape,
+    int Colour,
     bool Ready,
     bool Away,
     bool Watching,
