@@ -39,6 +39,7 @@ Every dated round, newest first: the owner's asks and picks, what replaced what,
 - A paint bucket two runners touched in one tick went to the lower seat, the host first.
 - Maze Race's bottom row ran under the score pills, left open on 7 December 2026 as readable; the maze now ends at y 1008.
 - Without Who's Driving the Game select would list one game; it shows only with more than one, so with Treasure Trail it stays.
+- CI took the newest .NET 11 SDK, which moved to 11.0.1 the day v1.0.6 went out, and its locked restore failed on `Microsoft.NET.ILLink.Tasks` 11.0.1 against the lock file's 11.0.0. The workflow now uses 11.0.100, the SDK the releases are built with; raise both together.
 
 ### Settled In The Work
 
