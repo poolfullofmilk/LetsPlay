@@ -159,6 +159,12 @@ export interface DrawPage {
 
     // Cursor Party Hands Its Players To A Mini Game's Draw
     players?: Seat[];
+
+    // The Mini Game's Secret For This Page's Player
+    secret?: unknown;
+
+    // This Page's Last Left Click, On The Host's Clock
+    clickedAt?: number;
 }
 
 // A Row Of The Score Pills
@@ -169,14 +175,32 @@ export interface ScorePill {
     away?: boolean;
 }
 
+// One Host Lobby Pick With Its Line
+export interface Choice {
+    id: string;
+    title: string;
+    about: string;
+}
+
+// The Seed, The Clock And What The Host Picked
+export interface StartOptions {
+    seed: number;
+    now: number;
+    length?: string;
+    map?: string;
+}
+
 // One Of The Two Games Board.ts Runs
 export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
     id: string;
     title: string;
     fewest: number;
     most: number;
-    // Long Is The Host's Length, Games Without One Ignore It
-    start(players: Seat[], options: { seed: number; now: number; long?: boolean }): State;
+
+    // Lengths And Boards The Host May Pick, First Default
+    lengths?: Choice[];
+    maps?: Choice[];
+    start(players: Seat[], options: StartOptions): State;
     input(state: State, slot: number, message: GameMessage, now: number): State;
     tick(state: State, now: number, positions?: Positions, lags?: Lags): State;
     view(state: State, now: number): View;
@@ -245,6 +269,9 @@ export interface MiniGame<Game extends MiniGameState, View extends { endsAt: num
     tick(game: Game, now: number, positions: Positions, lags: Lags, effects: Effect[]): void;
     click?(game: Game, slot: number, message: GameMessage, now: number, effects: Effect[]): void;
     view(game: Game, now: number): View;
+
+    // What Only That Player May See, Their draw Gets It
+    secret?(game: Game, slot: number, now: number): unknown;
     marks?(game: Game, now: number): Marks;
     control(view: View, slot: number, now: number): Control;
     draw(context: CanvasRenderingContext2D, view: View, page: DrawPage): void;

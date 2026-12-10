@@ -61,6 +61,7 @@
         const { createBoard, patched } = await import("/JS/Board.js");
         const { default: cursorParty, miniGames } = await import("/JS/Games/CursorParty/CursorParty.js");
         const { default: treasureTrail } = await import("/JS/Games/CursorParty/TreasureTrail.js");
+        const { boards, drawPreview } = await import("/JS/Games/CursorParty/TreasureMap.js");
         await Promise.all(["400 24px Nunito", "500 24px Nunito", "700 28px Nunito"].map((font) => document.fonts.load(font)));
 
         const advance = async (milliseconds) => {
@@ -101,8 +102,8 @@
         let board = null;
         let botTimer = 0;
 
-        // Plays One Game With count Players To phase, Then waitMs More, And Returns The Board As WebP, Or With measure What Each Draw And Beat Cost Meanwhile; With react [from, to] Pointers Click Once That Long After Each Signal Instead Of Now And Then
-        window.shoot = async ({ game, count, seed = 7, phase = "play", waitMs = 4000, width = 1280, quality = 0.86, limit = 240000, measure = false, react = null }) => {
+        // Plays One Game, Returns Board As WebP Or Timings
+        window.shoot = async ({ game, count, seed = 7, phase = "play", waitMs = 4000, width = 1280, quality = 0.86, limit = 240000, measure = false, react = null, map = undefined, clickers = Infinity, circuit = null }) => {
             board?.stop();
             cancel(botTimer);
             const module = game === "cursorParty" ? cursorParty : game === "treasureTrail" ? treasureTrail : startingIn(game);
@@ -115,13 +116,14 @@
                 let value = seed * 7919;
                 return () => ((value = (value * 48271) % 2147483647) / 2147483647);
             })();
-            const bots = players.map(() => ({ x: 960, y: 540, tx: 960, ty: 540, mode: "none", clickAt: 0, restUntil: 0, signal: null, wait: 0, clicked: false }));
+            const bots = players.map(() => ({ x: 960, y: 540, tx: 960, ty: 540, mode: "none", clickAt: 0, restUntil: 0, signal: null, wait: 0, clicked: false, leg: 0, placed: false }));
             board = createBoard({
                 host: true,
                 module,
                 canvas,
                 players,
                 seed,
+                map,
                 lags: {},
                 send: (slot, message) => {
                     const started = wall();
@@ -142,7 +144,11 @@
             });
 
             // Each Bot Heads For A Spot, Rests There A Moment And Picks Another, Clicks Now And Then
-            const pick = (bot) => Object.assign(bot, { tx: 200 + random() * 1520, ty: 180 + random() * 760 });
+            // Each Bot Runs Its Circuit Spots In Turn
+            const pick = (bot) => {
+                const spot = circuit?.[bot.leg++ % circuit.length];
+                Object.assign(bot, spot ? { tx: spot[0] + (random() - 0.5) * (spot[2] ?? 160), ty: spot[1] + (random() - 0.5) * (spot[3] ?? 160) } : { tx: 200 + random() * 1520, ty: 180 + random() * 760 });
+            };
             let hostPointer = { x: 960, y: 540 };
             botTimer = later(frame, () => {
                 const now = performance.now();
@@ -155,18 +161,27 @@
                     if (mode !== bot.mode && mode === "run" && control.at) Object.assign(bot, { x: control.at.x, y: control.at.y });
                     if (mode !== bot.mode) pick(bot);
                     bot.mode = mode;
+                    // Circuit Waits Out Warm Up, Then Runs From Runner's Start
+                    const seen = !circuit || mode !== "run" ? null : slot !== 0 ? control : views[1] ? module.control(views[1], null, 0, now) : null;
+                    const held = Boolean(seen?.frozen);
+                    if (seen?.at && !held && !bot.placed) {
+                        Object.assign(bot, { x: seen.at.x, y: seen.at.y, placed: true, leg: 0 });
+                        if (slot === 0) hostPointer = { x: seen.at.x, y: seen.at.y };
+                        pick(bot);
+                    }
+                    if (mode !== "run") bot.placed = false;
                     if (Math.hypot(bot.tx - bot.x, bot.ty - bot.y) < 20) {
-                        bot.restUntil = now + 500 + random() * 1000;
+                        bot.restUntil = circuit ? 0 : now + 500 + random() * 1000;
                         pick(bot);
                     }
                     const reach = Math.hypot(bot.tx - bot.x, bot.ty - bot.y);
-                    const step = now < bot.restUntil ? 0 : Math.min(reach, mode === "point" ? 14 : 7);
+                    const step = now < bot.restUntil || held ? 0 : Math.min(reach, mode === "point" ? 14 : 7);
                     const dx = reach ? ((bot.tx - bot.x) / reach) * step : 0;
                     const dy = reach ? ((bot.ty - bot.y) / reach) * step : 0;
                     bot.x += dx;
                     bot.y += dy;
                     if (react && bot.signal !== signalAt) Object.assign(bot, { signal: signalAt, wait: react[0] + random() * (react[1] - react[0]), clicked: false });
-                    const click = mode === "point" && (react ? bot.signal !== null && !bot.clicked && now >= bot.signal + bot.wait : now >= bot.clickAt);
+                    const click = mode === "point" && slot < clickers && (react ? bot.signal !== null && !bot.clicked && now >= bot.signal + bot.wait : now >= bot.clickAt);
                     if (click && react) bot.clicked = true;
                     else if (click) bot.clickAt = now + 300 + random() * 900;
                     if (slot === 0) {
@@ -204,6 +219,23 @@
             context.drawImage(canvas, 0, 0, small.width, small.height);
             return small.toDataURL("image/webp", quality);
         };
+        // A Board Alone, For The Lobby's Preview
+        window.preview = (id, width = 1280, quality = 0.86) => {
+            board?.stop();
+            cancel(botTimer);
+            board = null;
+            Object.assign(canvas, { width: 1920, height: 1080 });
+            const whole = canvas.getContext("2d");
+            whole.setTransform(1, 0, 0, 1, 0, 0);
+            drawPreview(whole, id);
+            const small = document.createElement("canvas");
+            Object.assign(small, { width, height: Math.round((width * 1080) / 1920) });
+            const context = small.getContext("2d");
+            context.imageSmoothingQuality = "high";
+            context.drawImage(canvas, 0, 0, small.width, small.height);
+            return small.toDataURL("image/webp", quality);
+        };
+        window.maps = () => boards.map((each) => each.id);
         window.games = () => miniGames.map((miniGame) => ({ id: miniGame.id, title: miniGame.title, blurb: miniGame.blurb, rule: miniGame.rule }));
         document.title = "Ready";
     </script>

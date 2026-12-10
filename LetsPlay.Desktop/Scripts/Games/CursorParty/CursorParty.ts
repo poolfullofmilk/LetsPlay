@@ -1,11 +1,13 @@
-import type { Control, DrawPage, Effect, GameModule, Lags, Marks, MiniGame, MiniGameState, Point, Position, Positions, Random } from "../Contract.ts";
+import type { Choice, Control, DrawPage, Effect, GameModule, Lags, Marks, MiniGame, MiniGameState, Point, Position, Positions, Random } from "../Contract.ts";
+import { isClick } from "../Contract.ts";
 import { drawMarkers, placementPoints, standingsText } from "../Players.ts";
-import { pick, seeded, shuffle, whole } from "../Random.ts";
+import { pick, seeded, shuffle } from "../Random.ts";
 import { boardWidth, colours, countFrom, countText, drawBoxes, drawCount, drawHud, drawResultCards, drawSurface, drawText, ease, edge, fadeFor, fitText, gap, goFor, pillHeight, radii, sizes, textWidth } from "../Theme.ts";
-import { awardsFor, awardsShown, awardsShownLong, drawAwards, floor, ordinal, partyAwards, pickAwards, winnerOf } from "./Awards.ts";
+import { awardsFor, awardsShownFor, drawAwards, floor, ordinal, partyAwards, pickAwards, winnerOf } from "./Awards.ts";
 import type { Played } from "./Awards.ts";
-import { boardRest, drawTrail, dropGem, landingOf, mapOf, rollFor, tumbleFor, walk } from "./TreasureMap.ts";
-import type { Roll, Treasure, TreasureView } from "./TreasureMap.ts";
+import { boardOf, drawTrail, mapChoices, newTreasure, openTurn, pickAt, secretOf, turnTick, viewOf } from "./TreasureMap.ts";
+import type { Treasure, TreasureView } from "./TreasureMap.ts";
+import BlendIn from "./BlendIn.ts";
 import BlindStop from "./BlindStop.ts";
 import CashOut from "./CashOut.ts";
 import CoinRush from "./CoinRush.ts";
@@ -13,20 +15,29 @@ import ColorCall from "./ColorCall.ts";
 import CupShuffle from "./CupShuffle.ts";
 import CursorTag from "./CursorTag.ts";
 import GemHeist from "./GemHeist.ts";
+import Jaywalk from "./Jaywalk.ts";
 import KingOfTheHill from "./KingOfTheHill.ts";
+import LapDash from "./LapDash.ts";
 import LightTrails from "./LightTrails.ts";
+import LoneWolf from "./LoneWolf.ts";
 import MazeRace from "./MazeRace.ts";
 import MemoryLights from "./MemoryLights.ts";
 import MeteorShower from "./MeteorShower.ts";
 import MusicalChairs from "./MusicalChairs.ts";
 import OddOneOut from "./OddOneOut.ts";
 import PaintGrab from "./PaintGrab.ts";
+import PairUp from "./PairUp.ts";
 import QuickDraw from "./QuickDraw.ts";
+import Slalom from "./Slalom.ts";
+import SlideShot from "./SlideShot.ts";
+import SpinJump from "./SpinJump.ts";
 import Statues from "./Statues.ts";
 import SteadyHand from "./SteadyHand.ts";
 import SumoRing from "./SumoRing.ts";
 import TargetRush from "./TargetRush.ts";
+import TowerStack from "./TowerStack.ts";
 import TreasureDig from "./TreasureDig.ts";
+import WallBall from "./WallBall.ts";
 import WordTrap from "./WordTrap.ts";
 
 export type CursorPartyPhase = "choosing" | "ready" | "warmUp" | "play" | "results" | "board" | "podium" | "awards";
@@ -77,7 +88,7 @@ export interface CursorPartyState {
     effects: Effect[];
     players: CursorPartyPlayer[];
 
-    // Mini Games This Party, 6 Or 12 When Long
+    // Mini Games This Party, Every One In A Marathon
     total: number;
     played: string[];
 
@@ -137,7 +148,10 @@ export interface CursorPartyView {
     awards: CursorPartyAward[];
 }
 
-export const miniGames = [TargetRush, CursorTag, MazeRace, KingOfTheHill, PaintGrab, CashOut, MeteorShower, LightTrails, SumoRing, MusicalChairs, ColorCall, CoinRush, SteadyHand, QuickDraw, MemoryLights, OddOneOut, GemHeist, TreasureDig, Statues, WordTrap, BlindStop, CupShuffle];
+export const miniGames = [TargetRush, CursorTag, MazeRace, KingOfTheHill, PaintGrab, CashOut, MeteorShower, LightTrails, SumoRing, MusicalChairs, ColorCall, CoinRush, SteadyHand, QuickDraw, MemoryLights, OddOneOut, GemHeist, TreasureDig, Statues, WordTrap, BlindStop, CupShuffle, TowerStack, SpinJump, Slalom, LoneWolf, PairUp, LapDash, BlendIn, Jaywalk, WallBall, SlideShot];
+
+// Mini Games Per Length, A Marathon Plays Every One
+export const gamesFor = (length: string | undefined): number => (length === "marathon" ? miniGames.length : length === "long" ? 16 : 8);
 export const chooseFor = 10000;
 export const readyFor = 15000;
 export const warmUpFor = 4000;
@@ -193,7 +207,7 @@ const intro = (state: FreshState, id: string, now: number) => {
         player.watching = false;
         player.score = Math.max(player.score, lowest);
         // A Late Joiner's Pawn Goes On The Start Space As They Begin To Play
-        if (state.treasure) state.treasure.pawns[player.slot] ??= state.treasure.map.start;
+        if (state.treasure) state.treasure.pawns[player.slot] ??= boardOf(state.treasure.board).start;
     }
     state.phase = "ready";
     state.gameId = id;
@@ -296,16 +310,36 @@ const levelled = (state: CursorPartyState, now: number, positions: Positions, la
     return level;
 };
 
-// After The Results Comes Treasure Trail's Board, Rolls In The Order Players Placed, Ties In An Order The Seed Draws
+// Results Then Treasure Trail's Board, Everyone Rolls At Once
 const afterResults = (state: CursorPartyState, now: number) => {
     const results = state.results;
     state.results = null;
     if (!state.treasure || !results) return nextOrEnd(state, now);
     const places = [...new Set(results.rows.map((row) => row.place))].sort((first, second) => first - second);
     const order = places.flatMap((place) => shuffle(state.random, results.rows.filter((row) => row.place === place).map((row) => row.slot)));
-    state.treasure.turn = { order, next: 0, opensAt: now, endsAt: order.length ? null : now + boardRest, rolls: [] };
+    openTurn(state.treasure, state.random, order, now, state.effects);
     state.phase = "board";
-    state.endsAt = order.length ? now + rollFor : now + boardRest;
+    state.endsAt = state.treasure.turn!.endsAt ?? state.treasure.turn!.plansUntil;
+};
+
+// A Newcomer In A Freed Seat Inherits Nothing
+const forget = (state: CursorPartyState, slot: number) => {
+    delete state.chose[slot];
+    delete state.awayTotal[slot];
+    state.history = state.history.map((played) => ({ ...played, rows: played.rows.filter((row) => row.slot !== slot) }));
+    if (state.results) state.results = { ...state.results, rows: state.results.rows.filter((row) => row.slot !== slot) };
+    const treasure = state.treasure;
+    if (!treasure) return;
+    delete treasure.pawns[slot];
+    delete treasure.held[slot];
+    treasure.snared = treasure.snared.filter((other) => other !== slot);
+    const turn = treasure.turn;
+    if (!turn || turn.moves) return;
+    turn.order = turn.order.filter((other) => other !== slot);
+    turn.skipped = turn.skipped.filter((other) => other !== slot);
+    turn.picked = turn.picked.filter((other) => other !== slot);
+    delete turn.dice[slot];
+    delete turn.picks[slot];
 };
 
 // The Next Choice, Or The Podium After The Last
@@ -318,56 +352,23 @@ const nextOrEnd = (state: CursorPartyState, now: number) => {
     state.endsAt = now + podiumFor;
     // The Awards To Show: Every Mini Game Award Won And The Party's Own, A Winner With None Yet First
     const playing = state.players.filter((player) => !player.gone && !player.watching);
-    const earned = [...state.awards, ...partyAwards(state.random, state.history, playing, state.chose, state.awayTotal)];
-    state.reveal = pickAwards(state.random, earned, state.total === 12 ? awardsShownLong : awardsShown, state.endsAt);
+    // Treasure Trail Ranks By Treasures, Then Stars
+    const contenders = playing.map((player) => ({ ...player, rank: rankOf(state.treasure, player) }));
+    const earned = [...state.awards, ...partyAwards(state.random, state.history, contenders, state.chose, state.awayTotal)];
+    state.reveal = pickAwards(state.random, earned, awardsShownFor(state.total), state.endsAt);
     const standing = state.treasure ? playing.map((player) => ({ name: player.name, score: state.treasure!.held[player.slot] ?? 0 })) : playing;
     state.effects.push({ kind: "sound", name: "win" }, { kind: "note", text: `Finished ${state.title}, ${standingsText(standing)}` });
 };
 
-// A Roll: The Die From The Party's Seed, The Pawn Walks Toward The Nearest Gem, A Gem Reached Is Theirs And Another Lands Far From The Leader
-const roll = (state: CursorPartyState, now: number) => {
-    const treasure = state.treasure!;
-    const turn = treasure.turn!;
-    const slot = turn.order[turn.next];
-    const from = treasure.pawns[slot] ?? treasure.map.start;
-    const value = whole(state.random, 1, 6);
-    const path = walk(treasure.map, from, treasure.gems, value);
-    const end = path.at(-1) ?? from;
-    treasure.pawns[slot] = end;
-    const rolled: Roll = { slot, from, value, at: Math.round(now) + tumbleFor, path, took: null, drop: null };
-    if (treasure.gems.includes(end)) {
-        rolled.took = end;
-        treasure.held[slot] = (treasure.held[slot] ?? 0) + 1;
-        treasure.gems = treasure.gems.filter((gem) => gem !== end);
-        const playing = state.players.filter((player) => !player.gone && !player.watching && treasure.pawns[player.slot] !== undefined);
-        const leader = playing.reduce<CursorPartyPlayer | null>((best, player) => (!best || rankOf(treasure, player) > rankOf(treasure, best) ? player : best), null);
-        rolled.drop = dropGem(treasure.map, state.random, playing.map((player) => treasure.pawns[player.slot]!), treasure.gems, leader ? treasure.pawns[leader.slot]! : null);
-        treasure.gems.push(rolled.drop);
-    }
-    turn.rolls.push(rolled);
-    state.effects.push({ kind: "sound", name: "roll" });
-    if (rolled.took !== null) state.effects.push({ kind: "sound", name: "gem", at: landingOf(rolled) });
-    state.effects.push({ kind: "note", text: `${playerOf(state, slot)?.name ?? "Someone"} Rolled ${value}${rolled.took !== null ? " And Took A Gem" : ""}` });
-    turn.next += 1;
-    turn.opensAt = rolled.at;
-    if (turn.next === turn.order.length) turn.endsAt = Math.max(...turn.rolls.map(landingOf)) + boardRest;
-};
-
-// The Board's Clock: Someone Away, Gone Or Watching Rolls At Once, Anyone Else After 2 S, Then It Rests Before Going On
+// The Board's Clock, Turn Then Next Choice Or Podium
 const boardTick = (state: CursorPartyState, now: number) => {
-    const turn = state.treasure!.turn!;
-    if (turn.next < turn.order.length && now >= turn.opensAt) {
-        const player = playerOf(state, turn.order[turn.next]);
-        if (!player || player.gone || player.away || player.watching || now >= turn.opensAt + rollFor) roll(state, now);
-    }
-    if (turn.next < turn.order.length) {
-        state.endsAt = turn.opensAt + rollFor;
+    const treasure = state.treasure!;
+    if (turnTick(treasure, state.random, state.players, now, state.effects)) {
+        treasure.turn = null;
+        nextOrEnd(state, now);
         return;
     }
-    state.endsAt = turn.endsAt!;
-    if (now < turn.endsAt!) return;
-    state.treasure!.turn = null;
-    nextOrEnd(state, now);
+    state.endsAt = treasure.turn!.endsAt ?? treasure.turn!.plansUntil;
 };
 
 const standingsOf = (view: CursorPartyView) => view.players.filter((player) => !player.watching).sort((first, second) => rankOf(view.treasure, second) - rankOf(view.treasure, first) || first.slot - second.slot);
@@ -377,10 +378,10 @@ const totalOf = (view: CursorPartyView, player: CursorPartyPlayer) => String(vie
 
 const scoresOf = (players: CursorPartyPlayer[], valueOf: (player: CursorPartyPlayer) => string) => players.map((player) => ({ slot: player.slot, name: player.name, value: valueOf(player), away: player.away }));
 
-// Mini Games As Cards In Three Rows Under The Panel, Played Ones Faded
+// Mini Game Cards In Rows Of Eight, Played Faded
 const drawLineup = (context: CanvasRenderingContext2D, view: CursorPartyView) => {
-    const rows = 3;
-    const perRow = Math.ceil(miniGames.length / rows);
+    const perRow = 8;
+    const rows = Math.ceil(miniGames.length / perRow);
     const width = (boardWidth - edge * 2 - gap * (perRow - 1)) / perRow;
     const height = pillHeight;
     // A Shorter Last Row Sits Centred
@@ -426,15 +427,25 @@ const drawPodium = (context: CanvasRenderingContext2D, view: CursorPartyView) =>
     }
 };
 
-// The Ready Screen: The Mini Game's Name, Rule And Mouse, Then A Card A Player Turning Green On Their Click
+// Ready Screen Panel Top And Side Room
+const readyTop = 290;
+const readyInside = 64;
+
+// Ready Screen, Name, Rule, Mouse Panel, Player Cards Turning Green
 const drawReady = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, you?: number) => {
     const miniGame = miniGameOf(view.gameId);
     const since = view.endsAt - readyFor;
+    const rule = fitText(context, miniGame.rule, boardWidth - edge * 2 - readyInside * 2, sizes.title);
+    const mouse = miniGame.mouse === "run" ? "Your mouse steers your runner, right click dashes" : "Your mouse is your pointer, left click counts";
+    const doubled = view.number === view.total;
+    // Explanation On A Glass Panel Under A Shadow
+    const width = readyInside * 2 + Math.max(textWidth(context, miniGame.title, sizes.display, 700), textWidth(context, rule, sizes.title), textWidth(context, mouse, sizes.body));
     context.globalAlpha = ease((page.now - since) / fadeFor);
+    drawBoxes(context, [{ x: (boardWidth - width) / 2, y: readyTop, width, height: (doubled ? 636 : 566) - readyTop, radius: radii.panel }]);
     drawText(context, miniGame.title, boardWidth / 2, 360, { size: sizes.display, weight: 700, align: "center" });
-    drawText(context, fitText(context, miniGame.rule, boardWidth - edge * 2, sizes.title), boardWidth / 2, 450, { size: sizes.title, colour: colours.textSoft, align: "center" });
-    drawText(context, miniGame.mouse === "run" ? "Your mouse steers your runner, right click dashes" : "Your mouse is your pointer, left click counts", boardWidth / 2, 520, { size: sizes.body, align: "center" });
-    if (view.number === view.total) drawText(context, "This one counts double", boardWidth / 2, 590, { size: sizes.body, weight: 700, colour: colours.accent, align: "center" });
+    drawText(context, rule, boardWidth / 2, 450, { size: sizes.title, colour: colours.textSoft, align: "center" });
+    drawText(context, mouse, boardWidth / 2, 520, { size: sizes.body, align: "center" });
+    if (doubled) drawText(context, "This one counts double", boardWidth / 2, 590, { size: sizes.body, weight: 700, colour: colours.accent, align: "center" });
     context.globalAlpha = 1;
     const cards = view.players
         .filter((player) => !player.watching && !player.gone)
@@ -448,26 +459,29 @@ const drawReady = (context: CanvasRenderingContext2D, view: CursorPartyView, pag
     drawHud(context, { endsAt: view.endsAt, now: page.now, scores: scoresOf(standingsOf(view), (player) => totalOf(view, player)), you, notice });
 };
 
-// Cursor Party, Or With A Board Between The Mini Games Treasure Trail: The Same Party Either Way
-export const partyOf = ({ id, title, board }: { id: string; title: string; board: boolean }) => ({
+// Same Party Either Way, minutes Is Each Length's Duration
+export const partyOf = ({ id, title, board, minutes }: { id: string; title: string; board: boolean; minutes: [short: number, long: number, marathon: number] }) => ({
     id,
     title,
     fewest: 2,
     most: 10,
+    lengths: [
+        { id: "short", title: "Short", about: `${gamesFor("short")} Games, About ${minutes[0]}m` },
+        { id: "long", title: "Long", about: `${gamesFor("long")} Games, About ${minutes[1]}m` },
+        { id: "marathon", title: "Marathon", about: `${gamesFor("marathon")} Games, About ${minutes[2]}m` },
+    ] as Choice[],
+    maps: board ? mapChoices : [],
 
-    start: (players, { seed, now, long }) => {
+    start: (players, { seed, now, length, map }) => {
         const random = seeded(seed);
-        // Everyone's Pawn On The Seed's Start Space, One Gem, Two From 6 Players
-        const map = board ? mapOf(random) : null;
-        const treasure: Treasure | null = map && { map, pawns: Object.fromEntries(players.map((player) => [player.slot, map.start])), gems: [], held: {}, turn: null };
-        if (treasure) for (let count = players.length >= 6 ? 2 : 1; count > 0; count--) treasure.gems.push(dropGem(treasure.map, random, players.map(() => treasure.map.start), treasure.gems, null));
+        // Picked Board, Pawns On Start, Specials And Gems From Seed
+        const treasure: Treasure | null = board ? newTreasure(map, random, players.map((player) => player.slot)) : null;
         const state: FreshState = {
             title,
             random,
             effects: [],
             players: players.map((player) => ({ slot: player.slot, name: player.name, score: 0, gained: 0, away: Boolean(player.away), gone: false, watching: false })),
-            // Short Plays 6 Of The Mini Games, Long 12
-            total: long ? 12 : 6,
+            total: gamesFor(length),
             played: [],
             awards: [],
             reveal: [],
@@ -502,10 +516,9 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
             if (!player || player.gone || player.watching || state.ready.includes(slot)) return state;
             state.ready.push(slot);
             state.effects.push({ kind: "sound", name: "ready", slot });
-        } else if (state.phase === "board" && message.kind === "click") {
-            // Only The Roller's Own Click, Once The Die Before Has Landed
-            const turn = state.treasure?.turn;
-            if (turn && turn.next < turn.order.length && turn.order[turn.next] === slot && now >= turn.opensAt) roll(state, now);
+        } else if (state.phase === "board" && isClick(message)) {
+            // A Click On Your Own End Picks It Once
+            if (state.treasure && pickAt(state.treasure, slot, message, now)) state.effects.push({ kind: "sound", name: "tick", slot });
         } else if (state.phase === "play" && message.kind === "click") miniGameOf(state.gameId).click?.(state.game!, slot, message, now, state.effects);
         return state;
     },
@@ -543,6 +556,9 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
     view: (state, now) => {
         const miniGame = state.game && state.gameId ? miniGameOf(state.gameId) : null;
         const game = miniGame ? miniGame.view(state.game!, now) : null;
+        // Away Fades On Top Of A Game's Marks, Never Unhides
+        const own: Marks = (miniGame && miniGame.marks?.(state.game!, now)) ?? {};
+        const faded = Object.fromEntries(state.players.filter((player) => player.away && !player.gone).map((player) => [player.slot, { ...own[player.slot], ghost: true }]));
         return {
             phase: state.phase,
             endsAt: state.endsAt,
@@ -552,26 +568,27 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
             chooser: state.chooser,
             offer: state.phase === "choosing" ? state.offer : [],
             ready: state.ready,
-            // The Board Whole But For The Map's Start; The Map Never Changes, So A Patch Carries It Once
-            treasure: state.treasure && { map: { spaces: state.treasure.map.spaces, links: state.treasure.map.links }, pawns: state.treasure.pawns, gems: state.treasure.gems, held: state.treasure.held, turn: state.treasure.turn },
+            // Everything But The Picks, Every Page Knows The Map
+            treasure: state.treasure && viewOf(state.treasure),
             results: state.results,
             gameId: state.gameId,
             game,
             music: state.phase === "play" && miniGame && game?.music !== false ? miniGame.track : state.phase === "board" ? "board" : state.phase === "podium" || state.phase === "awards" ? "podium" : null,
-            // Away Runners Fade Like Their Score Pill, Games Ignore Them
-            marks: { ...(miniGame && miniGame.marks?.(state.game!, now)), ...Object.fromEntries(state.players.filter((player) => player.away && !player.gone).map((player) => [player.slot, { ghost: true }])) },
+            // Away Runners Fade, Pointers Hide On The Board
+            marks: state.phase === "board" ? Object.fromEntries(state.players.map((player) => [player.slot, { hidden: true }])) : { ...own, ...faded },
             players: state.players.map(({ slot, name, score, gained, away, gone, watching }) => ({ slot, name, score, gained, away, gone, watching })),
             awards: state.phase === "awards" ? state.reveal : [],
         };
     },
 
-    secret: () => null,
+    // A Mini Game's Own Secret, Your Own Board Pick
+    secret: (state, slot, now) => (state.phase === "play" && state.game ? (miniGameOf(state.gameId).secret?.(state.game, slot, now) ?? null) : state.phase === "board" ? secretOf(state.treasure, slot) : null),
 
     control: (view, secret, slot, now) => {
         const player = view.players.find((entry) => entry.slot === slot);
         if (!player || player.watching || player.gone) return none;
         if (view.phase === "ready") return miniGameOf(view.gameId).mouse === "run" ? readyRun : readyPoint;
-        // On The Board Every Pointer Shows, So The Roller's Click Arrives
+        // On The Board A Click Picks Where To Walk
         if (view.phase === "board") return readyPoint;
         if (!view.game) return none;
         const control = miniGameOf(view.gameId).control(view.game, slot, now);
@@ -608,7 +625,7 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
         if (view.game) {
             const miniGame = miniGameOf(view.gameId);
             // Board.js Sends No Names, The View Holds Them
-            miniGame.draw(context, view.game, { ...page, players: view.players });
+            miniGame.draw(context, view.game, { ...page, players: view.players, secret });
             const watching = view.players.find((player) => player.slot === you)?.watching;
             const notice = watching ? { text: "Watching, you join the next game", soft: true, top: miniGame.noticeTop } : view.phase === "warmUp" && view.number === view.total ? { text: "This one counts double", top: miniGame.noticeTop } : null;
             const scores = scoresOf(players, (player) => miniGame.scoreOf(view.game!, player.slot, page.now));
@@ -620,7 +637,7 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
             return;
         }
         if (view.phase === "ready") return drawReady(context, view, page, you);
-        if (view.phase === "board") return drawTrail(context, view, page, title);
+        if (view.phase === "board") return drawTrail(context, view, secret, page, title);
         if (view.phase === "choosing" || view.phase === "results") drawLineup(context, view);
         else if (view.phase === "podium") drawPodium(context, view);
         else drawAwards(context, view, page.now);
@@ -635,10 +652,7 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
         // A Returning Player Keeps Their Score, Treasures And Pawn, Someone Else In The Seat Starts At 0 With Neither
         else if (state.players[known].gone) {
             state.players[known] = player.returning ? { ...state.players[known], name: player.name, gone: false, away: false, watching: true } : fresh;
-            if (state.treasure && !player.returning) {
-                delete state.treasure.pawns[player.slot];
-                delete state.treasure.held[player.slot];
-            }
+            if (!player.returning) forget(state, player.slot);
         }
         return state;
     },
@@ -659,6 +673,6 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
     },
 
     over: (state) => state.over,
-}) satisfies GameModule<CursorPartyState, CursorPartyView, null>;
+}) satisfies GameModule<CursorPartyState, CursorPartyView, unknown>;
 
-export default partyOf({ id: "cursorParty", title: "Cursor Party", board: false });
+export default partyOf({ id: "cursorParty", title: "Cursor Party", board: false, minutes: [8, 16, 33] });

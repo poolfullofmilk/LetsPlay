@@ -216,9 +216,14 @@ public sealed class Party
         return CallAsync("letsPlay.choose", game);
     }
 
-    public Task ChooseLengthAsync(bool isLong)
+    public Task ChooseLengthAsync(string length)
     {
-        return CallAsync("letsPlay.length", isLong);
+        return CallAsync("letsPlay.length", length);
+    }
+
+    public Task ChooseMapAsync(string map)
+    {
+        return CallAsync("letsPlay.map", map);
     }
 
     // A Shape Or A Colour, Whichever Is Not Null

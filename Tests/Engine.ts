@@ -628,7 +628,7 @@ const wallChecks = async (check: Check) => {
 // A Real Party, Each Page Its Own Party.ts
 interface ShownLobby {
     phase: string;
-    long: boolean;
+    length: string;
     you: number;
     players: { slot: number; name: string; shape: number; colour: number; ready: boolean; watching: boolean; reconnecting: boolean; ping: number | null }[];
 }
@@ -738,18 +738,18 @@ const partyChecks = async (check: Check) => {
     // A New Length Asks Everyone Again, Every Page Shows It
     for (const page of [host, amy, ben, otherAmy]) page.api.ready(true);
     await advance(500);
-    amy.api.length(true);
+    amy.api.length("long");
     await advance(300);
-    const onlyHost = host.shown?.long === false && host.shown.players.every((player) => player.ready);
-    host.api.length(true);
+    const onlyHost = host.shown?.length === "short" && host.shown.players.every((player) => player.ready);
+    host.api.length("long");
     await advance(500);
     const pages = [host, amy, ben, otherAmy];
-    check("only the host sets the length, which resets Ready on every page", onlyHost && pages.every((page) => page.shown?.long === true && page.shown.phase === "lobby" && page.shown.players.every((player) => !player.ready)), JSON.stringify(pages.map((page) => [page.shown?.long, page.shown?.players.map((player) => player.ready)])));
+    check("only the host sets the length, which resets Ready on every page", onlyHost && pages.every((page) => page.shown?.length === "long" && page.shown.phase === "lobby" && page.shown.players.every((player) => !player.ready)), JSON.stringify(pages.map((page) => [page.shown?.length, page.shown?.players.map((player) => player.ready)])));
 
     for (const page of pages) page.api.ready(true);
     await advance(5000);
     check("the game starts on every page", pages.every((page) => page.shown?.phase === "game"));
-    check("every page plays the long party", [0, 1, 2].every((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total === 12), [0, 1, 2].map((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total).join());
+    check("every page plays the long party", [0, 1, 2].every((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total === 16), [0, 1, 2].map((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total).join());
     const bots = botsFor(drawnCanvases);
 
     // Cleo Joins During The Game

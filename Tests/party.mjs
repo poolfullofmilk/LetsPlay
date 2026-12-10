@@ -92,12 +92,13 @@ if (await host.until(`window.letsPlay.peek()?.board?.phase === "ready"`, 20).cat
 }
 const playing = await host.until(`window.letsPlay.peek()?.board?.phase === "play"`, 40).catch(() => false);
 check("Picks And Warms Up A Mini Game", Boolean(playing));
-for (let move = 0; move < 5; move++) {
-    await Promise.all(friends.map((friend, index) => mouse(friend, "mouseMoved", 400 + index * 300 + move * 40, 400 + move * 60)));
+// Moves Until Every Friend Shows, 10 S At Most
+let seen = 0;
+for (let move = 0; move < 100 && seen < friends.length; move++) {
+    await Promise.all(friends.map((friend, index) => mouse(friend, "mouseMoved", 400 + index * 120 + (move % 10) * 40, 400 + (move % 10) * 30)));
     await wait(100);
+    seen = (await peek(host))?.board?.others ?? 0;
 }
-
-const seen = (await peek(host))?.board?.others ?? 0;
 check("Shows Every Friend On The Host", seen === friends.length, `${seen} of ${friends.length}`);
 await shot(friends[0], "Playing");
 await shot(host, "Hosting");

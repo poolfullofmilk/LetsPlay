@@ -35,6 +35,34 @@ export const colours = {
     goodTonal: alpha(hues.good, alphas.tint),
 };
 
+// Treasure Trail's Maps, Muted Ground Tones
+export const terrain = {
+    water: "#1f3a4d",
+    shallows: "#2a5269",
+    tuft: "#4c7c52",
+    wave: "rgba(255, 255, 255, 0.10)",
+    sand: "#8a7953",
+    grass: "#3f6644",
+    leaf: "#5fa05a",
+    trunk: "#7c6449",
+    rock: "#737373",
+    plank: "#927853",
+    snow: "#434d58",
+    bank: "#4b5662",
+    drift: "#65717e",
+    pack: "#525d69",
+    ice: "#2a4a5f",
+    pine: "#3f7257",
+    jungle: "#1d3527",
+    thicket: "#27492f",
+    slab: "#7d7868",
+    pool: "#1f4c57",
+    moss: "#3a5c3f",
+    stone: "#6c6759",
+    gold: "#b0933f",
+    timber: "#5d4a36",
+};
+
 // Text Sizes, Radii And Spacing On One Scale
 export const sizes = { label: 24, body: 28, title: 32, heading: 40, display: 72, huge: 112 };
 export const radii = { board: 30, panel: 20, pill: 15, inner: 10, small: 6 };

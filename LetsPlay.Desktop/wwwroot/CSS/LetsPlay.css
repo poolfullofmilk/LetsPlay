@@ -258,6 +258,16 @@
         box-shadow: var(--mud-elevation-1);
     }
 
+/* The Lobby's Picture Of The Board Picked */
+.map-preview {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius-inner);
+    box-shadow: var(--mud-elevation-1);
+}
+
 /* Blazor Shows This Only After A Crash */
 #blazor-error-ui {
     display: none;

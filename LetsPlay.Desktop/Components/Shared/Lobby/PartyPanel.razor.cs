@@ -9,13 +9,6 @@ namespace LetsPlay.Desktop.Components.Shared.Lobby;
 
 public partial class PartyPanel : IDisposable
 {
-    // Simulated Parties, A Pick 5 s In And Ready Clicks 2 To 4 s In: Short 5.7 To 8.2 Minutes, Long 11.4 To 13.8
-    private static readonly (bool Long, string Label, string About)[] s_lengths =
-    [
-        (false, "Short", "6 Games, About 7m"),
-        (true, "Long", "12 Games, About 13m"),
-    ];
-
     [Inject]
     public required Party Party { get; set; }
 
@@ -23,6 +16,13 @@ public partial class PartyPanel : IDisposable
     public required IJSRuntime JavaScript { get; set; }
 
     private LobbyView? Lobby => Party.Lobby;
+
+    private GameView? Game => Lobby?.Games.FirstOrDefault(game => game.Id == Lobby.Game);
+
+    // What The Picked Game Offers, Named By The Page
+    private ChoiceView[] Lengths => Game?.Lengths ?? [];
+
+    private ChoiceView[] Maps => Game?.Maps ?? [];
 
     private bool Locked => Party.Room == RoomState.Locked;
 
@@ -46,8 +46,8 @@ public partial class PartyPanel : IDisposable
 
     // Players Still Needed, Away Players Left Out
     private int Missing =>
-        Lobby?.Games.FirstOrDefault(game => game.Id == Lobby.Game) is { } game
-            ? Math.Max(0, game.Fewest - Lobby.Players.Count(player => !player.Away))
+        Lobby is { } lobby && Game is { } game
+            ? Math.Max(0, game.Fewest - lobby.Players.Count(player => !player.Away))
             : 0;
 
     private string ReadyText =>
@@ -78,15 +78,20 @@ public partial class PartyPanel : IDisposable
     {
         return id switch
         {
-            "cursorParty" => "Mini games for stars",
+            "cursorParty" => "Mini games only, no board",
             "treasureTrail" => "Mini games and a treasure board",
             _ => "",
         };
     }
 
-    private static string LengthOf(bool isLong)
+    private string LengthOf(string? id)
     {
-        return s_lengths.First(length => length.Long == isLong).Label;
+        return Lengths.FirstOrDefault(length => length.Id == id)?.Title ?? "-";
+    }
+
+    private string MapOf(string? id)
+    {
+        return Maps.FirstOrDefault(map => map.Id == id)?.Title ?? "-";
     }
 
     private string TitleOf(string? id)

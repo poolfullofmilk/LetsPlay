@@ -12,9 +12,9 @@ public partial class GuideDialog
             "cursorParty",
             "Cursor Party",
             false,
-            ["2 to 10 Players", "6 or 12 Mini Games"],
+            ["2 to 10 Players", "8, 16 or 32 Mini Games"],
             [
-                "A party of 6 or 12 mini games, each paying a star for every player you beat, the last one double",
+                "A party of 8, 16 or all 32 mini games, each paying a star for every player you beat, the last one double",
                 "The last placed player picks one of two, then everyone clicks when ready and it counts 3 2 1 Go",
                 "In runner games your mouse steers, right click dashes and Escape lets go",
                 "In pointer games your mouse is your pointer and left clicks count",
@@ -245,19 +245,128 @@ public partial class GuideDialog
             ["6 Rounds", "Pointer"],
             [
                 "Watch which cup hides the ball while they shuffle, then click it",
+                "Four cups grow to six, and in the last two rounds two swaps run at once",
                 "A right guess scores 2, and the first right guess 1 more",
+            ]
+        ),
+        new(
+            "towerStack",
+            "Tower Stack",
+            true,
+            ["40s", "Pointer"],
+            [
+                "Click to drop your sliding block onto your tower",
+                "Whatever hangs over the edge is cut off, so the tower narrows",
+                "Land it dead centre for a perfect that keeps its width",
+            ]
+        ),
+        new(
+            "spinJump",
+            "Spin Jump",
+            true,
+            ["50s", "Pointer"],
+            [
+                "Click to jump the red bar as it sweeps past",
+                "Stay on the floor when a blue bar comes",
+                "The bars speed up, and three hits put you out",
+            ]
+        ),
+        new(
+            "slalom",
+            "Slalom",
+            true,
+            ["45s", "Runner"],
+            [
+                "Slide left and right to ski through every gate",
+                "Trees knock you dizzy for a moment",
+                "Gates get narrower and come faster",
+            ]
+        ),
+        new(
+            "loneWolf",
+            "Lone Wolf",
+            true,
+            ["8 Rounds", "Pointer"],
+            [
+                "Pick one prize each round, everyone's picks show at the reveal",
+                "A prize nobody else picked is yours, a shared one pays nobody",
+                "The last round pays double",
+            ]
+        ),
+        new(
+            "pairUp",
+            "Pair Up",
+            true,
+            ["60s", "Pointer"],
+            [
+                "Flip two cards at a time, a matching pair is yours",
+                "Everyone plays the same deck, so remember what the others turned",
+            ]
+        ),
+        new(
+            "lapDash",
+            "Lap Dash",
+            true,
+            ["45s", "Runner"],
+            [
+                "Your runner never stops, steer it round the ring road",
+                "Boost pads speed you up, right click dashes into rivals",
+                "The most laps wins",
+            ]
+        ),
+        new(
+            "blendIn",
+            "Blend In",
+            true,
+            ["1m", "Runner"],
+            [
+                "Everyone is a plain grey walker in a crowd of look-alikes, only a ring on your own screen shows which is you",
+                "Walk onto a lit star to score, the bots walk the same way and take nothing",
+                "Right click dashes to tackle: a rival pays 2, a bot costs 1 and shows everyone who you are",
+            ]
+        ),
+        new(
+            "jaywalk",
+            "Jaywalk",
+            true,
+            ["45s", "Runner"],
+            [
+                "Cross six lanes of traffic to the far kerb, then back again, every crossing scores",
+                "A car knocks you back to the kerb you left and stuns you for a moment",
+                "Right click dashes through a gap, and the cars speed up as the game goes",
+            ]
+        ),
+        new(
+            "wallBall",
+            "Wall Ball",
+            true,
+            ["1m", "Pointer"],
+            [
+                "Everyone guards one side of the arena, your pointer slides your paddle along it",
+                "A ball that gets past costs a life, three and your side turns into a wall",
+                "Where the ball hits your paddle steers it, and paddles shrink after 15s",
+            ]
+        ),
+        new(
+            "slideShot",
+            "Slide Shot",
+            true,
+            ["4 Rounds", "Pointer"],
+            [
+                "Point where your puck should stop, then everyone's pucks slide at once",
+                "Pucks knock each other away, and the three closest to the target score 3, 2 and 1",
             ]
         ),
         new(
             "treasureTrail",
             "Treasure Trail",
             false,
-            ["2 to 10 Players", "6 or 12 Mini Games"],
+            ["2 to 10 Players", "3 Boards"],
             [
-                "Cursor Party's mini games with a board between them: after each one everyone rolls 1 to 6 and walks toward the gem",
-                "Whoever placed better rolls first, and reaches a gem in range first",
-                "Landing on a gem takes it, and a new one appears far from the leader",
-                "The most treasures wins, stars break a tie",
+                "Cursor Party's mini games with a board between them, on one of three maps the host picks",
+                "After each mini game everyone rolls at once and clicks where to walk, better places move first",
+                "A gem you reach is yours, a star space pays 3 stars and a snare costs your next move",
+                "A ghost hunts the leader and steals a treasure it catches, the most treasures wins",
             ]
         ),
     ];

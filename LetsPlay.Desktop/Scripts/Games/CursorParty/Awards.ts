@@ -16,6 +16,9 @@ export interface Contender {
     slot: number;
     name: string;
     score: number;
+
+    // Where The Party Ranks Them, Their Stars Unless Set
+    rank?: number;
 }
 
 // Cards, Podium And Awards Stand Clear Of The Score Row
@@ -25,9 +28,11 @@ export const floor = boardHeight - (hudHeight - pillHeight) / 2 - pillHeight - g
 const middle = (hudHeight + floor + gap) / 2;
 const awardsPerColumn = 6;
 
-// Six Shown, Eight In A Long Party: The First 1 S In, Each 1.2 S After The Last, Then 4 S To Read
+// Award Timings For Short, Long And Marathon Parties
 export const awardsShown = 6;
 export const awardsShownLong = 8;
+export const awardsShownMarathon = 12;
+export const awardsShownFor = (games: number): number => (games > 16 ? awardsShownMarathon : games > 8 ? awardsShownLong : awardsShown);
 export const awardFirst = 1000;
 export const awardEvery = 1200;
 export const awardsFor = (shown: number): number => 4000 + shown * awardEvery;
@@ -54,8 +59,9 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
     // Standings Halfway, By The Stars Won In The First Half, Against The End
     const firstHalf = history.slice(0, Math.floor(history.length / 2));
     const halfway = placesBy(players.filter((player) => firstHalf.some((played) => played.rows.some((row) => row.slot === player.slot))).map((player) => ({ slot: player.slot, score: firstHalf.reduce((sum, played) => sum + (played.rows.find((row) => row.slot === player.slot)?.gained ?? 0), 0) })));
-    const final = placesBy(players);
-    const ranked = [...players].sort((first, second) => second.score - first.score);
+    const rankOf = (player: Contender) => player.rank ?? player.score;
+    const final = placesBy(players.map((player) => ({ slot: player.slot, score: rankOf(player) })));
+    const ranked = [...players].sort((first, second) => rankOf(second) - rankOf(first));
     // Wins In A Row, A Game Without One Ends The Run
     const runOf = (slot: number) => {
         let run = 0;
@@ -126,13 +132,13 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
             title: "Wooden Spoon",
             lines: ["Someone had to", "Here for the company"],
             lowest: true,
-            entries: players.length >= 3 ? entriesOf((player) => ({ value: player.score, text: countText(player.score, "Star") })) : [],
+            entries: players.length >= 3 ? entriesOf((player) => ({ value: rankOf(player), text: countText(player.score, "Star") })) : [],
         },
         {
             title: "Photo Finish",
             lines: ["Won by a whisker", "One star in it"],
             lowest: false,
-            entries: ranked.length >= 2 && ranked[0].score - ranked[1].score === 1 ? [{ slot: ranked[0].slot, value: 1, text: "Won By 1" }] : [],
+            entries: ranked.length >= 2 && rankOf(ranked[0]) - rankOf(ranked[1]) === 1 ? [{ slot: ranked[0].slot, value: 1, text: "Won By 1" }] : [],
         },
         {
             title: "Picky",

@@ -3,7 +3,8 @@ namespace LetsPlay.Data.ViewModels.Party;
 public sealed record LobbyView(
     string Phase,
     string Game,
-    bool Long,
+    string Length,
+    string Map,
     int You,
     PlayerView[] Players,
     GameView[] Games,

@@ -1,7 +1,7 @@
 import type { Control, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { isClick } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
-import { whole } from "../Random.ts";
+import { pick, whole } from "../Random.ts";
 import { belowRound, boardWidth, colours, countText, depths, drawFinds, drawRound, drawShadowOf, ease, fadeFor, gap, pointerSize, pressFor, radii, revealFor, ringGap, shownFor, strokes } from "../Theme.ts";
 
 // One Round's Cups And Swaps, Enough For Every Page To Animate The Same
@@ -16,6 +16,9 @@ export interface Shuffle {
     // The Cup At The First Place Goes Over, The Other Under
     swaps: [number, number][];
     swapFor: number;
+
+    // Time Between Swap Starts, Shorter Than One Swap
+    stride: number;
     shuffledAt: number;
 }
 
@@ -50,12 +53,16 @@ export interface CupShuffleView {
     points: BySlot;
 }
 
-export const cupCounts = [3, 3, 4, 4, 5, 5];
+export const cupCounts = [4, 4, 5, 5, 6, 6];
 export const rounds = cupCounts.length;
-export const fewestSwaps = 4;
-export const mostSwaps = 11;
-export const slowestSwap = 520;
-export const quickestSwap = 260;
+export const fewestSwaps = 6;
+export const mostSwaps = 14;
+export const slowestSwap = 440;
+export const quickestSwap = 230;
+
+// From Round 5 Each Swap Starts Before The Last Ends
+export const overlapFrom = 5;
+export const overlapShare = 0.6;
 export const showFor = 1200;
 export const liftFor = 300;
 export const guessFor = 4000;
@@ -87,36 +94,57 @@ export const xOf = (cups: number, place: number): number => boardWidth / 2 + (pl
 
 const swapsFrom = (shuffle: Shuffle): number => shuffle.at + showFor + liftFor;
 
-// Swaps Grow From 4 To 11 And Quicken From 520 To 260 Ms
+// Any Two Cups, The First Going Over
+const anySwap = (random: Random, cups: number): [number, number] => {
+    const over = whole(random, 0, cups - 1);
+    return [over, (over + whole(random, 1, cups - 1)) % cups];
+};
+
+// A Swap That May Run Beside The Last One
+const besideSwap = (random: Random, cups: number, before: [number, number] | undefined): [number, number] => {
+    const pairs: [number, number][] = [];
+    for (let low = 0; low < cups; low++) {
+        for (let high = low + 1; high < cups; high++) {
+            const roomy = low >= 2 || high <= cups - 3;
+            const apart = !before || high < Math.min(...before) || low > Math.max(...before);
+            if (roomy && apart) pairs.push([low, high]);
+        }
+    }
+    const [low, high] = pick(random, pairs);
+    return random() < 0.5 ? [low, high] : [high, low];
+};
+
+// Swaps Grow And Quicken, Two At Once From Round 5
 export const shuffleOf = (random: Random, round: number, at: number): Shuffle => {
     const share = (round - 1) / (rounds - 1);
     const cups = cupCounts[round - 1];
     const swapFor = Math.round(slowestSwap - (slowestSwap - quickestSwap) * share);
-    const swaps = [...Array(Math.round(fewestSwaps + (mostSwaps - fewestSwaps) * share))].map((): [number, number] => {
-        const over = whole(random, 0, cups - 1);
-        return [over, (over + whole(random, 1, cups - 1)) % cups];
-    });
-    return { round, at, cups, ball: whole(random, 0, cups - 1), swaps, swapFor, shuffledAt: at + showFor + liftFor + swaps.length * swapFor };
+    const overlapping = round >= overlapFrom;
+    const stride = overlapping ? Math.round(swapFor * overlapShare) : swapFor;
+    const swaps: [number, number][] = [];
+    for (let count = Math.round(fewestSwaps + (mostSwaps - fewestSwaps) * share); count > 0; count--) swaps.push(overlapping ? besideSwap(random, cups, swaps.at(-1)) : anySwap(random, cups));
+    return { round, at, cups, ball: whole(random, 0, cups - 1), swaps, swapFor, stride, shuffledAt: at + showFor + liftFor + (swaps.length - 1) * stride + swapFor };
 };
 
 // Ponytail: A Modified Client Can Work Out The Final Cup From The View, The Same Limit As Aiming; The Animation Needs It
 export const finalOf = (shuffle: Shuffle): number => shuffle.swaps.reduce((ball, [over, under]) => (ball === over ? under : ball === under ? over : ball), shuffle.ball);
 
-// Where Each Place's Cup Is Now, The Two Trading Places On Arcs Apart
+// Where Each Cup Is Now, Pairs Swapping On Arcs
 export const cupsAt = (shuffle: Shuffle, now: number): Point[] => {
     const spots = [...Array(shuffle.cups).keys()].map((place) => ({ x: xOf(shuffle.cups, place), y: rowY }));
-    const progress = (now - swapsFrom(shuffle)) / shuffle.swapFor;
-    const index = Math.floor(progress);
-    if (index < 0 || index >= shuffle.swaps.length) return spots;
-    const [over, under] = shuffle.swaps[index];
-    const share = progress - index;
-    // Up Or Down First, Across After, So No Cup Passes Through Another
-    const across = share < 0.5 ? 4 * share ** 3 : 1 - (2 - 2 * share) ** 3 / 2;
-    const rise = laneHeight * Math.sin(Math.PI * share);
-    const from = spots[over];
-    const to = spots[under];
-    spots[over] = { x: from.x + (to.x - from.x) * across, y: rowY - rise };
-    spots[under] = { x: to.x + (from.x - to.x) * across, y: rowY + rise };
+    const since = now - swapsFrom(shuffle);
+    // One Swap Under Way, Or Two Overlapping
+    for (let index = Math.max(0, Math.floor((since - shuffle.swapFor) / shuffle.stride) + 1); index < shuffle.swaps.length && index * shuffle.stride <= since; index++) {
+        const [over, under] = shuffle.swaps[index];
+        const share = (since - index * shuffle.stride) / shuffle.swapFor;
+        // Up Or Down First, Across After, No Cup Collisions
+        const across = share < 0.5 ? 4 * share ** 3 : 1 - (2 - 2 * share) ** 3 / 2;
+        const rise = laneHeight * Math.sin(Math.PI * share);
+        const from = spots[over];
+        const to = spots[under];
+        spots[over] = { x: from.x + (to.x - from.x) * across, y: rowY - rise };
+        spots[under] = { x: to.x + (from.x - to.x) * across, y: rowY + rise };
+    }
     return spots;
 };
 

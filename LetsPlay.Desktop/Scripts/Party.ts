@@ -3,7 +3,7 @@ import { looks, playerColours, playerShapes, useLooks } from "./Games/Players.ts
 import { durationText } from "./Games/Theme.ts";
 import { createBoard, mostLag, patched } from "./Board.ts";
 import type { BoardMessage, BoardView, GuestBoard, HostBoard, PageInput, ViewMessage } from "./Board.ts";
-import type { Effect, GameModule } from "./Games/Contract.ts";
+import type { Choice, Effect, GameModule } from "./Games/Contract.ts";
 
 // The Party Never Reads A Game's State, View Or Secret
 type Game = GameModule<{ effects: Effect[] }, BoardView, unknown>;
@@ -77,8 +77,11 @@ export type LobbyPlayer = Pick<Player, "slot" | "name" | "shape" | "colour" | "r
 export type Lobby = {
     phase: Phase;
     game: string;
-    long: boolean;
-    games: Pick<Game, "id" | "title" | "fewest" | "most">[];
+
+    // The Length And Board Picked, Of Those The Game Offers
+    length: string;
+    map: string;
+    games: (Pick<Game, "id" | "title" | "fewest" | "most"> & { lengths: Choice[]; maps: Choice[] })[];
     startsIn: number | null;
     players: LobbyPlayer[];
 };
@@ -118,7 +121,8 @@ export interface Party {
     host: Peer | null;
     phase: Phase;
     game: string;
-    long: boolean;
+    length: string;
+    map: string;
     startsAt: number | null;
     board: EitherBoard | null;
 
@@ -155,7 +159,8 @@ export interface LetsPlayApi {
     stop(): void;
     ready(ready: boolean): void;
     choose(id: string): void;
-    length(long: boolean): void;
+    length(id: string): void;
+    map(id: string): void;
     look(shape: number | null, colour: number | null): void;
     lobby(): void;
     peek(): { phase: Phase; you: number | null; players: number; board: unknown } | null;
@@ -189,7 +194,7 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 6;
+const protocol = 7;
 
 let party: Party | null = null;
 const now = () => performance.now();
@@ -415,8 +420,9 @@ const changed = (everyone = false) => {
 const lobbyOf = (): Lobby => ({
     phase: party!.phase,
     game: party!.game,
-    long: party!.long,
-    games: games.map(({ id, title, fewest, most }) => ({ id, title, fewest, most })),
+    length: party!.length,
+    map: party!.map,
+    games: games.map(({ id, title, fewest, most, lengths, maps }) => ({ id, title, fewest, most, lengths: lengths ?? [], maps: maps ?? [] })),
     startsIn: party!.startsAt ? Math.max(0, (party!.startsAt - now()) / 1000) : null,
     players: [...party!.players.values()]
         .sort((first, second) => first.slot - second.slot)
@@ -563,7 +569,8 @@ const startGame = () => {
         you: 0,
         players,
         seed: crypto.getRandomValues(new Uint32Array(1))[0] || 1,
-        long: party!.long,
+        length: party!.length,
+        map: party!.map,
         lags: Object.fromEntries([...party!.players.values()].map((player) => [player.slot, player.lag])),
         send: (slot, message, fast) => send(peerOf(slot), message, fast),
         over: endGame,
@@ -738,6 +745,21 @@ const followPhase = (lobby: Lobby) => {
     }
 };
 
+// A Pick The Game Offers, Else Its First
+const offered = (choices: Choice[] | undefined, id: string) => (choices?.some((choice) => choice.id === id) ? id : (choices?.[0]?.id ?? ""));
+
+// Host Picks A Length Or Board, Everyone Agrees Again
+const pick = (field: "length" | "map", id: string) => {
+    const game = games.find((candidate) => candidate.id === party?.game);
+    const choices = field === "length" ? game?.lengths : game?.maps;
+    if (!party?.isHost || party.phase !== "lobby" || party[field] === id || !choices?.some((choice) => choice.id === id)) return;
+    for (const player of party.players.values()) player.ready = false;
+    party.startsAt = null;
+    party[field] = id;
+    checkStart();
+    changed();
+};
+
 const markActive = () => {
     if (!party) return;
     if (party.isHost) return active(party.players.get(0));
@@ -766,7 +788,7 @@ queueMicrotask(() => window.letsPlayLoaded?.());
 window.letsPlay = {
     start: (dotnet, isHost, name, version, installId) => {
         stopAll();
-        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", long: false, startsAt: null, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
+        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", length: offered(games[0]?.lengths, ""), map: offered(games[0]?.maps, ""), startsAt: null, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
         if (isHost) party.players.set(0, newPlayer(0, party.name, null, party.installId));
         party.timer = setInterval(tick, 1000);
         void measurePage();
@@ -825,18 +847,15 @@ window.letsPlay = {
         }
 
         party.game = id;
+        // Length And Board Stay When The New Game Offers Them
+        const game = games.find((candidate) => candidate.id === id);
+        party.length = offered(game?.lengths, party.length);
+        party.map = offered(game?.maps, party.map);
         checkStart();
         changed();
     },
-    length: (long) => {
-        if (!party?.isHost || party.phase !== "lobby" || party.long === (long === true)) return;
-        // A New Length Needs Everyone To Agree Again
-        for (const player of party.players.values()) player.ready = false;
-        party.startsAt = null;
-        party.long = long === true;
-        checkStart();
-        changed();
-    },
+    length: (id) => pick("length", id),
+    map: (id) => pick("map", id),
     look: (shape, colour) => {
         if (!party) return;
         if (party.isHost) {

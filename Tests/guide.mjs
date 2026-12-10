@@ -1,5 +1,5 @@
 // Draws The Guide's Pictures With The Real Board In Headless Edge: node Tests/guide.mjs [--count 6] [--only cashOut] [--out folder] [--wait 3000] [--seed 7] [--time]
-// Builds The Page's Scripts First; Writes wwwroot/Guide/<game>.webp Unless --out Names Another Folder; --time Prints What 10 S Of Each Game's Draws And Host Beats Cost Instead
+// Builds Scripts, Writes Guide Pictures, Or Times With --time
 import { connect } from "./cdp.mjs";
 import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -36,6 +36,16 @@ const shots = {
     cupShuffle: { waitMs: 9000 },
     memoryLights: { waitMs: 3000 },
     musicalChairs: { waitMs: 6000, seed: 1 },
+    towerStack: { waitMs: 22000 },
+    spinJump: { waitMs: 12600, seed: 3 },
+    slalom: { waitMs: 9000 },
+    loneWolf: { waitMs: 3000 },
+    pairUp: { waitMs: 12000 },
+    lapDash: { waitMs: 9000, circuit: [[230, 854], [230, 235], [1692, 235], [1692, 854]] },
+    blendIn: { waitMs: 9000 },
+    jaywalk: { waitMs: 20000, circuit: [[960, 170, 1500, 60], [960, 930, 1500, 60]] },
+    wallBall: { waitMs: 12000 },
+    slideShot: { waitMs: 6800 },
 };
 
 execSync("npx tsc -p tsconfig.json", { cwd: root, stdio: "inherit" });
@@ -49,7 +59,8 @@ const server = http.createServer((request, response) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const port = server.address().port;
 
-const debugPort = 9400 + Math.floor(Math.random() * 90);
+// Clear Of The Copies' Ports, 9401 And Up
+const debugPort = 9500 + Math.floor(Math.random() * 90);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "letsplay-guide-"));
 const edge = spawn(path.join(process.env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"), ["--headless=new", `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, "--window-size=1920,1080", "--force-device-scale-factor=1", "--hide-scrollbars", "--mute-audio", `http://127.0.0.1:${port}/guide.html`], { stdio: "ignore" });
 try {
@@ -74,6 +85,16 @@ try {
         fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
         console.log(`${game}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB in ${((Date.now() - started) / 1000).toFixed(1)} s`);
     }
+    // Each Board Alone, The Lobby's Preview
+    for (const map of time ? [] : (await page.evaluate("maps()")).filter((id) => !only || only.split(",").includes(id))) {
+        const url = await page.evaluate(`preview(${JSON.stringify(map)})`);
+        const file = path.join(out, `${map}.webp`);
+        fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+        console.log(`${map}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
+    }
+    // Edge May Hand Over To Another Process, Only This Closes
+    page.send("Browser.close");
+    await new Promise((resolve) => setTimeout(resolve, 500));
     page.close();
 } finally {
     edge.kill();

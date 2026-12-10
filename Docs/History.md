@@ -2,6 +2,56 @@
 
 Every dated round, newest first: the owner's asks and picks, what replaced what, what was measured, and what was tried and dropped. The other files in `Docs` hold the rules and the checks as they are now; this one keeps the reasons and numbers behind them, so search it for a name or a number rather than reading it whole. A new round adds its own day at the top.
 
+## 10 December 2026
+
+The round ran from the evening of 9 December 2026 into the 10th, on the gaming PC, its tests on the right, vertical screen.
+
+### The Owner's Asks And Picks
+
+- Ten new mini games, some bigger with a 3D feel like Pummel Party's and some plain 2D, none like another game; King Of The Hill and Steady Hand both hold a zone, tolerated, never a third. Tower Stack, Spin Jump, Slalom, Lone Wolf, Pair Up, Lap Dash, Blend In, Jaywalk, Wall Ball and Slide Shot came, 32 in all.
+- More boards to pick before the start with a clean picture of each, and the board itself "very boring": a true map, way bigger, trap and award spaces like Pummel Party's but original, fun and challenging. Three maps came, Pirate Cove, Frost Peak and Lost Temple, with lucky spaces, snares, portals, gems dropped away from the leader and a ghost hunting them.
+- A mode of mini games alone, which Cursor Party already is, and a length of every mini game; the owner's pick was 8, 16 and 32 games (the work had 6, 12 and 32 until then).
+- The maps "can look a bit better", "a bit bigger", "more detail too, unique ones": brighter ground, every map its own landmarks, some moving.
+- Cup Shuffle "a bit too easy": a cup more each round, longer and quicker shuffles, two swaps at once in the last two rounds.
+- "A bit of shadow or background" for the ready screen's explanation and its Ready cards: a glass panel under the panel shadow, then "too wide now, just a slight shadow": both under the slight one.
+- The maps again: "a bit more roads, not 1 long road with 10 steps and nowhere to go", then "a tiny bit less dots and they're perfect".
+- Publish as v1.0.7, the demo remade "properly", and the relay's `Latest` raised and deployed. The lighter parts ran on Opus 5.5 at max effort after the planning, the owner's word.
+
+### What Changed
+
+- The contract: `StartOptions` carries the `length` and `map` the host picked, a module lists its `lengths` and `maps` as `Choice`s, a mini game may hand each player a `secret`, and `DrawPage.clickedAt` tells a game when your page last clicked. The lobby's Length is an id and the Board came, so `protocol` went to 7.
+- The lobby: Length lists Short, Long and Marathon with what each means, and Treasure Trail adds a Board select with the board's picture under it.
+- Treasure Trail rewritten: everyone rolls at once and picks a secret end in 7 s, pawns move in placement order, lucky spaces pay 3 stars, snares cost a move, portals carry a pawn, the ghost wakes at 2 treasures; `TreasureMap.ts` holds the rules and boards, `TreasureScenery.ts` the drawing.
+- The ten mini games, their awards (Architect, Spring Heels, Clean Run, Mind Reader, Card Shark, Road Hog, Sherlock, Speed Bump, Brick Wall, Bullseye), guide lines and pictures.
+- Awards shown: 6, 8 in a Long party of 16 and 12 in a Marathon.
+- The demo remade, "properly" in the owner's word: Treasure Trail on Pirate Cove with its board between the mini games, the lobby's new look and board picture, the podium and the awards, 536 frames over 51 s in 4.0 MB (v1.0.4's showed Who's Driving in 3.0 MB). A first cut ran 71 s in 6.9 MB, so most mini games show only their first seconds and every other board turn only its moves.
+
+### Settled In The Work
+
+- Party lengths, 3 seeds each of 2 to 10 players: Cursor Party ran 6.8 to 10.3 minutes Short (median 7.5), 14.7 to 17.6 Long (15.9) and 32.2 to 33.8 as a Marathon (33.2); Treasure Trail 8.4 to 10.8 (9.8), 17.6 to 21.4 (19.3) and 36.1 to 41.3 (39.0). The lobby says about 8, 16 and 33 minutes, and 10, 19 and 39.
+- The first three maps were rings with a few bridges: 57 to 59 spaces, 6 to 9 junctions, up to 11 plain spaces in a row and 2.9 to 3.8 ends a roll on average. The road nets that replaced them have 85, 81 and 74 spaces, 15 to 20 junctions, 3 to 5 plain spaces in a row and 4.3 to 5.3 ends a roll. At 92 px apart they had 99, 88 and 90 spaces, too many dots to the owner; 100 px gives the counts above, the gaps 83 to 116 px.
+- Bot games on the road nets, 40 seeds each: a Short game took 4.9 to 5.9 gems with 2 players (the winner 2.5 to 2.9) and 24 to 27 with 10 (the winner 4.1 to 4.3), a Long one 11 to 12 (5.2 to 5.8) and 58 to 63 (8.3 to 8.7). First place was tied in 23 to 57% of games, so stars break most ties. A board turn took 5.6 s with 2 players and 13.3 with 10.
+- Gems and the ghost were tuned from bot games on the first maps: two more gems than players, ten at most (one a player left too many players empty handed), and the ghost wakes at 2 treasures.
+- Spin Jump's third bar was low at first, and a low, a high and a low bar close together could not be passed: it is high now, so one jump a lap always fits.
+- Wall Ball's paddles shrink between 15 s and 50 s from 17% of a side to 9%, so long rallies end; the end check's bots aim with the shrunk paddle.
+- Blurbs over 34 letters fail a check: Pair Up, Spin Jump and Blend In were shortened.
+
+### Found On The Way, Fixed
+
+- A headless Edge that `guide.mjs` left running, 164 processes by the end, held DevTools port 9409, so the ten copy test's ninth copy answered as Edge's sync page. `guide.mjs` now closes its Edge (`Browser.close`) and takes ports from 9500.
+- The guide's host bot started a runner game at the middle of the board, the host being sent no view; it now starts at its runner's spot, read from a friend's view, and a `circuit` lets the bots lap Lap Dash and cross Jaywalk.
+- Jaywalk's wheels peeked out under the cars and read as clutter: gone. Lap Dash's outer kerb was rounded against square walls: square now. Wall Ball's player tags sat on the arena's edge: 30 px out now.
+- Ten copies, run for the first time: the gaming PC's LetsRelay checkout still had an old hand edit (`Guests` 7, `Latest` 1.0.3), so 7 friends got in; it was discarded and pulled, as `Docs/Release.md` says. Then the relay's cap of 20 connections an address let only 2 in, every copy coming from one address, so LetsRelay got a `Limits:PerAddress` setting, 20 unless set, and the local relay runs with 40. A run straight after another hears `Too many tries`, the relay taking 10 joins a minute from one address. With 9 friends `party.mjs` read the host's dots 0.5 s after the first moves and saw 6 of 9; it now moves until all show.
+- A review by eight agents, four reading the change by area and four trying to refute each finding, confirmed 18 of 23 findings, 15 issues once the ones two reviewers found are counted once. Treasure Trail: a leaver's pawn still walked and took gems; someone new in a freed seat inherited the leaver's die, snare, results row and award stats (also in Cursor Party); every ghost catch added a gem for good, 16 on a 10 player board by a Marathon's end; a friend's pick made in the last moments was lost at the deadline; the ghost showed asleep and lost its red ring for the whole catch turn; the end highlighted and the end picked could differ; the party awards ranked by stars while the podium ranked by treasures. Elsewhere: an Away player's fade replaced a game's hidden mark, showing Blend In's player and Lone Wolf's pointer; Tower Stack's held block and Spin Jump's drawn jump sat 32 ms off the host's judging (`clickedAt` now records the moment the host judges, two frames back); Spin Jump's passes in the last 0.2 s were never judged; Lap Dash's boost lasted a friend's lag less on their page, and its island kept showing a leader who had left; and the tick's glide cap held every friend to 84 ms beyond the host where the rules say 100. All fixed, each with a check. Refuted as written rules: Wall Ball ending on a brief Away, Slalom's streak across Away gates, Pair Up's first arrival for a contested card, Spin Jump's Away player kept in; the dots still carrying hidden pointers is now written down as Cup Shuffle's limit.
+- Open: in one ten copy run Hana's link came up (`Linked The Host Direct Over UDP`) but the host's page never seated her, logged nothing, and after 40 s she heard `Could not connect`; the other eight were seated within 1.5 s. The two later full runs seated all nine. `Party.ts`'s seating did not change this round.
+### Checked
+
+- The build with no warning, `npm run check` clean and `npm test` 704 of 704: 21 shared, 156 for Cursor Party, 474 for the twenty six newer mini games and 33 for Treasure Trail, with the engine's 20 (493 before). No `any` and no `@ts-` comment. `dotnet format` analyzers and style on the three projects and CSharpier change nothing, and every comment added this round is ten words at most (237 shortened by three agents, checked line by line to have changed no code).
+- `dotnet run Tests/Party.cs` 21 of 21 against the pulled relay, once no other relay held port 5181.
+- The copies on the right screen with the local relay, four copies: `party.mjs` 10 of 10 with Cursor Party and with Treasure Trail, `rejoin.mjs` 11 of 11, before and after the review's fixes. Ten copies: 10 of 10 with Cursor Party and with Treasure Trail, dots at 60 a second and 61 minimised, every friend linked direct at 0 to 5 ms.
+- The lobby and the Games Guide in a copy at 1536 by 864: the Length list reads `8 Games, About 10m`, the Board list `85 Spaces` and the like with the board's picture under it, and all 34 games' lines fit their dialog.
+- A 38 moment soak of the ten new games on the real board at 2 to 10 players in headless Edge threw nothing, and every new screen was looked at.
+
 ## 9 December 2026
 
 ### The Owner's Asks And Picks

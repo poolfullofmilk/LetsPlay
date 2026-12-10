@@ -111,6 +111,9 @@ export interface Page<View extends BoardView = BoardView, Secret = unknown> {
     hoverSince?: number;
     pressKey?: string;
     pressAt?: number;
+
+    // Last Left Click In point Mode, Host Clock
+    clickedAt?: number;
     now: () => number;
 
     // Keeps Others' Spots From Dots, Places Them Each Frame
@@ -146,7 +149,10 @@ export interface HostOptions<State extends BoardState, View extends BoardView, S
     you?: number;
     players: Seat[];
     seed: number;
-    long?: boolean;
+
+    // What The Host Picked In The Lobby
+    length?: string;
+    map?: string;
     lags: Lags;
     send: (slot: number, message: BoardMessage<Secret>, fast?: boolean) => void;
     over: () => void;
@@ -376,7 +382,12 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             return send(hit.message);
         }
 
-        if (mode === "point") send({ kind: "click", x: at.x, y: at.y });
+        if (mode === "point") {
+            // When The Host Judges It, Two Frames Back
+            page.clickedAt = page.now() - 2 * hostFrame;
+            send({ kind: "click", x: at.x, y: at.y });
+        }
+
         // A Runner Needs The Mouse Captured, And A Click The Game Says So Captures It Too
         if ((mode === "run" || page.control.capture) && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {});
     };
@@ -459,7 +470,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         if (page.runner) positions[you] = { x: page.runner.x, y: page.runner.y, dashing: page.now() < page.runner.dashUntil };
         if (page.control.mode === "point") positions[you] = { ...page.pointer };
         noticeLog.bottom = 0;
-        module.draw(context, page.view, page.secret, { now: page.now(), positions, you });
+        module.draw(context, page.view, page.secret, { now: page.now(), positions, you, clickedAt: page.clickedAt });
         drawPlayers(positions, headingsOf(positions));
         // Your Own Hit Flashes The Board's Rim Red
         const hitAge = page.now() - (hitSince.get(you) ?? -Infinity);
@@ -828,7 +839,7 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
 };
 
 // The Host's Board: Steps The Game, Sends Each Page's Share
-const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, long, lags: startLags, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
+const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, length, map, lags: startLags, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
     // Clicks Judged With lags, Contacts With seen, Host Included
     const lags: Lags = {};
     const seen: Lags = {};
@@ -836,7 +847,8 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     const setLag = (slot: number, milliseconds: number) => {
         const lag = Math.min(Math.max(milliseconds, 0), mostLag);
         lags[slot] = lag;
-        seen[slot] = Math.min(mostLag, lag + glide);
+        // Each Game Caps Its Own Window, Glide On Top
+        seen[slot] = lag + glide;
     };
     setLag(0, hostFrame);
     for (const [slot, lag] of Object.entries(startLags)) if (Number(slot) !== 0 && finite(lag)) setLag(Number(slot), lag);
@@ -870,7 +882,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     // What Each Friend Last Got, So Only Changes Go
     const sentSecrets: { [slot: number]: string | undefined } = {};
     const sentViews: { [slot: number]: Fields | undefined } = {};
-    let state = module.start(players, { seed, now: startedAt, long });
+    let state = module.start(players, { seed, now: startedAt, length, map });
     let view = module.view(state, startedAt);
     let viewJson = "";
     let shown: Fields = {};

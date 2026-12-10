@@ -83,8 +83,8 @@
             }
 
             @* Length Select *@
-            <MudSelect T="bool"
-                       Value="lobby.Long"
+            <MudSelect T="string"
+                       Value="lobby.Length"
                        ValueChanged="Party.ChooseLengthAsync"
                        Label="Length"
                        ReadOnly="!Party.IsHost"
@@ -92,13 +92,42 @@
                        Margin="Margin.Dense"
                        Dense
                        ToStringFunc="LengthOf">
-                @foreach (var (isLong, label, about) in s_lengths)
+                @foreach (var length in Lengths)
                 {
-                    <MudSelectItem Value="isLong">
-                        @ItemRow(label, about)
+                    <MudSelectItem Value="length.Id">
+                        @ItemRow(length.Title, length.About)
                     </MudSelectItem>
                 }
             </MudSelect>
+
+            @if (Maps.Length > 0)
+            {
+                @* Board Select *@
+                <MudSelect T="string"
+                           Value="lobby.Map"
+                           ValueChanged="Party.ChooseMapAsync"
+                           Label="Board"
+                           ReadOnly="!Party.IsHost"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Dense
+                           ToStringFunc="MapOf">
+                    @foreach (var map in Maps)
+                    {
+                        <MudSelectItem Value="map.Id">
+                            @ItemRow(map.Title, map.About)
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+
+                @* Board Picture *@
+                <MudImage @key="lobby.Map"
+                          Src="@($"Guide/{lobby.Map}.webp")"
+                          Alt="@MapOf(lobby.Map)"
+                          Width="1280"
+                          Height="720"
+                          Class="map-preview fade-in" />
+            }
         }
 
         @* Ready Button, Saying What Is Missing *@

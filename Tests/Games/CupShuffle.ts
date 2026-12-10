@@ -14,6 +14,8 @@ import CupShuffle, {
     guessFor,
     lead,
     liftFor,
+    overlapFrom,
+    overlapShare,
     revealFor,
     rounds,
     rowY,
@@ -88,23 +90,29 @@ const botsOf = (game: CupShuffleGame, slots: number[], seed: number) => {
 };
 
 const shuffleChecks = (check: Check) => {
-    const swaps = [4, 5, 7, 8, 10, 11];
-    const speeds = [520, 468, 416, 364, 312, 260];
-    const cups = [3, 3, 4, 4, 5, 5];
+    const swaps = [6, 8, 9, 11, 12, 14];
+    const speeds = [440, 398, 356, 314, 272, 230];
+    const strides = [440, 398, 356, 314, 163, 138];
+    const cups = [4, 4, 5, 5, 6, 6];
     const faults: string[] = [];
     const lists = new Set<string>();
+    const crossing = new Set<string>();
     for (let seed = 1; seed <= 40; seed++) {
         const random = seeded(seed);
         for (let round = 1; round <= rounds; round++) {
             const shuffle = shuffleOf(random, round, 1000);
             lists.add(JSON.stringify(shuffle.swaps));
             const valid = shuffle.swaps.every(([over, under]) => over !== under && [over, under].every((place) => Number.isInteger(place) && place >= 0 && place < shuffle.cups));
-            const timed = shuffle.shuffledAt === 1000 + showFor + liftFor + shuffle.swaps.length * shuffle.swapFor;
-            if (shuffle.cups !== cups[round - 1] || shuffle.swaps.length !== swaps[round - 1] || shuffle.swapFor !== speeds[round - 1] || !valid || !timed) faults.push(`round ${round} ${JSON.stringify(shuffle)}`);
+            const timed = shuffle.shuffledAt === 1000 + showFor + liftFor + (shuffle.swaps.length - 1) * shuffle.stride + shuffle.swapFor;
+            if (shuffle.cups !== cups[round - 1] || shuffle.swaps.length !== swaps[round - 1] || shuffle.swapFor !== speeds[round - 1] || shuffle.stride !== strides[round - 1] || !valid || !timed) faults.push(`round ${round} ${JSON.stringify(shuffle)}`);
+            // Overlapping Swaps Run Side By Side, Wholly Left Or Right
+            const beside = shuffle.swaps.every((swap, index) => index === 0 || Math.max(...swap) < Math.min(...shuffle.swaps[index - 1]) || Math.min(...swap) > Math.max(...shuffle.swaps[index - 1]));
+            if (round >= overlapFrom && !beside) faults.push(`round ${round} overlapping swaps cross`);
+            if (round >= overlapFrom) crossing.add(JSON.stringify(shuffle.swaps.slice(0, 3)));
             if (followed(shuffle) !== finalOf(shuffle)) faults.push(`round ${round} ball`);
         }
     }
-    check("cups go 3, 4, 5, swaps grow from 4 to 11 and quicken from 520 to 260 ms", !faults.some((fault) => !fault.endsWith("ball")) && lists.size > 200, faults.slice(0, 1).join("; "));
+    check("cups go 4, 5, 6, swaps grow from 6 to 14 and quicken from 440 to 230 ms, and from round 5 two run side by side, never across each other", !faults.some((fault) => !fault.endsWith("ball")) && lists.size > 200 && crossing.size > 40 && overlapFrom === 5 && overlapShare === 0.6, faults.slice(0, 1).join("; "));
     check("the game's final cup is where the ball ends, followed swap by swap", !faults.some((fault) => fault.endsWith("ball")), faults.slice(0, 2).join("; "));
 };
 
