@@ -51,6 +51,10 @@ The round ran from the evening of 9 December 2026 into the 10th, on the gaming P
 - The copies on the right screen with the local relay, four copies: `party.mjs` 10 of 10 with Cursor Party and with Treasure Trail, `rejoin.mjs` 11 of 11, before and after the review's fixes. Ten copies: 10 of 10 with Cursor Party and with Treasure Trail, dots at 60 a second and 61 minimised, every friend linked direct at 0 to 5 ms.
 - The lobby and the Games Guide in a copy at 1536 by 864: the Length list reads `8 Games, About 10m`, the Board list `85 Spaces` and the like with the board's picture under it, and all 34 games' lines fit their dialog.
 - A 38 moment soak of the ten new games on the real board at 2 to 10 players in headless Edge threw nothing, and every new screen was looked at.
+### Released
+
+- v1.0.7 on the owner's word, from `f0b745f`, signed and Verified: the exe 111.6 MB, GitHub's digest matching, the signature verifying with the key in `Updater`, `releases/latest` pointing to it, and v1.0.6 deleted with its tag. The relay's `Latest` went to 1.0.7 and was deployed right after (1.0.6 now hears 426, 1.0.7 gets in); LetsRelay's CI caught a line its CSharpier wraps, fixed and deployed again from `master`.
+- The install checks on the gaming PC's own v1.0.6, on its main screen with the owner's go-ahead: v1.0.6 offered v1.0.7 5 s after starting, Update Now had v1.0.7 running 6 s later from the install folder, which then held only `LetsPlay.exe`; its first start showed `Updated To v1.0.7` with both commit titles since v1.0.6 and offered nothing more. `--uninstall` with that copy open closed it, said `LetsPlay is uninstalled` (a `WM_CLOSE` answered it) and left nothing but `settings.json`. The lone exe from an empty folder installed itself at 1.0.7 with both shortcuts and the Apps entry, deleted itself and opened with no What Changed and no offer. The owner's two logs were put back and the new Desktop shortcut removed, since the owner had deleted theirs.
 
 ## 9 December 2026
 

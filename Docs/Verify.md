@@ -93,4 +93,4 @@ Checked by hand with Release exes right after each release (`Docs/Release.md` sa
 - The release exe alone in an empty folder installs itself with both shortcuts and the Apps entry at the new version, deletes itself and opens from the install folder, with no What Changed and no offer.
 - The release itself: `releases/latest` points to it, GitHub's digest matches the exe, the signature verifies with the key in `Updater`, the exe bundles all 37 guide pictures and the release commit is stamped in it.
 
-Not yet run for v1.0.5 and v1.0.6: the update from an installed copy (What Changed listing the commit titles since), `--uninstall` and the lone exe. The next session on a PC with LetsPlay installed runs them, its windows on the screen the owner allows.
+Last run for v1.0.7 on the gaming PC on 10 December 2026, on its main screen with the owner's go-ahead since the right one was off, the owner's logs and window kept aside and put back after. With no right screen, `Start-Copies.ps1 -Display Right` tiles the only one.
