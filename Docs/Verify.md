@@ -59,7 +59,7 @@ On battery Windows throttles overlapping copies: dots can run 25 to 52 a second 
 
 Ten copies run on the gaming PC only (the work laptop is too light for ten WebView2 copies): start the local relay with `--Limits:PerAddress=40` as well, since every copy comes from one address and the relay allows 20 connections an address, then `Start-Copies.ps1 -Friends 9 -Server ws://localhost:5181/letsplay -Display Right`, `party.mjs <folder> 9 cursorParty` and `party.mjs <folder> 9 treasureTrail`. Leave a minute between runs: the relay takes 10 joins a minute from one address, and a run straight after another hears `Too many tries, wait a minute and try again`. A pass is 10 of 10 for either game, dots at 60 a second and 61 minimised, as on 10 December 2026; `party.mjs` moves the friends' mice until all nine show on the host, 10 s at most, since ten overlapping copies report a little later.
 
-Closing the window during a party is checked by hand with a posted `WM_CLOSE`: the End The Party dialog shows with its red Yes, No keeps the window and the party, Yes closes it, and a second close while the dialog shows ends anyway.
+Closing the window during a party is checked by hand with a posted `WM_CLOSE`: `End the Party` shows with `Every friend goes home` and its red Yes, No keeps the window and the party, Yes closes it, and a second close while the dialog shows ends anyway.
 
 ## Playing Against A Bot
 

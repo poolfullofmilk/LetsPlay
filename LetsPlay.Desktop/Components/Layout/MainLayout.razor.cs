@@ -1,19 +1,27 @@
+using System.ComponentModel;
+using System.Net.Http;
+using System.Windows;
 using LetsPlay.Data.Enums;
 using LetsPlay.Data.Helpers;
 using LetsPlay.Data.ViewModels;
 using LetsPlay.Desktop.Components.Shared.Dialogs;
 using LetsPlay.Desktop.Install;
-using LetsPlay.Desktop.Interop;
 using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
+using LetsShared.Desktop.Components;
+using LetsShared.Desktop.Interop;
+using LetsShared.Look.Components;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
+using NLog;
 
 namespace LetsPlay.Desktop.Components.Layout;
 
 public partial class MainLayout : IDisposable
 {
+    private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
+
     // Every Dialog Shares One Width But About
     private static readonly DialogOptions s_dialogOptions = new()
     {
@@ -50,7 +58,6 @@ public partial class MainLayout : IDisposable
     private static bool s_offering;
 
     private SelfHealingBoundary? _errorBoundary;
-    private MudMenu? _moreMenu;
     private bool _checking;
 
     private bool InGame => Party.Lobby?.Phase == "game";
@@ -147,54 +154,27 @@ public partial class MainLayout : IDisposable
         _ = InvokeAsync(() => Snackbar.Add(text, severity));
     }
 
-    private Task OpenMoreAsync()
-    {
-        // A MudBlazor Button Keeps Its Press From The Activator
-        return _moreMenu?.ToggleMenuAsync(EventArgs.Empty) ?? Task.CompletedTask;
-    }
-
-    // Shared With Dialogs That Ask Too, Like Update Now During A Party
-    internal static async Task<bool> ConfirmAsync(
-        IDialogService dialogs,
-        string title,
-        string text,
-        bool ends = false
-    )
-    {
-        var dialog = await dialogs.ShowAsync<ConfirmDialog>(
-            (string?)null,
-            new DialogParameters<ConfirmDialog>
-            {
-                { shown => shown.Title, title },
-                { shown => shown.Text, text },
-                { shown => shown.Ends, ends },
-            },
-            s_dialogOptions
-        );
-        return (await dialog.Result)?.Canceled == false;
-    }
-
     private async Task<bool> AskLeaveAsync()
     {
         // A Host Alone Sends Nobody Home, So Ends Without Asking
         if (Party.IsHost)
         {
             return Alone
-                || await ConfirmAsync(
+                || await ConfirmDialog.AskAsync(
                     DialogService,
                     "End the Party",
-                    "This sends every friend home",
-                    ends: true
+                    "Every friend goes home",
+                    removes: true
                 );
         }
 
         // A Friend Between Games Leaves Without Asking
         return !InGame
-            || await ConfirmAsync(
+            || await ConfirmDialog.AskAsync(
                 DialogService,
                 "Leave the Party",
                 "You lose your seat and score",
-                ends: true
+                removes: true
             );
     }
 
@@ -208,7 +188,13 @@ public partial class MainLayout : IDisposable
 
     private async Task BackToLobbyAsync()
     {
-        if (await ConfirmAsync(DialogService, "Back to Lobby", "The game ends for everyone"))
+        if (
+            await ConfirmDialog.AskAsync(
+                DialogService,
+                "Back to Lobby",
+                "The game ends for everyone"
+            )
+        )
         {
             await Party.BackToLobbyAsync();
         }
@@ -245,7 +231,7 @@ public partial class MainLayout : IDisposable
             await InvokeAsync(StateHasChanged);
             if (asked || Party.State == PartyState.Off)
             {
-                await InvokeAsync(() => OfferUpdateAsync(DialogService, latest));
+                await InvokeAsync(() => OfferUpdateAsync(DialogService, Party, latest));
             }
         }
         else if (asked)
@@ -259,7 +245,11 @@ public partial class MainLayout : IDisposable
         }
     }
 
-    internal static async Task OfferUpdateAsync(IDialogService dialogs, ReleaseInfo release)
+    internal static async Task OfferUpdateAsync(
+        IDialogService dialogs,
+        Party party,
+        ReleaseInfo release
+    )
     {
         if (s_offering)
         {
@@ -269,11 +259,21 @@ public partial class MainLayout : IDisposable
         s_offering = true;
         try
         {
-            var shown = await dialogs.ShowAsync<UpdateDialog>(
-                (string?)null,
-                new DialogParameters<UpdateDialog> { { dialog => dialog.Release, release } },
-                s_dialogOptions
-            );
+            IDialogReference? shown = null;
+            var parameters = new DialogParameters<UpdateDialog>
+            {
+                { dialog => dialog.Title, $"LetsPlay {release.Tag} is Out" },
+                {
+                    dialog => dialog.Text,
+                    $"You have {AppInfo.VersionText}, updating restarts LetsPlay"
+                },
+                {
+                    dialog => dialog.Install,
+                    progress =>
+                        InstallAsync(dialogs, party, release, progress, () => shown?.Close())
+                },
+            };
+            shown = await dialogs.ShowAsync<UpdateDialog>(null, parameters, s_dialogOptions);
             await shown.Result;
         }
         finally
@@ -282,17 +282,74 @@ public partial class MainLayout : IDisposable
         }
     }
 
-    private static void OpenLogs()
+    private static async Task<bool> InstallAsync(
+        IDialogService dialogs,
+        Party party,
+        ReleaseInfo release,
+        IProgress<(long Received, long Total)> progress,
+        Action close
+    )
     {
-        Explorer.OpenFolder(AppInfo.LogsDirectory);
-    }
+        // Debug Or Renamed Builds Have No Release Exe To Replace
+        if (!Updater.CanInstall)
+        {
+            Explorer.Open(AppInfo.ReleasesPage);
+            close();
+            return true;
+        }
 
-    private async Task ShowAboutAsync()
-    {
-        await DialogService.ShowAsync<AboutDialog>(
-            (string?)null,
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true }
-        );
+        // Updating Ends The Party, So It Asks First
+        if (
+            party.State != PartyState.Off
+            && !await ConfirmDialog.AskAsync(
+                dialogs,
+                "Update LetsPlay",
+                "Updating restarts LetsPlay and ends the party",
+                removes: true
+            )
+        )
+        {
+            return false;
+        }
+
+        try
+        {
+            // A Release Found Earlier May Be Gone, The Newest Wins
+            if (await Updater.CheckAsync() is { } latest && latest.Version > release.Version)
+            {
+                release = latest;
+            }
+
+            var path = await Task.Run(() => Updater.DownloadAsync(release, progress));
+
+            // The New Exe Waits Until This One Goes
+            Updater.Launch(path);
+            (Application.Current.MainWindow as MainWindow)?.EndNow();
+            return true;
+        }
+        catch (InvalidDataException exception)
+        {
+            // An Unverified Download Never Runs, By Hand Neither
+            s_logger.Error(exception, "Failed To Verify Update");
+            party.Say(
+                "The update could not be verified and was not installed",
+                NoticeLevel.Warning
+            );
+            return false;
+        }
+        catch (Exception exception)
+            when (exception
+                    is HttpRequestException
+                        or IOException
+                        or UnauthorizedAccessException
+                        or OperationCanceledException
+                        or Win32Exception
+            )
+        {
+            s_logger.Error(exception, "Failed To Update");
+            party.Say("The update failed, try again later", NoticeLevel.Warning);
+            return false;
+        }
     }
 
     private async Task ShowGuideAsync()

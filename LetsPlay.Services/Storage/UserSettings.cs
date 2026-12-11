@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using LetsPlay.Data.Helpers;
-using LetsPlay.Data.ViewModels;
+using LetsShared.Desktop;
 using NLog;
 
 namespace LetsPlay.Services.Storage;

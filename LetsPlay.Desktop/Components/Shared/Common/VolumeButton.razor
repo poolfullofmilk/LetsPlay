@@ -7,37 +7,33 @@
                 Placement="Placement.Bottom"
                 OnClick="Toggle" />
     @* Volume Popover *@
-    <MudPopover Open="_open"
-                AnchorOrigin="Origin.BottomRight"
-                TransformOrigin="Origin.TopRight"
-                Class="pa-4 volume-popover">
-        @foreach (var (label, value, changed) in Rows)
-        {
-            <MudText Typo="Typo.subtitle2">
-                @label
-            </MudText>
-            @* Volume Slider *@
-            <MudSlider T="double"
-                       Value="value"
-                       ValueChanged="changed"
-                       Min="0"
-                       Max="1"
-                       Step="0.1"
-                       Color="Color.Info"
-                       Size="Size.Medium"
-                       Variant="Variant.Filled"
-                       Immediate
-                       aria-label="@label" />
-            <MudText Typo="Typo.body2"
-                     Align="Align.Right"
-                     Class="mud-text-secondary tabular">
-                @($"{value * 100:0}%")
-            </MudText>
-        }
-    </MudPopover>
+    <FormPopover Open="_open"
+                 Closed="Toggle">
+        <MudElement HtmlTag="div"
+                    Class="pa-4 volume-popover">
+            @foreach (var (label, value, changed) in Rows)
+            {
+                <MudText Typo="Typo.subtitle2">
+                    @label
+                </MudText>
+                @* Volume Slider *@
+                <MudSlider T="double"
+                           Value="value"
+                           ValueChanged="changed"
+                           Min="0"
+                           Max="1"
+                           Step="0.1"
+                           Color="Color.Info"
+                           Size="Size.Medium"
+                           Variant="Variant.Filled"
+                           Immediate
+                           aria-label="@label" />
+                <MudText Typo="Typo.body2"
+                         Align="Align.Right"
+                         Class="mud-text-secondary tabular">
+                    @($"{value * 100:0}%")
+                </MudText>
+            }
+        </MudElement>
+    </FormPopover>
 </MudElement>
-@* Closing Overlay *@
-<MudOverlay Visible="_open"
-            ZIndex="5"
-            OnClick="Toggle"
-            AutoClose />

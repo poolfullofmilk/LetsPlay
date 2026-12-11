@@ -1,14 +1,11 @@
 /* LetsPlay's Own Tokens, After The Shared Look */
 :root {
-    --radius-video: 30px;
     /* Every List Row */
     --row-height: 48px;
-    /* Popovers Before They Wrap */
-    --popover-width: 320px;
 }
 
 /* One Gutter Between The Page's Panels */
-.page-gutter {
+.page-stack {
     display: flex;
     flex-direction: column;
     gap: var(--page-gutter);
@@ -20,12 +17,6 @@
     grid-template-columns: 2fr 1fr;
     align-items: start;
     gap: var(--page-gutter);
-}
-
-/* The App Bar Frosts The Page Below */
-.mud-appbar {
-    background-color: color-mix(in srgb, var(--mud-palette-appbar-background) var(--glass-opacity), transparent);
-    backdrop-filter: var(--glass-blur);
 }
 
 /* The Party Code Stays Centred, Edges On The Toolbar's Gutter */
@@ -46,18 +37,12 @@
         justify-self: end;
     }
 
-/* Counting Digits Keep One Width Each */
-.tabular {
-    font-variant-numeric: tabular-nums;
-}
-
 /* Volume Rows In Fixed Columns, So Sliding Moves Nothing */
 .volume-popover {
     display: grid;
     grid-template-columns: 56px minmax(0, 1fr) 40px;
     align-items: center;
     gap: 8px;
-    width: var(--popover-width);
 }
 
 /* The Guide: Games Left, The Picked One's Page Right */
@@ -205,17 +190,4 @@
 /* The Players' Spinner Stands As Tall As A Row */
 .player-wait {
     min-height: var(--row-height);
-}
-
-/* The More Dot Leads Down To Check for Updates */
-.update-dot .mud-menu-item-text::after {
-    content: "";
-    display: inline-block;
-    width: 9px;
-    height: 9px;
-    margin-left: 4px;
-    border-radius: var(--radius-pill);
-    background-color: var(--mud-palette-error);
-    box-shadow: var(--mud-elevation-1);
-    vertical-align: top;
 }

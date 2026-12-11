@@ -1,4 +1,5 @@
 #:project ../LetsPlay.Services/LetsPlay.Services.csproj
+#:property TargetFramework=net11.0-windows10.0.26100.0
 #:property PublishAot=false
 #:property Nullable=enable
 

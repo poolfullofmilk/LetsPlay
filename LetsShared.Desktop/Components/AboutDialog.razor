@@ -8,23 +8,29 @@
         <MudStack Spacing="3"
                   AlignItems="AlignItems.Start">
             <MudStack Spacing="0">
-                <MudText Typo="Typo.h5">@AppInfo.DisplayName</MudText>
+                <MudText Typo="Typo.h5">@Name</MudText>
                 <MudText Typo="Typo.body2"
                          Class="mud-text-secondary">
-                    @($"{AppInfo.VersionText} · {AppInfo.Author}")
+                    @Version
                 </MudText>
+                @if (Detail is { } detail)
+                {
+                    <MudText Typo="Typo.body2"
+                             Class="mud-text-secondary">
+                        @detail
+                    </MudText>
+                }
             </MudStack>
             <MudText Typo="Typo.body2"
                      Class="text-relaxed">
-                Party games for friends far away, played together on one board
+                @Description
             </MudText>
-            @* Notices Button *@
-            <MudButton Variant="Variant.Filled"
-                       Color="Color.Info"
-                       StartIcon="@Icons.Material.Rounded.Description"
-                       OnClick="OpenNotices">
+            @* Notices Link *@
+            <MudLink Typo="Typo.body2"
+                     Color="Color.Info"
+                     OnClick="OpenNotices">
                 Third Party Notices
-            </MudButton>
+            </MudLink>
         </MudStack>
     </DialogContent>
 

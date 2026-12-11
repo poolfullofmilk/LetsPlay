@@ -14,7 +14,7 @@
         <DebugType>embedded</DebugType>
         <Description>Party Games For Friends Far Away</Description>
         <Copyright>Copyright (c) 2026 poolfullofmilk</Copyright>
-        <Version>1.0.8</Version>
+        <Version>1.0.9</Version>
         <AssemblyTitle>LetsPlay</AssemblyTitle>
         <Product>LetsPlay</Product>
         <Company>poolfullofmilk</Company>
@@ -114,7 +114,7 @@
     <ItemGroup>
         <ProjectReference Include="..\LetsPlay.Data\LetsPlay.Data.csproj" />
         <ProjectReference Include="..\LetsPlay.Services\LetsPlay.Services.csproj" />
-        <ProjectReference Include="..\LetsShared.Look\LetsShared.Look.csproj" />
+        <ProjectReference Include="..\LetsShared.Desktop\LetsShared.Desktop.csproj" />
     </ItemGroup>
     <ItemGroup>
         <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">

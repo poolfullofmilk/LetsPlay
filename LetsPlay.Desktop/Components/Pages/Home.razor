@@ -4,7 +4,11 @@
 {
     <MudContainer MaxWidth="MaxWidth.Large"
                   Gutters="false">
-        <UpdatePanel />
+        <UpdatePanel Name="@AppInfo.DisplayName"
+                     Text="This version is out of date, update to keep playing"
+                     ButtonText="Update Now"
+                     Icon="@AppIcons.Update"
+                     OnClick="UpdateAsync" />
     </MudContainer>
 }
 

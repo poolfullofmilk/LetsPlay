@@ -21,42 +21,18 @@
                     @AppInfo.DisplayName
                 </MudText>
 
-                @* More Menu *@
-                <MudBadge Dot
-                          Color="Color.Error"
-                          Overlap
-                          Visible="@(s_availableUpdate is not null)"
-                          Class="d-flex">
-                    <MudMenu @ref="_moreMenu"
-                             Dense
-                             AnchorOrigin="Origin.BottomLeft"
-                             TransformOrigin="Origin.TopLeft">
-                        <ActivatorContent>
-                            @* More Button *@
-                            <IconButton Icon="@Icons.Material.Rounded.MoreVert"
-                                        Text="More"
-                                        Placement="Placement.Bottom"
-                                        Busy="_checking"
-                                        OnClick="OpenMoreAsync" />
-                        </ActivatorContent>
-                        <ChildContent>
-                            @* Check For Updates *@
-                            <MudMenuItem Icon="@AppIcons.Update"
-                                         Label="Check for Updates"
-                                         Class="@(s_availableUpdate is null ? null : "update-dot")"
-                                         OnClick="() => CheckForUpdatesAsync(true)" />
-                            @* Open Logs *@
-                            <MudMenuItem Icon="@Icons.Material.Rounded.Description"
-                                         Label="Open Logs Folder"
-                                         OnClick="OpenLogs" />
-                            <MudDivider />
-                            @* About *@
-                            <MudMenuItem Icon="@AppTheme.InfoIcon"
-                                         Label="About"
-                                         OnClick="ShowAboutAsync" />
-                        </ChildContent>
-                    </MudMenu>
-                </MudBadge>
+                <MoreMenu Dot="@(s_availableUpdate is not null)"
+                          Busy="_checking"
+                          LogsFolder="@AppInfo.LogsDirectory"
+                          Name="@AppInfo.DisplayName"
+                          Version="@($"{AppInfo.VersionText} · {AppInfo.Author}")"
+                          Description="Party games for friends far away, played together on one board">
+                    @* Check For Updates *@
+                    <MudMenuItem Icon="@AppIcons.Update"
+                                 Label="Check for Updates"
+                                 Class="@(s_availableUpdate is null ? null : "update-dot")"
+                                 OnClick="() => CheckForUpdatesAsync(true)" />
+                </MoreMenu>
             </MudStack>
 
             @* Party Code Row *@
@@ -134,8 +110,9 @@
     </MudAppBar>
 
     @* Main Content *@
-    <MudMainContent Class="page page-gutter">
-        <SelfHealingBoundary @ref="_errorBoundary">
+    <MudMainContent Class="page page-gutter page-stack">
+        <SelfHealingBoundary @ref="_errorBoundary"
+                             Home="">
             <ChildContent>
                 @Body
             </ChildContent>
@@ -150,7 +127,7 @@
                                    Color="Color.Info"
                                    Size="Size.Small"
                                    StartIcon="@Icons.Material.Rounded.ArrowBack"
-                                   OnClick="() => _errorBoundary?.Recover()">
+                                   OnClick="() => _errorBoundary?.BackHome()">
                             Back Home
                         </MudButton>
                     </EmptyState>

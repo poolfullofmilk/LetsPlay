@@ -30,11 +30,10 @@
                                         Style="@($"color:{ColourOf(player)}")"
                                         OnClick="TogglePicking" />
                             @* Looks Popover *@
-                            <MudPopover Open="_picking"
-                                        AnchorOrigin="Origin.BottomLeft"
-                                        TransformOrigin="Origin.TopLeft"
-                                        Class="pa-4">
-                                <MudStack Spacing="4">
+                            <FormPopover Open="_picking"
+                                         Closed="TogglePicking">
+                                <MudStack Spacing="4"
+                                          Class="pa-4">
                                     <MudStack Spacing="1">
                                         <MudText Typo="Typo.caption"
                                                  Class="mud-text-secondary">
@@ -80,12 +79,7 @@
                                         }
                                     </MudStack>
                                 </MudStack>
-                            </MudPopover>
-                            @* Closing Overlay *@
-                            <MudOverlay Visible="_picking"
-                                        ZIndex="5"
-                                        OnClick="TogglePicking"
-                                        AutoClose />
+                            </FormPopover>
                         </MudElement>
                     }
                     else
