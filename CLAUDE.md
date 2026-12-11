@@ -41,7 +41,7 @@ dotnet ../LetsRelay/LetsRelay/bin/Debug/net11.0/LetsRelay.dll --contentRoot . --
 
 `--contentRoot .` reads the relay's own `appsettings.json` beside the dll: started from here without it, `Guests` falls back to 1 and only one friend gets in.
 
-On the work laptop .NET 11 lives apart in `%LocalAppData%\dotnet11`, so the owner's .NET 8 and 10 projects keep their SDKs: set `DOTNET_ROOT` to it and put it first on `PATH` in the shell before building or running the copies' scripts: `rejoin.mjs` restarts a copy, which finds no .NET 11 otherwise (8 December 2026).
+On the work laptop .NET 11 is the machine-wide SDK in `C:\Program Files\dotnet` since 11 December 2026: 11.0.101 with runtime 11.0.1, the version CI pins. Build, publish and run the copies' scripts with plain `dotnet`, with no `DOTNET_ROOT` and no private `dotnet11` folder on `PATH`: a self-contained exe bundles the runtime of the SDK that built it, and the private 11.0.100 shipped v1.0.9 on runtime 11.0.0. The release SDK, CI's `dotnet-version` and the lock file's `Microsoft.NET.ILLink.Tasks` move together.
 
 ## Where Data Lives
 
