@@ -782,7 +782,7 @@ const partyChecks = (check: Check) => {
     const view = party.view(state, 0);
     const chooserPanel = partyModule.panel(view, partyModule.secret(state, chooser, 0), chooser, 0)!;
     const otherPanel = partyModule.panel(view, partyModule.secret(state, other, 0), other, 0)!;
-    check("everyone sees the two offered games, only the chooser can pick", chooserPanel.items!.length === 2 && chooserPanel.items!.every((item) => item.message?.kind === "pick") && otherPanel.items!.length === 2 && otherPanel.items!.every((item, place) => !item.message && item.label === miniGames.find((miniGame) => miniGame.id === state.offer[place])!.title && item.detail) && otherPanel.title === `${names[chooser]} Is Choosing` && chooserPanel.title === "Pick The Next Game" && otherPanel.text === chooserPanel.text);
+    check("everyone sees the two offered games, only the chooser can pick", chooserPanel.items!.length === 2 && chooserPanel.items!.every((item) => item.message?.kind === "pick") && otherPanel.items!.length === 2 && otherPanel.items!.every((item, place) => !item.message && item.label === miniGames.find((miniGame) => miniGame.id === state.offer[place])!.title && item.detail) && otherPanel.title === `${names[chooser]} is Choosing` && chooserPanel.title === "Pick the Next Game" && otherPanel.text === chooserPanel.text);
     const hudRule = (() => {
         const texts: string[] = [];
         const recorder = recorderOf(texts);
@@ -1281,10 +1281,10 @@ const awardChecks = (check: Check) => {
     const stays = historyOf([1, 2, 3, 4], [2, 3, 1, 4], [3, 1, 2, 4]);
     const streak = historyOf([1, 2, 3, 4], [1, 2, 3, 4], [2, 1, 3, 4]);
     const turns = historyOf([1, 2, 3, 4], [1, 2, 3, 4], [4, 3, 2, 1], [4, 3, 2, 1]);
-    const won = [awardOf("Rollercoaster", swings), awardOf("Steady", stays), awardOf("Bridesmaid", swings), awardOf("On A Roll", streak), awardOf("Comeback", turns)];
-    check("rollercoaster, steady, bridesmaid, on a roll and comeback go to the right player on a made up history", won.map((award) => `${award?.slot} ${award?.text}`).join() === "0 1st To 4th,3 Always 4th,1 2 Times 2nd,0 2 Wins Running,3 4th To 1st" && won.every((award) => award!.line.length > 0), JSON.stringify(won.map((award) => [award?.slot, award?.text])));
+    const won = [awardOf("Rollercoaster", swings), awardOf("Steady", stays), awardOf("Bridesmaid", swings), awardOf("On a Roll", streak), awardOf("Comeback", turns)];
+    check("rollercoaster, steady, bridesmaid, on a roll and comeback go to the right player on a made up history", won.map((award) => `${award?.slot} ${award?.text}`).join() === "0 1st to 4th,3 Always 4th,1 2 Times 2nd,0 2 Wins Running,3 4th to 1st" && won.every((award) => award!.line.length > 0), JSON.stringify(won.map((award) => [award?.slot, award?.text])));
     const short = historyOf([1, 2, 3, 4], [2, 1, 3, 4]);
-    check("an award needs its least: 3 games for rollercoaster and steady, 2 seconds, 2 wins running", !awardOf("Rollercoaster", short) && !awardOf("Steady", short) && !awardOf("Bridesmaid", short) && !awardOf("On A Roll", short));
+    check("an award needs its least: 3 games for rollercoaster and steady, 2 seconds, 2 wins running", !awardOf("Rollercoaster", short) && !awardOf("Steady", short) && !awardOf("Bridesmaid", short) && !awardOf("On a Roll", short));
     const spoon = awardOf("Wooden Spoon", swings, [12, 11, 9, 4]);
     const tiedSpoon = awardOf("Wooden Spoon", swings, [12, 11, 4, 4]);
     const pair = partyAwards(seeded(91), swings, contenders([12, 11]), {}, {});

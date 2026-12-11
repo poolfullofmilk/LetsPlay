@@ -2,8 +2,13 @@
        Count="@Count">
     @if (Lobby is null)
     {
-        <MudSkeleton Animation="Animation.False"
-                     Height="var(--row-height)" />
+        <MudStack AlignItems="AlignItems.Center"
+                  Justify="Justify.Center"
+                  Class="player-wait">
+            <MudProgressCircular Color="Color.Info"
+                                 Size="Size.Small"
+                                 Indeterminate />
+        </MudStack>
     }
     else
     {
@@ -14,7 +19,7 @@
                 var state = StateOf(player);
                 <MudElement @key="player.Slot"
                             HtmlTag="div"
-                            Class="player-row">
+                            Class="player-row fade-in">
                     @if (player.Slot == Lobby.You)
                     {
                         <MudElement HtmlTag="div"
@@ -24,7 +29,7 @@
                                         Text="Change Your Look"
                                         Style="@($"color:{ColourOf(player)}")"
                                         OnClick="TogglePicking" />
-                            @* Looks Popover, A Shape Then A Color, Each Used Once *@
+                            @* Looks Popover *@
                             <MudPopover Open="_picking"
                                         AnchorOrigin="Origin.BottomLeft"
                                         TransformOrigin="Origin.TopLeft"
@@ -42,11 +47,10 @@
                                                 @foreach (var (shape, index) in row)
                                                 {
                                                     var holder = ShapeHolder(index);
-                                                    @* Shape Choice, Drawn In Your Color *@
+                                                    @* Shape Choice *@
                                                     <IconButton Icon="@PlayerShapes.Of(shape)"
                                                                 Text="@(holder == player ? "Your Shape" : "Take This Shape")"
                                                                 Disabled="@(holder is not null && holder != player)"
-                                                                DisabledText="@($"Taken By {holder?.Name}")"
                                                                 Style="@ChoiceStyle(ColourOf(player), holder, player)"
                                                                 OnClick="() => TakeShapeAsync(index)" />
                                                 }
@@ -65,11 +69,10 @@
                                                 @foreach (var (colour, index) in row)
                                                 {
                                                     var holder = ColourHolder(index);
-                                                    @* Color Choice, Drawn In Your Shape *@
+                                                    @* Color Choice *@
                                                     <IconButton Icon="@PlayerShapes.Of(ShapeOf(player))"
                                                                 Text="@(holder == player ? "Your Color" : "Take This Color")"
                                                                 Disabled="@(holder is not null && holder != player)"
-                                                                DisabledText="@($"Taken By {holder?.Name}")"
                                                                 Style="@ChoiceStyle(colour, holder, player)"
                                                                 OnClick="() => TakeColourAsync(index)" />
                                                 }

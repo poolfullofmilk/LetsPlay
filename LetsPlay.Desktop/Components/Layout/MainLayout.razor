@@ -10,49 +10,56 @@
 <MudSnackbarProvider />
 
 <MudLayout>
-    <MudAppBar Elevation="4"
-               Gutters="false">
+    <MudAppBar Elevation="4">
         <MudElement HtmlTag="div"
                     Class="app-bar mud-width-full">
             <MudStack Row
                       AlignItems="AlignItems.Center"
                       Spacing="2">
                 <MudText Typo="Typo.h6"
-                         Class="mud-typography-nowrap">
+                         Class="mud-typography-nowrap mr-2">
                     @AppInfo.DisplayName
                 </MudText>
 
                 @* More Menu *@
-                <MudMenu @ref="_moreMenu"
-                         Dense
-                         AnchorOrigin="Origin.BottomLeft"
-                         TransformOrigin="Origin.TopLeft">
-                    <ActivatorContent>
-                        @* More Button *@
-                        <IconButton Icon="@Icons.Material.Rounded.MoreVert"
-                                    Text="More"
-                                    Placement="Placement.Bottom"
-                                    OnClick="OpenMoreAsync" />
-                    </ActivatorContent>
-                    <ChildContent>
-                        @* Open Logs *@
-                        <MudMenuItem Icon="@Icons.Material.Rounded.Description"
-                                     Label="Open Logs Folder"
-                                     OnClick="OpenLogs" />
-                        @* Check For Updates *@
-                        <MudMenuItem Icon="@AppTheme.UpdateIcon"
-                                     Label="Check For Updates"
-                                     OnClick="() => CheckForUpdatesAsync(true)" />
-                        <MudDivider />
-                        @* About *@
-                        <MudMenuItem Icon="@AppTheme.InfoIcon"
-                                     Label="About"
-                                     OnClick="ShowAboutAsync" />
-                    </ChildContent>
-                </MudMenu>
+                <MudBadge Dot
+                          Color="Color.Error"
+                          Overlap
+                          Visible="@(s_availableUpdate is not null)"
+                          Class="d-flex">
+                    <MudMenu @ref="_moreMenu"
+                             Dense
+                             AnchorOrigin="Origin.BottomLeft"
+                             TransformOrigin="Origin.TopLeft">
+                        <ActivatorContent>
+                            @* More Button *@
+                            <IconButton Icon="@Icons.Material.Rounded.MoreVert"
+                                        Text="More"
+                                        Placement="Placement.Bottom"
+                                        Busy="_checking"
+                                        OnClick="OpenMoreAsync" />
+                        </ActivatorContent>
+                        <ChildContent>
+                            @* Check For Updates *@
+                            <MudMenuItem Icon="@AppIcons.Update"
+                                         Label="Check for Updates"
+                                         Class="@(s_availableUpdate is null ? null : "update-dot")"
+                                         OnClick="() => CheckForUpdatesAsync(true)" />
+                            @* Open Logs *@
+                            <MudMenuItem Icon="@Icons.Material.Rounded.Description"
+                                         Label="Open Logs Folder"
+                                         OnClick="OpenLogs" />
+                            <MudDivider />
+                            @* About *@
+                            <MudMenuItem Icon="@AppTheme.InfoIcon"
+                                         Label="About"
+                                         OnClick="ShowAboutAsync" />
+                        </ChildContent>
+                    </MudMenu>
+                </MudBadge>
             </MudStack>
 
-            @* Party Code Row, Up Here During A Game, In Your Party Before *@
+            @* Party Code Row *@
             @if (InGame && Party.IsHost && Party.Code is { } code)
             {
                 <MudStack @key="code"
@@ -102,7 +109,7 @@
                         <MudButton Variant="Variant.Text"
                                    Size="Size.Small"
                                    OnClick="BackToLobbyAsync">
-                            Back To Lobby
+                            Back to Lobby
                         </MudButton>
                     }
 
@@ -127,7 +134,7 @@
     </MudAppBar>
 
     @* Main Content *@
-    <MudMainContent Class="page-gutter">
+    <MudMainContent Class="page page-gutter">
         <SelfHealingBoundary @ref="_errorBoundary">
             <ChildContent>
                 @Body
@@ -137,10 +144,11 @@
                           Class="rounded-panel">
                     <EmptyState Icon="@Icons.Material.Rounded.Error"
                                 Color="Color.Error"
-                                Text="Something went wrong">
+                                Text="Something went wrong on this page">
                         @* Back Home Button *@
                         <MudButton Variant="Variant.Filled"
                                    Color="Color.Info"
+                                   Size="Size.Small"
                                    StartIcon="@Icons.Material.Rounded.ArrowBack"
                                    OnClick="() => _errorBoundary?.Recover()">
                             Back Home

@@ -14,7 +14,7 @@ namespace LetsPlay.Desktop.Components.Layout;
 
 public partial class MainLayout : IDisposable
 {
-    // Every Dialog Shares One Width
+    // Every Dialog Shares One Width But About
     private static readonly DialogOptions s_dialogOptions = new()
     {
         MaxWidth = MaxWidth.ExtraSmall,
@@ -43,8 +43,15 @@ public partial class MainLayout : IDisposable
     // Once A Run, Not Again When The Page Reloads
     private static bool s_started;
 
+    // Found Once A Run, Kept Through A Reload
+    private static ReleaseInfo? s_availableUpdate;
+
+    // One Update Dialog At A Time, Whoever Offers It
+    private static bool s_offering;
+
     private SelfHealingBoundary? _errorBoundary;
     private MudMenu? _moreMenu;
+    private bool _checking;
 
     private bool InGame => Party.Lobby?.Phase == "game";
 
@@ -134,6 +141,7 @@ public partial class MainLayout : IDisposable
         {
             NoticeLevel.Warning => Severity.Warning,
             NoticeLevel.Error => Severity.Error,
+            NoticeLevel.Success => Severity.Success,
             _ => Severity.Info,
         };
         _ = InvokeAsync(() => Snackbar.Add(text, severity));
@@ -150,7 +158,6 @@ public partial class MainLayout : IDisposable
         IDialogService dialogs,
         string title,
         string text,
-        string yes,
         bool ends = false
     )
     {
@@ -160,7 +167,6 @@ public partial class MainLayout : IDisposable
             {
                 { shown => shown.Title, title },
                 { shown => shown.Text, text },
-                { shown => shown.Yes, yes },
                 { shown => shown.Ends, ends },
             },
             s_dialogOptions
@@ -176,9 +182,8 @@ public partial class MainLayout : IDisposable
             return Alone
                 || await ConfirmAsync(
                     DialogService,
-                    "End The Party",
+                    "End the Party",
                     "This sends every friend home",
-                    "End Party",
                     ends: true
                 );
         }
@@ -187,9 +192,8 @@ public partial class MainLayout : IDisposable
         return !InGame
             || await ConfirmAsync(
                 DialogService,
-                "Leave The Party",
+                "Leave the Party",
                 "You lose your seat and score",
-                "Leave Party",
                 ends: true
             );
     }
@@ -204,14 +208,7 @@ public partial class MainLayout : IDisposable
 
     private async Task BackToLobbyAsync()
     {
-        if (
-            await ConfirmAsync(
-                DialogService,
-                "Back To Lobby",
-                "The game ends for everyone",
-                "Back To Lobby"
-            )
-        )
+        if (await ConfirmAsync(DialogService, "Back to Lobby", "The game ends for everyone"))
         {
             await Party.BackToLobbyAsync();
         }
@@ -224,10 +221,28 @@ public partial class MainLayout : IDisposable
 
     private async Task CheckForUpdatesAsync(bool asked)
     {
+        // Offline It Waits, More Spins And Ignores Another Press
+        if (_checking)
+        {
+            return;
+        }
+
+        _checking = asked;
+        ReleaseInfo? latest;
+        try
+        {
+            latest = await Updater.CheckAsync();
+        }
+        finally
+        {
+            _checking = false;
+        }
+
         // At Every Start And From The Menu; A Newer Release Is Offered, Never Over A Party
-        var latest = await Updater.CheckAsync();
         if (latest is not null && latest.Version > AppInfo.Version)
         {
+            s_availableUpdate = latest;
+            await InvokeAsync(StateHasChanged);
             if (asked || Party.State == PartyState.Off)
             {
                 await InvokeAsync(() => OfferUpdateAsync(DialogService, latest));
@@ -236,19 +251,35 @@ public partial class MainLayout : IDisposable
         else if (asked)
         {
             Party.Say(
-                latest is null ? "Could not check for updates" : "LetsPlay is up to date",
-                latest is null ? NoticeLevel.Warning : NoticeLevel.Info
+                latest is null
+                    ? "Could not check for updates right now"
+                    : $"LetsPlay {AppInfo.VersionText} is the latest version",
+                latest is null ? NoticeLevel.Warning : NoticeLevel.Success
             );
         }
     }
 
-    internal static Task OfferUpdateAsync(IDialogService dialogs, ReleaseInfo release)
+    internal static async Task OfferUpdateAsync(IDialogService dialogs, ReleaseInfo release)
     {
-        return dialogs.ShowAsync<UpdateDialog>(
-            (string?)null,
-            new DialogParameters<UpdateDialog> { { shown => shown.Release, release } },
-            s_dialogOptions
-        );
+        if (s_offering)
+        {
+            return;
+        }
+
+        s_offering = true;
+        try
+        {
+            var shown = await dialogs.ShowAsync<UpdateDialog>(
+                (string?)null,
+                new DialogParameters<UpdateDialog> { { dialog => dialog.Release, release } },
+                s_dialogOptions
+            );
+            await shown.Result;
+        }
+        finally
+        {
+            s_offering = false;
+        }
     }
 
     private static void OpenLogs()
@@ -258,7 +289,10 @@ public partial class MainLayout : IDisposable
 
     private async Task ShowAboutAsync()
     {
-        await DialogService.ShowAsync<AboutDialog>((string?)null, s_dialogOptions);
+        await DialogService.ShowAsync<AboutDialog>(
+            (string?)null,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true }
+        );
     }
 
     private async Task ShowGuideAsync()

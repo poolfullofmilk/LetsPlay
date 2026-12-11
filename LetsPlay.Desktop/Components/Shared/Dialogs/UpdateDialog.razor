@@ -1,7 +1,7 @@
 <MudDialog>
 
     <TitleContent>
-        <DialogTitle Text="@($"LetsPlay {Release.Tag} Is Out")"
+        <DialogTitle Text="@($"LetsPlay {Release.Tag} is Out")"
                      Dialog="MudDialog"
                      Closable="!_isInstalling" />
     </TitleContent>
@@ -35,7 +35,7 @@
         @* Update Button *@
         <MudButton Variant="Variant.Filled"
                    Color="Color.Info"
-                   StartIcon="@(_isInstalling ? null : AppTheme.UpdateIcon)"
+                   StartIcon="@(_isInstalling ? null : AppIcons.Update)"
                    Disabled="@_isInstalling"
                    OnClick="InstallAsync">
             @(_isInstalling ? "Downloading" : "Update Now")

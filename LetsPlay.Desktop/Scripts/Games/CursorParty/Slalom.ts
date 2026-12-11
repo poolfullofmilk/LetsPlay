@@ -403,6 +403,6 @@ export default {
         title: "Clean Run",
         lines: ["Did not miss a gate", "Carved it like a pro"],
         lowest: false,
-        entries: game.slots.filter((slot) => game.best[slot] >= 3).map((slot) => ({ slot, value: game.best[slot], text: `${game.best[slot]} In A Row` })),
+        entries: game.slots.filter((slot) => game.best[slot] >= 3).map((slot) => ({ slot, value: game.best[slot], text: `${game.best[slot]} in a Row` })),
     }),
 } satisfies MiniGame<SlalomGame, SlalomView>;

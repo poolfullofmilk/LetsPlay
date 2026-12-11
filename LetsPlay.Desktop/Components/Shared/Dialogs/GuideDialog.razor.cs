@@ -55,7 +55,7 @@ public partial class GuideDialog
         ),
         new(
             "kingOfTheHill",
-            "King Of The Hill",
+            "King of the Hill",
             true,
             ["45s", "Runner"],
             [

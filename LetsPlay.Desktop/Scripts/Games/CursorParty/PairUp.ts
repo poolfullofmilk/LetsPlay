@@ -320,6 +320,6 @@ export default {
         title: "Card Shark",
         lines: ["Never turned a wrong card", "Counted every card"],
         lowest: false,
-        entries: game.slots.filter((slot) => (game.best[slot] ?? 0) >= 2).map((slot) => ({ slot, value: game.best[slot], text: `${game.best[slot]} In A Row` })),
+        entries: game.slots.filter((slot) => (game.best[slot] ?? 0) >= 2).map((slot) => ({ slot, value: game.best[slot], text: `${game.best[slot]} in a Row` })),
     }),
 } satisfies MiniGame<PairUpGame, PairUpView>;

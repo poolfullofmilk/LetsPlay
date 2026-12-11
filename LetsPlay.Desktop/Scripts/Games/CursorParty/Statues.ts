@@ -181,7 +181,7 @@ export default {
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.finished[slot] !== undefined ? 1000000 - game.finished[slot] : game.progress[slot] * 1000 })),
 
     // Fewest Catches, The Furthest Run Wins A Tie
-    resultOf: (game, slot) => (game.finished[slot] !== undefined ? durationText(game.finished[slot]) : `${Math.floor(game.progress[slot] * 100)}% Of The Way`),
+    resultOf: (game, slot) => (game.finished[slot] !== undefined ? durationText(game.finished[slot]) : `${Math.floor(game.progress[slot] * 100)}% of the Way`),
 
     award: (game) => ({
         title: "Stone Cold",

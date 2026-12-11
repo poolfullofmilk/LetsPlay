@@ -3,5 +3,7 @@
         <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
         <NuGetAudit>true</NuGetAudit>
         <NuGetAuditMode>all</NuGetAuditMode>
+        <NuGetLockFilePath Condition="'$(MSBuildProjectName)' == 'LetsShared.Look'"
+            >$(MSBuildThisFileDirectory)LetsShared.Look.lock.json</NuGetLockFilePath>
     </PropertyGroup>
 </Project>

@@ -110,14 +110,14 @@ await leaver.clickText("button", "Leave Party");
 // A Game Asks Before Anyone Leaves
 await leaver.until(`!!document.querySelector(".mud-dialog")`, 5);
 await shot(leaver, "Confirm");
-await leaver.clickText(".mud-dialog button", "Leave Party");
+await leaver.clickText(".mud-dialog button", "Yes");
 const freed = await host.until(`window.letsPlay.peek()?.players === ${pages.length - 1}`, 10).catch(() => false);
 check("Frees A Seat When A Friend Leaves", Boolean(freed));
 
 // 8. The Host Ends It, Every Friend Goes Home
 await host.clickText("button", "End Party");
 await host.until(`!!document.querySelector(".mud-dialog")`, 5);
-await host.clickText(".mud-dialog button", "End Party");
+await host.clickText(".mud-dialog button", "Yes");
 const home = await Promise.all(friends.slice(0, -1).map((friend) => friend.until(`!document.getElementById("board")`, 15).catch(() => false)));
 check("Sends Every Friend Home", home.every(Boolean));
 

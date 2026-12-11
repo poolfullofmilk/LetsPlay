@@ -13,7 +13,7 @@ export const alpha = (colour: string, share: number): string => `${colour}${Math
 export const alphas = { tint: 0.2, faded: 0.35, soft: 0.6, others: 0.8 };
 
 // The App's Tokens, Nothing Else, Each Tonal Its Colour At A Tint
-const hues = { accentBlue: "#3d8bfd", warning: "#f5b544", danger: "#f2645a", good: "#5cc98c" };
+const hues = { accentBlue: "#3d8bfd", warning: "#f5b544", danger: "#f64e62", good: "#0bba83" };
 export const colours = {
     page: "#202020",
     surface: "#2a2a2a",
@@ -85,10 +85,16 @@ export const ringGap = 12;
 // Tiles Of A Grid Sit Half A Gap Apart
 export const tileGap = gap / 2;
 
-// Two Depths Only, Even On Every Side, Wide And Faint (Option A, The Owner's Pick Of 9 December 2026)
+// The App's Depths, A Contact Shadow Under A Wide One
 export const depths = {
-    slight: { reach: 32, alpha: 0.1 },
-    panel: { reach: 72, alpha: 0.14 },
+    slight: [
+        { drop: 1, blur: 3, spread: 0, alpha: 0.08 },
+        { drop: 3, blur: 12, spread: 0, alpha: 0.12 },
+    ],
+    panel: [
+        { drop: 2, blur: 6, spread: -2, alpha: 0.18 },
+        { drop: 12, blur: 40, spread: -14, alpha: 0.5 },
+    ],
 };
 
 export type Depth = typeof depths.slight;
@@ -243,11 +249,18 @@ export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, ou
     outline();
     context.strokeStyle = "#000000";
     context.lineJoin = "round";
-    // Rings Reach Further With Equal Shares, Darkest At The Edge
-    context.globalAlpha = base * (1 - (1 - depth.alpha) ** (1 / rings));
-    for (let ring = 1; ring <= rings; ring++) {
-        context.lineWidth = (depth.reach * 2 * ring) / rings;
-        context.stroke();
+    for (const layer of depth) {
+        context.save();
+        context.translate(0, layer.drop);
+        // Rings Span The Blur Round The Edge, Half Dark There
+        context.globalAlpha = base * (1 - (1 - layer.alpha) ** (1 / rings));
+        for (let ring = 1; ring <= rings; ring++) {
+            const reach = layer.spread - layer.blur + (layer.blur * 2 * ring) / rings;
+            if (reach <= 0) continue;
+            context.lineWidth = reach * 2;
+            context.stroke();
+        }
+        context.restore();
     }
     context.restore();
 };

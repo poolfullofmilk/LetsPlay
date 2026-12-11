@@ -106,7 +106,7 @@ const margin = (loop - boardWidth) / 2;
 const walls: Rectangle[] = [{ x: 0, y: kerbs.bottom, width: boardWidth, height: boardHeight - kerbs.bottom }];
 
 // Kerbs Reach Past The Sides, Their Ends Never Show
-const overhang = depths.slight.reach * 2;
+const overhang = Math.max(...depths.slight.map((layer) => layer.spread + layer.blur + layer.drop)) * 2;
 const kerbNames: Kerb[] = ["top", "bottom"];
 const kerbBox: { [kerb in Kerb]: Box } = {
     top: { x: -overhang, y: kerbs.top, width: boardWidth + overhang * 2, height: road.top - kerbs.top, radius: 0 },

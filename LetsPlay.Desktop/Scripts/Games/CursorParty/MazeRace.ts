@@ -462,7 +462,7 @@ export default {
     resultOf: (game, slot) => {
         const runner = game.runners[slot];
         if (runner.finished !== null) return durationText(runner.finished);
-        return `${Math.round(progressOf(game, runner.returnAt !== null ? game.checkpoints[runner.checkpoint] : runner.last) * 100)}% Of The Way`;
+        return `${Math.round(progressOf(game, runner.returnAt !== null ? game.checkpoints[runner.checkpoint] : runner.last) * 100)}% of the Way`;
     },
 
     award: (game) => ({

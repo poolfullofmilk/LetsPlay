@@ -86,7 +86,7 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
                 const places = placesOf(player.slot);
                 if (places.length < 3) return null;
                 const [best, worst] = [Math.min(...places), Math.max(...places)];
-                return worst - best >= 2 ? { value: worst - best, weight: places.length, text: `${ordinal(best)} To ${ordinal(worst)}` } : null;
+                return worst - best >= 2 ? { value: worst - best, weight: places.length, text: `${ordinal(best)} to ${ordinal(worst)}` } : null;
             }),
         },
         {
@@ -107,7 +107,7 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
             entries: entriesOf((player) => {
                 const from = halfway.get(player.slot);
                 const to = final.get(player.slot);
-                return from !== undefined && to !== undefined && from - to >= 2 ? { value: from - to, text: `${ordinal(from)} To ${ordinal(to)}` } : null;
+                return from !== undefined && to !== undefined && from - to >= 2 ? { value: from - to, text: `${ordinal(from)} to ${ordinal(to)}` } : null;
             }),
         },
         {
@@ -120,7 +120,7 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
             }),
         },
         {
-            title: "On A Roll",
+            title: "On a Roll",
             lines: ["Could not stop winning", "One after another"],
             lowest: false,
             entries: entriesOf((player) => {

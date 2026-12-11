@@ -14,7 +14,7 @@
 ## Quick start
 1. Everyone downloads the exe from the [latest release](https://github.com/poolfullofmilk/LetsPlay/releases/latest) and runs it once, LetsPlay is in the Start menu after
 2. The host clicks Host Party and reads out the code
-3. Friends type it under Join A Party, everyone clicks Ready
+3. Friends type it under Join a Party, everyone clicks Ready
 
 ## ⚠️ Important
 - Made for Windows 11, friends can never control your PC through a game

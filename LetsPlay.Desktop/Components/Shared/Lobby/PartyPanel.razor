@@ -1,9 +1,10 @@
 <Panel Title="@(Party.IsHost ? "Your Party" : "Party")"
        Count="@StartsText">
-    <MudStack Spacing="4">
+    <MudStack Spacing="4"
+              Class="pb-2">
         @if (Party.IsHost)
         {
-            @* Code Row, The Same Height Whatever It Holds *@
+            @* Code Row *@
             <MudStack @key="Party.Code"
                       Row
                       AlignItems="AlignItems.Center"
@@ -24,7 +25,7 @@
                     <IconButton Icon="@Icons.Material.Rounded.Refresh"
                                 Text="New Code"
                                 OnClick="Party.NewCode" />
-                    @* Lock Button, Showing Whether It Is Locked *@
+                    @* Lock Button *@
                     <IconButton Icon="@(Locked ? Icons.Material.Rounded.Lock : Icons.Material.Rounded.LockOpen)"
                                 Text="@(Locked ? "Open Party" : "Lock Party")"
                                 Color="@(Locked ? Color.Warning : Color.Default)"
@@ -61,64 +62,58 @@
 
         @if (Lobby is { } lobby)
         {
-            @* Game Select, Only The Host Changes It, Only While There Is A Choice *@
+            @* Game Select *@
             @if (lobby.Games.Length > 1)
             {
-                <MudSelect T="string"
-                           Value="lobby.Game"
-                           ValueChanged="Party.ChooseAsync"
-                           Label="Game"
-                           ReadOnly="!Party.IsHost"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Dense
-                           ToStringFunc="TitleOf">
+                <ChoiceSelect T="string"
+                              Value="lobby.Game"
+                              ValueChanged="Party.ChooseAsync"
+                              Label="Game"
+                              ReadOnly="@(!Party.IsHost)"
+                              ToStringFunc="TitleOf">
                     @foreach (var game in lobby.Games)
                     {
                         <MudSelectItem Value="game.Id">
-                            @ItemRow(game.Title, AboutOf(game.Id))
+                            <ItemLabel Text="@game.Title"
+                                       Detail="@AboutOf(game.Id)" />
                         </MudSelectItem>
                     }
-                </MudSelect>
+                </ChoiceSelect>
             }
 
             @* Length Select *@
-            <MudSelect T="string"
-                       Value="lobby.Length"
-                       ValueChanged="Party.ChooseLengthAsync"
-                       Label="Length"
-                       ReadOnly="!Party.IsHost"
-                       Variant="Variant.Outlined"
-                       Margin="Margin.Dense"
-                       Dense
-                       ToStringFunc="LengthOf">
+            <ChoiceSelect T="string"
+                          Value="lobby.Length"
+                          ValueChanged="Party.ChooseLengthAsync"
+                          Label="Length"
+                          ReadOnly="@(!Party.IsHost)"
+                          ToStringFunc="LengthOf">
                 @foreach (var length in Lengths)
                 {
                     <MudSelectItem Value="length.Id">
-                        @ItemRow(length.Title, length.About)
+                        <ItemLabel Text="@length.Title"
+                                   Detail="@length.About" />
                     </MudSelectItem>
                 }
-            </MudSelect>
+            </ChoiceSelect>
 
             @if (Maps.Length > 0)
             {
                 @* Board Select *@
-                <MudSelect T="string"
-                           Value="lobby.Map"
-                           ValueChanged="Party.ChooseMapAsync"
-                           Label="Board"
-                           ReadOnly="!Party.IsHost"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Dense
-                           ToStringFunc="MapOf">
+                <ChoiceSelect T="string"
+                              Value="lobby.Map"
+                              ValueChanged="Party.ChooseMapAsync"
+                              Label="Board"
+                              ReadOnly="@(!Party.IsHost)"
+                              ToStringFunc="MapOf">
                     @foreach (var map in Maps)
                     {
                         <MudSelectItem Value="map.Id">
-                            @ItemRow(map.Title, map.About)
+                            <ItemLabel Text="@map.Title"
+                                       Detail="@map.About" />
                         </MudSelectItem>
                     }
-                </MudSelect>
+                </ChoiceSelect>
 
                 @* Board Picture *@
                 <MudImage @key="lobby.Map"
@@ -130,7 +125,7 @@
             }
         }
 
-        @* Ready Button, Saying What Is Missing *@
+        @* Ready Button *@
         <MudButton Variant="Variant.Filled"
                    Color="@(IsReady ? Color.Default : Color.Info)"
                    StartIcon="@ReadyIcon"
@@ -140,20 +135,3 @@
         </MudButton>
     </MudStack>
 </Panel>
-
-@code {
-    // Both Selects List A Name Left And A Detail Right
-    private static RenderFragment ItemRow(string label, string about) =>
-        @<MudStack Row
-                   Justify="Justify.SpaceBetween"
-                   Spacing="4"
-                   Class="mud-width-full">
-            <MudText Typo="Typo.body2">
-                @label
-            </MudText>
-            <MudText Typo="Typo.body2"
-                     Class="mud-text-secondary">
-                @about
-            </MudText>
-        </MudStack>;
-}

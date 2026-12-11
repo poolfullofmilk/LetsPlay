@@ -101,7 +101,7 @@ const watchShove = (game: KingOfTheHillGame, by: number, victim: number, now: nu
 
 export default {
     id: "kingOfTheHill",
-    title: "King Of The Hill",
+    title: "King of the Hill",
     rule: "Stay on the hill, right click dashes to shove rivals off",
     blurb: "Hold the hill, shove rivals",
     track: "party",

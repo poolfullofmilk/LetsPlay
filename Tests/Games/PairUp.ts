@@ -193,7 +193,7 @@ const rankChecks = (check: Check) => {
     clickAt(game, 1, pairIn(game, faces[3]).first, goAt + 5000);
     clickAt(game, 1, pairIn(game, faces[3]).second, goAt + 5000);
     const award = PairUp.award(game);
-    const shark = award.title === "Card Shark" && !award.lowest && isDeepStrictEqual(award.entries, [{ slot: 0, value: 2, text: "2 In A Row" }]);
+    const shark = award.title === "Card Shark" && !award.lowest && isDeepStrictEqual(award.entries, [{ slot: 0, value: 2, text: "2 in a Row" }]);
     const texts = PairUp.resultOf(game, 0) === "3 Pairs" && PairUp.resultOf(game, 1) === "1 Pair" && PairUp.scoreOf(PairUp.view(game), 0) === "3";
     check("ranked by pairs, Card Shark to the longest run of pairs with no miss between, 2 at least", PairUp.standings(game).map((standing) => standing.score).join() === "3,1" && shark && texts && game.run[0] === 1);
 };

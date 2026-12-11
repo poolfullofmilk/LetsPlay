@@ -51,7 +51,6 @@ public partial class UpdateDialog
                 DialogService,
                 "Update LetsPlay",
                 "Updating restarts LetsPlay and ends the party",
-                "Update Now",
                 ends: true
             )
         )
@@ -80,7 +79,14 @@ public partial class UpdateDialog
                         : $"{report.Received / 1048576.0:0} MB";
                 StateHasChanged();
             });
-            var path = await Task.Run(() => Updater.DownloadAsync(Release, progress));
+            // A Release Found Earlier May Be Gone, The Newest Wins
+            var release = Release;
+            if (await Updater.CheckAsync() is { } latest && latest.Version > release.Version)
+            {
+                release = latest;
+            }
+
+            var path = await Task.Run(() => Updater.DownloadAsync(release, progress));
 
             // The New Exe Waits For This One, Which Says Goodbye And Goes
             Updater.Launch(path);

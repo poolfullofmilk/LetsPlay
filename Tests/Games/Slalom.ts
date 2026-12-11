@@ -180,7 +180,7 @@ const rankChecks = (check: Check) => {
     const view = Slalom.view(game);
     const texts = [Slalom.resultOf(game, 0), Slalom.resultOf(game, 1), Slalom.scoreOf(view, 0)].join();
     const award = Slalom.award(game);
-    const clean = award.title === "Clean Run" && !award.lowest && award.entries.map((entry) => `${entry.slot} ${entry.value} ${entry.text}`).join() === "0 12 12 In A Row,2 3 3 In A Row";
+    const clean = award.title === "Clean Run" && !award.lowest && award.entries.map((entry) => `${entry.slot} ${entry.value} ${entry.text}`).join() === "0 12 12 in a Row,2 3 3 in a Row";
     check("ranked by gates, ties shared, the pill the gates, Clean Run for 3 in a row or more", scores === "20,1,20,0" && texts === "20 Gates,1 Gate,20" && clean && Slalom.done(game, goAt + length) && !Slalom.done(game, goAt + length - 1), texts);
 };
 

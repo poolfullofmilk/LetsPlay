@@ -103,7 +103,7 @@ check("Counts Four Players", (await peek(host)).players === 4);
 // 4. The Host Ends It
 await host.clickText("button", "End Party");
 await host.until(`!!document.querySelector(".mud-dialog")`, 5);
-await host.clickText(".mud-dialog button", "End Party");
+await host.clickText(".mud-dialog button", "Yes");
 const home = await Promise.all([amy, back ?? ben, cleo].map((friend) => friend.until(`!document.getElementById("board") || window.letsPlay.peek() == null`, 15).catch(() => false)));
 check("Sends Every Friend Home", home.every(Boolean));
 const failed = results.filter((passed) => !passed).length;

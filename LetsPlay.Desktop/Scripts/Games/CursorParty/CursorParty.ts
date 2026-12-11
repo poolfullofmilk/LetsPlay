@@ -611,7 +611,7 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
         const mine = slot === view.chooser;
         const chooser = view.players.find((player) => player.slot === view.chooser);
         return {
-            title: mine ? "Pick The Next Game" : chooser ? `${chooser.name} Is Choosing` : "Picking The Next Game",
+            title: mine ? "Pick the Next Game" : chooser ? `${chooser.name} is Choosing` : "Picking the Next Game",
             text: `Mini Game ${view.number} of ${view.total}`,
             items: view.offer.map((id) => ({ id, label: miniGameOf(id).title, detail: miniGameOf(id).blurb, ...(mine ? { message: { kind: "pick", game: id } } : {}) })),
             endsAt: view.endsAt,

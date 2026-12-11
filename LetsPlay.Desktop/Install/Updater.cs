@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -109,7 +110,17 @@ public static partial class Updater
             );
             request.Headers.UserAgent.ParseAdd(AppInfo.DisplayName);
             using var response = await s_checkClient.SendAsync(request);
-            response.EnsureSuccessStatusCode();
+
+            // Adopts A Commit GitHub Never Saw, Others Ask Again
+            if (!response.IsSuccessStatusCode)
+            {
+                var unknown = response.StatusCode == HttpStatusCode.NotFound;
+                s_logger.Info(
+                    $"Failed To Read What Changed, GitHub Answered {(int)response.StatusCode}{(unknown ? ", Adopted The Commit" : "")}"
+                );
+                return unknown ? [] : null;
+            }
+
             using var comparison = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             return
             [

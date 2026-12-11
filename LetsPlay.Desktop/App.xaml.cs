@@ -4,9 +4,9 @@ using System.Security;
 using System.Windows;
 using LetsPlay.Data.Helpers;
 using LetsPlay.Desktop.Install;
-using LetsPlay.Desktop.Theming;
 using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
+using LetsShared.Look;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
@@ -162,8 +162,8 @@ public partial class App : Application
                 .Position
                 .BottomRight;
 
-            // As See-Through As Menus, With A Quick Fade
-            configuration.SnackbarConfiguration.MaximumOpacity = 92;
+            // Slightly See-Through With A Quick Fade
+            configuration.SnackbarConfiguration.MaximumOpacity = 90;
             configuration.SnackbarConfiguration.ShowTransitionDuration = 150;
             configuration.SnackbarConfiguration.HideTransitionDuration = 150;
         });
@@ -213,7 +213,8 @@ public partial class App : Application
         var download = Updater.DownloadOf(eventArgs.Args);
         _ = Task.Run(() =>
         {
-            WindowsRegistration.Apply(isInstall: download is not null);
+            // A Takeover Never Brings Back A Deleted Desktop Shortcut
+            WindowsRegistration.Apply(isInstall: download is not null && !Updater.IsAfterUpdate);
             Updater.DeleteOldUnpackedVersions();
             if (download is not null)
             {

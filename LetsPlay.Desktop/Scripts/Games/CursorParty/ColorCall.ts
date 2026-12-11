@@ -336,7 +336,7 @@ export default {
     // Ranked By The Call Out At, Survivors Share First
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.out[slot] ?? game.number + 1 })),
 
-    resultOf: (game, slot) => (game.out[slot] === undefined ? "Still In" : `Out At Call ${game.out[slot]}`),
+    resultOf: (game, slot) => (game.out[slot] === undefined ? "Still In" : `Out at Call ${game.out[slot]}`),
 
     award: (game) => ({
         title: "Closest Call",

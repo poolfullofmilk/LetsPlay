@@ -1,14 +1,11 @@
 using MudBlazor;
 
-namespace LetsPlay.Desktop.Theming;
+namespace LetsShared.Look;
 
 public static class AppTheme
 {
     // The One Icon For Details, Notes And About
     public const string InfoIcon = Icons.Material.Rounded.Notes;
-
-    // The One Icon For Updates, In The Menu, The Panel And The Dialog
-    public const string UpdateIcon = Icons.Material.Rounded.SystemUpdateAlt;
 
     // Application Font First, System Fonts Until It Loads
     private static readonly string[] s_fontFamily =
@@ -35,11 +32,6 @@ public static class AppTheme
     private const string AccentLight = "#b1d1fe";
     private const string AccentBlueDarken = "#2b74e0";
 
-    // Good, Warning And Danger, The Same As The Board's
-    private const string GoodGreen = "#5cc98c";
-    private const string WarningAmber = "#f5b544";
-    private const string DangerRed = "#f2645a";
-
     // Shared White Overlay Steps
     private const string TextStrong = "rgba(255,255,255, 0.85)";
     private const string TextMedium = "rgba(255,255,255, 0.60)";
@@ -47,9 +39,10 @@ public static class AppTheme
     private const string LineStrong = "rgba(255,255,255, 0.15)";
     private const string LineFaint = "rgba(255,255,255, 0.10)";
 
-    // Two Depths, Even On Every Side Like The Board's
-    private const string SlightShadow = "0 0 24px rgba(0,0,0, 0.18)";
-    private const string PanelShadow = "0 0 72px rgba(0,0,0, 0.26)";
+    // Two Depths, Each A Contact Shadow Under A Wide One
+    private const string SlightShadow = "0 1px 3px rgba(0,0,0, 0.08), 0 3px 12px rgba(0,0,0, 0.12)";
+    private const string PanelShadow =
+        "0 2px 6px -2px rgba(0,0,0, 0.18), 0 12px 40px -14px rgba(0,0,0, 0.5)";
 
     public static readonly MudTheme Custom = new()
     {
@@ -62,9 +55,7 @@ public static class AppTheme
 
             // Status Colors
             Info = AccentLight,
-            Success = GoodGreen,
-            Warning = WarningAmber,
-            Error = DangerRed,
+            Warning = "#f5b544",
 
             // UI Elements
             AppbarBackground = ChromeSurface,

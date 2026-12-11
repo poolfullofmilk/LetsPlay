@@ -192,7 +192,7 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: -itTimeOf(game, slot, game.endsAt) })),
 
-    resultOf: (game, slot) => `${durationText(itTimeOf(game, slot, game.endsAt))} As It`,
+    resultOf: (game, slot) => `${durationText(itTimeOf(game, slot, game.endsAt))} as It`,
 
     award: (game) => ({
         title: "Slippery",

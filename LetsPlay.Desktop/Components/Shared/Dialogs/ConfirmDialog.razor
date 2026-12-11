@@ -2,7 +2,8 @@
 
     <TitleContent>
         <DialogTitle Text="@Title"
-                     Dialog="MudDialog" />
+                     Dialog="MudDialog"
+                     Closable="false" />
     </TitleContent>
     <DialogContent>
         <MudText Typo="Typo.body2">
@@ -10,16 +11,16 @@
         </MudText>
     </DialogContent>
     <DialogActions>
-        @* Cancel Button *@
+        @* No Button *@
         <MudButton Variant="Variant.Text"
                    OnClick="() => MudDialog.Cancel()">
-            Cancel
+            No
         </MudButton>
-        @* Confirm Button *@
+        @* Yes Button *@
         <MudButton Variant="Variant.Filled"
                    Color="@(Ends ? Color.Error : Color.Info)"
                    OnClick="() => MudDialog.Close(DialogResult.Ok(true))">
-            @Yes
+            Yes
         </MudButton>
     </DialogActions>
 

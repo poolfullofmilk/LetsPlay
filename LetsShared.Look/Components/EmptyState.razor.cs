@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
-namespace LetsPlay.Desktop.Components.Shared.Common;
+namespace LetsShared.Look.Components;
 
 public partial class EmptyState
 {
