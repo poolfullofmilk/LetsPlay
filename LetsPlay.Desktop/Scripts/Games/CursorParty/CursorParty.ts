@@ -5,8 +5,8 @@ import { pick, seeded, shuffle } from "../Random.ts";
 import { boardWidth, colours, countFrom, countText, drawBoxes, drawCount, drawHud, drawResultCards, drawSurface, drawText, ease, edge, fadeFor, fitText, gap, goFor, pillHeight, radii, sizes, textWidth } from "../Theme.ts";
 import { awardsFor, awardsShownFor, drawAwards, floor, ordinal, partyAwards, pickAwards, winnerOf } from "./Awards.ts";
 import type { Played } from "./Awards.ts";
-import { boardOf, drawTrail, mapChoices, newTreasure, openTurn, pickAt, secretOf, turnTick, viewOf } from "./TreasureMap.ts";
-import type { Treasure, TreasureView } from "./TreasureMap.ts";
+import { boardOf, clickBoard, drawTrail, mapChoices, newTreasure, openTurn, turnTick, waitsUntil } from "./TreasureMap.ts";
+import type { Treasure } from "./TreasureMap.ts";
 import BlendIn from "./BlendIn.ts";
 import BlindStop from "./BlindStop.ts";
 import CashOut from "./CashOut.ts";
@@ -136,7 +136,7 @@ export interface CursorPartyView {
     chooser: number | null;
     offer: string[];
     ready: number[];
-    treasure: TreasureView | null;
+    treasure: Treasure | null;
     results: CursorPartyResults | null;
     gameId: string | null;
     game: MiniView | null;
@@ -310,16 +310,16 @@ const levelled = (state: CursorPartyState, now: number, positions: Positions, la
     return level;
 };
 
-// Results Then Treasure Trail's Board, Everyone Rolls At Once
+// Results Then Treasure Trail's Board, Better Placed Go First
 const afterResults = (state: CursorPartyState, now: number) => {
     const results = state.results;
     state.results = null;
     if (!state.treasure || !results) return nextOrEnd(state, now);
     const places = [...new Set(results.rows.map((row) => row.place))].sort((first, second) => first - second);
     const order = places.flatMap((place) => shuffle(state.random, results.rows.filter((row) => row.place === place).map((row) => row.slot)));
-    openTurn(state.treasure, state.random, order, now, state.effects);
+    openTurn(state.treasure, order);
     state.phase = "board";
-    state.endsAt = state.treasure.turn!.endsAt ?? state.treasure.turn!.plansUntil;
+    boardTick(state, now);
 };
 
 // A Newcomer In A Freed Seat Inherits Nothing
@@ -334,12 +334,10 @@ const forget = (state: CursorPartyState, slot: number) => {
     delete treasure.held[slot];
     treasure.snared = treasure.snared.filter((other) => other !== slot);
     const turn = treasure.turn;
-    if (!turn || turn.moves) return;
-    turn.order = turn.order.filter((other) => other !== slot);
+    if (!turn) return;
+    turn.next = turn.next.filter((other) => other !== slot);
     turn.skipped = turn.skipped.filter((other) => other !== slot);
-    turn.picked = turn.picked.filter((other) => other !== slot);
-    delete turn.dice[slot];
-    delete turn.picks[slot];
+    turn.moves = turn.moves.filter((move) => move.slot !== slot);
 };
 
 // The Next Choice, Or The Podium After The Last
@@ -368,7 +366,7 @@ const boardTick = (state: CursorPartyState, now: number) => {
         nextOrEnd(state, now);
         return;
     }
-    state.endsAt = treasure.turn!.endsAt ?? treasure.turn!.plansUntil;
+    state.endsAt = waitsUntil(treasure, now);
 };
 
 const standingsOf = (view: CursorPartyView) => view.players.filter((player) => !player.watching).sort((first, second) => rankOf(view.treasure, second) - rankOf(view.treasure, first) || first.slot - second.slot);
@@ -460,15 +458,15 @@ const drawReady = (context: CanvasRenderingContext2D, view: CursorPartyView, pag
 };
 
 // Same Party Either Way, minutes Is Each Length's Duration
-export const partyOf = ({ id, title, board, minutes }: { id: string; title: string; board: boolean; minutes: [short: number, long: number, marathon: number] }) => ({
+export const partyOf = ({ id, title, board, minutes }: { id: string; title: string; board: boolean; minutes: [short: string, long: string, marathon: string] }) => ({
     id,
     title,
     fewest: 2,
     most: 10,
     lengths: [
-        { id: "short", title: "Short", about: `${gamesFor("short")} Games, About ${minutes[0]}m` },
-        { id: "long", title: "Long", about: `${gamesFor("long")} Games, About ${minutes[1]}m` },
-        { id: "marathon", title: "Marathon", about: `${gamesFor("marathon")} Games, About ${minutes[2]}m` },
+        { id: "short", title: "Short", about: `${gamesFor("short")} Games, ${minutes[0]}` },
+        { id: "long", title: "Long", about: `${gamesFor("long")} Games, ${minutes[1]}` },
+        { id: "marathon", title: "Marathon", about: `${gamesFor("marathon")} Games, ${minutes[2]}` },
     ] as Choice[],
     maps: board ? mapChoices : [],
 
@@ -517,8 +515,8 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
             state.ready.push(slot);
             state.effects.push({ kind: "sound", name: "ready", slot });
         } else if (state.phase === "board" && isClick(message)) {
-            // A Click On Your Own End Picks It Once
-            if (state.treasure && pickAt(state.treasure, slot, message, now)) state.effects.push({ kind: "sound", name: "tick", slot });
+            // A Click Rolls, Then Picks Where To Walk
+            if (state.treasure) clickBoard(state.treasure, state.random, state.players, slot, message, now, state.effects);
         } else if (state.phase === "play" && message.kind === "click") miniGameOf(state.gameId).click?.(state.game!, slot, message, now, state.effects);
         return state;
     },
@@ -568,28 +566,26 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
             chooser: state.chooser,
             offer: state.phase === "choosing" ? state.offer : [],
             ready: state.ready,
-            // Everything But The Picks, Every Page Knows The Map
-            treasure: state.treasure && viewOf(state.treasure),
+            treasure: state.treasure,
             results: state.results,
             gameId: state.gameId,
             game,
             music: state.phase === "play" && miniGame && game?.music !== false ? miniGame.track : state.phase === "board" ? "board" : state.phase === "podium" || state.phase === "awards" ? "podium" : null,
-            // Away Runners Fade, Pointers Hide On The Board
-            marks: state.phase === "board" ? Object.fromEntries(state.players.map((player) => [player.slot, { hidden: true }])) : { ...own, ...faded },
+            marks: { ...own, ...faded },
             players: state.players.map(({ slot, name, score, gained, away, gone, watching }) => ({ slot, name, score, gained, away, gone, watching })),
             awards: state.phase === "awards" ? state.reveal : [],
         };
     },
 
-    // A Mini Game's Own Secret, Your Own Board Pick
-    secret: (state, slot, now) => (state.phase === "play" && state.game ? (miniGameOf(state.gameId).secret?.(state.game, slot, now) ?? null) : state.phase === "board" ? secretOf(state.treasure, slot) : null),
+    // A Mini Game's Own Secret
+    secret: (state, slot, now) => (state.phase === "play" && state.game ? (miniGameOf(state.gameId).secret?.(state.game, slot, now) ?? null) : null),
 
     control: (view, secret, slot, now) => {
         const player = view.players.find((entry) => entry.slot === slot);
         if (!player || player.watching || player.gone) return none;
         if (view.phase === "ready") return miniGameOf(view.gameId).mouse === "run" ? readyRun : readyPoint;
-        // On The Board A Click Picks Where To Walk
-        if (view.phase === "board") return readyPoint;
+        // Only Whose Go It Is Points, Everyone Sees It
+        if (view.phase === "board") return view.treasure?.turn?.go?.slot === slot && view.treasure.turn.go.stage !== "walk" ? readyPoint : none;
         if (!view.game) return none;
         const control = miniGameOf(view.gameId).control(view.game, slot, now);
         // Nobody Moves Before Go, By Every Page's Own Clock So All Start Together; A Click Still Captures The Mouse
@@ -637,7 +633,7 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
             return;
         }
         if (view.phase === "ready") return drawReady(context, view, page, you);
-        if (view.phase === "board") return drawTrail(context, view, secret, page, title);
+        if (view.phase === "board") return drawTrail(context, view, page, title);
         if (view.phase === "choosing" || view.phase === "results") drawLineup(context, view);
         else if (view.phase === "podium") drawPodium(context, view);
         else drawAwards(context, view, page.now);
@@ -675,4 +671,4 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
     over: (state) => state.over,
 }) satisfies GameModule<CursorPartyState, CursorPartyView, unknown>;
 
-export default partyOf({ id: "cursorParty", title: "Cursor Party", board: false, minutes: [8, 16, 33] });
+export default partyOf({ id: "cursorParty", title: "Cursor Party", board: false, minutes: ["About 8m", "About 16m", "About 33m"] });

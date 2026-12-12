@@ -26,7 +26,7 @@ const seed = option("seed", null);
 // Moments Worth Showing, Each Game's Own Wait Into Its Play
 const shots = {
     cursorParty: { phase: "choosing", waitMs: 1500 },
-    treasureTrail: { phase: "board", waitMs: 2500 },
+    treasureTrail: { phase: "board", waitMs: 3000 },
     lightTrails: { waitMs: 2000, seed: 5 },
     mazeRace: { seed: 3 },
     sumoRing: { waitMs: 700, seed: 1 },

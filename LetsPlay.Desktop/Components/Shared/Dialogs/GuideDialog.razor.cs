@@ -364,8 +364,8 @@ public partial class GuideDialog
             ["2 to 10 Players", "3 Boards"],
             [
                 "Cursor Party's mini games with a board between them, on one of three maps the host picks",
-                "After each mini game everyone rolls at once and clicks where to walk, better places move first",
-                "A gem you reach is yours, a star space pays 3 stars and a snare costs your next move",
+                "After each mini game you take turns, best placed first: click to roll, then click where to walk",
+                "A gem you reach is yours, a star space pays 3 stars and a snare costs your next turn",
                 "A ghost hunts the leader and steals a treasure it catches, the most treasures wins",
             ]
         ),

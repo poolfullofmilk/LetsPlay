@@ -1,9 +1,10 @@
-// Treasure Trail's Boards, Trail Maps, Seeded Specials, Simultaneous Turns
+// Treasure Trail's Boards: Maps, Seeded Specials, One Go After Another
 import type { Choice, DrawPage, Effect, Point, Random } from "../Contract.ts";
 import { drawMarkers, drawShape, lookOf } from "../Players.ts";
 import { pick, seeded, shuffle, whole } from "../Random.ts";
-import { alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGem, drawGlow, drawHud, drawPop, drawShadowOf, drawText, ease, edge, fadeFor, markers, pointerSize, pressFor, radii, shownFor, sizes, strokes, tagHeight, textWidth } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGem, drawGlow, drawHud, drawLayer, drawPop, drawShadowOf, drawText, ease, edge, fitText, gap, hudHeight, markers, padding, pillHeight, pressFor, radii, shownFor, sizes, strokes, tagHeight, textWidth } from "../Theme.ts";
 import type { CursorPartyPlayer, CursorPartyView } from "./CursorParty.ts";
+import { drawDie, poseOf } from "./TreasureDie.ts";
 import { beside, clearings, drawScenery } from "./TreasureScenery.ts";
 
 export type Look = "cove" | "peak" | "temple";
@@ -37,14 +38,23 @@ export interface Board extends Choice {
     lair: number;
     portals: [number, number][];
 
+    // Open Ground Where The Die Rolls
+    die: Point;
+
     // Junctions Only Bridges Reach, Each Its Own Islet
     islets: number[];
 
     // Ground Between Roads That Is Land All Over
     fills: Point[][];
+
+    // Land For Looks Alone, No Trail On It
+    scraps: Point[][];
     props: Prop[];
     specks: Point[];
     tufts: Point[];
+
+    // Lighter Ground, Well Inside The Land
+    patches: Point[];
 }
 
 // Where A Pawn Can End, And Its Walk
@@ -74,18 +84,25 @@ export interface Haunt {
     drop: number | null;
 }
 
-// Everyone Rolls And Picks, Then Pawns Move In Order
-export interface Turn {
-    order: number[];
-    skipped: number[];
-    dice: { [slot: number]: number | undefined };
-    opensAt: number;
-    plansUntil: number;
+// One Player's Go: A Roll, A Pick, A Walk
+export interface Go {
+    slot: number;
+    stage: "roll" | "pick" | "walk";
 
-    // Each Player's Own Pick, Secret Until The Pawns Move
-    picks: { [slot: number]: Step | undefined };
-    picked: number[];
-    moves: Move[] | null;
+    // When This Stage Ends, A Click Ends It Sooner
+    until: number;
+    rolled: number | null;
+    rolledAt: number | null;
+}
+
+// Everyone Goes Once, One After Another, Then The Ghost
+export interface Turn {
+    go: Go | null;
+
+    // Who Goes After, Better Placed First
+    next: number[];
+    skipped: number[];
+    moves: Move[];
     haunt: Haunt | null;
     endsAt: number | null;
 }
@@ -103,9 +120,6 @@ export interface Treasure {
     round: number;
     turn: Turn | null;
 }
-
-// View Holds All But Picks, Pages Know Their Boards
-export type TreasureView = Omit<Treasure, "turn"> & { turn: Omit<Turn, "picks"> | null };
 
 type Spot = [x: number, y: number];
 
@@ -125,20 +139,28 @@ interface BoardSpec {
 
     // Each A Ring Of Junctions Or Bends
     fills?: (string | Spot)[][];
+
+    // Land For Looks Alone, Some Running Off The Map
+    scraps?: Spot[][];
     start: string;
     lair: string;
     portals: [Spot, Spot][];
+
+    // Open Ground Where The Die Rolls
+    die: Spot;
 }
 
-// Dice, Pick, Step, Ghost And Rest Timings
-export const tumbleFor = 500;
-export const planFor = 7000;
+// Roll, Pick, Tumble, Read, Step, Ghost And Rest Timings
+export const rollFor = 4000;
+export const planFor = 6000;
+export const tumbleFor = 900;
+export const readFor = 500;
 
 // A Click Seen In Time May Arrive This Late
 export const pickGrace = 150;
+export const firstMove = 200;
 export const stepFor = 180;
-export const firstMove = 300;
-export const betweenMoves = 200;
+export const betweenMoves = 500;
 export const warpFor = 400;
 export const ghostStepFor = 260;
 export const ghostSteps = 3;
@@ -158,9 +180,12 @@ export const kindClear = 2;
 const spacing = 100;
 export const spaceRadius = 28;
 const pickReach = 18;
-const fanned = 22;
+// A Crowd On One Space Stands Wider
+const fannedFor = (count: number) => Math.min(46, Math.max(22, count * 5));
 const hop = 16;
-const dieFlip = 80;
+const dieSize = 112;
+const barDie = 36;
+const dieGlide = 300;
 const pawnSize = 18;
 const gemReach = 18;
 const ghostSize = 24;
@@ -205,15 +230,19 @@ const within = (spot: Point, ring: readonly Point[]) => {
     return inside;
 };
 
+const propsMost: { [look in Look]: number } = { cove: 110, peak: 190, temple: 80 };
+
 // Seeded Trees, Rocks, Tufts And Specks Clear Of Landmarks
 const scatter = (spaces: readonly Point[], trails: readonly Trail[], fills: readonly Point[][], look: Look, seed: number) => {
     const random = seeded(seed);
     const land = trails.filter((trail) => !trail.bridge);
+    const clear = clearings(look);
     const props: Prop[] = [];
     const specks: Point[] = [];
     const tufts: Point[] = [];
-    for (let attempt = 0; attempt < 2600; attempt++) {
-        const spot = { x: Math.round(60 + random() * (boardWidth - 120)), y: Math.round(100 + random() * (boardHeight - 210)) };
+    const patches: Point[] = [];
+    for (let attempt = 0; attempt < 3600; attempt++) {
+        const spot = { x: Math.round(20 + random() * (boardWidth - 40)), y: Math.round(100 + random() * (boardHeight - 170)) };
         const kind = random() < 0.72 ? 0 : 1;
         const size = 0.8 + random() * 0.4;
         const offLand = Math.min(...land.map((trail) => offLine(spot, trail.points)));
@@ -222,12 +251,15 @@ const scatter = (spaces: readonly Point[], trails: readonly Trail[], fills: read
         const filled = fills.some((fill) => within(spot, fill));
         if (offLand > beside.open && !filled && offAny > 60 && specks.length < 70 && specks.every((speck) => apart(speck, spot) > 70)) specks.push(spot);
         if ((offLand < beside.far || filled) && offSpace > 40 && tufts.length < 200 && tufts.every((tuft) => apart(tuft, spot) > 30)) tufts.push(spot);
-        if (offLand < beside.near || (offLand > beside.far && !filled) || offAny < beside.near || props.length >= 96) continue;
-        if (offSpace < 54 || props.some((prop) => apart(prop, spot) < 44) || clearings[look].some(([x, y, radius]) => apart({ x, y }, spot) < radius)) continue;
+        if ((offLand < 24 || filled) && patches.length < 60 && patches.every((patch) => apart(patch, spot) > 80)) patches.push(spot);
+        // Pines Cover The Open Snow Too, In Thick Woods
+        const woods = look === "peak" && offAny > beside.open && Math.sin(spot.x / 150) + Math.cos(spot.y / 110) > -0.3;
+        if (offLand < beside.near || (offLand > beside.far && !filled && !woods) || offAny < beside.near || props.length >= propsMost[look]) continue;
+        if (offSpace < 54 || props.some((prop) => apart(prop, spot) < 44) || clear.some(([x, y, radius]) => apart({ x, y }, spot) < radius)) continue;
         props.push({ ...spot, kind, size });
     }
     // Painted Back To Front
-    return { props: props.sort((first, second) => first.y - second.y), specks, tufts };
+    return { props: props.sort((first, second) => first.y - second.y), specks, tufts, patches };
 };
 
 // Corners Cut Twice, So Coasts And Trails Curve
@@ -274,6 +306,7 @@ const built = (spec: BoardSpec): Board => {
     });
     const ways = spaces.map((spot, space) => links.flatMap(([one, other]) => (one === space ? [other] : other === space ? [one] : [])).sort((first, second) => first - second));
     const fills = (spec.fills ?? []).map((ring) => ring.map((corner) => (typeof corner === "string" ? spaces[junction(corner)] : { x: corner[0], y: corner[1] })));
+    const scraps = (spec.scraps ?? []).map((ring) => ring.map(([x, y]) => ({ x, y })));
     const nearest = ([x, y]: Spot) => spaces.reduce((best, spot, space) => (apart(spot, { x, y }) < apart(spaces[best], { x, y }) ? space : best), 0);
     return {
         id: spec.id,
@@ -288,236 +321,217 @@ const built = (spec: BoardSpec): Board => {
         start: junction(spec.start),
         lair: junction(spec.lair),
         portals: spec.portals.map(([one, other]) => [nearest(one), nearest(other)]),
+        die: { x: spec.die[0], y: spec.die[1] },
         islets: [...named.values()].filter((space) => trails.filter((trail) => trail.spaces[0] === space || trail.spaces.at(-1) === space).every((trail) => trail.bridge)),
         fills,
-        ...scatter(spaces, trails, fills, spec.look, spaces.length * 977 + spec.id.length),
+        scraps,
+        ...scatter(spaces, trails, [...fills, ...scraps], spec.look, spaces.length * 977 + spec.id.length),
     };
 };
 
-// Pirate Cove, Islands, Roads, Rope Bridges And Islets
+// Pirate Cove, Town West, Cape East, Beach Or Islets Between
 const pirateCove: BoardSpec = {
     id: "pirateCove",
     title: "Pirate Cove",
     look: "cove",
     junctions: {
-        dock: [700, 915],
-        harbour: [435, 902],
-        southWest: [222, 760],
-        westPoint: [145, 555],
-        jungle: [480, 205],
-        northBay: [750, 165],
-        skull: [975, 200],
-        northEast: [1240, 160],
-        neck: [1490, 225],
-        lighthouse: [1750, 320],
-        eastPoint: [1800, 540],
-        southEast: [1680, 760],
-        southCape: [1490, 885],
-        reef: [1265, 932],
-        southBay: [975, 945],
-        westInner: [470, 480],
-        westLake: [445, 705],
-        sandbar: [698, 520],
-        chest: [925, 560],
-        wreck: [1210, 540],
-        capeInner: [1470, 510],
-        shoal: [825, 760],
-        cay: [1180, 750],
+        fort: [185, 235],
+        market: [430, 175],
+        chapel: [635, 287],
+        well: [390, 385],
+        mill: [145, 520],
+        crossing: [415, 600],
+        farm: [205, 785],
+        beach: [470, 890],
+        dock: [655, 705],
+        headland: [840, 900],
+        wreck: [1425, 830],
+        point: [1735, 885],
+        eastBeach: [1790, 625],
+        reef: [1515, 575],
+        skull: [1140, 440],
+        sandbar: [905, 570],
+        cay: [1320, 295],
+        atoll: [1640, 325],
     },
     trails: [
-        { from: "dock", to: "harbour" },
-        { from: "harbour", to: "southWest" },
-        { from: "southWest", to: "westPoint" },
-        { from: "westPoint", to: "jungle", bends: [[225, 300]] },
-        { from: "jungle", to: "northBay" },
-        { from: "northBay", to: "skull", bridge: true },
-        { from: "skull", to: "northEast", bridge: true },
-        { from: "northEast", to: "neck" },
-        { from: "neck", to: "lighthouse" },
-        { from: "lighthouse", to: "eastPoint" },
-        { from: "eastPoint", to: "southEast" },
-        { from: "southEast", to: "southCape" },
-        { from: "southCape", to: "reef" },
-        { from: "reef", to: "southBay" },
-        { from: "southBay", to: "dock" },
-        { from: "jungle", to: "westInner" },
-        { from: "westInner", to: "westLake" },
-        { from: "westLake", to: "harbour" },
-        { from: "westLake", to: "southWest" },
-        { from: "westPoint", to: "westInner" },
-        { from: "westInner", to: "sandbar", bridge: true },
-        { from: "sandbar", to: "chest", bridge: true },
-        { from: "sandbar", to: "northBay", bridge: true },
-        { from: "chest", to: "wreck", bridge: true },
-        { from: "chest", to: "skull", bridge: true },
-        { from: "chest", to: "shoal", bridge: true },
-        { from: "shoal", to: "dock", bridge: true },
-        { from: "shoal", to: "cay", bridge: true },
-        { from: "cay", to: "wreck", bridge: true },
-        { from: "cay", to: "reef", bridge: true },
-        { from: "wreck", to: "capeInner", bridge: true },
-        { from: "wreck", to: "northEast", bridge: true },
-        { from: "capeInner", to: "neck" },
-        { from: "capeInner", to: "eastPoint" },
-        { from: "capeInner", to: "southEast" },
+        { from: "market", to: "fort" },
+        { from: "market", to: "chapel" },
+        { from: "market", to: "well" },
+        { from: "well", to: "chapel" },
+        { from: "fort", to: "mill", bends: [[110, 380]] },
+        { from: "mill", to: "well" },
+        { from: "well", to: "crossing" },
+        { from: "mill", to: "farm", bends: [[130, 660]] },
+        { from: "crossing", to: "farm" },
+        { from: "crossing", to: "dock" },
+        { from: "chapel", to: "dock", bends: [[690, 480]] },
+        { from: "farm", to: "beach" },
+        { from: "beach", to: "dock" },
+        { from: "beach", to: "headland", bends: [[650, 960]] },
+        { from: "headland", to: "wreck", bends: [[1010, 960], [1230, 930]] },
+        { from: "wreck", to: "point", bends: [[1590, 930]] },
+        { from: "point", to: "eastBeach", bends: [[1835, 770]] },
+        { from: "wreck", to: "reef" },
+        { from: "reef", to: "eastBeach" },
+        { from: "dock", to: "sandbar", bridge: true },
+        { from: "sandbar", to: "headland", bridge: true },
+        { from: "sandbar", to: "skull", bridge: true },
+        { from: "skull", to: "reef", bridge: true },
+        { from: "skull", to: "cay", bridge: true },
+        { from: "cay", to: "atoll", bridge: true },
+        { from: "atoll", to: "eastBeach", bridge: true },
+        { from: "atoll", to: "reef", bridge: true },
     ],
     fills: [
-        ["westPoint", [225, 300], "jungle", "westInner"],
-        ["westPoint", "westInner", "westLake", "southWest"],
-        ["southWest", "westLake", "harbour"],
-        ["neck", "lighthouse", "eastPoint", "capeInner"],
-        ["capeInner", "eastPoint", "southEast"],
+        ["fort", "market", "well", "mill", [110, 380]],
+        ["market", "chapel", "well"],
+        ["mill", "well", "crossing", "farm", [130, 660]],
+        ["well", "chapel", [690, 480], "dock", "crossing"],
+        ["crossing", "dock", "beach", "farm"],
+        ["wreck", "reef", "eastBeach", [1835, 770], "point", [1590, 930]],
+    ],
+    scraps: [
+        [[-200, -200], [420, -200], [330, 0], [250, 170], [130, 420], [120, 720], [280, 880], [375, 1010], [420, 1250], [-200, 1250]],
+        [[1850, 442], [1866, 442], [1858, 450]],
     ],
     start: "dock",
     lair: "skull",
-    portals: [[[184, 658], [1775, 430]]],
+    portals: [[[125, 660], [1840, 760]]],
+    die: [935, 255],
 };
 
-// Frost Peak, Three Trails, Climbs And Two Frozen Lakes
+// Frost Peak, A Ring Round A Lake, A Village East
 const frostPeak: BoardSpec = {
     id: "frostPeak",
     title: "Frost Peak",
     look: "peak",
     junctions: {
-        westRidge: [210, 330],
-        westCrag: [470, 220],
-        westSpur: [720, 265],
-        summit: [960, 165],
-        eastSpur: [1200, 265],
-        eastCrag: [1450, 220],
-        eastRidge: [1710, 330],
-        westTip: [135, 600],
-        westShore: [410, 560],
-        westFork: [700, 600],
-        pass: [960, 555],
-        eastFork: [1220, 600],
-        eastShore: [1510, 560],
-        eastTip: [1785, 600],
-        westVale: [250, 860],
-        westHollow: [520, 930],
-        westFord: [740, 875],
-        camp: [960, 950],
-        eastFord: [1180, 875],
-        eastHollow: [1400, 930],
-        eastVale: [1670, 860],
+        camp: [340, 925],
+        lodge: [135, 760],
+        sawmill: [450, 670],
+        ford: [640, 870],
+        bend: [862, 942],
+        cliff: [190, 480],
+        lake: [500, 250],
+        pass: [800, 400],
+        summit: [1090, 180],
+        saddle: [1010, 620],
+        chalet: [1190, 835],
+        square: [1430, 720],
+        church: [1400, 930],
+        station: [1680, 915],
+        terrace: [1830, 740],
+        rink: [1640, 620],
+        quarry: [1400, 440],
+        hut: [1690, 440],
     },
     trails: [
-        { from: "westRidge", to: "westCrag" },
-        { from: "westCrag", to: "westSpur" },
-        { from: "westSpur", to: "summit" },
-        { from: "summit", to: "eastSpur" },
-        { from: "eastSpur", to: "eastCrag" },
-        { from: "eastCrag", to: "eastRidge" },
-        { from: "westTip", to: "westShore" },
-        { from: "westShore", to: "westFork" },
-        { from: "westFork", to: "pass" },
-        { from: "pass", to: "eastFork" },
-        { from: "eastFork", to: "eastShore" },
-        { from: "eastShore", to: "eastTip" },
-        { from: "westVale", to: "westHollow" },
-        { from: "westHollow", to: "westFord" },
-        { from: "westFord", to: "camp" },
-        { from: "camp", to: "eastFord" },
-        { from: "eastFord", to: "eastHollow" },
-        { from: "eastHollow", to: "eastVale" },
-        { from: "westRidge", to: "westTip" },
-        { from: "westTip", to: "westVale" },
-        { from: "eastRidge", to: "eastTip" },
-        { from: "eastTip", to: "eastVale" },
-        { from: "westCrag", to: "westShore", bridge: true },
-        { from: "westSpur", to: "westFork" },
-        { from: "summit", to: "pass" },
-        { from: "eastCrag", to: "eastShore" },
-        { from: "westShore", to: "westHollow" },
-        { from: "pass", to: "camp" },
-        { from: "eastFork", to: "eastFord" },
-        { from: "eastShore", to: "eastHollow", bridge: true },
+        { from: "camp", to: "lodge" },
+        { from: "camp", to: "sawmill" },
+        { from: "camp", to: "ford" },
+        { from: "lodge", to: "cliff" },
+        { from: "cliff", to: "sawmill" },
+        { from: "cliff", to: "lake", bends: [[250, 300]] },
+        { from: "lake", to: "pass", bends: [[640, 340]] },
+        { from: "lake", to: "summit", bends: [[630, 125], [850, 125]] },
+        { from: "sawmill", to: "pass", bridge: true },
+        { from: "pass", to: "saddle" },
+        { from: "pass", to: "summit" },
+        { from: "ford", to: "bend" },
+        { from: "bend", to: "saddle" },
+        { from: "bend", to: "chalet" },
+        { from: "saddle", to: "chalet" },
+        { from: "chalet", to: "square" },
+        { from: "chalet", to: "church" },
+        { from: "square", to: "church" },
+        { from: "church", to: "station" },
+        { from: "station", to: "terrace" },
+        { from: "square", to: "rink" },
+        { from: "rink", to: "terrace" },
+        { from: "square", to: "quarry" },
+        { from: "quarry", to: "summit" },
+        { from: "quarry", to: "hut" },
+        { from: "hut", to: "terrace", bends: [[1800, 560]] },
     ],
     fills: [
-        ["westRidge", "westCrag", "westSpur", "westFork", "westShore", "westTip"],
-        ["eastFork", "eastShore", "eastTip", "eastVale", "eastHollow", "eastFord"],
-        ["westSpur", "summit", "pass", "westFork"],
-        ["summit", "eastSpur", "eastCrag", "eastShore", "eastFork", "pass"],
-        ["eastCrag", "eastRidge", "eastTip", "eastShore"],
-        ["westTip", "westShore", "westHollow", "westVale"],
-        ["westShore", "westFork", "pass", "camp", "westFord", "westHollow"],
-        ["pass", "eastFork", "eastFord", "camp"],
+        ["camp", "lodge", "cliff", "sawmill"],
+        ["chalet", "square", "church"],
+        ["square", "rink", "terrace", "station", "church"],
+        ["square", "quarry", "hut", [1800, 560], "terrace", "rink"],
+        ["bend", "saddle", "chalet"],
+        ["summit", "pass", "lake", [630, 125], [850, 125]],
     ],
     start: "camp",
     lair: "summit",
-    portals: [[[160, 510], [1760, 510]]],
+    portals: [[[140, 620], [1800, 560]]],
+    die: [690, 655],
 };
 
-// Lost Temple, Wall Walk, Halls, Court And Plank Ways
+// Lost Temple, Ruins East, A Swamp Trail West
 const lostTemple: BoardSpec = {
     id: "lostTemple",
     title: "Lost Temple",
     look: "temple",
     junctions: {
-        gate: [960, 885],
-        northDoor: [960, 215],
-        westDoor: [150, 550],
-        eastDoor: [1770, 550],
-        northWest: [220, 330],
-        northEast: [1700, 330],
-        southWest: [220, 770],
-        southEast: [1700, 770],
-        northWestPool: [360, 215],
-        northWestHall: [660, 215],
-        northEastHall: [1260, 215],
-        northEastPool: [1560, 215],
-        southWestPool: [360, 885],
-        southWestHall: [660, 885],
-        southEastHall: [1260, 885],
-        southEastPool: [1560, 885],
-        westPool: [360, 550],
-        eastPool: [1560, 550],
-        altarWest: [660, 550],
-        altarEast: [1260, 550],
-        altarNorth: [960, 415],
-        altarSouth: [960, 685],
+        gate: [1000, 930],
+        steps: [760, 840],
+        pond: [490, 920],
+        idol: [215, 850],
+        falls: [160, 590],
+        vines: [430, 650],
+        canopy: [300, 320],
+        arch: [600, 400],
+        hall: [880, 560],
+        colonnade: [850, 235],
+        altar: [1220, 340],
+        crypt: [1210, 600],
+        terrace: [1272, 828],
+        library: [1485, 238],
+        tower: [1700, 195],
+        wall: [1755, 405],
+        court: [1530, 470],
     },
     trails: [
-        { from: "northWest", to: "northWestPool" },
-        { from: "northWestPool", to: "northWestHall" },
-        { from: "northWestHall", to: "northDoor" },
-        { from: "northDoor", to: "northEastHall" },
-        { from: "northEastHall", to: "northEastPool" },
-        { from: "northEastPool", to: "northEast" },
-        { from: "southWest", to: "southWestPool" },
-        { from: "southWestPool", to: "southWestHall" },
-        { from: "southWestHall", to: "gate" },
-        { from: "gate", to: "southEastHall" },
-        { from: "southEastHall", to: "southEastPool" },
-        { from: "southEastPool", to: "southEast" },
-        { from: "northWest", to: "westDoor" },
-        { from: "westDoor", to: "southWest" },
-        { from: "northEast", to: "eastDoor" },
-        { from: "eastDoor", to: "southEast" },
-        { from: "westDoor", to: "westPool" },
-        { from: "eastPool", to: "eastDoor" },
-        { from: "northWestPool", to: "westPool", bridge: true },
-        { from: "westPool", to: "southWestPool", bridge: true },
-        { from: "northEastPool", to: "eastPool", bridge: true },
-        { from: "eastPool", to: "southEastPool", bridge: true },
-        { from: "northWestHall", to: "altarWest" },
-        { from: "altarWest", to: "southWestHall" },
-        { from: "northEastHall", to: "altarEast" },
-        { from: "altarEast", to: "southEastHall" },
-        { from: "altarWest", to: "altarNorth" },
-        { from: "altarNorth", to: "altarEast" },
-        { from: "altarEast", to: "altarSouth" },
-        { from: "altarSouth", to: "altarWest" },
-        { from: "northDoor", to: "altarNorth" },
-        { from: "altarSouth", to: "gate" },
+        { from: "steps", to: "gate" },
+        { from: "gate", to: "terrace" },
+        { from: "steps", to: "pond" },
+        { from: "pond", to: "idol" },
+        { from: "idol", to: "falls", bends: [[110, 720]] },
+        { from: "falls", to: "vines", bridge: true },
+        { from: "vines", to: "pond", bridge: true },
+        { from: "falls", to: "canopy", bends: [[150, 430]] },
+        { from: "canopy", to: "arch", bends: [[450, 300]] },
+        { from: "arch", to: "vines", bridge: true },
+        { from: "arch", to: "hall" },
+        { from: "arch", to: "colonnade" },
+        { from: "hall", to: "steps" },
+        { from: "hall", to: "crypt" },
+        { from: "colonnade", to: "hall" },
+        { from: "colonnade", to: "altar" },
+        { from: "altar", to: "crypt" },
+        { from: "altar", to: "library" },
+        { from: "crypt", to: "terrace" },
+        { from: "crypt", to: "court" },
+        { from: "library", to: "tower" },
+        { from: "tower", to: "wall" },
+        { from: "wall", to: "court" },
+        { from: "library", to: "court" },
+        { from: "court", to: "terrace", bends: [[1650, 605], [1520, 795]] },
     ],
-    fills: [["altarWest", "altarNorth", "altarEast", "altarSouth"]],
+    fills: [
+        ["colonnade", "altar", "crypt", "hall"],
+        ["arch", "colonnade", "hall"],
+        ["altar", "library", "court", "crypt"],
+        ["library", "tower", "wall", "court"],
+        ["steps", "hall", "crypt", "terrace", "gate"],
+    ],
     start: "gate",
-    lair: "altarNorth",
+    lair: "altar",
     portals: [
-        [[220, 330], [1700, 770]],
-        [[1700, 330], [220, 770]],
+        [[120, 720], [1740, 300]],
     ],
+    die: [668, 655],
 };
 
 export const boards: Board[] = [pirateCove, frostPeak, lostTemple].map(built);
@@ -629,45 +643,17 @@ export const newTreasure = (id: string | undefined, random: Random, slots: reado
 };
 
 // A New Turn, Snared Sit Out And Are Freed
-export const openTurn = (treasure: Treasure, random: Random, order: readonly number[], now: number, effects: Effect[]): void => {
+export const openTurn = (treasure: Treasure, order: readonly number[]): void => {
     const skipped = order.filter((slot) => treasure.snared.includes(slot));
-    const rolling = order.filter((slot) => !skipped.includes(slot));
     treasure.snared = treasure.snared.filter((slot) => !skipped.includes(slot));
     treasure.round += 1;
-    const opensAt = Math.round(now);
-    treasure.turn = { order: rolling, skipped, dice: Object.fromEntries(rolling.map((slot) => [slot, whole(random, 1, 6)])), opensAt, plansUntil: opensAt + tumbleFor + planFor, picks: {}, picked: [], moves: null, haunt: null, endsAt: rolling.length ? null : opensAt + boardRest };
-    if (rolling.length) effects.push({ kind: "sound", name: "roll" });
-    else treasure.turn.moves = [];
+    treasure.turn = { go: null, next: order.filter((slot) => !skipped.includes(slot)), skipped, moves: [], haunt: null, endsAt: null };
 };
 
 // The End Under A Spot, Picked And Drawn Alike
 const endAt = (board: Board, options: readonly Step[], spot: Point): Step | undefined => {
     const nearest = options.reduce<Step | null>((best, option) => (!best || apart(board.spaces[option.end], spot) < apart(board.spaces[best.end], spot) ? option : best), null);
     return nearest && apart(board.spaces[nearest.end], spot) <= spaceRadius + pickReach ? nearest : undefined;
-};
-
-// Your Own End Clicked In Time Is Picked
-export const pickAt = (treasure: Treasure, slot: number, spot: Point & { lag: number }, now: number): boolean => {
-    const turn = treasure.turn;
-    const rolled = turn?.dice[slot];
-    if (!turn || turn.moves || rolled === undefined || now < turn.opensAt + tumbleFor || now - spot.lag >= turn.plansUntil || turn.picks[slot]) return false;
-    const board = boardOf(treasure.board);
-    const nearest = endAt(board, reach(board, treasure.pawns[slot] ?? board.start, rolled, treasure.gems), spot);
-    if (!nearest) return false;
-    turn.picks[slot] = nearest;
-    turn.picked.push(slot);
-    return true;
-};
-
-// Only That Player Sees Their Own Pick
-export const secretOf = (treasure: Treasure | null, slot: number): { pick: number | null } | null => {
-    const turn = treasure?.turn;
-    return turn && !turn.moves && turn.dice[slot] !== undefined ? { pick: turn.picks[slot]?.end ?? null } : null;
-};
-
-export const viewOf = (treasure: Treasure): TreasureView => {
-    const turn = treasure.turn;
-    return { ...treasure, turn: turn && { order: turn.order, skipped: turn.skipped, dice: turn.dice, opensAt: turn.opensAt, plansUntil: turn.plansUntil, picked: turn.picked, moves: turn.moves, haunt: turn.haunt, endsAt: turn.endsAt } };
 };
 
 // When A Move's Pawn Lands Or Steps Through
@@ -687,63 +673,65 @@ export const preyOf = (treasure: Pick<Treasure, "board" | "pawns" | "held" | "gh
         .reduce<CursorPartyPlayer | null>((best, player) => (!best || standingOf(treasure, player) > standingOf(treasure, best) || (standingOf(treasure, player) === standingOf(treasure, best) && nearness(player) < nearness(best)) ? player : best), null);
 };
 
-// Pawns Move In Placed Order, Then The Ghost
-const resolve = (treasure: Treasure, board: Board, random: Random, players: readonly CursorPartyPlayer[], now: number, effects: Effect[]) => {
+// Only The Host Rolls, From The Party's Seed
+const roll = (go: Go, random: Random, now: number, effects: Effect[]) => {
+    const rolledAt = Math.round(now);
+    Object.assign(go, { stage: "pick", rolled: whole(random, 1, 6), rolledAt, until: rolledAt + tumbleFor + planFor } satisfies Partial<Go>);
+    effects.push({ kind: "sound", name: "roll" });
+};
+
+const pawnsOf = (treasure: Treasure, players: readonly CursorPartyPlayer[]) => playing(treasure, players).map((player) => treasure.pawns[player.slot]!);
+
+// The Pawn Walks, And Whatever It Lands On Happens
+const walk = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], { path }: Step, now: number, effects: Effect[]) => {
     const turn = treasure.turn!;
-    const nameOf = (slot: number) => players.find((player) => player.slot === slot)?.name ?? "Someone";
-    const pawns = () => playing(treasure, players).map((player) => treasure.pawns[player.slot]!);
-    const leaderAt = () => {
-        const leader = playing(treasure, players).reduce<CursorPartyPlayer | null>((best, player) => (!best || standingOf(treasure, player) > standingOf(treasure, best) ? player : best), null);
-        return leader ? treasure.pawns[leader.slot]! : null;
-    };
-    const moves: Move[] = [];
-    let at = Math.round(now) + firstMove;
-    for (const slot of turn.order) {
-        // A Leaver's Pawn Stays, A Newcomer's Waits For The Start
-        if (players.find((player) => player.slot === slot)?.gone !== false || treasure.pawns[slot] === undefined) continue;
-        const from = treasure.pawns[slot]!;
-        const planned = turn.picks[slot]!.path;
-        // A Gem On The Way Stops The Pawn
-        const stop = planned.findIndex((space) => treasure.gems.includes(space));
-        const path = stop < 0 ? planned : planned.slice(0, stop + 1);
-        const end = path.at(-1) ?? from;
-        const move: Move = { slot, from, path, at, took: null, drop: null, found: null, warp: null };
-        const lands = landingOf(move);
-        treasure.pawns[slot] = end;
-        if (treasure.gems.includes(end)) {
-            move.took = end;
-            treasure.held[slot] = (treasure.held[slot] ?? 0) + 1;
-            treasure.gems = treasure.gems.filter((gem) => gem !== end);
-            // A Fallen Treasure Taken Leaves The Board At Its Count
-            if (treasure.gems.length < gemsFor(playing(treasure, players).length)) {
-                move.drop = dropGem(board, random, treasure.kinds, pawns(), treasure.gems, leaderAt());
-                treasure.gems.push(move.drop);
-            }
-            effects.push({ kind: "sound", name: "gem", at: lands });
-        } else if (treasure.kinds[end] === "lucky") {
-            move.found = "lucky";
-            const player = players.find((each) => each.slot === slot);
-            if (player) player.score += luckyStars;
-            effects.push({ kind: "sound", name: "coin", at: lands });
-        } else if (treasure.kinds[end] === "snare") {
-            move.found = "snare";
-            treasure.snared.push(slot);
-            effects.push({ kind: "sound", name: "miss", at: lands });
-        } else if (twinOf(board, end) !== null) {
-            move.warp = twinOf(board, end);
-            treasure.pawns[slot] = move.warp!;
-            effects.push({ kind: "sound", name: "dash", at: lands });
+    const go = turn.go!;
+    const board = boardOf(treasure.board);
+    const player = players.find((each) => each.slot === go.slot)!;
+    const end = path.at(-1)!;
+    const move: Move = { slot: go.slot, from: treasure.pawns[go.slot]!, path, at: Math.round(now) + firstMove, took: null, drop: null, found: null, warp: null };
+    const lands = landingOf(move);
+    treasure.pawns[go.slot] = end;
+    if (treasure.gems.includes(end)) {
+        move.took = end;
+        treasure.held[go.slot] = (treasure.held[go.slot] ?? 0) + 1;
+        treasure.gems = treasure.gems.filter((gem) => gem !== end);
+        // A Fallen Treasure Taken Leaves The Board At Its Count
+        if (treasure.gems.length < gemsFor(playing(treasure, players).length)) {
+            const leader = playing(treasure, players).reduce<CursorPartyPlayer | null>((best, each) => (!best || standingOf(treasure, each) > standingOf(treasure, best) ? each : best), null);
+            move.drop = dropGem(board, random, treasure.kinds, pawnsOf(treasure, players), treasure.gems, leader && treasure.pawns[leader.slot]!);
+            treasure.gems.push(move.drop);
         }
-        const what = move.took !== null ? " And Took A Gem" : move.found === "lucky" ? " Onto A Lucky Space" : move.found === "snare" ? " Into A Snare" : move.warp !== null ? " Through A Portal" : "";
-        effects.push({ kind: "note", text: `${nameOf(slot)} Rolled ${turn.dice[slot]}${what}` });
-        moves.push(move);
-        at = settledOf(move) + betweenMoves;
+        effects.push({ kind: "sound", name: "gem", at: lands });
+    } else if (treasure.kinds[end] === "lucky") {
+        move.found = "lucky";
+        player.score += luckyStars;
+        effects.push({ kind: "sound", name: "coin", at: lands });
+    } else if (treasure.kinds[end] === "snare") {
+        move.found = "snare";
+        treasure.snared.push(go.slot);
+        effects.push({ kind: "sound", name: "miss", at: lands });
+    } else if (twinOf(board, end) !== null) {
+        move.warp = twinOf(board, end);
+        treasure.pawns[go.slot] = move.warp!;
+        effects.push({ kind: "sound", name: "dash", at: lands });
     }
-    turn.moves = moves;
-    turn.endsAt = at + boardRest;
-    // Ghost Sleeps After A Catch, Else Only Walks Home
+    const what = move.took !== null ? " And Took A Gem" : move.found === "lucky" ? " Onto A Lucky Space" : move.found === "snare" ? " Into A Snare" : move.warp !== null ? " Through A Portal" : "";
+    effects.push({ kind: "note", text: `${player.name} Rolled ${go.rolled}${what}` });
+    turn.moves.push(move);
+    Object.assign(go, { stage: "walk", until: settledOf(move) + betweenMoves } satisfies Partial<Go>);
+};
+
+// The Ghost Moves Last, Then The Board Rests
+const haunting = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], now: number, effects: Effect[]) => {
+    const turn = treasure.turn!;
+    const board = boardOf(treasure.board);
     const ghost = treasure.ghost;
-    if (treasure.round <= ghost.restsUntil) return;
+    const at = Math.round(now);
+    turn.go = null;
+    turn.endsAt = at + boardRest;
+    // Asleep After A Catch, With No Prey Walks Home
+    if (treasure.round <= ghost.restsUntil || !turn.moves.length) return;
     const prey = preyOf(treasure, players);
     const target = prey ? treasure.pawns[prey.slot]! : board.lair;
     const haunt: Haunt = { at, from: ghost.at, path: toward(board, ghost.at, target, ghostSteps), caught: null, drop: null };
@@ -753,7 +741,7 @@ const resolve = (treasure: Treasure, board: Board, random: Random, players: read
         // Caught, Treasure Falls Far Away, Ghost Goes Home
         haunt.caught = prey.slot;
         treasure.held[prey.slot] = (treasure.held[prey.slot] ?? 0) - 1;
-        haunt.drop = dropGem(board, random, treasure.kinds, pawns(), treasure.gems, target);
+        haunt.drop = dropGem(board, random, treasure.kinds, pawnsOf(treasure, players), treasure.gems, target);
         treasure.gems.push(haunt.drop);
         ghost.at = board.lair;
         ghost.restsUntil = treasure.round + 1;
@@ -763,26 +751,52 @@ const resolve = (treasure: Treasure, board: Board, random: Random, players: read
     turn.endsAt = caughtAt(haunt) + (haunt.caught === null ? 0 : ghostFade) + boardRest;
 };
 
+const optionsOf = (treasure: Pick<Treasure, "board" | "pawns" | "gems">, go: Go): Step[] => reach(boardOf(treasure.board), treasure.pawns[go.slot]!, go.rolled!, treasure.gems);
+
+// Only Whose Go It Is, By When They Saw It
+export const clickBoard = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], slot: number, click: Point & { lag: number }, now: number, effects: Effect[]): void => {
+    const go = treasure.turn?.go;
+    if (!go || go.slot !== slot || treasure.pawns[slot] === undefined || now - click.lag >= go.until) return;
+    if (go.stage === "roll") return roll(go, random, now, effects);
+    if (go.stage !== "pick" || now < go.rolledAt! + tumbleFor) return;
+    const picked = endAt(boardOf(treasure.board), optionsOf(treasure, go), click);
+    if (!picked) return;
+    effects.push({ kind: "sound", name: "tick", slot });
+    walk(treasure, random, players, picked, now, effects);
+};
+
 // The Turn's Clock, True Once It Is Over
 export const turnTick = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], now: number, effects: Effect[]): boolean => {
     const turn = treasure.turn!;
-    if (turn.moves) return now >= turn.endsAt!;
-    if (now < turn.opensAt + tumbleFor) return false;
-    const board = boardOf(treasure.board);
-    const choose = (slot: number) => {
-        turn.picks[slot] = autoPick(board, reach(board, treasure.pawns[slot] ?? board.start, turn.dice[slot]!, treasure.gems), treasure.gems, treasure.kinds);
-        turn.picked.push(slot);
-    };
-    for (const slot of turn.order) {
-        const player = players.find((each) => each.slot === slot);
-        if (!turn.picks[slot] && (!player || player.gone || player.away || player.watching)) choose(slot);
+    if (turn.endsAt !== null) return now >= turn.endsAt;
+    // A Leaver's Pawn Stays, A Newcomer's Waits For The Start
+    const here = (slot: number) => players.some((player) => player.slot === slot && !player.gone) && treasure.pawns[slot] !== undefined;
+    const go = turn.go;
+    if (!go || (go.stage === "walk" ? now >= go.until : !here(go.slot))) {
+        const slot = turn.next.find(here);
+        if (slot === undefined) haunting(treasure, random, players, now, effects);
+        else {
+            turn.next = turn.next.slice(turn.next.indexOf(slot) + 1);
+            turn.go = { slot, stage: "roll", until: Math.round(now) + rollFor, rolled: null, rolledAt: null };
+            effects.push({ kind: "sound", name: "ready", slot });
+        }
+        return false;
     }
+    if (go.stage === "walk") return false;
+    // Someone Away Or Watching Never Holds Others Up
+    const idle = players.some((player) => player.slot === go.slot && (player.away || player.watching));
     // Clicks Seen In Time, Still On Their Way, Count
-    if (turn.order.some((slot) => !turn.picks[slot]) && now < turn.plansUntil + pickGrace) return false;
-    for (const slot of turn.order) if (!turn.picks[slot]) choose(slot);
-    resolve(treasure, board, random, players, now, effects);
+    const late = now >= go.until + pickGrace;
+    if (go.stage === "roll") {
+        if (idle || late) roll(go, random, now, effects);
+    } else if (late || (idle && now >= go.rolledAt! + tumbleFor + readFor)) {
+        walk(treasure, random, players, autoPick(boardOf(treasure.board), optionsOf(treasure, go), treasure.gems, treasure.kinds), now, effects);
+    }
     return false;
 };
+
+// What The Board Waits For Next
+export const waitsUntil = (treasure: Treasure, now: number): number => treasure.turn?.endsAt ?? treasure.turn?.go?.until ?? now;
 
 const disc = (context: CanvasRenderingContext2D, x: number, y: number, radiusX: number, radiusY = radiusX) => {
     context.beginPath();
@@ -907,7 +921,7 @@ const ghostAt = (board: Board, haunt: Haunt | null, standing: number, now: numbe
     return share < 0.5 ? { point: board.spaces[end], alpha: 1 - ease(share * 2) } : { point: board.spaces[board.lair], alpha: ease(share * 2 - 1) };
 };
 
-// Small Tag Over A Pawn, Owner Then Die Or Snared
+// Small Tag Over A Pawn, Steps Left Or Snared
 interface Tag {
     slot: number;
     text: string;
@@ -929,8 +943,7 @@ const drawTags = (context: CanvasRenderingContext2D, board: Board, tags: readonl
         const total = widths.reduce((sum, width) => sum + width + tagGap, -tagGap);
         const centre = tag.space === null ? tag : board.spaces[tag.space];
         const left = Math.min(Math.max(centre.x - total / 2, edge), boardWidth - edge - total) + widths.slice(0, sharing.indexOf(tag)).reduce((sum, width) => sum + width + tagGap, 0);
-        const top = (sharing.length > 1 ? centre.y - fanned : tag.y) - pawnSize - 14 - tagHeight;
-        return { x: left, y: top, width: tagWidthOf(context, tag), height: tagHeight, radius: radii.inner, tint: tag.tint };
+        return { x: left, y: tag.y - pawnSize - 14 - tagHeight, width: tagWidthOf(context, tag), height: tagHeight, radius: radii.inner, tint: tag.tint };
     });
     drawBoxes(context, boxes, { fill: colours.popover });
     tags.forEach((tag, index) => {
@@ -939,8 +952,6 @@ const drawTags = (context: CanvasRenderingContext2D, board: Board, tags: readonl
         drawText(context, tag.text, box.x + 10 + markers.small * 2 + 8, box.y + tagHeight / 2 + 1, { size: sizes.label, weight: 700, colour: tag.colour });
     });
 };
-
-const isPick = (secret: unknown): secret is { pick: number | null } => typeof secret === "object" && secret !== null && "pick" in secret;
 
 // A Map Alone, For The Lobby's Preview
 export const drawPreview = (context: CanvasRenderingContext2D, id: string): void => {
@@ -951,98 +962,173 @@ export const drawPreview = (context: CanvasRenderingContext2D, id: string): void
     drawGhost(context, lair.x, lair.y - 4, ghostSize);
 };
 
-// The Board Between Mini Games, Map, Pieces, Your Ways
-export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyView, secret: unknown, page: DrawPage, title: string): void => {
+// What The Board Waits For Or Just Happened
+const sayingOf = (view: CursorPartyView, treasure: Treasure, you: number | undefined, now: number): { slot: number | null; text: string } => {
+    const turn = treasure.turn!;
+    const nameOf = (slot: number) => view.players.find((player) => player.slot === slot)?.name ?? "Someone";
+    const go = turn.go;
+    if (!go) {
+        const haunt = turn.haunt;
+        if (haunt?.caught != null && now >= caughtAt(haunt)) return { slot: haunt.caught, text: `The ghost caught ${haunt.caught === you ? "you" : nameOf(haunt.caught)}` };
+        const prey = haunt?.caught ?? preyOf(treasure, view.players)?.slot;
+        return haunt ? { slot: prey ?? null, text: prey === undefined ? "The ghost goes home" : `The ghost hunts ${prey === you ? "you" : nameOf(prey)}` } : { slot: null, text: "Everyone has moved" };
+    }
+    const mine = go.slot === you;
+    const who = mine ? "You" : nameOf(go.slot);
+    const said = (text: string) => ({ slot: go.slot, text });
+    if (go.stage === "roll") return said(mine ? "Your turn, click to roll" : `${who} is about to roll`);
+    if (now < go.rolledAt! + tumbleFor) return said(`${who} ${mine ? "are" : "is"} rolling`);
+    if (go.stage === "pick") return said(mine ? `You rolled ${go.rolled}, click where to go` : `${who} rolled ${go.rolled}, choosing where to go`);
+    const move = turn.moves.at(-1);
+    if (!move || now < landingOf(move)) return said(`${who} rolled ${go.rolled}`);
+    return said(move.took !== null ? `${who} took a gem` : move.found === "lucky" ? `${who} found ${countText(luckyStars, "star")}` : move.found === "snare" ? `${who} stepped in a snare` : move.warp !== null ? `${who} took a portal` : `${who} rolled ${go.rolled}`);
+};
+
+// Whose Go, The Die Once Read, Who Comes Next
+const drawTurn = (context: CanvasRenderingContext2D, view: CursorPartyView, treasure: Treasure, you: number | undefined, now: number): Point => {
+    const turn = treasure.turn!;
+    const { slot, text } = sayingOf(view, treasure, you, now);
+    // Only Those Still Here Come Next
+    const next = turn.next.filter((other) => treasure.pawns[other] !== undefined && view.players.some((player) => player.slot === other && !player.gone));
+    const name = next.length ? fitText(context, next[0] === you ? "You" : (view.players.find((player) => player.slot === next[0])?.name ?? ""), 170, sizes.label, 700) : "";
+    const dieRoom = turn.go ? barDie + gap : 0;
+    const markerRoom = slot === null ? 0 : markers.card * 2 + 12;
+    const wide = textWidth(context, text, sizes.body, 700);
+    const nextWide = next.length ? gap * 2 + textWidth(context, "Next", sizes.label) + 12 + textWidth(context, name, sizes.label, 700) + 12 + next.length * (markers.small * 2 + 8) - 8 : 0;
+    const width = padding * 2 + markerRoom + wide + (dieRoom ? gap : 0) + (dieRoom ? barDie : 0) + nextWide;
+    const box = { x: (boardWidth - width) / 2, y: (hudHeight - pillHeight) / 2, width, height: pillHeight, radius: radii.pill, tint: turn.go?.slot === you && turn.go?.stage !== "walk" ? colours.tonal : null };
+    drawBoxes(context, [box]);
+    const middle = box.y + pillHeight / 2;
+    let x = box.x + padding;
+    if (slot !== null) drawMarkers(context, [{ slot, x: x + markers.card, y: middle, size: markers.card }]);
+    x += markerRoom;
+    drawText(context, text, x, middle, { size: sizes.body, weight: 700, colour: box.tint ? colours.accent : colours.text });
+    x += wide + (dieRoom ? gap : 0);
+    const rest = { x: x + barDie / 2, y: middle };
+    x += dieRoom ? barDie : 0;
+    if (!next.length) return rest;
+    x += gap * 2;
+    context.fillStyle = colours.lineStrong;
+    context.fillRect(x - gap - 1, box.y + 14, 2, pillHeight - 28);
+    drawText(context, "Next", x, middle, { size: sizes.label, colour: colours.textSoft });
+    x += textWidth(context, "Next", sizes.label) + 12;
+    drawText(context, name, x, middle, { size: sizes.label, weight: 700 });
+    x += textWidth(context, name, sizes.label, 700) + 12;
+    drawMarkers(
+        context,
+        next.map((other, place) => ({ slot: other, x: x + markers.small + place * (markers.small * 2 + 8), y: middle, size: markers.small })),
+    );
+    return rest;
+};
+
+// The Die Tumbles On Open Ground, Then Glides Up
+const drawRoll = (context: CanvasRenderingContext2D, board: Board, go: Go, mine: boolean, rest: Point, now: number) => {
+    const read = go.rolledAt === null ? 0 : ease((now - go.rolledAt - tumbleFor - readFor) / dieGlide);
+    if (go.stage === "roll" && mine) {
+        context.strokeStyle = colours.accent;
+        context.lineWidth = strokes.ring;
+        context.globalAlpha = alphas.soft + (1 - alphas.soft) * (0.5 + 0.5 * Math.sin(now / 260));
+        context.beginPath();
+        context.arc(board.die.x, board.die.y, dieSize * 0.95, 0, Math.PI * 2);
+        context.stroke();
+        context.globalAlpha = 1;
+    }
+    const pose = poseOf(board.die, dieSize, now, go.rolledAt, tumbleFor);
+    const glide = (from: number, to: number) => from + (to - from) * read;
+    drawDie(context, go.rolled ?? 6, { ...pose, x: glide(pose.x, rest.x), y: glide(pose.y, rest.y), size: glide(dieSize, barDie), tilt: 1 - read });
+};
+
+// The Board Between Mini Games: Map, Pieces, Go
+export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, title: string): void => {
     const treasure = view.treasure;
     if (!treasure) return;
     const board = boardOf(treasure.board);
     const turn = treasure.turn;
+    const go = turn?.go ?? null;
     const now = page.now;
     const you = page.you ?? page.slot;
     const moves = turn?.moves ?? [];
     const haunt = turn?.haunt ?? null;
-    const planning = Boolean(turn && !turn.moves);
     drawScenery(context, board, now);
-    drawSpaces(context, board, treasure.kinds);
+    drawLayer(context, "spaces", `${board.id} ${JSON.stringify(treasure.kinds)}`, (layer) => drawSpaces(layer, board, treasure.kinds));
     // A Gem Taken Shows Until Its Pawn Lands
     const pending = moves.filter((move) => now < landingOf(move));
     const unseen = [...pending.flatMap((move) => (move.drop === null ? [] : [move.drop])), ...(haunt && haunt.drop !== null && now < caughtAt(haunt) ? [haunt.drop] : [])];
     const gems = [...treasure.gems.filter((gem) => !unseen.includes(gem)), ...pending.flatMap((move) => (move.took === null || unseen.includes(move.took) ? [] : [move.took]))];
     for (const gem of gems) drawGlow(context, board.spaces[gem].x, board.spaces[gem].y, spaceRadius * 1.7, colours.warning);
     for (const gem of gems) drawGem(context, board.spaces[gem].x, board.spaces[gem].y + 3, gemReach);
-    // Your Ways, Ends Ringed, Hovered Or Picked With Path
-    const players = view.players.filter((player) => !player.gone && !player.watching && treasure.pawns[player.slot] !== undefined);
-    const rolled = you === undefined ? undefined : turn?.dice[you];
-    const pointer = you === undefined ? undefined : page.positions?.[you];
-    const picked = isPick(secret) ? secret.pick : null;
-    if (planning && you !== undefined && rolled !== undefined && now >= turn!.opensAt + tumbleFor) {
-        const options = reach(board, treasure.pawns[you] ?? board.start, rolled, treasure.gems);
-        const under = picked === null && pointer ? endAt(board, options, pointer) : undefined;
-        const shown = options.find((option) => option.end === picked) ?? under;
-        const strength = picked !== null ? ease(shownFor("trailPick", picked, now) / fadeFor) : ease(shownFor("trailHover", under ? under.end : null, now) / pressFor);
-        if (shown) {
-            context.globalAlpha = strength;
-            context.strokeStyle = colours.accent;
-            context.lineWidth = strokes.bold;
-            context.lineCap = "round";
-            context.lineJoin = "round";
-            context.beginPath();
-            const from = board.spaces[treasure.pawns[you] ?? board.start];
-            context.moveTo(from.x, from.y);
-            for (const space of shown.path) context.lineTo(board.spaces[space].x, board.spaces[space].y);
-            context.stroke();
-            context.globalAlpha = 1;
-        }
-        context.lineWidth = strokes.ring;
-        for (const option of picked === null ? options : options.filter((each) => each.end === picked)) {
-            const spot = board.spaces[option.end];
-            context.strokeStyle = colours.accent;
-            context.globalAlpha = option === shown ? 1 : alphas.soft + (1 - alphas.soft) * (0.5 + 0.5 * Math.sin(now / 260));
-            context.beginPath();
-            context.arc(spot.x, spot.y, spaceRadius + 7, 0, Math.PI * 2);
-            context.stroke();
-        }
-        context.globalAlpha = 1;
+    // Ends Ringed, The Hovered Or Walked Way Drawn
+    const players = view.players.filter((player) => !player.gone && treasure.pawns[player.slot] !== undefined);
+    const ringed = go?.slot === you ? colours.accent : colours.text;
+    const choosing = go?.stage === "pick" && now >= go.rolledAt! + tumbleFor && treasure.pawns[go.slot] !== undefined;
+    const options = choosing ? optionsOf(treasure, go) : [];
+    const pointer = go ? page.positions?.[go.slot] : undefined;
+    const under = pointer ? endAt(board, options, pointer) : undefined;
+    const walked = moves.find((move) => move.slot === go?.slot && now < landingOf(move));
+    const shown = walked ? { end: walked.path.at(-1)!, path: walked.path, from: walked.from } : under && { ...under, from: treasure.pawns[go!.slot]! };
+    const strength = ease(shownFor("trailWay", shown ? shown.end : null, now) / pressFor);
+    if (shown) {
+        context.globalAlpha = strength;
+        context.strokeStyle = ringed;
+        context.lineWidth = strokes.bold;
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        context.beginPath();
+        context.moveTo(board.spaces[shown.from].x, board.spaces[shown.from].y);
+        for (const space of shown.path) context.lineTo(board.spaces[space].x, board.spaces[space].y);
+        context.stroke();
     }
-    // The Ghost, Faint Asleep, Red Ring On Its Target
+    context.strokeStyle = ringed;
+    context.lineWidth = strokes.ring;
+    for (const end of shown && walked ? [shown.end] : options.map((option) => option.end)) {
+        context.globalAlpha = end === shown?.end ? 1 : alphas.soft + (1 - alphas.soft) * (0.5 + 0.5 * Math.sin(now / 260));
+        context.beginPath();
+        context.arc(board.spaces[end].x, board.spaces[end].y, spaceRadius + 7, 0, Math.PI * 2);
+        context.stroke();
+    }
+    context.globalAlpha = 1;
     // Hunting Until The Catch Lands, Asleep After
     const caught = haunt && now < caughtAt(haunt) ? haunt.caught : null;
     const resting = caught === null && treasure.round <= treasure.ghost.restsUntil;
     const prey = caught !== null ? (view.players.find((player) => player.slot === caught) ?? null) : preyOf(treasure, view.players);
     const ghost = ghostAt(board, haunt, treasure.ghost.at, now);
-    // Pawns Of Everyone Playing, Several On One Space Fanned Round It
+    // Pawns Fan Round A Shared Space, Whose Go On Top
     const moveOf = (slot: number) => moves.find((move) => move.slot === slot);
-    const shown = players.map((player) => ({ slot: player.slot, ...pawnAt(board, moveOf(player.slot), treasure.pawns[player.slot]!, now) }));
-    const pawns = shown.map((pawn) => {
-        const sharing = pawn.space === null ? [] : shown.filter((other) => other.space === pawn.space);
-        if (sharing.length < 2) return { slot: pawn.slot, x: pawn.point.x, y: pawn.point.y, size: pawnSize, alpha: pawn.alpha };
-        const angle = (sharing.indexOf(pawn) * Math.PI * 2) / sharing.length - Math.PI / 2;
-        return { slot: pawn.slot, x: pawn.point.x + Math.cos(angle) * fanned, y: pawn.point.y + Math.sin(angle) * fanned, size: pawnSize, alpha: pawn.alpha };
-    });
-    const hunted = prey && !resting ? pawns.find((pawn) => pawn.slot === prey.slot) : undefined;
-    if (hunted) {
-        context.strokeStyle = colours.danger;
+    const standing = players.map((player) => ({ slot: player.slot, away: player.away, ...pawnAt(board, moveOf(player.slot), treasure.pawns[player.slot]!, now) }));
+    const first = (slot: number) => Number(slot === go?.slot);
+    const pawns = standing
+        .map((pawn) => {
+            const sharing = pawn.space === null ? [] : standing.filter((other) => other.space === pawn.space).sort((one, other) => first(other.slot) - first(one.slot));
+            const look = { slot: pawn.slot, space: pawn.space, size: pawnSize, alpha: pawn.alpha * (pawn.away ? alphas.soft : 1), top: pawn.point.y - (sharing.length < 2 ? 0 : fannedFor(sharing.length)) };
+            if (sharing.length < 2) return { ...look, x: pawn.point.x, y: pawn.point.y };
+            const angle = (sharing.indexOf(pawn) * Math.PI * 2) / sharing.length - Math.PI / 2;
+            return { ...look, x: pawn.point.x + Math.cos(angle) * fannedFor(sharing.length), y: pawn.point.y + Math.sin(angle) * fannedFor(sharing.length) };
+        })
+        .sort((one, other) => first(one.slot) - first(other.slot));
+    const ring = (slot: number | undefined, colour: string, reach: number, dash: number[]) => {
+        const pawn = pawns.find((each) => each.slot === slot);
+        if (!pawn) return;
+        context.strokeStyle = colour;
         context.lineWidth = strokes.thin;
-        context.setLineDash([6, 8]);
+        context.setLineDash(dash);
         context.beginPath();
-        context.arc(hunted.x, hunted.y, pawnSize + 12, 0, Math.PI * 2);
+        context.arc(pawn.x, pawn.y, pawnSize + reach, 0, Math.PI * 2);
         context.stroke();
         context.setLineDash([]);
-    }
+    };
+    if (prey && !resting) ring(prey.slot, colours.danger, 12, [6, 8]);
     drawMarkers(context, pawns);
+    ring(go?.slot, ringed, 6 + Math.sin(now / 260) * 2, []);
     context.globalAlpha = ghost.alpha * (resting || (!prey && !haunt) ? alphas.soft : 1);
     drawGhost(context, ghost.point.x, ghost.point.y - 4 + Math.sin(now / 420) * 3, ghostSize);
     context.globalAlpha = 1;
-    // Over Each Pawn, Die, Tumbling, Green Picked, Snared
-    const tags = pawns.flatMap((pawn, index): Tag[] => {
-        const value = turn?.dice[pawn.slot];
-        const move = moveOf(pawn.slot);
-        const place = { slot: pawn.slot, space: shown[index].space, x: pawn.x, y: pawn.y };
-        if (turn?.skipped.includes(pawn.slot) && now < (turn.endsAt ?? Infinity) - boardRest) return [{ ...place, text: "Snared", colour: colours.danger, tint: colours.dangerTonal }];
-        if (value === undefined || !turn || (move && now >= move.at)) return [];
-        const tumbling = now < turn.opensAt + tumbleFor;
-        const locked = turn.picked.includes(pawn.slot);
-        return [{ ...place, text: tumbling ? String(1 + ((Math.floor(now / dieFlip) * 5 + pawn.slot) % 6)) : String(value), colour: tumbling ? colours.textSoft : locked ? colours.good : colours.text, tint: pawn.slot === you ? colours.tonal : locked ? colours.goodTonal : null }];
+    // Over A Pawn, The Steps It Has Left, Or Snared
+    const tags = pawns.flatMap((pawn): Tag[] => {
+        const place = { slot: pawn.slot, space: pawn.space, x: pawn.x, y: pawn.top };
+        if (turn?.skipped.includes(pawn.slot)) return [{ ...place, text: "Snared", colour: colours.danger, tint: colours.dangerTonal }];
+        if (pawn.slot !== go?.slot || go.rolled === null || now < go.rolledAt! + tumbleFor) return [];
+        const left = walked ? walked.path.length - Math.max(0, Math.floor((now - walked.at) / stepFor)) : go.stage === "pick" ? go.rolled : 0;
+        return left > 0 ? [{ ...place, text: String(left), colour: colours.text, tint: pawn.slot === you ? colours.tonal : null }] : [];
     });
     drawTags(context, board, tags);
     // What Each Pawn Found, Rising As It Lands
@@ -1055,15 +1141,14 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
         const spot = board.spaces[haunt.path.at(-1) ?? haunt.from];
         drawPop(context, "-1", spot.x, spot.y - spaceRadius - 12, now - caughtAt(haunt), colours.danger);
     }
-    // Every Pointer Is Hidden While Everyone Plans, Yours Drawn Here
-    if (planning && you !== undefined && pointer) drawMarkers(context, [{ slot: you, x: pointer.x, y: pointer.y, size: pointerSize }]);
     // Treasures On The Pills, Changing As They Happen
     const heldNow = (slot: number) => (treasure.held[slot] ?? 0) - pending.filter((move) => move.slot === slot && move.took !== null).length + (haunt && haunt.caught === slot && now < caughtAt(haunt) ? 1 : 0);
     const scores = view.players
         .filter((player) => !player.gone && !player.watching)
         .sort((first, second) => heldNow(second.slot) - heldNow(first.slot) || second.score - first.score || first.slot - second.slot)
         .map((player) => ({ slot: player.slot, name: player.name, value: String(heldNow(player.slot)), away: player.away }));
-    const mine = you !== undefined && rolled !== undefined;
-    const notice = !turn || !planning ? null : you !== undefined && turn.skipped.includes(you) ? { text: "Snared, you miss this move", soft: true } : !mine ? null : picked !== null ? { text: "Waiting for the others", soft: true } : now < turn.opensAt + tumbleFor ? null : { text: `You rolled ${rolled}, click where to go` };
-    drawHud(context, { title, rule: planning ? "Everyone picks at once, better places move first" : "Walk onto a gem to take it, the ghost hunts the leader", endsAt: turn ? (planning ? turn.plansUntil : turn.endsAt) : null, now, scores, you, notice });
+    drawHud(context, { title, endsAt: waitsUntil(treasure, now), now, scores, you });
+    if (!turn) return;
+    const rest = drawTurn(context, view, treasure, you, now);
+    if (go) drawRoll(context, board, go, go.slot === you, rest, now);
 };

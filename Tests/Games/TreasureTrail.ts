@@ -4,8 +4,8 @@ import type { Positions, Seat } from "../../LetsPlay.Desktop/Scripts/Games/Contr
 import type { CursorPartyState } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import { miniGames, readyFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import TreasureTrail from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TreasureTrail.ts";
-import { autoPick, betweenMoves, boardOf, boards, dropGem, drawPreview, firstMove, gemClear, gemsFor, ghostSteps, ghostWakes, kindClear, kindsOf, landingOf, luckyFor, luckyStars, pickGrace, planFor, reach, snaresFor, spaceRadius, stepFor, toward, tumbleFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TreasureMap.ts";
-import type { Board, Treasure } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TreasureMap.ts";
+import { autoPick, betweenMoves, boardOf, boards, dropGem, drawPreview, firstMove, gemClear, gemsFor, ghostSteps, ghostWakes, kindClear, kindsOf, landingOf, luckyFor, luckyStars, pickGrace, planFor, reach, readFor, rollFor, snaresFor, spaceRadius, stepFor, toward, tumbleFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TreasureMap.ts";
+import type { Board, Step, Treasure } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TreasureMap.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -28,13 +28,31 @@ const turnOf = (count: number, seed: number, places = [...Array(count).keys()].m
     return state;
 };
 
-// Ticks The Party Until Its Turn Has Moves Or Ended
+// Ticks The Party Until Something Is So
 const playOut = (state: CursorPartyState, from: number, until: (state: CursorPartyState) => boolean) => {
     let now = from;
-    for (; now < from + 60000 && !until(state); now += frame) TreasureTrail.tick(state, now, {}, {});
+    for (; now < from + 120000 && !until(state); now += frame) TreasureTrail.tick(state, now, {}, {});
     return now;
 };
-const moved = (state: CursorPartyState) => Boolean(state.treasure!.turn?.moves) || state.phase !== "board";
+
+const optionsOf = (state: CursorPartyState): Step[] => {
+    const treasure = state.treasure!;
+    const go = treasure.turn!.go!;
+    return reach(boardOf(treasure.board), treasure.pawns[go.slot]!, go.rolled!, treasure.gems);
+};
+
+// One Go By Hand, Returns When The Next Begins
+const playGo = (state: CursorPartyState, now: number, rolled: number, endOf: (options: Step[]) => number) => {
+    const turn = state.treasure!.turn!;
+    const go = turn.go!;
+    TreasureTrail.input(state, go.slot, { kind: "click", x: 5, y: 5, lag: 0 }, now);
+    go.rolled = rolled;
+    clickOn(state, go.slot, endOf(optionsOf(state)), go.rolledAt! + tumbleFor);
+    const until = go.until;
+    TreasureTrail.tick(state, until, {}, {});
+    return until;
+};
+const firstEnd = (options: Step[]) => options[0].end;
 
 const linked = (board: Board, one: number, other: number) => board.ways[one].includes(other);
 
@@ -54,7 +72,7 @@ const mapChecks = (check: Check) => {
         if (board.about !== `${board.spaces.length} Spaces`) faults.push(`${board.id} about`);
     }
     const sizes = boards.map((board) => board.spaces.length);
-    check("three boards of 74 to 85 spaces, all joined, 2 to 4 ways out of each, clear of the bars and each other, start, lair and portals apart", !faults.length && boards.length === 3 && sizes.join() === "85,81,74" && TreasureTrail.maps.map((map) => map.id).join() === "pirateCove,frostPeak,lostTemple", faults.length ? faults.join("; ") : sizes.join());
+    check("three boards of 66 to 74 spaces, all joined, 2 to 4 ways out of each, clear of the bars and each other, start, lair and portals apart", !faults.length && boards.length === 3 && sizes.join() === "74,72,66" && TreasureTrail.maps.map((map) => map.id).join() === "pirateCove,frostPeak,lostTemple", faults.length ? faults.join("; ") : sizes.join());
 
     // Many Junctions, Short Stretches, Spaces Evenly Apart
     const roadFaults: string[] = [];
@@ -73,9 +91,18 @@ const mapChecks = (check: Check) => {
             }
         });
         const gaps = board.links.map(([one, other]) => Math.hypot(board.spaces[one].x - board.spaces[other].x, board.spaces[one].y - board.spaces[other].y));
-        if (junctions < 15 || longest > 5 || Math.min(...gaps) < 80 || Math.max(...gaps) > 120) roadFaults.push(`${board.id}: ${junctions} junctions, ${longest} plain spaces in a row, gaps ${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)} px`);
+        if (junctions * 6 < board.spaces.length || longest > 5 || Math.min(...gaps) < 80 || Math.max(...gaps) > 120) roadFaults.push(`${board.id}: ${junctions} junctions, ${longest} plain spaces in a row, gaps ${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)} px`);
     }
-    check("every board is a net of roads: 15 junctions at least, 5 plain spaces in a row at most, spaces 80 to 120 px apart", !roadFaults.length, roadFaults.join("; "));
+    check("every board is a net of roads: a junction for every 6 spaces at least, 5 plain spaces in a row at most, spaces 80 to 120 px apart", !roadFaults.length, roadFaults.join("; "));
+
+    // Turned Over Or Round, Few Spaces Land On Another
+    const mirrors = boards.map((board) => {
+        const [left, right] = [Math.min(...board.spaces.map((space) => space.x)), Math.max(...board.spaces.map((space) => space.x))];
+        const [top, bottom] = [Math.min(...board.spaces.map((space) => space.y)), Math.max(...board.spaces.map((space) => space.y))];
+        const shareOf = (flip: (space: { x: number; y: number }) => { x: number; y: number }) => board.spaces.filter((space) => board.spaces.some((other) => Math.hypot(flip(space).x - other.x, flip(space).y - other.y) < spaceRadius)).length / board.spaces.length;
+        return Math.max(shareOf(({ x, y }) => ({ x: left + right - x, y })), shareOf(({ x, y }) => ({ x, y: top + bottom - y })), shareOf(({ x, y }) => ({ x: left + right - x, y: top + bottom - y })));
+    });
+    check("no board mirrors itself: flipped or turned round, under half its spaces land on another", mirrors.every((share) => share < 0.5), mirrors.map((share) => `${(share * 100).toFixed(0)}%`).join(", "));
 
     // Lucky Spaces And Snares Per Board, Apart, Fresh Per Seed
     const kindFaults: string[] = [];
@@ -173,72 +200,96 @@ const gemChecks = (check: Check) => {
 };
 
 const turnChecks = (check: Check) => {
-    // Placement Order, Ties By Seed, Everyone Rolls A Die
+    // Placement Order, Ties By Seed
     const orders = new Set<string>();
     let orderWrong = 0;
-    const rolls = [0, 0, 0, 0, 0, 0];
     for (let seed = 1; seed <= 400; seed++) {
-        const state = turnOf(4, seed, [2, 4, 1, 2]);
-        const turn = state.treasure!.turn!;
-        if (seed <= 20) orders.add(turn.order.join());
-        if (state.phase !== "board" || turn.order[0] !== 2 || turn.order[3] !== 1 || ![0, 3].includes(turn.order[1]) || ![0, 3].includes(turn.order[2])) orderWrong++;
-        for (const slot of turn.order) rolls[turn.dice[slot]! - 1]++;
+        const turn = turnOf(4, seed, [2, 4, 1, 2]).treasure!.turn!;
+        const order = [turn.go!.slot, ...turn.next];
+        if (seed <= 20) orders.add(order.join());
+        if (order.length !== 4 || order[0] !== 2 || order[3] !== 1) orderWrong++;
     }
-    const total = rolls.reduce((sum, count) => sum + count, 0);
-    check("pawns move in the order players placed, tied players in an order the seed draws", orderWrong === 0 && orders.size === 2, [...orders].join(" | "));
-    check("everyone rolls at once, 1 to 6, each number about a sixth of the time", total === 1600 && rolls.every((count) => Math.abs(count / total - 1 / 6) < 0.03), rolls.join(", "));
+    check("players go in the order they placed, tied players in an order the seed draws", orderWrong === 0 && orders.size === 2, [...orders].join(" | "));
 
-    // Clicking Your Own End Picks It Once, Kept Secret
+    // Only Whose Go It Is Rolls, The Seed Decides
+    const rolls = [0, 0, 0, 0, 0, 0];
+    const again: string[] = [];
+    let cheated = 0;
+    for (let seed = 1; seed <= 1200; seed++) {
+        const state = turnOf(2, seed);
+        const go = state.treasure!.turn!.go!;
+        TreasureTrail.input(state, 1, { kind: "click", x: 900, y: 500, lag: 0 }, 1500);
+        if (go.stage !== "roll") cheated++;
+        TreasureTrail.input(state, 0, { kind: "click", x: 900, y: 500, lag: 0, rolled: 6 }, 1500);
+        rolls[go.rolled! - 1]++;
+        if (seed === 9) again.push(String(go.rolled));
+    }
+    const twin = turnOf(2, 9);
+    TreasureTrail.input(twin, 0, { kind: "click", x: 1, y: 1, lag: 0 }, 1900);
+    check("a click rolls the die, only for the player whose go it is, 1 to 6 from the party's seed, each about a sixth of the time", cheated === 0 && again[0] === String(twin.treasure!.turn!.go!.rolled) && rolls.every((count) => Math.abs(count / 1200 - 1 / 6) < 0.035), rolls.join(", "));
+
+    // Clicking Your Own End Walks There At Once
     const state = turnOf(3, 11);
     const treasure = state.treasure!;
     const turn = treasure.turn!;
     const board = boardOf(treasure.board);
-    const optionsOf = (slot: number) => reach(board, treasure.pawns[slot]!, turn.dice[slot]!, treasure.gems);
-    const mine = optionsOf(0);
-    const tooSoon = turn.opensAt + tumbleFor - 1;
+    const go = turn.go!;
+    const opened = go.until - rollFor;
+    TreasureTrail.input(state, 0, { kind: "click", x: 960, y: 540, lag: 0 }, opened + 700);
+    const mine = optionsOf(state);
+    const tooSoon = go.rolledAt! + tumbleFor - 1;
     clickOn(state, 0, mine[0].end, tooSoon);
-    const early = turn.picked.length === 0;
-    const open = turn.opensAt + tumbleFor;
-    const notAnEnd = board.spaces.findIndex((spot, space) => !mine.some((option) => option.end === space) && mine.every((option) => Math.hypot(spot.x - board.spaces[option.end].x, spot.y - board.spaces[option.end].y) > 80));
+    const early = go.stage === "pick" && go.rolledAt === opened + 700;
+    const open = tooSoon + 1;
+    const notAnEnd = board.spaces.findIndex((spot) => mine.every((option) => Math.hypot(spot.x - board.spaces[option.end].x, spot.y - board.spaces[option.end].y) > 80));
     clickOn(state, 0, notAnEnd, open);
-    const off = turn.picked.length === 0;
+    clickOn(state, 1, mine[0].end, open);
+    const off = go.stage === "pick" && turn.moves.length === 0;
+    const controls = [0, 1, 2].map((slot) => TreasureTrail.control(TreasureTrail.view(state, open), null, slot, open).mode);
+    state.effects.length = 0;
     clickOn(state, 0, mine[0].end, open + 10);
-    const effects = state.effects.splice(0);
+    const ticks = state.effects.filter((effect) => effect.kind === "sound" && effect.name === "tick" && effect.slot === 0).length;
     clickOn(state, 0, mine.at(-1)!.end, open + 20);
-    const once = turn.picked.join() === "0" && turn.picks[0]?.end === mine[0].end && effects.length === 1 && effects[0].kind === "sound" && effects[0].name === "tick" && effects[0].slot === 0;
-    check("a click on one of your own ends picks it, once, with a tick to you alone; before the dice land or off your ends is nothing", early && off && once);
-    const view = TreasureTrail.view(state, open + 30);
-    const hidden = !JSON.stringify(view.treasure!.turn).includes("picks") && view.treasure!.turn!.picked.join() === "0";
-    const secrets = [0, 1].map((slot) => JSON.stringify(TreasureTrail.secret(state, slot, open + 30)));
-    check("a pick is secret until the pawns move: the view says only who picked, each page knows its own", hidden && secrets[0] === JSON.stringify({ pick: mine[0].end }) && secrets[1] === JSON.stringify({ pick: null }), secrets.join(" "));
-    check("every pointer hides while the board shows", [0, 1, 2].every((slot) => view.marks[slot]?.hidden === true) && TreasureTrail.control(view, null, 0, open).mode === "point");
+    const move = turn.moves[0];
+    const walks = turn.moves.length === 1 && move.path.at(-1) === mine[0].end && move.at === open + 10 + firstMove && move.path.length <= go.rolled! && ticks === 1;
+    check("a click on one of your ends walks there once, with a tick to you alone; before the die lands, off your ends or from anyone else is nothing", early && off && walks);
+    check("only the player whose go it is points, seen by everyone, and nobody while a pawn walks", controls.join() === "point,none,none" && TreasureTrail.control(TreasureTrail.view(state, open + 20), null, 0, open + 20).mode === "none" && !JSON.stringify(TreasureTrail.view(state, open).marks).includes("hidden"));
+    const view = TreasureTrail.view(state, open + 20);
+    check("the board keeps no secret: the view says whose go, the number, the walk and who comes next", view.treasure!.turn!.go!.slot === 0 && view.treasure!.turn!.next.join() === "1,2" && TreasureTrail.secret(state, 0, open + 20) === null);
 
-    // Pawns Move Once Everyone Picked Or Time Runs Out
-    clickOn(state, 1, optionsOf(1)[0].end, open + 100);
-    TreasureTrail.tick(state, open + 200, {}, {});
-    const waiting = turn.moves === null;
-    clickOn(state, 2, optionsOf(2)[0].end, open + 300);
-    TreasureTrail.tick(state, open + 300 + frame, {}, {});
-    const atOnce = turn.moves !== null && turn.moves.length === 3;
+    // One After Another, The Next Once The Pawn Stands
+    const until = go.until;
+    const landed = landingOf(move) + (move.warp === null ? 0 : 400);
+    TreasureTrail.tick(state, until - 1, {}, {});
+    const waited = turn.go!.slot === 0;
+    TreasureTrail.tick(state, until, {}, {});
+    check("pawns walk one after another, 180 ms a step, the next player rolling 0.5 s after the last one stands", waited && until === landed + betweenMoves && betweenMoves === 500 && turn.go!.slot === 1 && turn.go!.stage === "roll" && turn.next.join() === "2" && stepFor === 180);
+
+    // Time Out Rolls And Picks, Away At Once
     const slow = turnOf(3, 12);
     const slowTurn = slow.treasure!.turn!;
-    TreasureTrail.away(slow, slowTurn.order[0], true, 1000);
-    TreasureTrail.tick(slow, slowTurn.opensAt + tumbleFor, {}, {});
-    const awayPicked = slowTurn.picked.join() === String(slowTurn.order[0]);
-    TreasureTrail.tick(slow, slowTurn.plansUntil + pickGrace - 1, {}, {});
-    const held = slowTurn.moves === null;
-    TreasureTrail.tick(slow, slowTurn.plansUntil + pickGrace, {}, {});
-    check("the pawns move once everyone picked, someone away picks at once, and 7 s without a click picks for you, clicks still on their way waited for 150 ms", waiting && atOnce && awayPicked && held && slowTurn.moves !== null && slowTurn.plansUntil === slowTurn.opensAt + tumbleFor + planFor && planFor === 7000 && pickGrace === 150);
-
-    // One After Another In Order, Never Further Than The Roll
-    const moves = turn.moves!;
-    const inOrder = moves.map((move) => move.slot).join() === turn.order.join();
-    const timed = moves.every((move, index) => (index === 0 ? move.at >= open + 300 + firstMove : move.at === landingOf(moves[index - 1]) + (moves[index - 1].warp === null ? 0 : 400) + betweenMoves));
-    const within = moves.every((move) => move.path.length <= turn.dice[move.slot]! && move.path.length >= 1);
-    check("pawns walk one after another in order, 180 ms a step, never further than their roll", inOrder && timed && within && stepFor === 180, JSON.stringify(moves.map((move) => [move.slot, move.at, move.path.length])));
+    const slowGo = slowTurn.go!;
+    const rollEnds = slowGo.until;
+    TreasureTrail.tick(slow, rollEnds + pickGrace - 1, {}, {});
+    const held = slowGo.stage === "roll";
+    TreasureTrail.tick(slow, rollEnds + pickGrace, {}, {});
+    const rolled = slowGo.stage === "pick" && slowGo.until === slowGo.rolledAt! + tumbleFor + planFor;
+    const pickEnds = slowGo.until;
+    TreasureTrail.tick(slow, pickEnds + pickGrace - 1, {}, {});
+    const heldAgain = slowGo.stage === "pick";
+    TreasureTrail.tick(slow, pickEnds + pickGrace, {}, {});
+    const walked = slowGo.stage === "walk";
+    TreasureTrail.away(slow, 1, true, slowGo.until);
+    const awayFrom = slowGo.until;
+    TreasureTrail.tick(slow, awayFrom, {}, {});
+    TreasureTrail.tick(slow, awayFrom + frame, {}, {});
+    const awayGo = slowTurn.go!;
+    const atOnce = awayGo.slot === 1 && awayGo.stage === "pick";
+    TreasureTrail.tick(slow, awayGo.rolledAt! + tumbleFor + readFor, {}, {});
+    check("4 s without a click rolls and 6 s more picks, clicks still on their way waited for 150 ms; someone away rolls at once and walks once the number was read", held && rolled && heldAgain && walked && atOnce && awayGo.stage === "walk" && rollFor === 4000 && planFor === 6000 && pickGrace === 150);
 };
 
-// A Turn Set Up By Hand, Then Picks Clicked
+// A Turn Set Up By Hand, The First Go Open
 const staged = (count: number, seed: number, setUp: (treasure: Treasure, board: Board) => void, map?: string) => {
     const state = turnOf(count, seed, undefined, map);
     const treasure = state.treasure!;
@@ -246,101 +297,82 @@ const staged = (count: number, seed: number, setUp: (treasure: Treasure, board: 
     treasure.kinds = {};
     treasure.gems = [];
     setUp(treasure, board);
-    return { state, treasure, board, turn: treasure.turn!, open: treasure.turn!.opensAt + tumbleFor };
+    return { state, treasure, board, turn: treasure.turn! };
 };
 
 const moveChecks = (check: Check) => {
     // Two Pawns Go For One Gem, Better Placed Wins
-    const race = staged(2, 21, (treasure, board) => {
-        const gem = board.ways[board.start][0];
-        treasure.gems = [gem];
-        Object.assign(treasure.turn!.dice, { 0: 2, 1: 2 });
-    });
+    const race = staged(2, 21, (treasure, board) => (treasure.gems = [board.ways[board.start][0]]));
     const gem = race.treasure.gems[0];
-    clickOn(race.state, 0, gem, race.open);
-    clickOn(race.state, 1, gem, race.open);
-    playOut(race.state, race.open, moved);
-    const [first, second] = race.turn.moves!;
-    const took = first.took === gem && first.path.join() === String(gem) && race.treasure.held[0] === 1 && first.drop !== null && race.treasure.gems.includes(first.drop);
-    const tooLate = second.took === null && second.path.join() === String(gem) && (race.treasure.held[1] ?? 0) === 0;
+    const then = playGo(race.state, 1500, 2, () => gem);
+    const open = optionsOf({ ...race.state, treasure: { ...race.treasure, turn: { ...race.turn, go: { ...race.turn.go!, rolled: 2 } } } });
+    playGo(race.state, then, 2, firstEnd);
+    const [first, second] = race.turn.moves;
+    const took = first.took === gem && first.path.join() === String(gem) && race.treasure.held[0] === 1 && first.drop !== null;
+    const tooLate = !open.some((option) => option.end === gem) && second.took === null && second.path.length === 2;
     const sounds = race.state.effects.filter((effect) => effect.kind === "sound" && effect.name === "gem");
-    check("two pawns going for one gem: the better placed stops on it and takes it, the other arrives too late and finds nothing, and a new gem lands", took && tooLate && sounds.length === 1 && sounds[0].kind === "sound" && sounds[0].at === landingOf(first), JSON.stringify(race.turn.moves));
+    check("two pawns near one gem: the better placed goes first, stops on it and takes it, a new gem lands, and the other finds an empty space", took && tooLate && sounds.length === 1 && sounds[0].kind === "sound" && sounds[0].at === landingOf(first), JSON.stringify(race.turn.moves));
 
-    // Lucky Space Pays Stars, Snare Costs The Next Move
+    // Lucky Space Pays Stars, Snare Costs The Next Go
     const special = staged(2, 22, (treasure, board) => {
         const [one, other] = board.ways[board.start];
         Object.assign(treasure.kinds, { [one]: "lucky", [other]: "snare" });
-        Object.assign(treasure.turn!.dice, { 0: 1, 1: 1 });
     });
     const [luckyAt, snareAt] = special.board.ways[special.board.start];
     const before = special.state.players.map((player) => player.score);
-    clickOn(special.state, 0, luckyAt, special.open);
-    clickOn(special.state, 1, snareAt, special.open);
-    const afterMoves = playOut(special.state, special.open, moved);
-    const lucky = special.state.players[0].score === before[0] + luckyStars && special.turn.moves![0].found === "lucky" && luckyStars === 3;
-    const caught = special.turn.moves![1].found === "snare" && special.treasure.snared.join() === "1" && special.state.players[1].score === before[1];
-    // Snared Player Gets No Die Next Turn, Then One
+    const after = playGo(special.state, 1500, 1, () => luckyAt);
+    const done = playGo(special.state, after, 1, () => snareAt);
+    const lucky = special.state.players[0].score === before[0] + luckyStars && special.turn.moves[0].found === "lucky" && luckyStars === 3;
+    const caught = special.turn.moves[1].found === "snare" && special.treasure.snared.join() === "1" && special.state.players[1].score === before[1];
+    // Snared Player Gets No Go Next Turn, Then One
     const nextTurn = () => {
         Object.assign(special.state, { phase: "results", endsAt: 0, results: { game: "targetRush", doubled: false, rows: [0, 1].map((slot) => ({ slot, place: slot + 1, result: "" })) } });
-        special.treasure.turn = null;
-        TreasureTrail.tick(special.state, afterMoves + 20000, {}, {});
+        TreasureTrail.tick(special.state, done + 20000, {}, {});
         return special.treasure.turn!;
     };
     const sitting = nextTurn();
-    const sat = sitting.skipped.join() === "1" && sitting.dice[1] === undefined && sitting.order.join() === "0" && special.treasure.snared.length === 0;
-    special.treasure.kinds = {};
+    const sat = sitting.skipped.join() === "1" && sitting.go!.slot === 0 && !sitting.next.length && special.treasure.snared.length === 0;
     const free = nextTurn();
-    check("a lucky space pays 3 stars; a snare costs the next move, then the player rolls again", lucky && caught && sat && free.skipped.length === 0 && free.dice[1] !== undefined, JSON.stringify([special.turn.moves, sitting.skipped]));
+    check("a lucky space pays 3 stars; a snare costs the next go, then the player rolls again", lucky && caught && sat && free.skipped.length === 0 && free.next.join() === "1", JSON.stringify([special.turn.moves, sitting.skipped]));
 
     // A Portal Carries A Pawn To Its Twin
-    const warp = staged(2, 23, (treasure, board) => {
-        const [portal] = board.portals[0];
-        treasure.pawns[0] = board.ways[portal][0];
-        Object.assign(treasure.turn!.dice, { 0: 1, 1: 1 });
-    });
+    const warp = staged(2, 23, (treasure, board) => (treasure.pawns[0] = board.ways[board.portals[0][0]][0]));
     const [portal, twin] = warp.board.portals[0];
-    clickOn(warp.state, 0, portal, warp.open);
-    clickOn(warp.state, 1, reach(warp.board, warp.treasure.pawns[1]!, 1, [])[0].end, warp.open);
-    playOut(warp.state, warp.open, moved);
-    check("landing on a portal carries the pawn to its twin", warp.turn.moves![0].warp === twin && warp.treasure.pawns[0] === twin && warp.turn.moves![0].path.join() === String(portal));
+    playGo(warp.state, 1500, 1, () => portal);
+    check("landing on a portal carries the pawn to its twin", warp.turn.moves[0].warp === twin && warp.treasure.pawns[0] === twin && warp.turn.moves[0].path.join() === String(portal));
 };
 
 const ghostChecks = (check: Check) => {
+    const playAll = (state: CursorPartyState) => {
+        let now = 1500;
+        while (state.treasure!.turn!.go) now = playGo(state, now, 1, firstEnd);
+        return now;
+    };
     // Nobody Holds Two Treasures Yet, So The Ghost Sleeps
-    const quiet = staged(2, 31, (treasure) => {
-        Object.assign(treasure.held, { 0: 1 });
-        Object.assign(treasure.turn!.dice, { 0: 1, 1: 1 });
-    });
-    for (const slot of [0, 1]) clickOn(quiet.state, slot, reach(quiet.board, quiet.treasure.pawns[slot]!, 1, [])[0].end, quiet.open);
-    playOut(quiet.state, quiet.open, moved);
-    const sleeps = quiet.turn.haunt === null && quiet.treasure.ghost.at === quiet.board.lair;
+    const quiet = staged(2, 31, (treasure) => Object.assign(treasure.held, { 0: 1 }));
+    playAll(quiet.state);
+    const sleeps = quiet.turn.haunt === null && quiet.treasure.ghost.at === quiet.board.lair && quiet.turn.endsAt !== null;
 
     // Ghost Hunts The Leader: Most Treasures, Stars On Tie
     const hunt = staged(3, 32, (treasure, board) => {
         const far = board.far[board.lair];
-        const faraway = far.indexOf(Math.max(...far));
-        treasure.pawns[1] = faraway;
+        treasure.pawns[1] = far.indexOf(Math.max(...far));
         Object.assign(treasure.held, { 0: 2, 1: 2, 2: 0 });
-        Object.assign(treasure.turn!.dice, { 0: 1, 1: 1, 2: 1 });
     });
     hunt.state.players[1].score = 50;
-    for (const slot of [0, 1, 2]) clickOn(hunt.state, slot, reach(hunt.board, hunt.treasure.pawns[slot]!, 1, [])[0].end, hunt.open);
-    playOut(hunt.state, hunt.open, moved);
+    const last = playAll(hunt.state);
     const haunt = hunt.turn.haunt!;
     const prey = hunt.treasure.pawns[1]!;
-    const nearer = haunt.path.length === ghostSteps && hunt.board.far[prey][hunt.treasure.ghost.at] === hunt.board.far[prey][hunt.board.lair] - ghostSteps && haunt.caught === null && haunt.at >= landingOf(hunt.turn.moves!.at(-1)!);
-    check("the ghost sleeps until someone holds 2 treasures, then walks 3 steps a turn toward the leader, stars breaking a tie", sleeps && nearer && ghostWakes === 2, JSON.stringify(haunt));
+    const nearer = haunt.path.length === ghostSteps && hunt.board.far[prey][hunt.treasure.ghost.at] === hunt.board.far[prey][hunt.board.lair] - ghostSteps && haunt.caught === null && haunt.at === last && last > landingOf(hunt.turn.moves.at(-1)!);
+    check("the ghost sleeps until someone holds 2 treasures, then after the last pawn walks 3 steps a turn toward the leader, stars breaking a tie", sleeps && nearer && ghostWakes === 2, JSON.stringify(haunt));
 
     // Caught: Treasure Falls Far Away, Ghost Goes Home, Rests
     const caught = staged(2, 33, (treasure, board) => {
         treasure.pawns[0] = board.ways[board.lair][0];
-        treasure.pawns[1] = board.start;
         Object.assign(treasure.held, { 0: 2 });
-        Object.assign(treasure.turn!.dice, { 0: 1, 1: 1 });
     });
-    for (const slot of [0, 1]) clickOn(caught.state, slot, reach(caught.board, caught.treasure.pawns[slot]!, 1, [])[0].end, caught.open);
     const round = caught.treasure.round;
-    playOut(caught.state, caught.open, moved);
+    playAll(caught.state);
     const taken = caught.turn.haunt!;
     const dropped = taken.caught === 0 && caught.treasure.held[0] === 1 && taken.drop !== null && caught.treasure.gems.includes(taken.drop) && caught.treasure.ghost.at === caught.board.lair && caught.treasure.ghost.restsUntil === round + 1;
     const boom = caught.state.effects.some((effect) => effect.kind === "sound" && effect.name === "boom");
@@ -386,25 +418,26 @@ const wholeGame = (count: number, length: string, map: string, check: Check, fak
     let boardTime = 0;
     let turns = 0;
     let counted: unknown = null;
+    let wait = 0;
+    let waitingFor = "";
     let now = 0;
     for (; now < 6000000 && !TreasureTrail.over(state); now += frame) {
         if (state.phase === "choosing" && now >= state.endsAt - 5000) TreasureTrail.input(state, state.chooser!, { kind: "pick", game: state.offer[0] }, now);
         if (state.phase === "ready" && now >= state.endsAt - readyFor + 1500) for (const player of state.players) TreasureTrail.input(state, player.slot, { kind: "click", x: 960, y: 540, lag: 0 }, now);
         const turn = state.treasure!.turn;
-        // Bot Picks Early: Gem In Reach, Else Any End
-        if (state.phase === "board" && turn && !turn.moves) {
-            for (const slot of turn.order) {
-                if (turn.picks[slot] || now < turn.opensAt + tumbleFor + 800 + slot * 150) continue;
-                const options = reach(board, state.treasure!.pawns[slot]!, turn.dice[slot]!, state.treasure!.gems);
-                clickOn(state, slot, autoPick(board, options, state.treasure!.gems, random() < 0.5 ? state.treasure!.kinds : {}).end, now);
-            }
+        // Bots Roll After A Second, Pick After Three
+        const go = turn?.go;
+        if (state.phase === "board" && go && go.stage !== "walk") {
+            const key = `${turns} ${go.slot} ${go.stage}`;
+            if (key !== waitingFor) [waitingFor, wait] = [key, now + (go.stage === "roll" ? 500 + random() * 1200 : tumbleFor + 900 + random() * 2400)];
+            if (now >= wait) clickOn(state, go.slot, go.stage === "roll" ? 0 : autoPick(board, optionsOf(state), state.treasure!.gems, random() < 0.5 ? state.treasure!.kinds : {}).end, now);
         }
         if (state.phase === "play" && random() < 0.05) TreasureTrail.input(state, Math.floor(random() * count), { kind: "click", x: 200 + random() * 1500, y: 150 + random() * 800, lag: 0 }, now);
         const positions: Positions = Object.fromEntries(state.players.map((player) => [player.slot, { x: 200 + random() * 1500, y: 150 + random() * 800 }]));
         TreasureTrail.tick(state, now, positions, {});
         const after = state.treasure!.turn;
         if (state.phase === "board") boardTime += frame;
-        if (after?.moves && counted !== after) {
+        if (after?.endsAt && counted !== after) {
             counted = after;
             turns++;
             gems += after.moves.filter((move) => move.took !== null).length;
@@ -438,55 +471,61 @@ const wholeGame = (count: number, length: string, map: string, check: Check, fak
 
 // Leavers, Newcomers, Late Clicks And Gems Kept At Count
 const seatChecks = (check: Check) => {
-    // A Leaver's Pawn Stays Put Beside A Gem
-    const gone = staged(3, 5, (treasure, board) => {
-        treasure.gems = [board.ways[board.start][0]];
-        Object.assign(treasure.turn!.dice, { 0: 2, 1: 2, 2: 1 });
-    });
-    const goneGem = gone.treasure.gems[0];
-    TreasureTrail.leave(gone.state, 2, gone.turn.opensAt + 400);
-    for (const slot of [0, 1]) clickOn(gone.state, slot, reach(gone.board, gone.treasure.pawns[slot]!, 2, gone.treasure.gems).find((option) => !option.path.includes(goneGem))!.end, gone.open + 50);
-    playOut(gone.state, gone.open, moved);
-    const stayed = !gone.turn.moves!.some((move) => move.slot === 2) && gone.treasure.held[2] === undefined && gone.treasure.gems.includes(goneGem);
-    check("a leaver's pawn never moves or takes a gem", stayed, JSON.stringify(gone.turn.moves));
+    // A Leaver Passes Their Go On, Their Pawn Stays
+    const gone = staged(3, 5, (treasure, board) => (treasure.gems = [board.ways[board.start][0]]));
+    TreasureTrail.input(gone.state, 0, { kind: "click", x: 5, y: 5, lag: 0 }, 1200);
+    TreasureTrail.leave(gone.state, 0, 1400);
+    TreasureTrail.leave(gone.state, 1, 1400);
+    TreasureTrail.tick(gone.state, 1400 + frame, {}, {});
+    const passed = gone.turn.go!.slot === 2 && gone.turn.go!.stage === "roll" && gone.turn.next.length === 0;
+    check("a leaver's go passes on at once and their pawn never moves or takes a gem", passed && gone.turn.moves.length === 0 && gone.treasure.pawns[0] === gone.board.start && gone.treasure.gems.length === 1, JSON.stringify(gone.turn));
 
-    // A Newcomer Mid Turn: No Die, Pawn, Snare Or Stats
-    const swap = staged(3, 6, (treasure) => {
-        treasure.snared = [2];
-        Object.assign(treasure.turn!.dice, { 0: 1, 1: 1, 2: 1 });
-    });
+    // A Newcomer Mid Turn: No Go, Pawn, Snare Or Stats
+    const swap = staged(3, 6, (treasure) => (treasure.snared = [2]));
     Object.assign(swap.state, { chose: { 2: 3 }, awayTotal: { 2: 900 } });
     swap.state.history = [{ game: "targetRush", rows: [0, 1, 2].map((slot) => ({ slot, place: slot + 1, gained: 1 })) }];
-    TreasureTrail.leave(swap.state, 2, swap.turn.opensAt + 300);
+    TreasureTrail.leave(swap.state, 2, 1300);
     TreasureTrail.join(swap.state, { slot: 2, name: "Dan", returning: false });
-    const cleared = !swap.turn.order.includes(2) && swap.turn.dice[2] === undefined && swap.treasure.pawns[2] === undefined && !swap.treasure.snared.includes(2);
+    const cleared = !swap.turn.next.includes(2) && swap.treasure.pawns[2] === undefined && !swap.treasure.snared.includes(2);
     const forgotten = swap.state.chose[2] === undefined && swap.state.awayTotal[2] === undefined && swap.state.history[0].rows.every((row) => row.slot !== 2);
-    playOut(swap.state, swap.open, moved);
-    check("someone new in a freed seat takes nothing of the leaver's: no die, pawn, snare or award stats", cleared && forgotten && !swap.turn.moves!.some((move) => move.slot === 2), JSON.stringify({ order: swap.turn.order, snared: swap.treasure.snared }));
+    playOut(swap.state, 1400, () => swap.turn.endsAt !== null);
+    // A Go Taken Over At Once Passes On Too
+    const taken = staged(2, 6, () => {});
+    TreasureTrail.leave(taken.state, 0, 1300);
+    TreasureTrail.join(taken.state, { slot: 0, name: "Dan", returning: false });
+    TreasureTrail.tick(taken.state, 1300 + frame, {}, {});
+    check("someone new in a freed seat takes nothing of the leaver's: no go, pawn, snare or award stats", cleared && forgotten && swap.turn.moves.map((move) => move.slot).join() === "0,1" && taken.turn.go!.slot === 1, JSON.stringify({ next: swap.turn.next, snared: swap.treasure.snared }));
+
+    // Someone Back But Still Watching Walks By Themselves, No Wait
+    const back = staged(2, 6, () => {});
+    TreasureTrail.leave(back.state, 0, 1100);
+    TreasureTrail.join(back.state, { slot: 0, name: "Sam", returning: true });
+    const backAt = playOut(back.state, 1100, () => back.turn.moves.length === 1);
+    check("a player back mid turn is rolled for and walked at once, so the turn never stalls", back.turn.moves[0].slot === 0 && backAt < 1100 + tumbleFor + readFor + 100, `${backAt.toFixed(0)} ms`);
 
     // A Click Seen In Time Counts Though It Arrives Late
-    const late = staged(2, 7, (treasure) => Object.assign(treasure.turn!.dice, { 0: 3, 1: 3 }));
-    clickOn(late.state, 0, reach(late.board, late.treasure.pawns[0]!, 3, [])[0].end, late.open);
-    const wanted = reach(late.board, late.treasure.pawns[1]!, 3, []).at(-1)!.end;
-    const spot = late.board.spaces[wanted];
-    TreasureTrail.tick(late.state, late.turn.plansUntil, {}, {});
-    TreasureTrail.input(late.state, 1, { kind: "click", x: spot.x, y: spot.y, lag: 120 }, late.turn.plansUntil + 100);
-    const tooLate = staged(2, 7, (treasure) => Object.assign(treasure.turn!.dice, { 0: 3, 1: 3 }));
-    TreasureTrail.input(tooLate.state, 1, { kind: "click", x: spot.x, y: spot.y, lag: 20 }, tooLate.turn.plansUntil + 100);
-    check("a click seen inside the 7 s counts though it arrives after, one seen after does not", late.turn.picks[1]?.end === wanted && tooLate.turn.picks[1] === undefined);
+    const lateClick = (lag: number) => {
+        const late = staged(2, 7, () => {});
+        const go = late.turn.go!;
+        TreasureTrail.input(late.state, 0, { kind: "click", x: 5, y: 5, lag: 0 }, 1500);
+        go.rolled = 3;
+        const wanted = optionsOf(late.state).at(-1)!.end;
+        const spot = late.board.spaces[wanted];
+        TreasureTrail.tick(late.state, go.until, {}, {});
+        TreasureTrail.input(late.state, 0, { kind: "click", x: spot.x, y: spot.y, lag }, go.until + 100);
+        return late.turn.moves[0]?.path.at(-1) === wanted;
+    };
+    check("a click seen inside the 6 s counts though it arrives after, one seen after does not", lateClick(120) && !lateClick(20));
 
     // A Gem Taken Over The Count Is Not Replaced
     const full = staged(2, 8, (treasure, board) => {
         const next = board.ways[board.start][0];
         const others = board.spaces.map((spot, space) => space).filter((space) => space !== board.start && board.far[board.start][space] > 6).slice(0, gemsFor(2));
         treasure.gems = [next, ...others];
-        Object.assign(treasure.turn!.dice, { 0: 1, 1: 1 });
     });
     const over = full.treasure.gems.length;
-    clickOn(full.state, 0, full.treasure.gems[0], full.open);
-    clickOn(full.state, 1, reach(full.board, full.treasure.pawns[1]!, 1, full.treasure.gems).find((option) => option.end !== full.treasure.gems[0])?.end ?? full.board.start, full.open);
-    playOut(full.state, full.open, moved);
-    const taker = full.turn.moves!.find((move) => move.took !== null);
+    playGo(full.state, 1500, 1, () => full.treasure.gems[0]);
+    const taker = full.turn.moves.find((move) => move.took !== null);
     check("a gem taken while the board holds more than its count is not replaced", over === gemsFor(2) + 1 && taker !== undefined && taker.drop === null && full.treasure.gems.length === gemsFor(2), `${over} then ${full.treasure.gems.length}`);
 
     // Party Awards Rank By Treasures, Then Stars, Like The Podium

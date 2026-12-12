@@ -194,7 +194,7 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 7;
+const protocol = 8;
 
 let party: Party | null = null;
 const now = () => performance.now();

@@ -35,30 +35,62 @@ export const colours = {
     goodTonal: alpha(hues.good, alphas.tint),
 };
 
-// Treasure Trail's Maps, Muted Ground Tones
+// Treasure Trail's Maps, Muted Tones
 export const terrain = {
+    shadow: "rgba(0, 0, 0, 0.22)",
+    foam: "rgba(255, 255, 255, 0.22)",
+    wave: "rgba(255, 255, 255, 0.10)",
     water: "#1f3a4d",
+    deep: "rgba(0, 0, 0, 0.14)",
+    shoal: "#234558",
     shallows: "#2a5269",
     tuft: "#4c7c52",
-    wave: "rgba(255, 255, 255, 0.10)",
     sand: "#8a7953",
     grass: "#3f6644",
+    meadow: "#477049",
     leaf: "#5fa05a",
+    frond: "#46804a",
     trunk: "#7c6449",
-    rock: "#737373",
+    rock: "#7a7d80",
+    crag: "#5f6367",
     plank: "#927853",
-    snow: "#434d58",
-    bank: "#4b5662",
-    drift: "#65717e",
-    pack: "#525d69",
-    ice: "#2a4a5f",
-    pine: "#3f7257",
-    jungle: "#1d3527",
-    thicket: "#27492f",
-    slab: "#7d7868",
+    lane: "#75694a",
+    crop: "#8d8448",
+    field: "#5d7a41",
+    plaster: "#b9ad94",
+    tile: "#96584a",
+    slate: "#566577",
+    thatch: "#a08a55",
+    sail: "#d8d4c8",
+    lava: "#e0753d",
+    snow: "#39434d",
+    shade: "#2f3841",
+    cliff: "#4a5560",
+    bank: "#465260",
+    drift: "#7d8a97",
+    pack: "#5c6875",
+    powder: "#66727f",
+    cap: "#d3dbe2",
+    capShade: "#a3afba",
+    ice: "#33566c",
+    glaze: "#3f6880",
+    pine: "#34654b",
+    jungle: "#182c20",
+    thicket: "#1e3827",
+    canopy: "#254630",
+    crown: "#305839",
+    wall: "#3d3f34",
+    ruin: "#67624f",
+    slab: "#858070",
+    floor: "#4b4a3d",
+    reed: "#2c4a36",
     pool: "#1f4c57",
-    moss: "#3a5c3f",
-    stone: "#6c6759",
+    cascade: "#5b8a98",
+    moss: "#3f6543",
+    lichen: "#66684f",
+    stone: "#5d5a4b",
+    bloom: "#d58aa8",
+    macaw: "#4f86c6",
     gold: "#b0933f",
     timber: "#5d4a36",
 };
@@ -287,6 +319,29 @@ export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box
         context.roundRect(box.x, box.y, box.width, box.height, box.radius);
         context.fill();
     }
+};
+
+// Still Layers, Painted Once At The Canvas's Own Size
+const layers = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
+export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: string, paint: (layer: CanvasRenderingContext2D) => void): void => {
+    const { width, height } = context.canvas;
+    const sized = `${key} ${width} ${height}`;
+    let layer = layers.get(role);
+    if (layer?.key !== sized) {
+        const canvas = layer?.canvas ?? globalThis.document?.createElement?.("canvas");
+        const own = canvas?.getContext("2d");
+        // Outside A Page Nothing Can Be Kept
+        if (!canvas || !own) return paint(context);
+        Object.assign(canvas, { width, height });
+        own.setTransform(context.getTransform());
+        paint(own);
+        layer = { key: sized, canvas };
+        layers.set(role, layer);
+    }
+    context.save();
+    context.resetTransform();
+    context.drawImage(layer.canvas, 0, 0);
+    context.restore();
 };
 
 // A Round Zone: Its Tint Inside, Its Colour Round The Rim

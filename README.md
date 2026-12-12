@@ -1,6 +1,8 @@
 # LetsPlay
 
-![Demo](Demo.webp)
+| Lobby | Board |
+|---|---|
+| ![Lobby](Screenshots/Lobby.png) | ![Board](Screenshots/Board.png) |
 
 ## Features
 - Hosts a party of 2 to 10 with one 9 digit code, nothing to sign up for
