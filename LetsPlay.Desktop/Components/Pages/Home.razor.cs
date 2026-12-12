@@ -1,10 +1,7 @@
 using LetsPlay.Data.Enums;
 using LetsPlay.Data.Helpers;
-using LetsPlay.Desktop.Components.Layout;
-using LetsPlay.Desktop.Install;
 using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
-using LetsShared.Desktop.Interop;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
@@ -39,19 +36,6 @@ public partial class Home : IDisposable
     private void OnChanged()
     {
         _ = InvokeAsync(StateHasChanged);
-    }
-
-    private async Task UpdateAsync()
-    {
-        // The Dialog Downloads And Restarts; Unreachable, The Release Page Opens
-        if (await Updater.CheckAsync() is { } latest && latest.Version > AppInfo.Version)
-        {
-            await MainLayout.OfferUpdateAsync(DialogService, Party, latest);
-        }
-        else
-        {
-            Explorer.Open(AppInfo.ReleasesPage);
-        }
     }
 
     private void TypeName(string? typed)

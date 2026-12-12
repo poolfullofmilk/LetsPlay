@@ -9,6 +9,8 @@ import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..");
 const webRoot = path.join(root, "LetsPlay.Desktop", "wwwroot");
+const lookRoot = path.join(root, "LetsShared.Look", "wwwroot");
+const lookPath = "/_content/LetsShared.Look/";
 const option = (name, fallback) => {
     const index = process.argv.indexOf(`--${name}`);
     return index > 0 ? process.argv[index + 1] : fallback;
@@ -52,8 +54,9 @@ execSync("npx tsc -p tsconfig.json", { cwd: root, stdio: "inherit" });
 const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".woff2": "font/woff2" };
 const server = http.createServer((request, response) => {
     const url = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    const file = url === "/guide.html" ? path.join(import.meta.dirname, "guide.html") : path.join(webRoot, url);
-    if (!file.startsWith(webRoot) && !file.endsWith("guide.html")) return response.writeHead(403).end();
+    // Nunito From The Shared Look, At The App's Path
+    const file = url === "/guide.html" ? path.join(import.meta.dirname, "guide.html") : url.startsWith(lookPath) ? path.join(lookRoot, url.slice(lookPath.length)) : path.join(webRoot, url);
+    if (!file.startsWith(webRoot) && !file.startsWith(lookRoot) && !file.endsWith("guide.html")) return response.writeHead(403).end();
     fs.readFile(file, (error, data) => (error ? response.writeHead(404).end() : response.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" }).end(data)));
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

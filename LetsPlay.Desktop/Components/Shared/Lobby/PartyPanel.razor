@@ -31,22 +31,19 @@
                                 Color="@(Locked ? Color.Warning : Color.Default)"
                                 OnClick="() => Party.Lock(!Locked)" />
                 }
+                else if (Party.Room == RoomState.Offline)
+                {
+                    @* Server Offline *@
+                    <ServerOffline Text="Could not reach the server, trying again"
+                                   ButtonText="Try Now"
+                                   OnClick="Party.NewCode" />
+                }
                 else
                 {
                     <MudText Typo="Typo.body2"
                              Color="@RoomColor">
                         @RoomText
                     </MudText>
-                    <MudSpacer />
-                    @if (Party.Room == RoomState.Offline)
-                    {
-                        @* Try Now Button *@
-                        <MudButton Variant="Variant.Filled"
-                                   Color="Color.Info"
-                                   OnClick="Party.NewCode">
-                            Try Now
-                        </MudButton>
-                    }
                 }
             </MudStack>
         }
@@ -54,7 +51,7 @@
         {
             <MudText Typo="Typo.body2"
                      Class="code-row d-flex align-center">
-                @($"Hosted By {HostName}")
+                @($"Hosted by {HostName}")
             </MudText>
         }
 
@@ -126,7 +123,7 @@
         }
 
         @* Ready Button *@
-        <MudButton Variant="Variant.Filled"
+        <MudButton Variant="Variant.Text"
                    Color="@(IsReady ? Color.Default : Color.Info)"
                    StartIcon="@ReadyIcon"
                    Disabled="@(Lobby is null || Missing > 0)"

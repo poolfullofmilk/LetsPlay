@@ -1,138 +1,90 @@
 @inherits LayoutComponentBase
 
-@* Providers *@
-<MudThemeProvider Theme="AppTheme.Custom"
-                  IsDarkMode
-                  DefaultScrollbar />
-<MudPopoverProvider />
-<MudDialogProvider BackdropClick="false"
-                   CloseOnEscapeKey="true" />
-<MudSnackbarProvider />
-
-<MudLayout>
-    <MudAppBar Elevation="4">
-        <MudElement HtmlTag="div"
-                    Class="app-bar mud-width-full">
-            <MudStack Row
+<AppShell Name="@AppInfo.DisplayName"
+          HomeText="Back Home"
+          ShowsNavigation="false">
+    <BarStart>
+        @* More Menu *@
+        <MoreMenu Dot="@(s_availableUpdate is not null)"
+                  LogsFolder="@AppInfo.LogsDirectory"
+                  PrivacyNote="It shows how your parties ran, so read it first"
+                  PrivateLogger="@Party.PageLogger"
+                  Description="Party games for friends far away, played together on one board"
+                  UpdateFound="OfferByHandAsync" />
+    </BarStart>
+    <BarCenter>
+        @* Party Code Row *@
+        @if (InGame && Party.IsHost && Party.Code is { } code)
+        {
+            <MudStack @key="code"
+                      Row
                       AlignItems="AlignItems.Center"
-                      Spacing="2">
+                      Spacing="1"
+                      Class="fade-in">
                 <MudText Typo="Typo.h6"
-                         Class="mud-typography-nowrap mr-2">
-                    @AppInfo.DisplayName
+                         Class="tabular mud-typography-nowrap">
+                    @PartyCode.Format(code)
                 </MudText>
-
-                <MoreMenu Dot="@(s_availableUpdate is not null)"
-                          Busy="_checking"
-                          LogsFolder="@AppInfo.LogsDirectory"
-                          Name="@AppInfo.DisplayName"
-                          Version="@($"{AppInfo.VersionText} · {AppInfo.Author}")"
-                          Description="Party games for friends far away, played together on one board">
-                    @* Check For Updates *@
-                    <MudMenuItem Icon="@AppIcons.Update"
-                                 Label="Check for Updates"
-                                 Class="@(s_availableUpdate is null ? null : "update-dot")"
-                                 OnClick="() => CheckForUpdatesAsync(true)" />
-                </MoreMenu>
+                @* Copy Code Button *@
+                <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
+                            Text="Copy Code"
+                            Placement="Placement.Bottom"
+                            OnClick="() => Party.CopyCodeAsync(JavaScript)" />
             </MudStack>
+        }
+    </BarCenter>
+    <BarEnd>
+        @* Cancel Button *@
+        @if (Party.State == PartyState.Joining)
+        {
+            <MudButton Variant="Variant.Text"
+                       Color="Color.Error"
+                       Size="Size.Small"
+                       OnClick="Party.LeaveAsync">
+                Cancel
+            </MudButton>
+        }
 
-            @* Party Code Row *@
-            @if (InGame && Party.IsHost && Party.Code is { } code)
+        @if (Party.State == PartyState.Live)
+        {
+            @* Full Screen Button *@
+            @if (InGame)
             {
-                <MudStack @key="code"
-                          Row
-                          AlignItems="AlignItems.Center"
-                          Spacing="1"
-                          Class="fade-in">
-                    <MudText Typo="Typo.h6"
-                             Class="tabular mud-typography-nowrap">
-                        @PartyCode.Format(code)
-                    </MudText>
-                    @* Copy Code Button *@
-                    <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
-                                Text="Copy Code"
-                                Placement="Placement.Bottom"
-                                OnClick="() => Party.CopyCodeAsync(JavaScript)" />
-                </MudStack>
+                <IconButton Icon="@Icons.Material.Rounded.Fullscreen"
+                            Text="Full Screen"
+                            Placement="Placement.Bottom"
+                            OnClick="FullScreenAsync" />
             }
 
-            <MudStack Row
-                      AlignItems="AlignItems.Center"
-                      Spacing="2">
-                @if (Party.State == PartyState.Joining)
-                {
-                    @* Cancel Button *@
-                    <MudButton Variant="Variant.Text"
-                               Size="Size.Small"
-                               OnClick="Party.LeaveAsync">
-                        Cancel
-                    </MudButton>
-                }
+            @* Back To Lobby Button *@
+            @if (InGame && Party.IsHost)
+            {
+                <MudButton Variant="Variant.Text"
+                           Size="Size.Small"
+                           OnClick="BackToLobbyAsync">
+                    Back to Lobby
+                </MudButton>
+            }
 
-                @if (Party.State == PartyState.Live)
-                {
-                    @* Full Screen Button *@
-                    @if (InGame)
-                    {
-                        <IconButton Icon="@Icons.Material.Rounded.Fullscreen"
-                                    Text="Full Screen"
-                                    Placement="Placement.Bottom"
-                                    OnClick="FullScreenAsync" />
-                    }
+            @* Leave Button *@
+            <MudButton Variant="Variant.Text"
+                       Color="Color.Error"
+                       Size="Size.Small"
+                       OnClick="LeaveAsync">
+                @(Party.IsHost ? "End Party" : "Leave Party")
+            </MudButton>
+        }
 
-                    @* Back To Lobby Button *@
-                    @if (InGame && Party.IsHost)
-                    {
-                        <MudButton Variant="Variant.Text"
-                                   Size="Size.Small"
-                                   OnClick="BackToLobbyAsync">
-                            Back to Lobby
-                        </MudButton>
-                    }
+        @* Games Guide Button *@
+        <IconButton Icon="@Icons.Material.Rounded.MenuBook"
+                    Text="Games Guide"
+                    Placement="Placement.Bottom"
+                    OnClick="ShowGuideAsync" />
 
-                    @* Leave Button *@
-                    <MudButton Variant="Variant.Text"
-                               Color="Color.Error"
-                               Size="Size.Small"
-                               OnClick="LeaveAsync">
-                        @(Party.IsHost ? "End Party" : "Leave Party")
-                    </MudButton>
-                }
-
-                @* Games Guide Button *@
-                <IconButton Icon="@Icons.Material.Rounded.MenuBook"
-                            Text="Games Guide"
-                            Placement="Placement.Bottom"
-                            OnClick="ShowGuideAsync" />
-
-                <VolumeButton />
-            </MudStack>
-        </MudElement>
-    </MudAppBar>
-
-    @* Main Content *@
-    <MudMainContent Class="page page-gutter page-stack">
-        <SelfHealingBoundary @ref="_errorBoundary"
-                             Home="">
-            <ChildContent>
-                @Body
-            </ChildContent>
-            <ErrorContent Context="exception">
-                <MudPaper Elevation="4"
-                          Class="rounded-panel">
-                    <EmptyState Icon="@Icons.Material.Rounded.Error"
-                                Color="Color.Error"
-                                Text="Something went wrong on this page">
-                        @* Back Home Button *@
-                        <MudButton Variant="Variant.Filled"
-                                   Color="Color.Info"
-                                   Size="Size.Small"
-                                   StartIcon="@Icons.Material.Rounded.ArrowBack"
-                                   OnClick="() => _errorBoundary?.BackHome()">
-                            Back Home
-                        </MudButton>
-                    </EmptyState>
-                </MudPaper>
-            </ErrorContent>
-        </SelfHealingBoundary>
-    </MudMainContent>
-</MudLayout>
+        @* Volume Button *@
+        <VolumeButton />
+    </BarEnd>
+    <ChildContent>
+        @Body
+    </ChildContent>
+</AppShell>

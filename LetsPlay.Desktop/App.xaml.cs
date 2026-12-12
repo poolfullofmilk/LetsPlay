@@ -3,14 +3,12 @@ using System.Runtime.InteropServices;
 using System.Security;
 using System.Windows;
 using LetsPlay.Data.Helpers;
-using LetsPlay.Desktop.Install;
 using LetsPlay.Services.Session;
-using LetsPlay.Services.Storage;
+using LetsShared.Desktop.Updates;
 using LetsShared.Look;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
-using MudBlazor;
 using MudBlazor.Services;
 using NLog;
 
@@ -30,6 +28,19 @@ public partial class App : Application
         LogManager
             .Setup()
             .LoadConfiguration(configuration =>
+            {
+                // The Page Names Players, Kept Out Of Reports
+                configuration
+                    .ForLogger(Party.PageLogger)
+                    .WriteToFile(
+                        Path.Combine(AppInfo.LogsDirectory, "Party", "party-${shortdate}.txt"),
+                        maxArchiveFiles: 30
+                    )
+                    .WithAsync(NLog.Targets.Wrappers.AsyncTargetWrapperOverflowAction.Grow);
+
+                // Stops Them Reaching The Day's Log
+                configuration.ForLogger(Party.PageLogger).WriteToNil();
+
                 configuration
                     .ForLogger()
                     .FilterMinLevel(NLog.LogLevel.Debug)
@@ -39,12 +50,27 @@ public partial class App : Application
                         maxArchiveFiles: 30
                     )
                     // Written On Its Own Thread, Callers Never Wait On Disk
-                    .WithAsync(NLog.Targets.Wrappers.AsyncTargetWrapperOverflowAction.Grow)
-            );
+                    .WithAsync(NLog.Targets.Wrappers.AsyncTargetWrapperOverflowAction.Grow);
+            });
     }
 
     protected override void OnStartup(StartupEventArgs eventArgs)
     {
+        // Before Any Other Updater Call Or Update Screen
+        Updater.Use(
+            new ReleasedApp
+            {
+                Name = AppInfo.DisplayName,
+                Author = AppInfo.Author,
+                Repository = "poolfullofmilk/LetsPlay",
+                SigningKey =
+                    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXXoatCwgNyKB0RB8SG/Zl+fBafsEYAK9b2H0h8lhNtN2bhflF+Axo71awLiDw68gIfn5UxXr1pyJ5e9TVzwsOg==",
+                Version = AppInfo.Version,
+                Commit = AppInfo.Commit,
+                ExitSignalName = AppInfo.SignalName(Updater.ExitSignal, everyVersion: true),
+                IsSandboxed = AppInfo.SandboxRoot is not null,
+            }
+        );
         base.OnStartup(eventArgs);
 
         // Release Builds Take No Browser Settings From Outside
@@ -150,23 +176,8 @@ public partial class App : Application
         services.AddBlazorWebViewDeveloperTools();
 #endif
         services.AddMudServices(configuration =>
-        {
-            // Snackbar Defaults Are Not Rounded, LetsPlay Uses Rounded
-            configuration.SnackbarConfiguration.ShowCloseIcon = false;
-            configuration.SnackbarConfiguration.SuccessIcon = Icons.Material.Rounded.CheckCircle;
-            configuration.SnackbarConfiguration.WarningIcon = Icons.Material.Rounded.Warning;
-            configuration.SnackbarConfiguration.InfoIcon = AppTheme.InfoIcon;
-            configuration.SnackbarConfiguration.ErrorIcon = Icons.Material.Rounded.Error;
-            configuration.SnackbarConfiguration.PositionClass = Defaults
-                .Classes
-                .Position
-                .BottomRight;
-
-            // Slightly See-Through With A Quick Fade
-            configuration.SnackbarConfiguration.MaximumOpacity = 90;
-            configuration.SnackbarConfiguration.ShowTransitionDuration = 150;
-            configuration.SnackbarConfiguration.HideTransitionDuration = 150;
-        });
+            AppTheme.SetSnackbars(configuration.SnackbarConfiguration)
+        );
 
         var party = new Party();
         services.AddSingleton(party);
@@ -198,7 +209,7 @@ public partial class App : Application
         _exitSignal = new EventWaitHandle(
             false,
             EventResetMode.AutoReset,
-            AppInfo.SignalName(Updater.ExitSignal, everyVersion: true)
+            Updater.App.ExitSignalName
         );
         ThreadPool.RegisterWaitForSingleObject(
             _exitSignal,
@@ -214,7 +225,7 @@ public partial class App : Application
         _ = Task.Run(() =>
         {
             // A Takeover Never Brings Back A Deleted Desktop Shortcut
-            WindowsRegistration.Apply(isInstall: download is not null && !Updater.IsAfterUpdate);
+            Updater.Register(isInstall: download is not null && !Updater.IsAfterUpdate);
             Updater.DeleteOldUnpackedVersions();
             if (download is not null)
             {
@@ -225,15 +236,26 @@ public partial class App : Application
 
     private void Uninstall()
     {
-        // Windows Asked Already, So It Just Goes
-        Updater.Uninstall();
+        // A Copy Still Running Keeps Every File And Entry
+        if (!Updater.Uninstall([AppInfo.LocalDirectory]))
+        {
+            MessageBox.Show(
+                "Close LetsPlay first, then uninstall it",
+                AppInfo.DisplayName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning
+            );
+            Shutdown(1);
+            return;
+        }
+
         MessageBox.Show(
             "LetsPlay is uninstalled",
             AppInfo.DisplayName,
             MessageBoxButton.OK,
             MessageBoxImage.Information
         );
-        Updater.DeleteInstallAfterExit();
+        Updater.DeleteInstallAfterExit([AppInfo.LocalDirectory]);
         Shutdown();
     }
 

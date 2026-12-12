@@ -1,14 +1,13 @@
 @page "/"
 
+@* Update Panel *@
 @if (Peer.Outdated)
 {
     <MudContainer MaxWidth="MaxWidth.Large"
-                  Gutters="false">
-        <UpdatePanel Name="@AppInfo.DisplayName"
-                     Text="This version is out of date, update to keep playing"
-                     ButtonText="Update Now"
-                     Icon="@AppIcons.Update"
-                     OnClick="UpdateAsync" />
+                  Gutters="false"
+                  Class="mb-6">
+        <UpdatePanel Text="This version is out of date, update to keep playing"
+                     UpdateFound="release => MainLayout.OfferUpdateAsync(DialogService, Party, release)" />
     </MudContainer>
 }
 
@@ -51,7 +50,7 @@ else
             <MudDivider />
             <SettingRow Title="Host a Party">
                 @* Host Button *@
-                <MudButton Variant="Variant.Filled"
+                <MudButton Variant="Variant.Text"
                            Color="Color.Info"
                            StartIcon="@Icons.Material.Rounded.Celebration"
                            Disabled="@(Party.State != PartyState.Off)"
@@ -77,18 +76,14 @@ else
                                   Class="tabular flex-grow-1"
                                   OnKeyUp="JoinOnEnterAsync" />
                     @* Join Button *@
-                    <MudButton Variant="Variant.Filled"
+                    <MudButton Variant="Variant.Text"
                                Color="Color.Info"
                                StartIcon="@(Joining ? null : Icons.Material.Rounded.Login)"
                                Class="field-button flex-shrink-0"
                                OnClick="JoinAsync">
                         @if (Joining)
                         {
-                            <MudElement HtmlTag="span"
-                                        Class="mud-button-icon-start mud-button-icon-size-medium">
-                                <MudProgressCircular Indeterminate
-                                                     Class="button-spinner" />
-                            </MudElement>
+                            <ButtonSpinner />
                         }
                         Join
                     </MudButton>

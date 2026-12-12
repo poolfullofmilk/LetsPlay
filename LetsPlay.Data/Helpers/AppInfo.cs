@@ -37,25 +37,6 @@ public static class AppInfo
     public const string FolderName = "LetsPlay";
 #endif
 
-    public const string RepositoryUrl = "https://github.com/poolfullofmilk/LetsPlay";
-
-    // Redirects To The Newest Release, Which Is How Updates Are Found
-    public const string ReleasesPage = RepositoryUrl + "/releases/latest";
-    private const string RepositoryApiUrl = "https://api.github.com/repos/poolfullofmilk/LetsPlay/";
-    public const string ReleaseApiUrl = RepositoryApiUrl + "releases/tags/";
-    public const string CompareApiUrl = RepositoryApiUrl + "compare/";
-
-    // Where The Exe Lives, Wherever It Was First Run From, One Name For Every Version
-    public static readonly string InstallDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Programs",
-        DisplayName
-    );
-    public static readonly string InstallPath = Path.Combine(
-        InstallDirectory,
-        DisplayName + ".exe"
-    );
-
     // Tests Keep Every Write Under This Folder
     public static readonly string? SandboxRoot = TestSwitch("LETSPLAY_ROOT") is { } root
         ? Path.GetFullPath(root)

@@ -47,11 +47,11 @@ public partial class PlayersPanel
         return Lobby!.Players.FirstOrDefault(player => player.Colour == colour);
     }
 
-    // Taken Ones Grey Out, Yours Sits On A Tonal Fill
+    // Taken Ones Grey Out, Yours Darkens Like A Picked Item
     private static string? ChoiceStyle(string colour, PlayerView? holder, PlayerView you)
     {
         return holder is null ? $"color:{colour}"
-            : holder == you ? $"color:{colour};background-color:var(--tonal-info)"
+            : holder == you ? $"color:{colour};background-color:var(--row-hover)"
             : null;
     }
 

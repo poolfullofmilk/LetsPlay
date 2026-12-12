@@ -32,17 +32,11 @@ public partial class PartyPanel : IDisposable
     private string HostName =>
         Lobby?.Players.FirstOrDefault(player => player.Slot == 0)?.Name ?? "-";
 
-    // Only While No Code Shows
+    // Only While No Code Shows, Offline Has Its Own Row
     private string RoomText =>
-        Party.Room switch
-        {
-            RoomState.Offline => "Cannot reach the server, trying again",
-            RoomState.Outdated => "Update to let friends join",
-            _ => "Getting a code",
-        };
+        Party.Room == RoomState.Outdated ? "Update to let friends join" : "Getting a code";
 
-    private Color RoomColor =>
-        Party.Room is RoomState.Offline or RoomState.Outdated ? Color.Warning : Color.Default;
+    private Color RoomColor => Party.Room == RoomState.Outdated ? Color.Warning : Color.Default;
 
     // Players Still Needed, Away Players Left Out
     private int Missing =>

@@ -14,7 +14,8 @@ public sealed class Party
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
 
     // The Page's Own Lines, Apart From The App's
-    private static readonly Logger s_pageLogger = LogManager.GetLogger("LetsPlay.Page");
+    public const string PageLogger = "LetsPlay.Page";
+    private static readonly Logger s_pageLogger = LogManager.GetLogger(PageLogger);
 
     // Ten At Most, The Host And Nine Friends
     private const int MostFriends = 9;

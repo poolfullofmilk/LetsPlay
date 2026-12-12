@@ -4,38 +4,13 @@
     --row-height: 48px;
 }
 
-/* One Gutter Between The Page's Panels */
-.page-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--page-gutter);
-}
-
 /* The Lobby: Players Wide, The Party Beside */
 .lobby {
     display: grid;
     grid-template-columns: 2fr 1fr;
     align-items: start;
-    gap: var(--page-gutter);
+    gap: 24px;
 }
-
-/* The Party Code Stays Centred, Edges On The Toolbar's Gutter */
-.app-bar {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    column-gap: 16px;
-    padding-inline: 8px;
-}
-
-    .app-bar > :first-child {
-        grid-column: 1;
-    }
-
-    .app-bar > :last-child {
-        grid-column: 3;
-        justify-self: end;
-    }
 
 /* Volume Rows In Fixed Columns, So Sliding Moves Nothing */
 .volume-popover {
@@ -50,7 +25,7 @@
     --guide-height: min(720px, calc(100vh - 176px));
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
-    gap: var(--page-gutter);
+    gap: 24px;
     height: var(--guide-height);
 }
 
