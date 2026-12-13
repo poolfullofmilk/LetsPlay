@@ -3,7 +3,7 @@ import { looks, playerColours, playerShapes, useLooks } from "./Games/Players.ts
 import { durationText } from "./Games/Theme.ts";
 import { createBoard, mostLag, patched } from "./Board.ts";
 import type { BoardMessage, BoardView, GuestBoard, HostBoard, PageInput, ViewMessage } from "./Board.ts";
-import type { Choice, Effect, GameModule } from "./Games/Contract.ts";
+import type { Choice, Effect, GameModule, Tally } from "./Games/Contract.ts";
 
 // The Party Never Reads A Game's State, View Or Secret
 type Game = GameModule<{ effects: Effect[] }, BoardView, unknown>;
@@ -47,8 +47,11 @@ export interface Player {
     // The Seat's Install, Never Shown Or Sent On
     installId: string;
 
-    // Null For The Host's Own Seat
+    // Null For The Host's Own Seat And A Bot's
     peerId: number | null;
+
+    // Nobody Sits Here, Always Ready And Never Away
+    bot: boolean;
     ready: boolean;
     away: boolean;
     watching: boolean;
@@ -71,7 +74,7 @@ export interface Player {
     lastInput: number;
 }
 
-export type LobbyPlayer = Pick<Player, "slot" | "name" | "shape" | "colour" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route">;
+export type LobbyPlayer = Pick<Player, "slot" | "name" | "bot" | "shape" | "colour" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route">;
 
 // The Party As The Host Tells It, Shown By .NET
 export type Lobby = {
@@ -162,6 +165,7 @@ export interface LetsPlayApi {
     length(id: string): void;
     map(id: string): void;
     look(shape: number | null, colour: number | null): void;
+    bot(plays: boolean): void;
     lobby(): void;
     peek(): { phase: Phase; you: number | null; players: number; board: unknown } | null;
     copy(text: string): Promise<boolean> | boolean;
@@ -194,7 +198,26 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 8;
+const protocol = 9;
+
+// Mini Game Seen Counts, Kept In WebView2 Profile
+const tallyKey = "letsPlayTally";
+const tallyOf = (): Tally => {
+    try {
+        const kept: unknown = JSON.parse(globalThis.localStorage?.getItem(tallyKey) ?? "{}");
+        return Object.fromEntries(Object.entries(kept ?? {}).filter(([, count]) => Number.isFinite(count)));
+    } catch {
+        // Damaged Or Refused Counts From Zero
+        return {};
+    }
+};
+const remember = (tally: Tally) => {
+    try {
+        globalThis.localStorage?.setItem(tallyKey, JSON.stringify(tally));
+    } catch {
+        // A Full Or Refused Store Only Loses The Count
+    }
+};
 
 let party: Party | null = null;
 const now = () => performance.now();
@@ -427,7 +450,7 @@ const lobbyOf = (): Lobby => ({
     players: [...party!.players.values()]
         .sort((first, second) => first.slot - second.slot)
         // Pings Only Show In The Lobby, So A Game Sends No Lobby Each Second
-        .map(({ slot, name, shape, colour, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, shape, colour, ready, away, watching, reconnecting, ping: party!.phase === "lobby" ? ping : null, route })),
+        .map(({ slot, name, bot, shape, colour, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, bot, shape, colour, ready, away, watching, reconnecting, ping: party!.phase === "lobby" ? ping : null, route })),
 });
 
 const show = (lobby: Lobby | undefined) => {
@@ -454,7 +477,36 @@ const claim = (player: Player | undefined, key: "shape" | "colour", index: unkno
     changed();
 };
 
-const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, shape: freeOf("shape", slot), colour: freeOf("colour", slot), ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now() });
+// A Second Tom Shows As Tom 2
+const freeName = (name: string) => {
+    const taken = new Set([...party!.players.values()].map((other) => other.name));
+    let seatName = name;
+    for (let count = 2; taken.has(seatName); count++) seatName = `${name} ${count}`;
+    return seatName;
+};
+
+const freeSeats = () => Array.from({ length: mostPlayers - 1 }, (_, index) => index + 1).filter((seat) => !party!.players.has(seat));
+
+const botSeat = () => [...party!.players.values()].find((player) => player.bot);
+
+// The Host's Switch, Only In The Lobby
+const seatBot = (plays: boolean) => {
+    if (!party?.isHost || party.phase !== "lobby" || plays === Boolean(botSeat())) return;
+    const [slot] = freeSeats();
+    if (!plays) dropBot();
+    else if (slot !== undefined) party.players.set(slot, { ...newPlayer(slot, freeName("Bot"), null, ""), bot: true, ready: true });
+    checkStart();
+    changed();
+};
+
+const dropBot = () => {
+    const slot = botSeat()?.slot;
+    if (slot === undefined) return;
+    party!.players.delete(slot);
+    party!.board?.leave(slot);
+};
+
+const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, bot: false, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, shape: freeOf("shape", slot), colour: freeOf("colour", slot), ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now() });
 
 const welcome = (peer: Peer, hello: HeardMessage) => {
     const name = cleanName(hello.name);
@@ -476,18 +528,17 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
         party!.board?.away(player.slot, player.away);
         note(`Gave ${player.name} Seat ${player.slot} Back`);
     } else {
+        // A Friend Always Goes Before The Bot
+        if (!freeSeats().length) dropBot();
         // Freed Seats Wait For Their Install, Newcomers Take Unplayed Seats
-        const free = Array.from({ length: mostPlayers - 1 }, (_, index) => index + 1).filter((seat) => !party!.players.has(seat));
+        const free = freeSeats();
         const slot = free.find((seat) => installId !== "" && party!.freed.get(seat) === installId) ?? free.find((seat) => !party!.freed.has(seat)) ?? free[0];
         if (slot == null || party!.players.size >= mostPlayers) {
             note(`Turned Away ${name}, The Party Is Full`);
             return turnAway(peer, { t: "full" });
         }
 
-        // A Second Tom Shows As Tom 2
-        const taken = new Set([...party!.players.values()].map((other) => other.name));
-        let seatName = name;
-        for (let count = 2; taken.has(seatName); count++) seatName = `${name} ${count}`;
+        const seatName = freeName(name);
         const returning = installId !== "" && party!.freed.get(slot) === installId;
         player = newPlayer(slot, seatName, peer.id, installId);
         party!.players.set(slot, player);
@@ -560,8 +611,8 @@ const startGame = () => {
     party!.freed.clear();
     // Ready Means Here, Only The Away And Unready Start Away
     for (const player of party!.players.values()) if (player.ready && !player.reconnecting) Object.assign(player, { away: false, lastInput: now() });
-    for (const player of party!.players.values()) Object.assign(player, { ready: false, watching: false });
-    const players = [...party!.players.values()].sort((first, second) => first.slot - second.slot).map(({ slot, name, away, reconnecting }) => ({ slot, name, away: away || reconnecting }));
+    for (const player of party!.players.values()) Object.assign(player, { ready: player.bot, watching: false });
+    const players = [...party!.players.values()].sort((first, second) => first.slot - second.slot).map(({ slot, name, bot, away, reconnecting }) => ({ slot, name, bot, away: away || reconnecting }));
     party!.board = createBoard({
         host: true,
         module,
@@ -571,6 +622,8 @@ const startGame = () => {
         seed: crypto.getRandomValues(new Uint32Array(1))[0] || 1,
         length: party!.length,
         map: party!.map,
+        tally: tallyOf(),
+        remember,
         lags: Object.fromEntries([...party!.players.values()].map((player) => [player.slot, player.lag])),
         send: (slot, message, fast) => send(peerOf(slot), message, fast),
         over: endGame,
@@ -610,7 +663,7 @@ const tick = async () => {
     for (const player of party.players.values()) {
         const peer = party.peers.get(player.peerId!);
         if (player.reconnecting && now() > player.heldUntil) drop(player.peerId!, true, true, "Not Back Within 30s");
-        else if (!player.away && now() - player.lastInput > awayAfter) setAway(player, true);
+        else if (!player.away && !player.bot && now() - player.lastInput > awayAfter) setAway(player, true);
         if (peer && isUp(peer)) {
             send(peer, { t: "ping", at: now(), lag: player.lag, ping: player.ping });
             await followRoute(peer, player, player.name);
@@ -629,7 +682,7 @@ const minute = () => {
     if (now() - party!.minuteAt < 60000) return;
     party!.minuteAt = now();
     const links = party!.isHost
-        ? [...party!.players.values()].filter((player) => player.slot !== 0).map((player) => `${player.name} ${player.route ?? "Unlinked"} ${pingsText(player.pings)}`)
+        ? [...party!.players.values()].filter((player) => player.peerId !== null).map((player) => `${player.name} ${player.route ?? "Unlinked"} ${pingsText(player.pings)}`)
         : [`The Host ${party!.route ?? "Unlinked"} ${pingsText(party!.pings)}`];
     const parts = [...links, party!.board?.measure()].filter(Boolean);
     if (parts.length) note(`Measured A Minute, ${parts.join(", ")}`);
@@ -753,7 +806,7 @@ const pick = (field: "length" | "map", id: string) => {
     const game = games.find((candidate) => candidate.id === party?.game);
     const choices = field === "length" ? game?.lengths : game?.maps;
     if (!party?.isHost || party.phase !== "lobby" || party[field] === id || !choices?.some((choice) => choice.id === id)) return;
-    for (const player of party.players.values()) player.ready = false;
+    for (const player of party.players.values()) player.ready = player.bot;
     party.startsAt = null;
     party[field] = id;
     checkStart();
@@ -842,7 +895,7 @@ window.letsPlay = {
         if (!party?.isHost || party.phase !== "lobby" || !games.some((game) => game.id === id)) return;
         if (party.game !== id) {
             // A New Game Needs Everyone To Agree Again
-            for (const player of party.players.values()) player.ready = false;
+            for (const player of party.players.values()) player.ready = player.bot;
             party.startsAt = null;
         }
 
@@ -863,6 +916,7 @@ window.letsPlay = {
             claim(party.players.get(0), "colour", colour);
         } else send(party.host, { t: "look", shape: shape ?? undefined, colour: colour ?? undefined });
     },
+    bot: seatBot,
     lobby: () => {
         if (!party?.isHost || party.phase !== "game") return;
         note("Went Back To The Lobby");

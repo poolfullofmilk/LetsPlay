@@ -90,10 +90,10 @@ const botsOf = (game: CupShuffleGame, slots: number[], seed: number) => {
 };
 
 const shuffleChecks = (check: Check) => {
-    const swaps = [6, 8, 9, 11, 12, 14];
-    const speeds = [440, 398, 356, 314, 272, 230];
-    const strides = [440, 398, 356, 314, 163, 138];
-    const cups = [4, 4, 5, 5, 6, 6];
+    const swaps = [8, 10, 11, 13, 14, 16];
+    const speeds = [380, 346, 312, 278, 244, 210];
+    const strides = [380, 346, 187, 167, 146, 126];
+    const cups = [4, 5, 5, 6, 6, 6];
     const faults: string[] = [];
     const lists = new Set<string>();
     const crossing = new Set<string>();
@@ -112,7 +112,7 @@ const shuffleChecks = (check: Check) => {
             if (followed(shuffle) !== finalOf(shuffle)) faults.push(`round ${round} ball`);
         }
     }
-    check("cups go 4, 5, 6, swaps grow from 6 to 14 and quicken from 440 to 230 ms, and from round 5 two run side by side, never across each other", !faults.some((fault) => !fault.endsWith("ball")) && lists.size > 200 && crossing.size > 40 && overlapFrom === 5 && overlapShare === 0.6, faults.slice(0, 1).join("; "));
+    check("cups go 4, 5, 6, swaps grow from 8 to 16 and quicken from 380 to 210 ms, and from round 3 two run side by side, never across each other", !faults.some((fault) => !fault.endsWith("ball")) && lists.size > 200 && crossing.size > 40 && overlapFrom === 3 && overlapShare === 0.6, faults.slice(0, 1).join("; "));
     check("the game's final cup is where the ball ends, followed swap by swap", !faults.some((fault) => fault.endsWith("ball")), faults.slice(0, 2).join("; "));
 };
 

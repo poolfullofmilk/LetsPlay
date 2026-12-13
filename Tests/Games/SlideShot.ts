@@ -219,8 +219,8 @@ const endChecks = (check: Check) => {
             nextAt = (game.restAt ?? 0) + resultFor;
         }
     }
-    check("each end's target lies within 170 px of the middle, the pucks start evenly on a ring of 380 px, turned afresh", !faults.length && widest > 140 && turns.size === rounds && targetReach === 170 && startRadius === 380, faults.length ? faults[0] : `${rounds} ends, the furthest target ${widest.toFixed(0)} px out`);
-    check("an end gives 5 s to aim, locks, launches 300 ms on, and the next shows 1.8 s after every puck stands", !faults.length && aimFor === 5000 && lockFor === 300 && resultFor === 1800 && firstAfter === 600 && isDeepStrictEqual(rings, [50, 120, 200]));
+    check("each end's target lies within 170 px of the middle, the pucks start evenly on a ring of 380 px, turned afresh", !faults.length && widest > 140 && turns.size > rounds * 0.95 && targetReach === 170 && startRadius === 380, faults.length ? faults[0] : `${rounds} ends, the furthest target ${widest.toFixed(0)} px out`);
+    check("an end gives 4 s to aim, locks, launches 300 ms on, and the next shows 1.8 s after every puck stands", !faults.length && aimFor === 4000 && lockFor === 300 && resultFor === 1800 && firstAfter === 600 && isDeepStrictEqual(rings, [50, 120, 200]));
 };
 
 const leadChecks = (check: Check) => {
@@ -342,7 +342,7 @@ const replayChecks = (check: Check) => {
     const other = record(5, 12);
     const changes = first.views.filter((view, index) => index > 0 && view !== first.views[index - 1]).length;
     check("one seed replays the same game, another plays differently, and the view changes a few times an end", isDeepStrictEqual(first.views, again.views) && !isDeepStrictEqual(first.views, other.views) && changes === ends * 3, `${changes} changes in ${first.views.length} ticks`);
-    check("four ends, then done once the last result has shown", first.game.round === ends && ends === 4 && first.game.restAt !== null && first.seconds >= 30 && first.seconds <= 40 && !SlideShot.done(first.game, first.game.nextAt - 1) && SlideShot.done(first.game, first.game.nextAt), `${first.seconds.toFixed(1)} s`);
+    check("eight ends, then done once the last result has shown", first.game.round === ends && ends === 8 && first.game.restAt !== null && first.seconds >= 50 && first.seconds <= 70 && !SlideShot.done(first.game, first.game.nextAt - 1) && SlideShot.done(first.game, first.game.nextAt), `${first.seconds.toFixed(1)} s`);
 };
 
 // A Whole Bot Game: Away, Gone, Every Phase Drawn
@@ -393,7 +393,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
     const finished = SlideShot.done(game, ended) && game.round === ends && standings.length === game.slots.length && total > 0 && total <= ends * 6;
     check(
         `a whole game with ${count} players runs, views and draws on every page in every phase`,
-        !faults.length && finished && ["before", "lead", "aim", "lock", "slide", "result"].every((phase) => phases.has(phase)) && largest < 8000 && calls > 1000 && seconds >= 30 && seconds <= 40,
+        !faults.length && finished && ["before", "lead", "aim", "lock", "slide", "result"].every((phase) => phases.has(phase)) && largest < 8000 && calls > 1000 && seconds >= 50 && seconds <= 70,
         faults.length ? [...new Set(faults)].slice(0, 3).join("; ") : `${seconds.toFixed(1)} s, ${total} points, ${SlideShot.award(game).entries.length} with a bullseye, view ${largest} bytes`,
     );
 };

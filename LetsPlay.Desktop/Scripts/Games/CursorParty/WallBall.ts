@@ -1,7 +1,8 @@
 import type { Control, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
 import { between, pick } from "../Random.ts";
-import { alpha, alphas, boardWidth, colours, countText, depths, drawShadowOf, durationText, ease, fadeFor, markers, strokes } from "../Theme.ts";
+import { type Paint, block, disc, glint, line, stands, vignette } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, durationText, ease, fadeFor, markers, strokes, terrain } from "../Theme.ts";
 
 // One Straight Flight: Where And When It Starts, In Px/s
 export interface Leg extends Point {
@@ -134,10 +135,11 @@ const pointer: Control = { mode: "point" };
 // What The Board Shows Beside The Rules
 const paddleWidth = 12;
 const flashFor = 600;
+const sparkFor = 420;
 const swellBy = 0.2;
-const tailSteps = [30, 60, 90];
-const tailAlphas = [alphas.faded, alphas.tint, alphas.tint / 2];
-const tagOut = 30;
+const tailSteps = 14;
+const tailEvery = 16;
+const tagOut = 32;
 const tagSize = 8;
 const tagReach = 24;
 const pipRadius = 4;
@@ -315,6 +317,8 @@ const drawTag = (context: CanvasRenderingContext2D, side: Side, slot: number, li
     const way = side.alongX < -0.001 || (Math.abs(side.alongX) <= 0.001 && side.alongY < 0) ? -1 : 1;
     const spotAt = (offset: number): Point => ({ x: side.x + side.alongX * (side.length / 2 + way * offset) - side.inX * tagOut, y: side.y + side.alongY * (side.length / 2 + way * offset) - side.inY * tagOut });
     const marker = spotAt(-tagReach);
+    const last = spotAt(tagReach);
+    line(context, colours.chrome, tagSize * 4, [[marker.x, marker.y], [last.x, last.y]]);
     drawMarker(context, slot, marker.x, marker.y, tagSize);
     for (let pip = 0; pip < startLives; pip++) {
         const spot = spotAt(tagReach - (startLives - 1 - pip) * pipGap);
@@ -325,7 +329,150 @@ const drawTag = (context: CanvasRenderingContext2D, side: Side, slot: number, li
     }
 };
 
-// Tails First, One Shadow Under All, Then The Discs
+const traceArena = (context: Paint, arena: readonly Point[], centre: Point, size: number) => {
+    context.beginPath();
+    for (const corner of arena) context.lineTo(centre.x + (corner.x - centre.x) * size, centre.y + (corner.y - centre.y) * size);
+    context.closePath();
+};
+
+// The Hall: Dim Stands, Neon Lines On A Dark Floor
+const paintHall = (context: Paint, arena: readonly Point[]) => {
+    const { centre, outer } = shapeOf(arena.length);
+    const slice = (Math.PI * 2) / arena.length;
+    const inner = outer * Math.cos(slice / 2);
+    const radiusAt = (angle: number) => inner / Math.cos(((((angle + Math.PI / 2 + slice / 2) % slice) + slice) % slice) - slice / 2);
+    context.fillStyle = colours.chrome;
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    stands(context, 71, centre.x, centre.y, (angle) => radiusAt(angle) + 62, 16, 17);
+    // Stairs Between The Blocks, A Dark Band Round The Court
+    for (const corner of arena) {
+        const [awayX, awayY] = [(corner.x - centre.x) / outer, (corner.y - centre.y) / outer];
+        line(context, alpha(colours.chrome, alphas.others), 34, [[corner.x + awayX * 66, corner.y + awayY * 66], [corner.x + awayX * 900, corner.y + awayY * 900]], "butt");
+        for (let stair = 5; stair < 60; stair++) line(context, alpha(terrain.drift, 0.1), 2, [[corner.x + awayX * stair * 15 - awayY * 15, corner.y + awayY * stair * 15 + awayX * 15], [corner.x + awayX * stair * 15 + awayY * 15, corner.y + awayY * stair * 15 - awayX * 15]], "butt");
+    }
+    traceArena(context, arena, centre, (inner + 62) / inner);
+    context.fillStyle = terrain.snow;
+    context.fill();
+    traceArena(context, arena, centre, (inner + 54) / inner);
+    context.fillStyle = colours.chrome;
+    context.fill();
+    // The Floor Glows From Its Middle
+    traceArena(context, arena, centre, 1);
+    context.fillStyle = terrain.shade;
+    context.fill();
+    context.save();
+    context.clip();
+    const light = context.createRadialGradient(centre.x, centre.y, 0, centre.x, centre.y, outer);
+    light.addColorStop(0, alpha(colours.accentBlue, 0.34));
+    light.addColorStop(0.6, alpha(colours.accentBlue, 0.1));
+    light.addColorStop(1, alpha(colours.chrome, 0.5));
+    context.fillStyle = light;
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    // Boards Laid Round The Middle, One Set A Side
+    context.lineWidth = strokes.hair;
+    for (let ring = 1; ring < 12; ring++) {
+        traceArena(context, arena, centre, ring / 12);
+        context.strokeStyle = alpha(colours.chrome, 0.22);
+        context.stroke();
+    }
+    for (const corner of arena) line(context, alpha(colours.chrome, 0.3), strokes.thin, [[centre.x, centre.y], [corner.x, corner.y]]);
+    // Neon Lines, Each A Glow Under A Thin Core
+    const neon = (trace: () => void) => {
+        trace();
+        for (const [width, strength] of [[16, 0.06], [9, 0.1], [strokes.thin, 0.5]]) {
+            context.lineWidth = width;
+            context.strokeStyle = alpha(colours.accent, strength);
+            context.stroke();
+        }
+    };
+    neon(() => traceArena(context, arena, centre, 0.62));
+    neon(() => {
+        context.beginPath();
+        context.arc(centre.x, centre.y, 78, 0, Math.PI * 2);
+    });
+    disc(context, colours.chrome, centre.x, centre.y, 30);
+    disc(context, terrain.snow, centre.x, centre.y, 25);
+    disc(context, alpha(colours.accent, alphas.soft), centre.x, centre.y, 9);
+    context.restore();
+    // Floodlights Over The Four Corners Of The Hall
+    for (const [x, y] of [[110, 150], [1810, 150], [110, 940], [1810, 940]]) {
+        drawGlow(context, x, y, 300, terrain.capShade);
+        block(context, colours.chrome, x - 54, y - 26, 108, 52, 8);
+        for (let bulb = 0; bulb < 8; bulb++) {
+            const [bulbX, bulbY] = [x - 39 + (bulb % 4) * 26, y - 11 + Math.floor(bulb / 4) * 22];
+            disc(context, terrain.cap, bulbX, bulbY, 8);
+            disc(context, colours.accent, bulbX, bulbY, 5);
+        }
+    }
+    vignette(context, 0.35);
+};
+
+// Cameras Flash In The Crowd
+const drawFlashes = (context: Paint, centre: Point, now: number) => {
+    for (let camera = 0; camera < 7; camera++) {
+        const turn = now / 1100 + camera * 0.37;
+        const share = turn % 1;
+        if (share > 0.16) continue;
+        const angle = Math.floor(turn) * 2.4 + camera * 1.7;
+        const far = 620 + ((Math.floor(turn) * 137 + camera * 71) % 280);
+        context.globalAlpha = 1 - share / 0.16;
+        glint(context, terrain.cap, centre.x + Math.cos(angle) * far, centre.y + Math.sin(angle) * far * 0.62, 13);
+    }
+    context.globalAlpha = 1;
+};
+
+// A Wall Of Light, A Pulse Running Along It
+const drawEnergy = (context: Paint, side: Side, colour: string, now: number, strength: number) => {
+    context.lineCap = "round";
+    for (const [width, share] of [[30, 0.08], [18, 0.14], [9, 0.28], [strokes.thin, 1]]) {
+        context.beginPath();
+        traceAlong(context, side, 0, side.length);
+        context.lineWidth = width;
+        context.strokeStyle = alpha(colour, share * strength);
+        context.stroke();
+    }
+    const at = ((now / 1700 + side.x / 900) % 1) * side.length;
+    context.beginPath();
+    traceAlong(context, side, Math.max(0, at - 46), Math.min(side.length, at + 46));
+    context.lineWidth = strokes.thin;
+    context.strokeStyle = alpha(terrain.cap, alphas.soft * strength);
+    context.stroke();
+};
+
+// Walls Light Up And Spark Where A Ball Left Them
+const drawBounces = (context: Paint, balls: readonly BallView[], sides: readonly Side[], colourOf: (side: number) => string, now: number) => {
+    for (const leg of balls.flatMap((ball) => ball.legs)) {
+        const share = (now - leg.at) / sparkFor;
+        if (share < 0 || share >= 1 || (leg.speedX === 0 && leg.speedY === 0)) continue;
+        const index = sides.findIndex((side) => Math.abs((leg.x - side.x) * side.inX + (leg.y - side.y) * side.inY - ballRadius) < 2);
+        const gone = ease(share);
+        context.globalAlpha = 1 - share;
+        if (index < 0) {
+            context.beginPath();
+            context.arc(leg.x, leg.y, 26 + gone * 70, 0, Math.PI * 2);
+            context.lineWidth = strokes.ring * (1 - share) + 1;
+            context.strokeStyle = colours.accent;
+            context.stroke();
+            continue;
+        }
+        const side = sides[index];
+        const along = alongOf(side, leg);
+        for (const [width, strength] of [[22, 0.3], [strokes.bold, 1]]) {
+            context.beginPath();
+            traceAlong(context, side, Math.max(0, along - 40 - gone * 90), Math.min(side.length, along + 40 + gone * 90));
+            context.lineWidth = width;
+            context.strokeStyle = alpha(colourOf(index), strength);
+            context.stroke();
+        }
+        for (let spark = 0; spark < 7; spark++) {
+            const [aside, out] = [(spark - 3) * 13 * (0.4 + gone), (10 + (spark % 3) * 14) * (0.5 + gone * 1.6)];
+            disc(context, terrain.cap, side.x + side.alongX * (along + aside) + side.inX * out, side.y + side.alongY * (along + aside) + side.inY * out, 3.5 * (1 - share));
+        }
+    }
+    context.globalAlpha = 1;
+};
+
+// Light Trails First, Then Every Ball In Its Glow
 const drawBalls = (context: CanvasRenderingContext2D, balls: readonly BallView[], now: number) => {
     const shown = balls.flatMap((ball) => {
         const sunk = ease((now - (ball.goneAt ?? Infinity)) / fadeFor);
@@ -334,40 +481,27 @@ const drawBalls = (context: CanvasRenderingContext2D, balls: readonly BallView[]
         const { time, leg } = flightAt(ball, now);
         // Resting On A Paddle It Swells Once, Late
         const swell = leg.speedX === 0 && leg.speedY === 0 ? Math.sin(Math.PI * Math.min(1, Math.max(0, ((now - leg.at) * 2) / catchFor - 1))) : 0;
-        return [{ ...spotOn(leg, time), time, leg, strength, radius: ballRadius * (1 + swellBy * swell) * (1 - sunk) }];
+        return [{ ...spotOn(leg, time), ball, strength, radius: ballRadius * (1 + swellBy * swell) * (1 - sunk) }];
     });
-    context.fillStyle = colours.text;
-    for (const ball of shown) {
-        if (ball.time < now) continue;
-        tailSteps.forEach((back, index) => {
-            if (ball.time - back < ball.leg.at) return;
-            const spot = spotOn(ball.leg, ball.time - back);
-            context.globalAlpha = ball.strength * tailAlphas[index];
-            context.beginPath();
-            context.arc(spot.x, spot.y, ball.radius, 0, Math.PI * 2);
-            context.fill();
-        });
+    for (const { ball, strength, radius } of shown) {
+        for (let step = tailSteps; step > 0; step--) {
+            const time = now - step * tailEvery;
+            if (time < ball.legs[0].at) continue;
+            const spot = ballAt(ball, time);
+            const left = 1 - step / (tailSteps + 1);
+            disc(context, alpha(colours.accent, strength * left * 0.34), spot.x, spot.y, radius * (0.25 + 0.75 * left));
+        }
     }
-    context.globalAlpha = 1;
-    const solid = shown.filter((ball) => ball.strength >= 1);
-    if (solid.length) {
-        drawShadowOf(context, depths.slight, () => {
-            for (const ball of solid) {
-                context.moveTo(ball.x + ball.radius, ball.y);
-                context.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
-            }
-        });
-    }
-    context.fillStyle = colours.text;
-    for (const ball of shown) {
-        context.globalAlpha = ball.strength;
-        context.beginPath();
-        context.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
-        context.fill();
+    for (const { x, y, strength, radius } of shown) {
+        if (radius <= 0) continue;
+        context.globalAlpha = strength;
+        drawGlow(context, x, y, radius * 3.4, colours.accent);
+        disc(context, colours.accent, x, y, radius);
+        disc(context, terrain.cap, x, y, radius * 0.86);
+        disc(context, "#ffffff", x - radius * 0.2, y - radius * 0.25, radius * 0.55);
     }
     context.globalAlpha = 1;
 };
-
 export default {
     id: "wallBall",
     title: "Wall Ball",
@@ -443,39 +577,48 @@ export default {
 
     control: () => pointer,
 
+    // Slides To Where The Soonest Ball Lands, A Little Off
+    bot: (view, page) => {
+        const index = view.owners.indexOf(page.slot);
+        if (index < 0) return null;
+        const side = sidesOf(view.arena)[index];
+        const arrivals = Object.entries(view.balls).flatMap(([key, ball]) =>
+            ball.goneAt !== null || page.now >= (ball.holdAt ?? Infinity) ? [] : ball.legs.flatMap((leg, place) => {
+                const closing = -(leg.speedX * side.inX + leg.speedY * side.inY);
+                const seconds = Math.max(0, ((leg.x - side.x) * side.inX + (leg.y - side.y) * side.inY - ballRadius) / closing);
+                const arrives = leg.at + seconds * 1000;
+                const late = page.now < leg.at + 250 + page.luck(`react ${key} ${leg.at}`) * 450;
+                return closing <= 1e-9 || late || arrives < page.now || arrives >= (ball.legs[place + 1]?.at ?? Infinity) ? [] : [{ key, arrives, along: alongOf(side, spotOn(leg, arrives)) }];
+            }),
+        );
+        const soonest = arrivals.sort((first, second) => first.arrives - second.arrives)[0];
+        if (!soonest) return null;
+        const { half } = paddleOf(side, undefined, shareAt(view.goAt, soonest.arrives));
+        const along = soonest.along + (page.luck(`aim ${soonest.key} ${Math.round(soonest.arrives)}`) - 0.5) * half * 1.8;
+        return { x: side.x + side.alongX * along, y: side.y + side.alongY * along };
+    },
+
     draw: (context, view, page) => {
         const now = page.now;
         const you = page.you;
         const sides = sidesOf(view.arena);
         const guarded = view.owners.map((owner) => owner !== null && !outAt(view, owner, now) && !view.away.includes(owner));
-        // The Floor, A Shade Lighter Than The Board
-        context.beginPath();
-        for (const corner of view.arena) context.lineTo(corner.x, corner.y);
-        context.closePath();
-        context.globalAlpha = alphas.soft;
-        context.fillStyle = colours.line;
-        context.fill();
-        context.globalAlpha = 1;
-        // Plain Walls Bold And Grey
+        drawLayer(context, "wallBall", String(view.arena.length), (layer) => paintHall(layer, view.arena));
+        drawFlashes(context, shapeOf(view.arena.length).centre, now);
+        // Plain Walls Of Steel
         context.lineCap = "round";
-        context.beginPath();
-        sides.forEach((side, index) => {
-            if (!guarded[index]) traceAlong(context, side, 0, side.length);
-        });
-        context.lineWidth = strokes.bold;
-        context.strokeStyle = colours.textFaint;
-        context.stroke();
-        sides.forEach((side, index) => {
+        for (const [width, colour, lift] of [[strokes.bold * 2, terrain.cliff, 0], [strokes.thin, terrain.drift, 2]] as const) {
+            context.beginPath();
+            sides.forEach((side, index) => {
+                if (!guarded[index]) traceAlong(context, { ...side, x: side.x - side.inX * (strokes.thin - lift), y: side.y - side.inY * (strokes.thin - lift) }, 0, side.length);
+            });
+            context.lineWidth = width;
+            context.strokeStyle = colour;
+            context.stroke();
+        }        sides.forEach((side, index) => {
             const owner = view.owners[index];
             if (owner === null || outAt(view, owner, now)) return;
-            // A Guarded Side Thin In Its Player's Colour
-            if (guarded[index]) {
-                context.beginPath();
-                traceAlong(context, side, 0, side.length);
-                context.lineWidth = strokes.thin;
-                context.strokeStyle = alpha(lookOf(owner).colour, alphas.soft);
-                context.stroke();
-            }
+            if (guarded[index]) drawEnergy(context, side, lookOf(owner).colour, now, owner === you ? 1 : alphas.others);
             context.globalAlpha = !guarded[index] ? alphas.faded : owner === you ? 1 : alphas.others;
             drawTag(context, side, owner, livesAt(view, owner, now));
             context.globalAlpha = 1;
@@ -485,12 +628,23 @@ export default {
             const age = now - (view.goals[index] ?? Infinity);
             if (age < 0 || age >= flashFor) return;
             context.globalAlpha = 1 - ease(age / flashFor);
-            context.beginPath();
-            traceAlong(context, side, 0, side.length);
-            context.lineWidth = strokes.bold;
-            context.strokeStyle = colours.danger;
-            context.stroke();
+            for (const [width, strength] of [[70, 0.16], [34, 0.3], [strokes.bold, 1]]) {
+                context.beginPath();
+                traceAlong(context, side, 0, side.length);
+                context.lineWidth = width;
+                context.strokeStyle = alpha(colours.danger, strength);
+                context.stroke();
+            }
         });
+        context.globalAlpha = 1;
+        drawBounces(context, Object.values(view.balls), sides, (index) => (guarded[index] ? lookOf(view.owners[index]!).colour : terrain.cap), now);
+        // A Post At Every Corner Holds The Walls Up
+        for (const corner of view.arena) {
+            disc(context, terrain.shadow, corner.x + 2, corner.y + 4, 15);
+            disc(context, terrain.cliff, corner.x, corner.y, 13);
+            disc(context, terrain.drift, corner.x - 1, corner.y - 2, 9);
+            disc(context, colours.accent, corner.x - 1, corner.y - 2, 4);
+        }
         // Paddles Under Each Pointer, Fading As Their Player Goes Out
         sides.forEach((side, index) => {
             const owner = view.owners[index];
@@ -499,11 +653,13 @@ export default {
             if (left <= 0) return;
             const paddle = paddleOf(side, page.positions?.[owner], shareAt(view.goAt, now));
             context.globalAlpha = left * (owner === you ? 1 : alphas.others);
-            context.beginPath();
-            traceAlong(context, side, paddle.middle - paddle.half + paddleWidth / 2, paddle.middle + paddle.half - paddleWidth / 2);
-            context.lineWidth = paddleWidth;
-            context.strokeStyle = lookOf(owner).colour;
-            context.stroke();
+            for (const [width, colour] of [[paddleWidth * 2.6, alpha(lookOf(owner).colour, alphas.tint)], [paddleWidth, lookOf(owner).colour], [strokes.thin, alpha("#ffffff", alphas.soft)]] as const) {
+                context.beginPath();
+                traceAlong(context, side, paddle.middle - paddle.half + paddleWidth / 2, paddle.middle + paddle.half - paddleWidth / 2);
+                context.lineWidth = width;
+                context.strokeStyle = colour;
+                context.stroke();
+            }
         });
         context.globalAlpha = 1;
         drawBalls(context, Object.values(view.balls), now);

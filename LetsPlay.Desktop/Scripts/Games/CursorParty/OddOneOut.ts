@@ -2,8 +2,10 @@ import type { Control, Effect, MiniGame, MiniGameState, Point, Random } from "..
 import { isClick } from "../Contract.ts";
 import type { Shape } from "../Players.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
-import { between, pick, shuffle, whole } from "../Random.ts";
-import { alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight } from "../Theme.ts";
+import { between, pick, seeded, shuffle, whole } from "../Random.ts";
+import type { Paint } from "../Scenery.ts";
+import { beam, block, disc, line, shadow, vignette, wash } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight, terrain } from "../Theme.ts";
 
 export type OddKind = "shape" | "shade" | "turn";
 
@@ -161,12 +163,201 @@ const judge = (game: OddOneOutGame, field: Field, now: number) => {
     }
 };
 
-const drawField = (context: CanvasRenderingContext2D, view: OddOneOutView, field: Field, now: number, you: number | undefined) => {
+// Inside Every Bubble, Exactly As Dark As The Plain Surface
+const still = "#1b2c36";
+const bed = 968;
+
+const coral = (context: Paint, colour: string, x: number, y: number, size: number, lean: number) => {
+    const branch = (fromX: number, fromY: number, turn: number, length: number, width: number) => {
+        const [toX, toY] = [fromX + Math.cos(turn) * length, fromY + Math.sin(turn) * length];
+        line(context, colour, width, [
+            [fromX, fromY],
+            [toX, toY],
+        ]);
+        if (width < 5 * size) return;
+        for (const side of [-0.55, 0.5]) branch(toX, toY, turn + side, length * 0.74, width * 0.72);
+    };
+    shadow(context, x, y, 34 * size);
+    branch(x, y, -Math.PI / 2 + lean, 34 * size, 13 * size);
+};
+
+const rockPile = (context: Paint, x: number, y: number, size: number) => {
+    shadow(context, x, y, 80 * size);
+    for (const [along, up, wide, high] of [
+        [-40, 18, 42, 30],
+        [36, 22, 50, 36],
+        [0, 52, 44, 36],
+    ]) {
+        disc(context, terrain.crag, x + along * size, y - up * size, wide * size, high * size);
+        disc(context, terrain.rock, x + (along - 8) * size, y - (up + 10) * size, wide * 0.66 * size, high * 0.5 * size);
+        disc(context, terrain.moss, x + (along - 12) * size, y - (up + high * 0.62) * size, wide * 0.4 * size, 6 * size);
+    }
+};
+
+// A Sunken Castle, Its Windows Faintly Lit
+const castle = (context: Paint, x: number, y: number) => {
+    shadow(context, x, y, 92);
+    for (const [along, wide, high] of [
+        [-58, 40, 118],
+        [18, 44, 150],
+        [-22, 48, 82],
+    ]) {
+        block(context, terrain.slab, x + along, y - high, wide, high, 2);
+        block(context, terrain.shadow, x + along + wide * 0.6, y - high, wide * 0.4, high, 0);
+        for (let tooth = 0; tooth < 3; tooth++) block(context, terrain.slab, x + along + (tooth * (wide - 8)) / 2 - 1, y - high - 9, 10, 11, 1);
+        block(context, alpha(colours.warning, alphas.soft), x + along + wide / 2 - 5, y - high + 24, 10, 16, 5);
+    }
+    block(context, terrain.timber, x - 8, y - 36, 24, 36, 12);
+};
+
+// The Tank: Sand, Corals And A Castle Along The Foot
+const paintTank = (context: Paint) => {
+    const random = seeded(83);
+    wash(context, ["#2f6076", "#22495c", "#183340", "#132833"], 0, 0, boardWidth, boardHeight);
+    for (const [x, reach] of [
+        [420, 520],
+        [1180, 620],
+        [1760, 420],
+    ]) drawGlow(context, x, -60, reach, terrain.cascade);
+    for (let far = 0; far < 9; far++) disc(context, alpha("#132833", 0.5), far * 240 + between(random, -60, 60), bed + 10, between(random, 130, 220), between(random, 90, 230));
+
+    // Sand In Two Banks, Ripples And Pebbles On Them
+    for (const [lift, colour] of [
+        [26, "#4d4a3c"],
+        [0, "#5d573f"],
+    ] as const) {
+        context.fillStyle = colour;
+        context.beginPath();
+        context.moveTo(0, boardHeight);
+        for (let x = 0; x <= boardWidth; x += 40) context.lineTo(x, bed - lift + Math.sin(x / 190 + lift) * 14 + Math.sin(x / 83) * 6);
+        context.lineTo(boardWidth, boardHeight);
+        context.fill();
+    }
+    for (let grain = 0; grain < 260; grain++) disc(context, alpha(random() < 0.5 ? terrain.sail : colours.chrome, 0.16), random() * boardWidth, between(random, bed + 14, boardHeight), between(random, 1, 4));
+    for (let ripple = 0; ripple < 46; ripple++) {
+        const [x, y, half] = [random() * boardWidth, between(random, bed + 18, boardHeight - 6), between(random, 20, 50)];
+        line(context, terrain.deep, strokes.thin, [
+            [x - half, y],
+            [x, y - 7],
+            [x + half, y],
+        ]);
+    }
+    rockPile(context, 92, 1000, 1.2);
+    rockPile(context, 1850, 996, 1.3);
+    rockPile(context, 720, 1034, 0.6);
+    castle(context, 1660, 1012);
+    for (const [colour, x, y, size, lean] of [
+        [terrain.tile, 214, 1010, 1, 0.1],
+        [terrain.bloom, 300, 1026, 0.7, -0.2],
+        [terrain.gold, 1500, 1026, 0.8, 0.15],
+        [terrain.tile, 1776, 1030, 0.7, -0.1],
+        [terrain.bloom, 1130, 1034, 0.6, 0.1],
+        [terrain.lava, 480, 1036, 0.6, 0.2],
+    ] as const) coral(context, colour, x, y, size, lean);
+    // An Old Chest, A Little Gold In It
+    shadow(context, 900, 1036, 44);
+    block(context, terrain.trunk, 864, 1004, 72, 32, 4);
+    disc(context, terrain.gold, 900, 1004, 30, 8);
+    block(context, terrain.timber, 862, 982, 76, 16, 8);
+    vignette(context, 0.36);
+    context.fillStyle = alpha(colours.chrome, 0.16);
+    context.fillRect(0, 0, boardWidth, boardHeight);
+};
+
+const weeds = [34, 70, 128, 176, 1448, 1560, 1786, 1832, 1890].map((x, index) => ({ x, high: 190 + ((index * 97) % 210), wide: 12 + (index % 3) * 3 }));
+
+// Rays Sway, Weeds Wave, Dim Fish Pass, Bubbles Climb
+const drawWater = (context: Paint, now: number) => {
+    for (let ray = 0; ray < 4; ray++) {
+        const x = 260 + ray * 440 + Math.sin(now / 5200 + ray * 1.7) * 90;
+        beam(context, terrain.cap, 0.09 + 0.03 * Math.sin(now / 2900 + ray * 2), [x, -40], [x - 190 + ray * 60, 980], 60, 260);
+    }
+    context.fillStyle = alpha("#10222b", 0.7);
+    context.beginPath();
+    for (let fish = 0; fish < 13; fish++) {
+        const ahead = fish < 7 ? 1 : -1;
+        const along = (now / (34 + (fish % 2) * 2) + fish * 46 + (fish < 7 ? 0 : 1100)) % (boardWidth + 700);
+        const x = ahead > 0 ? along - 350 : boardWidth + 350 - along;
+        const y = (fish < 7 ? 330 : 760) + Math.sin(fish * 2.3) * 46 + Math.sin(now / 900 + fish) * 8;
+        context.moveTo(x + 17, y);
+        context.ellipse(x, y, 17, 7, 0, 0, Math.PI * 2);
+        context.moveTo(x - ahead * 13, y);
+        context.lineTo(x - ahead * 27, y - 8);
+        context.lineTo(x - ahead * 27, y + 8);
+    }
+    context.fill();
+    for (const weed of weeds) {
+        const sway = (share: number) => Math.sin(now / 1300 + weed.x + share * 2.4) * 34 * share;
+        const spine = [0, 0.25, 0.5, 0.75, 1].map((share) => [weed.x + sway(share), 1030 - weed.high * share] as const);
+        line(context, terrain.pine, weed.wide, spine);
+        line(context, alpha(terrain.frond, alphas.soft), weed.wide * 0.35, spine);
+    }
+    context.strokeStyle = alpha(terrain.cap, alphas.faded);
+    context.lineWidth = strokes.hair;
+    context.beginPath();
+    for (let bubble = 0; bubble < 30; bubble++) {
+        const rise = (now / (9000 + (bubble % 4) * 1700) + bubble * 0.37) % 1;
+        const x = [60, 700, 900, 1330, 1860][bubble % 5] + Math.sin(rise * 14 + bubble) * 12;
+        const size = 2.5 + (bubble % 3) * 1.5;
+        context.moveTo(x + size, 1010 - rise * 960);
+        context.arc(x, 1010 - rise * 960, size, 0, Math.PI * 2);
+    }
+    context.stroke();
+};
+
+// Bubbles Over Exactly What A Click Reaches, Every One Alike
+const drawBubbles = (context: Paint, spots: readonly Point[]) => {
+    const ring = (radius: number, lift = 0) => {
+        context.beginPath();
+        for (const { x, y } of spots) {
+            context.moveTo(x + radius, y + lift);
+            context.arc(x, y + lift, radius, 0, Math.PI * 2);
+        }
+    };
+    ring(reach + 2, 8);
+    context.fillStyle = alpha(colours.chrome, alphas.tint);
+    context.fill();
+    ring(reach);
+    context.fillStyle = still;
+    context.fill();
+    for (const [width, strength] of [
+        [12, 0.09],
+        [7, 0.12],
+        [strokes.thin, 0.42],
+    ]) {
+        ring(reach - width / 2);
+        context.lineWidth = width;
+        context.strokeStyle = alpha(terrain.cap, strength);
+        context.stroke();
+    }
+    // A Gleam On Each Rim, In The Same Place
+    context.strokeStyle = alpha("#ffffff", 0.7);
+    context.lineWidth = 4.5;
+    context.lineCap = "round";
+    context.beginPath();
+    for (const { x, y } of spots) {
+        context.moveTo(x + Math.cos(-2.7) * (reach - 6), y + Math.sin(-2.7) * (reach - 6));
+        context.arc(x, y, reach - 6, -2.7, -2.05);
+        context.moveTo(x + Math.cos(-1.85) * (reach - 6), y + Math.sin(-1.85) * (reach - 6));
+        context.arc(x, y, reach - 6, -1.85, -1.78);
+    }
+    context.stroke();
+    context.strokeStyle = alpha("#ffffff", 0.2);
+    context.beginPath();
+    for (const { x, y } of spots) {
+        context.moveTo(x + Math.cos(0.35) * (reach - 6), y + Math.sin(0.35) * (reach - 6));
+        context.arc(x, y, reach - 6, 0.35, 1.2);
+    }
+    context.stroke();
+};
+
+const drawField = (context: Paint, view: OddOneOutView, field: Field, now: number, you: number | undefined) => {
     // Fades In As It Shows, Out Before The Next
     const fade = Math.min(ease((now - field.at) / fadeFor), view.endedAt === null ? 1 : ease((view.endedAt + revealFor - lead - now) / fadeFor));
     if (fade <= 0) return;
     const settled = view.endedAt === null ? 0 : ease((now - view.endedAt) / fadeFor);
     context.globalAlpha = fade;
+    drawBubbles(context, field.spots);
     field.spots.forEach((spot, index) => {
         const look = index === field.odd ? field.oddLook : field.look;
         context.save();
@@ -274,7 +465,23 @@ export default {
 
     control: () => pointer,
 
+    // Spots Odd One After A Pause, Slower When Subtle, Errs
+    bot: (view, page) => {
+        const field = view.field;
+        if (!field || view.endedAt !== null || view.found.includes(page.slot) || page.now < field.at) return null;
+        // A Wrong Click Starts Another Try After Its Lock
+        const lock = view.locks[page.slot] ?? 0;
+        const key = `${field.round} ${lock}`;
+        const subtle = field.kind === "shape" ? 1 : 1.5;
+        if (page.now < Math.max(field.at, lock) + (1200 + page.luck(`late ${key}`) * 3200) * subtle) return null;
+        const index = page.luck(`sees ${key}`) < 0.8 / subtle + 0.1 ? field.odd : Math.floor(page.luck(`other ${key}`) * field.spots.length);
+        const spot = field.spots[index];
+        return { x: spot.x + (page.luck(`x ${key}`) - 0.5) * 40, y: spot.y + (page.luck(`y ${key}`) - 0.5) * 40, click: true };
+    },
+
     draw: (context, view, page) => {
+        drawLayer(context, "oddOneOut", "tank", paintTank);
+        drawWater(context, page.now);
         drawRound(context, Math.max(view.round, 1), rounds);
         const you = page.you;
         if (view.field) drawField(context, view, view.field, page.now, you);

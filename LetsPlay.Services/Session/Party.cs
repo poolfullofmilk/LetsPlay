@@ -227,6 +227,11 @@ public sealed class Party
         return CallAsync("letsPlay.map", map);
     }
 
+    public Task SeatBotAsync(bool plays)
+    {
+        return CallAsync("letsPlay.bot", plays);
+    }
+
     // A Shape Or A Colour, Whichever Is Not Null
     public Task ChooseLookAsync(int? shape, int? colour)
     {

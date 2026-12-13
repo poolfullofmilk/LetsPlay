@@ -12,7 +12,7 @@ A window a test opens goes on the screen the owner is not using. On the gaming P
 
 ## The Games
 
-`npm test` (`node Tests/games.ts`) runs every game rule and the engine without a screen, every game with 10 players too. A pass is 706 of 706. `node Tests/games.ts <part>` runs only the files whose name holds it (`cursor`, `treasure`, `engine`, `SumoRing`) with the shared checks, and prints only what fails.
+`npm test` (`node Tests/games.ts`) runs every game rule and the engine without a screen, every game with 10 players too. A pass is 844 of 844. `node Tests/games.ts <part>` runs only the files whose name holds it (`cursor`, `treasure`, `engine`, `SumoRing`) with the shared checks, and prints only what fails.
 
 `Tests/Engine.ts` runs the real `Board.ts` and `Party.ts` on a fake clock, canvas and links with set delays and jitter: even glides and frames at every refresh rate, a page clock and lag that one slow packet cannot move, the host's fixed step and catch up, one snap a trip, a pointer judged on a wall's edge, seating, a link tried once more, `Amy 2`, looks claimed apart, the Length, a late joiner, a friend back and another version told so. `node Tests/games.ts engine bytes` adds the bytes a second to one friend over 8 minutes of each game (with 10 players about 18 KB/s of dots and 1.5 KB/s of views and effects), and `notes` prints the host's log lines.
 
@@ -35,23 +35,23 @@ node Tests/rejoin.mjs <screenshot folder>
 - Ten copies: start the relay with `--Limits:PerAddress=40` too, since every copy comes from one address and the relay allows 20, then `-Friends 9` and `party.mjs <folder> 9 <game>`. Leave a minute between runs: the relay takes 10 joins a minute from one address, and a run straight after another hears `Too many tries, wait a minute and try again`. Once, a linked friend was never seated and heard `Could not connect` after 40 s; it has not come back.
 - Closing the window during a party is checked with a posted `WM_CLOSE`: `End the Party` with `Every friend goes home`, No keeps the window and the party, Yes closes it, and a second close while it asks ends anyway.
 
-## Playing Against A Bot
+## The Bots
 
-`node Tests/bot.mjs` (`-NoBuild` and `-Server` pass on to `Start-Copies.ps1`) starts a host and a muted bot friend, Amy: click Host Party and the bot joins the code it shows, readies after each lobby, and in a game wanders, clicks and dashes now and then.
+Alone in a party, turn on Play with a Bot in the host's lobby. `node Tests/Games/Bots.ts <id> <players> <seeds>` plays a mini game, or a whole `cursorParty` or `treasureTrail` (a length after the seeds), with the app's own bots in every seat and prints each one's result: the quickest look at what a tuning change does.
 
 ## The Guide's Pictures
 
-`node Tests/guide.mjs` builds the scripts and serves `wwwroot`, `LetsShared.Look`'s `wwwroot` under `/_content/LetsShared.Look` and `Tests/guide.html` to headless Edge, which draws each game on the real board on a fake clock with six bots (the host Sam and five friends) at the moment its `shots` entry sets: the phase, the ms into play, a seed, bots that react to a signal, and a `circuit` of spots to run. It writes `wwwroot/Guide/<id>.webp` at 1280 by 720 and each board alone as `<board>.webp` for the lobby: 37 pictures, about 1 MB.
+`node Tests/guide.mjs` builds the scripts and serves `wwwroot`, `LetsShared.Look`'s `wwwroot` under `/_content/LetsShared.Look` and `Tests/guide.html` to headless Edge, which draws each game on the real board on a fake clock with the app's own bots in all six seats (the host Sam and five friends) at the moment its `shots` entry sets: the phase, the ms into play and a seed. It writes `wwwroot/Guide/<id>.webp` at 1280 by 720 and each board alone as `<board>.webp` for the lobby: 42 pictures, about 2.6 MB.
 
 - `guide.html` links `Look.css` for Nunito; without it the text falls back to Segoe UI with no error.
-- One fake clock runs across the shots, so a picture's moment depends on the games drawn before it. The committed set draws Jaywalk, Lap Dash and Treasure Trail each alone (`--only <id>`) and the rest in one full run.
+- Each game is drawn on a fresh page with its own fake clock, so its moment is the same alone or in a full run.
 - It closes its Edge when done and takes ports from 9500, clear of the copies': a leftover Edge once took a copy's port.
-- `--only` picks games, `--out` another folder, `--wait` and `--seed` another moment or layout. `--time` instead plays 10 s of each game and prints what a frame and a host beat cost against a frame's 16.7 ms, with the six bots or `--count 10`; frames draw in about 0.4 to 1.5 ms on average.
+- `--only` picks games, `--out` another folder, `--wait` and `--seed` another moment or layout. `--time` instead plays 10 s of each game and prints what a frame and a host beat cost against a frame's 16.7 ms, with the six bots or `--count 10`; frames draw in about 0.2 to 1.1 ms on average.
 - The lines must fit under each picture from a 1536 by 864 screen up: open the Games Guide in a copy, set that size over DevTools (`Emulation.setDeviceMetricsOverride`) and check that no game's lines run past the dialog.
 
 ## The Screenshots
 
-The README shows two screenshots side by side, `Screenshots/Lobby.png` (four players) and `Screenshots/Board.png` (a Treasure Trail turn), never a video, the owner's rule of 12 December 2026. Retake one only when the screen it shows changed. They come from the four copies above, Sam hosting Amy, Ben and Cleo: the host's page at 1600 x 900 and scale 1.2 (`Emulation.setDeviceMetricsOverride`, which lasts as long as its DevTools connection), each page's mouse moved over DevTools, and a picture taken about once a second to pick from.
+The README shows two screenshots side by side, `Screenshots/Lobby.png` (four players) and `Screenshots/Board.png` (a Treasure Trail turn), never a video, the owner's rule of 12 December 2026. Retake one only when the screen it shows changed. They come from the four copies above, Sam hosting Amy, Ben and Cleo: the host's page at 1600 x 900 and scale 1.6, so 2560 px wide (`Emulation.setDeviceMetricsOverride`, which lasts as long as its DevTools connection), each page's mouse moved over DevTools, and a picture taken about once a second to pick from.
 
 ## A Real Install Update
 

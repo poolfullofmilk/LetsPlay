@@ -24,7 +24,7 @@ export const colours = {
     text: "rgba(255, 255, 255, 0.85)",
     textSoft: "rgba(255, 255, 255, 0.60)",
     textFaint: "rgba(255, 255, 255, 0.35)",
-    glass: "rgba(20, 20, 20, 0.66)",
+    glass: "rgba(20, 20, 20, 0.76)",
     popover: "rgba(42, 42, 42, 0.92)",
     hover: "rgba(0, 0, 0, 0.12)",
     accent: "#b1d1fe",
@@ -35,7 +35,7 @@ export const colours = {
     goodTonal: alpha(hues.good, alphas.tint),
 };
 
-// Treasure Trail's Maps, Muted Tones
+// Ground And Scenery, Muted Tones
 export const terrain = {
     shadow: "rgba(0, 0, 0, 0.22)",
     foam: "rgba(255, 255, 255, 0.22)",
@@ -247,24 +247,6 @@ export const shownFor = (role: string, what: string | number | null, now: number
     return 0;
 };
 
-// The Plain Surface With A Faint Grid, Under Every Game
-export const drawSurface = (context: CanvasRenderingContext2D, gridSize = 120): void => {
-    context.fillStyle = colours.surface;
-    context.fillRect(0, 0, boardWidth, boardHeight);
-    context.strokeStyle = "rgba(255, 255, 255, 0.04)";
-    context.lineWidth = strokes.hair;
-    context.beginPath();
-    for (let x = gridSize; x < boardWidth; x += gridSize) {
-        context.moveTo(x, 0);
-        context.lineTo(x, boardHeight);
-    }
-    for (let y = gridSize; y < boardHeight; y += gridSize) {
-        context.moveTo(0, y);
-        context.lineTo(boardWidth, y);
-    }
-    context.stroke();
-};
-
 // Depth As Soft Rings Round The Outline, Never A Blur: 12 Of Them, So No Step Shows
 const rings = 12;
 
@@ -310,6 +292,9 @@ export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box
 
 // Still Layers, Painted Once At The Canvas's Own Size
 const layers = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
+
+// More Than One Game Draws, All Would Fill Memory
+const layersKept = 8;
 export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: string, paint: (layer: CanvasRenderingContext2D) => void): void => {
     const { width, height } = context.canvas;
     const sized = `${key} ${width} ${height}`;
@@ -323,8 +308,11 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
         own.setTransform(context.getTransform());
         paint(own);
         layer = { key: sized, canvas };
-        layers.set(role, layer);
     }
+    // The Last Used Moves To The End, The First Goes
+    layers.delete(role);
+    layers.set(role, layer);
+    if (layers.size > layersKept) layers.delete(layers.keys().next().value!);
     context.save();
     context.resetTransform();
     context.drawImage(layer.canvas, 0, 0);
@@ -373,15 +361,6 @@ export const drawProgressRing = (context: CanvasRenderingContext2D, x: number, y
 
 // The Finish Band From x To The Right Edge, Chequered So It Reads Without Colour
 const square = 24;
-export const drawFinish = (context: CanvasRenderingContext2D, x: number): void => {
-    context.fillStyle = colours.goodTonal;
-    context.fillRect(x, hudHeight, boardWidth - x, boardHeight - hudHeight);
-    context.fillStyle = colours.lineStrong;
-    context.beginPath();
-    for (let row = 0; hudHeight + row * square < boardHeight - hudHeight; row++) context.rect(x + (row % 2) * square, hudHeight + row * square, square, square);
-    context.fill();
-};
-
 // The Board's Rim In One Colour: Amber While Statues Freezes, Red On Your Own Hit
 const rimWidth = 12;
 export const drawRim = (context: CanvasRenderingContext2D, colour: string, alpha: number): void => {
@@ -497,14 +476,17 @@ export const drawTimerIn = (context: CanvasRenderingContext2D, box: Box, left: n
 
 // Bottom Row: Each Player's Shape, Name And Score, You Tinted; Past 8 A Name Would Keep 3 Letters, So Every Pill Shows Shape And Score Alone
 export const namedPills = 8;
+export const pillBoxes = (count: number): Box[] => {
+    const width = Math.min(320, (boardWidth - edge * 2 - (count - 1) * gap) / count);
+    const left = (boardWidth - (count * width + (count - 1) * gap)) / 2;
+    return Array.from({ length: count }, (_, place) => ({ x: left + place * (width + gap), y: boardHeight - pillTop - pillHeight, width, height: pillHeight, radius: radii.pill }));
+};
+
 const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePill[], you?: number): void => {
     const count = scores.length;
-    const width = Math.min(320, (boardWidth - edge * 2 - (count - 1) * gap) / count);
-    const top = boardHeight - pillTop - pillHeight;
-    const left = (boardWidth - (count * width + (count - 1) * gap)) / 2;
-    const boxes = scores.map((score, place) => ({ x: left + place * (width + gap), y: top, width, height: pillHeight, radius: radii.pill, tint: score.slot === you ? colours.tonal : null }));
+    const boxes: Box[] = pillBoxes(count).map((box, place) => ({ ...box, tint: scores[place].slot === you ? colours.tonal : null }));
     drawBoxes(context, boxes);
-    const middle = top + pillHeight / 2;
+    const middle = boardHeight - pillTop - pillHeight / 2;
     scores.forEach((score, place) => {
         const box = boxes[place];
         context.globalAlpha = score.away ? alphas.faded : 1;

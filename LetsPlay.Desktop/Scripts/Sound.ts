@@ -54,6 +54,13 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
     pad3: [392, 0.35],
     pad4: [440, 0.35],
     pad5: [523.25, 0.35],
+    flap: [280, 0.09, 520],
+    kick: [140, 0.16, 45],
+    hat: [7000, 0.025, 5000, "triangle"],
+    root0: [130.81, 0.4, 0, "triangle"],
+    root1: [110, 0.4, 0, "triangle"],
+    root2: [87.31, 0.4, 0, "triangle"],
+    root3: [98, 0.4, 0, "triangle"],
 };
 
 const isRun = (sound: Tone | Tone[]): sound is Tone[] => Array.isArray(sound[0]);

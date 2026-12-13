@@ -153,6 +153,16 @@ const digChecks = (check: Check) => {
     tickAt(moved, 5650 + digFor, { 0: centreOf(20) });
     check("leaving the tile resets the dig, coming back starts it over", reset && moved.dug[20]?.at === 5650 + digFor && !moved.dug[21]);
 
+    // On A Tile Seam Something Always Digs, Wobble Keeps It
+    const lined = placedGame(1);
+    const border = centreOf(20).x + cellSize / 2;
+    for (let tick = 0; tick <= digFor / frame + 1; tick++) tickAt(lined, 5000 + tick * frame, { 0: { x: border + (tick % 2 ? 4 : -4), y: centreOf(20).y } });
+    const wobbled = Boolean(lined.dug[20]) !== Boolean(lined.dug[21]);
+    const other = lined.dug[20] ? 21 : 20;
+    const overHole = { x: border + (other === 21 ? -6 : 6), y: centreOf(20).y };
+    for (let tick = 0; tick <= digFor / frame + 1; tick++) tickAt(lined, 6000 + tick * frame, { 0: overHole });
+    check("standing on a line digs all the same, and over a hole's edge the sand beside it", wobbled && Boolean(lined.dug[other]));
+
     // A Dash Shoves, Stuns Under Stars, And Spoils The Dig
     const shoved = placedGame(2);
     const tile = centreOf(20);

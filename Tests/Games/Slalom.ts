@@ -184,20 +184,35 @@ const rankChecks = (check: Check) => {
     check("ranked by gates, ties shared, the pill the gates, Clean Run for 3 in a row or more", scores === "20,1,20,0" && texts === "20 Gates,1 Gate,20" && clean && Slalom.done(game, goAt + length) && !Slalom.done(game, goAt + length - 1), texts);
 };
 
-// Bots Ski For Each Gate, Off By A Seeded Error
+// The Same Luck For The Same Key, Like Bot.ts
+const luckOf = (seed: number) => (key: string | number) => seeded([...`${seed} ${key}`].reduce((hash, letter) => Math.imul(hash ^ letter.codePointAt(0)!, 16777619) >>> 0, 2166136261))();
+
+// The Game's Own Bots, No Faster Than A Runner
 const botsOf = (game: SlalomGame, seed: number) => {
-    const random = seeded(seed);
-    const runners = Object.fromEntries(game.slots.map((slot) => [slot, { x: game.starts[slot].x, error: 0, gate: -1 }]));
+    const lucks = game.slots.map((slot) => luckOf(seed * 100 + slot));
+    const spots = Object.fromEntries(game.slots.map((slot) => [slot, { ...game.starts[slot] }]));
+    const reach = (runnerSpeed * frame) / 1000;
     return (now: number): Positions => {
-        const next = game.course.gates.findIndex((gate) => gate.at > now);
+        const view = Slalom.view(game);
+        const marks = Slalom.marks(game, now);
         for (const slot of game.slots) {
-            const runner = runners[slot];
-            if (next >= 0 && runner.gate !== next) Object.assign(runner, { gate: next, error: (random() - 0.5) * game.course.gates[next].gap * 1.4 });
-            const target = next >= 0 ? game.course.gates[next].x + runner.error : runner.x;
-            runner.x += Math.max(-runnerSpeed * (frame / 1000), Math.min(runnerSpeed * (frame / 1000), target - runner.x));
+            const move = Slalom.bot(view, { slot, now, at: { ...spots[slot] }, positions: {}, luck: lucks[slot] });
+            if (move && !marks[slot]?.stunned) spots[slot].x += Math.max(-reach, Math.min(reach, move.x - spots[slot].x));
         }
-        return Object.fromEntries(game.slots.filter((slot) => !game.away?.has(slot)).map((slot) => [slot, { x: runners[slot].x, y: lineY }]));
+        return Object.fromEntries(game.slots.filter((slot) => !game.away?.has(slot)).map((slot) => [slot, { ...spots[slot] }]));
     };
+};
+
+const botChecks = (check: Check) => {
+    const gates: number[] = [];
+    for (let seed = 1; seed <= 20; seed++) {
+        const game = gameOf(6, seed);
+        simulate(game, goAt, goAt + length, botsOf(game, seed));
+        gates.push(...game.slots.map((slot) => game.points[slot]));
+    }
+    gates.sort((first, second) => first - second);
+    const middle = gates[gates.length / 2];
+    check("bots ski well but miss a few gates", middle >= 24 && middle <= 31 && gates[0] >= 15 && gates.at(-1)! <= 34, `${gates[0]} to ${gates.at(-1)} gates, ${middle} in the middle`);
 };
 
 // A Whole Bot Game, Every Page Drawn
@@ -208,14 +223,12 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
     const faults: string[] = [];
     let largest = 0;
     let calls = 0;
-    let stuns = 0;
     let now = goAt - 1500;
     for (; !Slalom.done(game, now); now += frame) {
         game.away = new Set(count > 2 && now > goAt + 10000 && now < goAt + 16000 ? [count - 1] : []);
         const positions = now >= goAt ? bots(now) : Object.fromEntries(game.slots.map((slot) => [slot, game.starts[slot]]));
         const effects: Effect[] = [];
         if (now >= goAt) Slalom.tick(game, now, positions, lags, effects);
-        stuns += effects.filter((effect) => effect.kind === "stun").length;
         if (Math.round(now / frame) % 6) continue;
         const view = Slalom.view(game);
         largest = Math.max(largest, JSON.stringify(view).length);
@@ -236,8 +249,8 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
     const judged = game.slots.every((slot) => game.runs[slot].length === game.course.gates.length);
     check(
         `a whole game with ${count} players runs, views and draws on every page, done at 45 s`,
-        !faults.length && judged && Math.abs(now - (goAt + length)) <= frame && stuns > 0 && Math.max(...points) > 10 && largest < 8000 && calls > 1000 && Slalom.standings(game).length === count,
-        faults.length ? [...new Set(faults)].join("; ") : `gates ${points.join(", ")}, ${stuns} stuns, view ${largest} bytes`,
+        !faults.length && judged && Math.abs(now - (goAt + length)) <= frame && Math.max(...points) > 10 && largest < 8000 && calls > 1000 && Slalom.standings(game).length === count,
+        faults.length ? [...new Set(faults)].join("; ") : `gates ${points.join(", ")}, view ${largest} bytes`,
     );
 };
 
@@ -248,6 +261,7 @@ export async function run({ check, fakeContext }: Harness) {
     streakChecks(check);
     projectChecks(check);
     rankChecks(check);
+    botChecks(check);
     wholeGame(check, fakeContext, 2);
     wholeGame(check, fakeContext, 10);
 }

@@ -1,8 +1,9 @@
 import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Position, Positions, Random, Rectangle } from "../Contract.ts";
 import { drawMarker, drawShape, lookOf, trace } from "../Players.ts";
-import { newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
+import { between, newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
 import { dashCooldown, dashMilliseconds, runnerRadius } from "../Runner.ts";
-import { boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawPop, drawProgressRing, drawRim, drawShadowOf, drawShadows, drawText, drawZone, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, popFor, radii, ringGap, shownFor, sizes, strokes, tagHeight, textWidth } from "../Theme.ts";
+import { type Paint, block, bulbs, disc, fountain, glint, lamp, nightfall, shadow, shape, spray, vignette } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawShadowOf, drawShadows, drawText, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, popFor, radii, ringGap, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
 
 // The Look-Alikes: Every Bot's Walk Comes From The Seed
 export interface Crowd {
@@ -354,23 +355,143 @@ const walking = (view: BlendInView, page: DrawPage) =>
         return position && !view.away.includes(Number(key)) ? [{ slot: Number(key), position }] : [];
     });
 
-const disc = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string) => {
-    context.beginPath();
-    context.arc(x, y, radius, 0, Math.PI * 2);
-    context.fillStyle = colour;
-    context.fill();
+// Street Lamps Round The Square
+const lamps: readonly (readonly [x: number, y: number])[] = [[30, 250], [30, 900], [1890, 190], [1890, 620], [1890, 1004], [226, 112], [628, 112], [1292, 112], [1694, 112]];
+
+// A House Front, Its Shutters Open, Some Windows Lit
+const front = (context: Paint, left: number, width: number, wall: string, roof: string, lit: number) => {
+    block(context, wall, left, -10, width, 96, 0);
+    block(context, terrain.shadow, left + width - 14, -10, 14, 96, 0);
+    block(context, roof, left - 4, -10, width + 8, 22, 2);
+    const windows = Math.floor(width / 58);
+    for (let place = 0; place < windows; place++) {
+        const x = left + ((place + 0.5) * width) / windows;
+        block(context, terrain.timber, x - 18, 26, 36, 30);
+        block(context, (place + lit) % 3 ? terrain.water : colours.warning, x - 10, 29, 20, 25, 1);
+        block(context, wall, x - 1.5, 29, 3, 25, 0);
+        if ((place + lit) % 3 === 0) drawGlow(context, x, 42, 52, colours.warning);
+    }
 };
 
-// The Room's Faint Edge, Every Pedestal A Faint Ring
-const drawFloor = (context: CanvasRenderingContext2D, view: BlendInView) => {
-    context.lineWidth = strokes.hair;
-    context.strokeStyle = colours.line;
+// A Market Stall, Crates Of Goods Under Its Awning
+const stall = (context: Paint, x: number, cloth: string, goods: string) => {
+    shadow(context, x, 110, 74);
+    block(context, terrain.timber, x - 62, 72, 124, 36, 3);
+    for (const side of [-60, 56]) block(context, terrain.trunk, x + side, 40, 5, 68, 1);
+    for (let crate = 0; crate < 3; crate++) {
+        block(context, terrain.plank, x - 54 + crate * 38, 78, 32, 22, 3);
+        for (let piece = 0; piece < 5; piece++) disc(context, crate === 1 ? terrain.leaf : goods, x - 48 + crate * 38 + piece * 5.5, 80 - (piece % 2) * 4, 4.5);
+    }
+    for (let stripe = 0; stripe < 8; stripe++) {
+        const left = x - 72 + stripe * 18;
+        block(context, stripe % 2 ? terrain.sail : cloth, left, 30, 18, 34, 0);
+        disc(context, stripe % 2 ? terrain.sail : cloth, left + 9, 64, 9, 7);
+    }
+    block(context, terrain.shadow, x - 72, 52, 144, 12, 0);
+};
+
+// A Parasol From Above, Chairs Round It
+const parasol = (context: Paint, x: number, y: number, cloth: string) => {
+    for (const [alongX, alongY] of [[-36, -16], [-36, 18], [8, 40], [8, -40]]) block(context, terrain.trunk, x + alongX - 8, y + alongY - 8, 16, 16, 5);
+    disc(context, terrain.shadow, x + 6, y + 8, 34);
+    for (let panel = 0; panel < 8; panel++) {
+        context.fillStyle = panel % 2 ? terrain.sail : cloth;
+        context.beginPath();
+        context.moveTo(x, y);
+        context.arc(x, y, 33, (panel * Math.PI) / 4, ((panel + 1) * Math.PI) / 4);
+        context.fill();
+    }
+    disc(context, terrain.trunk, x, y, 4);
+};
+
+// A Planter Full Of Flowers
+const planter = (context: Paint, seed: number, left: number, y: number, width: number) => {
+    const random = seeded(seed);
+    block(context, terrain.shadow, left + 3, y + 2, width, 24, 4);
+    block(context, terrain.stone, left, y, width, 22, 4);
+    for (let flower = 0; flower < width / 7; flower++) {
+        const x = left + 5 + random() * (width - 10);
+        disc(context, random() < 0.5 ? terrain.frond : terrain.leaf, x, y - random() * 5, 8, 6);
+        if (random() < 0.4) disc(context, pick(random, [terrain.bloom, terrain.gold, terrain.sail]), x, y - 3 - random() * 5, 3.5);
+    }
+};
+
+// The Square, Its Cobbles Laid In Rings
+const paintSquare = (context: Paint) => {
+    const random = seeded(29);
+    context.fillStyle = terrain.floor;
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    context.save();
+    context.translate(960, 555);
+    for (let ring = 1; ring < 56; ring++) {
+        const [count, banded] = [Math.round((ring * 20 * Math.PI * 2) / 31), ring === 2 || ring % 11 === 0];
+        for (let cobble = 0; cobble < count; cobble++) {
+            const turn = ((cobble + (ring % 2) / 2) * Math.PI * 2) / count;
+            const [x, y] = [Math.cos(turn) * ring * 20, Math.sin(turn) * ring * 20];
+            if (Math.abs(x) > 990 || Math.abs(y) > 570) continue;
+            context.rotate(turn);
+            block(context, alpha(banded ? terrain.slab : random() < 0.75 ? terrain.stone : terrain.ruin, between(random, 0.5, 0.85)), ring * 20 - 8.5, -between(random, 12.5, 14), 17, between(random, 25, 28), 6);
+            context.rotate(-turn);
+        }
+    }
+    context.restore();
+    // A Kerb Round The Room, Nobody Walks Beyond
+    context.strokeStyle = terrain.slab;
+    context.lineWidth = strokes.bold;
     context.beginPath();
     context.roundRect(room.left - runnerRadius, room.top - runnerRadius, room.right - room.left + runnerRadius * 2, room.bottom - room.top + runnerRadius * 2, radii.panel);
     context.stroke();
-    for (const pedestal of view.pedestals) drawZone(context, pedestal.x, pedestal.y, starReach, colours.lineStrong, colours.line, strokes.thin);
+    for (const [left, width, wall, roof, lit] of [[-10, 230, terrain.plaster, terrain.tile, 0], [220, 190, terrain.sand, terrain.slate, 1], [410, 210, terrain.plaster, terrain.tile, 2], [620, 340, terrain.slab, terrain.slate, 0], [960, 330, terrain.plaster, terrain.tile, 1], [1290, 200, terrain.sand, terrain.slate, 0], [1490, 210, terrain.plaster, terrain.tile, 2], [1700, 230, terrain.slab, terrain.slate, 1]] as const) front(context, left, width, wall, roof, lit);
+    for (const [x, cloth, goods] of [[340, terrain.tile, terrain.lava], [514, terrain.slate, terrain.gold], [1404, terrain.moss, terrain.bloom], [1578, terrain.tile, terrain.crop]] as const) stall(context, x, cloth, goods);
+    fountain(context, 0, 560, 1);
+    for (const [x, y, cloth] of [[1888, 330, terrain.tile], [1888, 470, terrain.slate], [1888, 800, terrain.tile]] as const) parasol(context, x, y, cloth);
+    for (const [seed, left] of [[61, 64], [62, 380], [63, 700], [64, 1020], [65, 1340], [66, 1660]]) planter(context, seed, left, 1006, 200);
+    for (const [x, y] of [[24, 130], [40, 152], [20, 396], [26, 760]]) {
+        shadow(context, x, y + 6, 18);
+        block(context, terrain.trunk, x - 15, y - 22, 30, 28, 8);
+        for (const band of [-16, -2]) block(context, terrain.crag, x - 16, y + band, 32, 3, 1);
+        disc(context, terrain.plank, x, y - 22, 14, 6);
+    }
+    nightfall(context, 0.22, 0.22);
+    for (const [x, y] of lamps) {
+        lamp(context, x, y, 58);
+        context.save();
+        context.translate(x, y + 10);
+        context.scale(1, 0.6);
+        context.globalAlpha = alphas.soft;
+        drawGlow(context, 0, 0, 340, colours.warning);
+        context.restore();
+    }
+    for (const [from, to] of [[226, 628], [1292, 1694]]) bulbs(context, [from, 50], [to, 50], 26, 9);
+    vignette(context, 0.35);
 };
 
+// A Podium Exactly As Wide As A Star's Reach
+const podium = (context: Paint, { x, y }: Point) => {
+    disc(context, terrain.shadow, x + 4, y + 7, starReach + 2);
+    disc(context, terrain.ruin, x, y, starReach);
+    disc(context, terrain.slab, x - 1, y - 2, starReach - 3);
+    disc(context, terrain.stone, x + 1, y - 1, 25);
+    disc(context, terrain.plaster, x - 0.5, y - 4, 23.5);
+    disc(context, terrain.slab, x + 0.5, y - 3, 21.5);
+};
+
+// Pigeons Peck Round The Fountain, Leaves Blow Over The Square
+const drawLife = (context: Paint, now: number) => {
+    spray(context, 0, 560, 1, now);
+    for (const [index, [x, y]] of [[34, 486], [52, 636], [24, 660], [1876, 720], [1902, 896], [50, 330]].entries()) {
+        const peck = Math.max(0, Math.sin(now / 260 + index * 2)) * Math.max(0, Math.sin(now / 1900 + index)) * 5;
+        const way = index % 2 ? -1 : 1;
+        disc(context, terrain.shadow, x, y + 3, 9, 3);
+        shape(context, terrain.crag, [[x - way * 5, y - 5], [x - way * 14, y - 3], [x - way * 5, y - 1]]);
+        disc(context, terrain.rock, x, y - 4, 8, 5);
+        disc(context, terrain.slate, x + way * 7, y - 9 + peck, 3.5);
+    }
+    for (let leaf = 0; leaf < 12; leaf++) {
+        const blown = (now / (17000 + leaf * 1300) + leaf * 0.381) % 1;
+        disc(context, alpha(leaf % 2 ? terrain.lava : terrain.gold, 0.5 * Math.sin(blown * Math.PI)), blown * boardWidth, 150 + ((leaf * 311) % 800) + Math.sin(now / 900 + leaf) * 30, 5, 2.5, now / 500 + leaf);
+    }
+};
 // A Lit Star Fades In, A Taken One Fades Out
 const drawStars = (context: CanvasRenderingContext2D, view: BlendInView, now: number) => {
     const stars = [
@@ -380,13 +501,15 @@ const drawStars = (context: CanvasRenderingContext2D, view: BlendInView, now: nu
     for (const star of stars) {
         if (star.alpha <= 0) continue;
         context.globalAlpha = star.alpha;
+        drawGlow(context, star.x, star.y, starReach * 2.4, colours.warning);
         drawShadowOf(context, depths.slight, () => trace(context, "star", star.x, star.y, starSize));
         drawShape(context, "star", star.x, star.y, starSize, colours.warning);
+        glint(context, terrain.cap, star.x - 5, star.y - 7, 4 + 3 * Math.sin(now / 260 + star.x));
     }
     context.globalAlpha = 1;
 };
 
-// Every Walker One Grey Disc, Bots And Players Alike
+// Every Walker The Same Hat, Bots And Players Alike
 const drawCrowd = (context: CanvasRenderingContext2D, view: BlendInView, page: DrawPage) => {
     const walkers = botsAt(view.crowd, page.now, view.goAt, view.pedestals).map((bot) => ({ x: bot.x, y: bot.y, alpha: 1 }));
     for (const { slot, position } of walking(view, page)) walkers.push({ x: position.x, y: position.y, alpha: 1 - revealOf(view, slot, page.now) });
@@ -399,9 +522,14 @@ const drawCrowd = (context: CanvasRenderingContext2D, view: BlendInView, page: D
     for (const walker of walkers) {
         if (walker.alpha <= 0) continue;
         context.globalAlpha = walker.alpha;
-        // A Rim In The Floor's Colour Parts Overlapping Walkers
-        disc(context, walker.x, walker.y, runnerRadius + strokes.hair, colours.surface);
-        disc(context, walker.x, walker.y, runnerRadius, colours.textSoft);
+        // A Dark Rim Parts Overlapping Walkers
+        disc(context, terrain.wall, walker.x, walker.y, runnerRadius + strokes.hair);
+        disc(context, terrain.drift, walker.x, walker.y, runnerRadius);
+        disc(context, terrain.capShade, walker.x - 1.5, walker.y - 1.5, runnerRadius - 2.5);
+        disc(context, terrain.slate, walker.x + 0.5, walker.y + 0.5, 11);
+        disc(context, terrain.cap, walker.x - 0.5, walker.y - 1.5, 9.5);
+        disc(context, terrain.capShade, walker.x + 1.5, walker.y + 0.5, 6);
+        disc(context, terrain.cap, walker.x - 0.5, walker.y - 1, 5.5);
     }
     context.globalAlpha = 1;
 };
@@ -517,8 +645,29 @@ export default {
     // Nobody Outruns The Crowd
     control: (view, slot) => ({ mode: "run", at: view.starts[slot], speed: walkSpeed, walls: fence }),
 
+    // Shadows A Walker, Detours For Stars, Hunts A Player Shown
+    bot: (view, page) => {
+        if (page.now < view.goAt) return null;
+        const clumsy = Object.keys(view.revealed).map(Number).find((slot) => slot !== page.slot && page.positions[slot] && view.pops.some((pop) => pop.slot === slot && pop.points < 0));
+        if (clumsy !== undefined && page.luck(`hunt ${clumsy} ${view.struck[clumsy]}`) < 0.6) {
+            const prey = page.positions[clumsy]!;
+            return { x: prey.x, y: prey.y, dash: Math.hypot(prey.x - page.at.x, prey.y - page.at.y) < 170 && page.now > (view.struck[clumsy] ?? 0) + 300 + page.luck(`strike ${clumsy}`) * 400 };
+        }
+        // The Nearest Star It Likes, After A Moment
+        const wanted = Object.entries(view.stars)
+            .filter(([key, lit]) => page.now >= lit + 300 + page.luck(`star ${key} ${lit}`) * 500 && page.luck(`want ${key} ${lit}`) < 0.5)
+            .map(([key]) => view.pedestals[Number(key)])
+            .sort((first, second) => Math.hypot(first.x - page.at.x, first.y - page.at.y) - Math.hypot(second.x - page.at.x, second.y - page.at.y));
+        if (wanted.length) return wanted[0];
+        return botAt(view.crowd, Math.floor(page.luck(`mimic ${Math.floor((page.now - view.goAt) / 7000)}`) * view.crowd.count), page.now + 500, view.goAt, view.pedestals);
+    },
+
     draw: (context, view, page) => {
-        drawFloor(context, view);
+        drawLayer(context, "blendIn", String(view.crowd.seed), (layer) => {
+            paintSquare(layer);
+            for (const pedestal of view.pedestals) podium(layer, pedestal);
+        });
+        drawLife(context, page.now);
         drawCrowd(context, view, page);
         // Stars Show Over The Crowd, A Bot Never Hides One
         drawStars(context, view, page.now);

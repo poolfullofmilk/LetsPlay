@@ -35,6 +35,9 @@ const fakeContext = (): FakeContext => {
     }) as unknown as FakeContext;
 };
 
+// Still Layers Are Painted Once Here Too
+Object.assign(globalThis, { document: { createElement: () => ({ getContext: fakeContext }) } });
+
 // The Shared Pieces Every Game Leans On
 const sharedChecks = () => {
     const first = seeded(42);

@@ -22,7 +22,7 @@ const simulate = (game: SteadyHandGame, from: number, to: number, positionsAt: (
 // A Canvas Keeping Every Text Drawn And Where
 const recorder = () => {
     const texts: { text: string; x: number; y: number }[] = [];
-    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }) };
+    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) };
     const context = new Proxy(target, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string, x: number, y: number) => texts.push({ text, x, y }) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
     return { context, texts };
 };

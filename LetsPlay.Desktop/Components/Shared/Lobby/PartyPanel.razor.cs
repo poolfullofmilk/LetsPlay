@@ -29,6 +29,8 @@ public partial class PartyPanel : IDisposable
     private bool IsReady =>
         Lobby?.Players.FirstOrDefault(player => player.Slot == Lobby.You)?.Ready == true;
 
+    private bool BotPlays => Lobby?.Players.Any(player => player.Bot) == true;
+
     private string HostName =>
         Lobby?.Players.FirstOrDefault(player => player.Slot == 0)?.Name ?? "-";
 

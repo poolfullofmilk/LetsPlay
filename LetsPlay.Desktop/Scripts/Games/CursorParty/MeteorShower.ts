@@ -1,7 +1,8 @@
 import type { Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
-import { between, pick } from "../Random.ts";
+import { between, pick, seeded } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { alphas, boardHeight, boardWidth, colours, countText, drawPop, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes } from "../Theme.ts";
+import { block, disc, dust, line, type Paint, shape, type Spot, stars, vignette } from "../Scenery.ts";
+import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes, terrain } from "../Theme.ts";
 
 // Impact Radius And Warning Of Each Kind
 export const kinds = {
@@ -134,9 +135,179 @@ const strike = (game: MeteorShowerGame, slot: number, now: number, effects: Effe
     effects.push({ kind: "stun", slot, until: at + stunFor }, { kind: "sound", name: "boom", slot });
 };
 
-const circle = (context: CanvasRenderingContext2D, x: number, y: number, radius: number) => {
+// The Ringed Planet That Lights The Whole Plain
+const planet = { x: 1512, y: 100, radius: 84 };
+
+// An Old Crater, Its Far Wall Lit By The Planet
+const paintCrater = (context: Paint, x: number, y: number, radius: number) => {
+    disc(context, alpha(terrain.drift, 0.16), x, y, radius * 1.2, radius * 1.04);
+    disc(context, alpha(terrain.drift, 0.3), x, y - radius * 0.02, radius * 1.06, radius * 0.9);
+    disc(context, terrain.snow, x, y, radius, radius * 0.82);
+    context.save();
     context.beginPath();
-    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.ellipse(x, y, radius, radius * 0.82, 0, 0, Math.PI * 2);
+    context.clip();
+    disc(context, terrain.bank, x - radius * 0.16, y + radius * 0.2, radius, radius * 0.82);
+    disc(context, terrain.cliff, x - radius * 0.08, y + radius * 0.1, radius * 0.7, radius * 0.5);
+    disc(context, alpha(terrain.drift, 0.2), x - radius * 0.34, y + radius * 0.26, radius * 0.3, radius * 0.14, 0.5);
+    context.restore();
+};
+
+const paintBoulder = (context: Paint, x: number, y: number, size: number) => {
+    disc(context, terrain.shadow, x - size * 0.5, y + size * 0.34, size * 1.3, size * 0.5);
+    shape(context, terrain.pack, [[x - size, y + size * 0.4], [x - size * 0.8, y - size * 0.4], [x - size * 0.1, y - size * 0.8], [x + size * 0.7, y - size * 0.5], [x + size, y + size * 0.4]]);
+    shape(context, terrain.drift, [[x - size * 0.1, y - size * 0.8], [x + size * 0.7, y - size * 0.5], [x + size, y + size * 0.4], [x + size * 0.1, y + size * 0.1]]);
+};
+
+// A Dome Of The Outpost, Its Ports Lit
+const paintDome = (context: Paint, x: number, y: number, size: number) => {
+    disc(context, terrain.shadow, x - 10 * size, y + 4 * size, 62 * size, 16 * size);
+    context.save();
+    context.beginPath();
+    context.ellipse(x, y, 50 * size, 46 * size, 0, Math.PI, 0);
+    context.lineTo(x + 50 * size, y + 4 * size);
+    context.lineTo(x - 50 * size, y + 4 * size);
+    context.clip();
+    disc(context, terrain.pack, x, y, 50 * size, 46 * size);
+    block(context, terrain.pack, x - 50 * size, y - 2 * size, 100 * size, 8 * size, 0);
+    disc(context, terrain.drift, x + 14 * size, y - 6 * size, 38 * size, 36 * size);
+    disc(context, alpha(terrain.cap, 0.4), x + 24 * size, y - 18 * size, 16 * size, 13 * size);
+    context.strokeStyle = terrain.shadow;
+    context.lineWidth = strokes.hair;
+    context.beginPath();
+    for (const bulge of [-30, 0, 30]) {
+        context.moveTo(x, y - 46 * size);
+        context.quadraticCurveTo(x + bulge * 1.6 * size, y - 26 * size, x + bulge * size, y + 4 * size);
+    }
+    context.stroke();
+    context.restore();
+    for (const port of [-28, -10, 10, 28]) block(context, colours.warning, x + (port - 4) * size, y - 12 * size, 8 * size, 7 * size, 3);
+    drawGlow(context, x, y - 8 * size, 80 * size, colours.warning);
+};
+
+// The Outpost's Mast, Its Lamp Blinking Over The Plain
+const mast: Spot = [152, 118];
+
+// The Plain Under The Planet, Painted Once
+const paintPlain = (context: Paint) => {
+    const random = seeded(83);
+    context.fillStyle = terrain.bank;
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    for (let patch = 0; patch < 60; patch++) disc(context, alpha(random() < 0.5 ? terrain.snow : terrain.pack, 0.2), random() * boardWidth, between(random, 80, boardHeight), between(random, 80, 260), between(random, 24, 70), between(random, -0.2, 0.2));
+    // Long Low Ridges, Shade Under Light
+    for (const ridge of [[[-20, 360], [240, 320], [460, 380], [700, 350], [860, 390]], [[1120, 480], [1400, 440], [1640, 500], [1940, 450]], [[300, 820], [620, 780], [900, 850], [1180, 810]], [[1300, 900], [1560, 860], [1940, 910]]] as Spot[][]) {
+        line(context, alpha(terrain.snow, 0.5), 20, ridge.map(([x, y]): Spot => [x, y + 8]));
+        line(context, alpha(terrain.pack, 0.5), 8, ridge);
+    }
+    for (const [x, y, radius] of [[430, 590, 118], [1330, 270, 84], [1640, 720, 104], [840, 930, 70], [960, 220, 46], [150, 860, 92], [1120, 620, 58], [700, 430, 36], [1810, 300, 62], [1400, 960, 54], [260, 270, 52], [620, 760, 32], [1500, 520, 30], [1020, 800, 26], [560, 170, 30], [1860, 940, 60], [300, 990, 34]]) paintCrater(context, x, y, radius);
+    for (let pit = 0; pit < 110; pit++) {
+        const [x, y, size] = [random() * boardWidth, between(random, 120, 1070), between(random, 3, 10)];
+        disc(context, alpha(terrain.drift, 0.34), x - size * 0.2, y + size * 0.2, size, size * 0.75);
+        disc(context, terrain.snow, x, y, size * 0.9, size * 0.66);
+    }
+    for (let grain = 0; grain < 420; grain++) disc(context, alpha(random() < 0.5 ? terrain.drift : terrain.shade, 0.5), random() * boardWidth, between(random, 100, boardHeight), between(random, 0.8, 2.2));
+    for (const [x, y, size] of [[1880, 560, 26], [1840, 590, 14], [34, 640, 24], [72, 664, 12], [40, 460, 16], [1890, 180, 20], [1700, 1010, 18], [700, 1060, 20], [740, 1072, 11], [1180, 1066, 16], [60, 1040, 24]]) paintBoulder(context, x, y, size);
+    // The Planet's Light Fades Across The Dust
+    const light = context.createRadialGradient(planet.x, planet.y, 80, planet.x, planet.y, 1500);
+    light.addColorStop(0, alpha(colours.accent, 0.2));
+    light.addColorStop(0.4, alpha(colours.accent, 0.04));
+    light.addColorStop(1, "rgba(6, 10, 26, 0.42)");
+    context.fillStyle = light;
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    // Wheel Tracks Lead Back To The Rover
+    for (const side of [-9, 9]) {
+        context.setLineDash([5, 6]);
+        line(context, alpha(terrain.shade, 0.6), 6, [[190, 190 + side], [420, 230 + side], [560, 480 + side], [780, 640 + side], [1250, 700 + side], [1500, 840 + side], [1786, 820 + side]], "butt");
+        context.setLineDash([]);
+    }
+    // Black Sky And Its Stars Behind The Far Ridges
+    const sky: Spot[] = [[0, 0], [boardWidth, 0], [boardWidth, 74]];
+    for (let x = boardWidth - 60; x > 0; x -= 60) sky.push([x, between(random, 52, 84)]);
+    context.save();
+    shape(context, colours.chrome, [...sky, [0, 78]]);
+    context.clip();
+    stars(context, 19, 0, 0, boardWidth, 92, 170);
+    for (const reach of [150, 360]) drawGlow(context, planet.x, planet.y, reach, colours.accent);
+    disc(context, terrain.cascade, planet.x, planet.y, planet.radius);
+    context.save();
+    context.beginPath();
+    context.arc(planet.x, planet.y, planet.radius, 0, Math.PI * 2);
+    context.clip();
+    for (const [y, high, colour] of [[-68, 12, terrain.cap], [-44, 6, terrain.shallows], [-28, 5, terrain.capShade]] as const) disc(context, alpha(colour, 0.5), planet.x, planet.y + y, planet.radius * 1.1, high, -0.12);
+    disc(context, "rgba(0, 0, 0, 0.34)", planet.x - 46, planet.y + 14, planet.radius, planet.radius * 1.1);
+    context.restore();
+    context.strokeStyle = alpha(terrain.cap, 0.5);
+    for (const [reach, width] of [[1.75, 7], [1.5, 3]]) {
+        context.lineWidth = width;
+        context.beginPath();
+        context.ellipse(planet.x, planet.y, planet.radius * reach, planet.radius * reach * 0.2, -0.32, -0.6, Math.PI + 0.6);
+        context.stroke();
+    }
+    disc(context, terrain.pack, 436, 34, 11);
+    disc(context, terrain.snow, 431, 36, 10);
+    context.restore();
+    line(context, alpha(terrain.drift, 0.5), strokes.thin, sky.slice(2));
+    // The Outpost, And The Rover Parked Out On The Plain
+    block(context, terrain.pack, 60, 158, 90, 14, 5);
+    paintDome(context, 62, 176, 1);
+    paintDome(context, 176, 180, 0.72);
+    block(context, terrain.drift, mast[0] - 1.5, mast[1], 3, 56, 0);
+    const [roverX, roverY] = [1820, 826];
+    disc(context, terrain.shadow, roverX - 8, roverY + 18, 44, 12);
+    block(context, terrain.drift, roverX - 32, roverY - 10, 64, 18, 5);
+    block(context, terrain.capShade, roverX - 4, roverY - 28, 30, 20, 5);
+    block(context, alpha(colours.warning, 0.8), roverX + 8, roverY - 24, 14, 9, 2);
+    for (const wheel of [-24, 0, 24]) {
+        disc(context, colours.chrome, roverX + wheel, roverY + 12, 10);
+        disc(context, terrain.pack, roverX + wheel, roverY + 12, 4);
+    }
+    line(context, terrain.drift, strokes.hair, [[roverX - 22, roverY - 10], [roverX - 22, roverY - 40]]);
+    disc(context, terrain.capShade, roverX - 22, roverY - 42, 11, 5, -0.5);
+    vignette(context, 0.36);
+};
+
+// Landed Meteors, Kept By This Page While Craters Cool
+const coolFor = 5000;
+const scars = new Map<string, MeteorView>();
+
+// Glowing Ember To Grey Dust, Then The Wind Takes It
+const drawScars = (context: Paint, meteors: readonly MeteorView[], now: number) => {
+    for (const meteor of meteors) if (now >= meteor.lands) scars.set(`${meteor.lands} ${meteor.x} ${meteor.y}`, meteor);
+    for (const [key, { x, y, radius, lands }] of scars) {
+        const age = now - lands;
+        if (age < 0 || age >= coolFor) {
+            scars.delete(key);
+            continue;
+        }
+        const [left, heat, size] = [Math.min(1, (coolFor - age) / 3400), Math.max(0, 1 - age / 1800), radius * 0.5];
+        context.globalAlpha = left * 0.85;
+        for (const grown of [1.6, 1.4, 1.24]) disc(context, alpha(terrain.shade, 0.18), x, y, size * grown, size * grown * 0.86);
+        disc(context, terrain.pack, x, y - size * 0.04, size * 1.08, size * 0.94);
+        disc(context, terrain.shade, x, y, size, size * 0.84);
+        disc(context, terrain.cliff, x - size * 0.1, y + size * 0.14, size * 0.8, size * 0.6);
+        for (const [share, colour] of [[0.96, terrain.lava], [0.66, colours.warning], [0.34, terrain.cap]] as const) disc(context, alpha(colour, heat * heat * 0.8), x, y + size * 0.06, size * share * (0.6 + heat * 0.4), size * share * 0.82 * (0.6 + heat * 0.4));
+    }
+    context.globalAlpha = 1;
+};
+
+// The Burning Rock, Its Tail Streaming Back
+const drawRock = (context: Paint, meteor: MeteorView, now: number) => {
+    const left = meteor.lands - now;
+    if (left <= 0 || left > fallFor) return;
+    const [x, y, size] = [meteor.x + (fall.x * left) / fallFor, meteor.y + (fall.y * left) / fallFor, meteor.radius * 0.24];
+    const [alongX, alongY] = [fall.x / Math.hypot(fall.x, fall.y), fall.y / Math.hypot(fall.x, fall.y)];
+    context.globalAlpha = ease((fallFor - left) / fadeFor);
+    drawGlow(context, x, y, size * 4, terrain.lava);
+    for (const [width, reach, colour] of [[1.15, 9, alpha(terrain.lava, 0.5)], [0.85, 6.5, alpha(colours.warning, 0.75)], [0.45, 4, terrain.cap]] as const) {
+        const flicker = reach * (1 + 0.12 * Math.sin(now / 24 + meteor.x));
+        shape(context, colour, [[x - alongY * size * width, y + alongX * size * width], [x + alongX * size * flicker, y + alongY * size * flicker], [x + alongY * size * width, y - alongX * size * width]]);
+        disc(context, colour, x, y, size * width);
+    }
+    const spin = now / 90;
+    const corner = (index: number, reach: number): Spot => [x + Math.cos(spin + index * 0.9) * size * reach, y + Math.sin(spin + index * 0.9) * size * reach];
+    shape(context, terrain.timber, [corner(0, 0.95), corner(1, 0.75), corner(2, 0.95), corner(3, 0.8), corner(4, 0.98), corner(5, 0.72), corner(6, 0.9)]);
+    line(context, terrain.lava, strokes.thin, [corner(0, 0.6), corner(2, 0.2), corner(4, 0.6)]);
+    context.globalAlpha = 1;
 };
 
 export default {
@@ -196,52 +367,51 @@ export default {
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls }),
 
+    // Dodges Noticed Meteors 350 To 900 Ms Late, Missing Some
+    bot: (view, { now, at, luck }) => {
+        const seen = Object.entries(view.meteors).filter(([id, meteor]) => luck(`miss ${id}`) > 0.12 && now >= meteor.shows + 350 + luck(`meteor ${id}`) * 550 && now < meteor.lands + 100);
+        const clearance = (spot: Point) => Math.min(Infinity, ...seen.map(([, meteor]) => Math.hypot(meteor.x - spot.x, meteor.y - spot.y) - meteor.radius - runnerRadius));
+        if (clearance(at) > 30) return null;
+        const options = [...Array(16).keys()].map((index) => ({
+            x: Math.min(Math.max(at.x + Math.cos((index * Math.PI) / 8) * 260, 40), boardWidth - 40),
+            y: Math.min(Math.max(at.y + Math.sin((index * Math.PI) / 8) * 260, hudHeight + 40), boardHeight - hudHeight - 40),
+            jitter: luck(`dodge ${Math.floor(now / 400)} ${index}`) * 40,
+        }));
+        const worthOf = (spot: { x: number; y: number; jitter: number }) => Math.min(clearance(spot), 150) + spot.jitter;
+        const best = options.reduce((most, spot) => (worthOf(spot) > worthOf(most) ? spot : most));
+        return { x: best.x, y: best.y, dash: clearance(at) < -20 };
+    },
+
     draw: (context, view, page) => {
         const now = page.now;
         const meteors = Object.values(view.meteors);
+        drawLayer(context, "meteorShower", "plain", paintPlain);
+        const blink = Math.max(0, Math.sin(now / 480)) ** 6;
+        disc(context, alpha(colours.accent, 0.3 + blink * 0.7), ...mast, 4);
+        drawScars(context, meteors, now);
         // Warning Shadows Fill Their Circle As The Meteor Lands
         for (const meteor of meteors) {
             if (now < meteor.shows || now >= meteor.lands) continue;
+            const { x, y, radius } = meteor;
+            const nearing = (now - meteor.shows) / (meteor.lands - meteor.shows);
             context.globalAlpha = ease((now - meteor.shows) / fadeFor);
-            circle(context, meteor.x, meteor.y, meteor.radius);
-            context.fillStyle = colours.dangerTonal;
-            context.fill();
-            context.lineWidth = strokes.thin;
+            disc(context, "rgba(0, 0, 0, 0.2)", x, y, radius);
+            disc(context, colours.dangerTonal, x, y, radius);
+            context.lineWidth = strokes.ring;
             context.strokeStyle = colours.danger;
             context.stroke();
-            circle(context, meteor.x, meteor.y, (meteor.radius * (now - meteor.shows)) / (meteor.lands - meteor.shows));
-            context.fill();
+            disc(context, alpha(colours.danger, 0.36), x, y, radius * nearing);
         }
-        // Each Impact Flashes Amber, Spreading As It Fades
+        // Each Impact Flashes Amber And Throws Up Its Dust
         for (const meteor of meteors) {
             const share = (now - meteor.lands) / impactFor;
             if (share < 0 || share >= 1) continue;
-            context.globalAlpha = (1 - ease(share)) * 0.5;
-            circle(context, meteor.x, meteor.y, meteor.radius * (1 + ease(share) * 0.15));
-            context.fillStyle = colours.warning;
-            context.fill();
+            context.globalAlpha = (1 - ease(share)) * 0.6;
+            disc(context, colours.warning, meteor.x, meteor.y, meteor.radius * (1 + ease(share) * 0.15));
+            context.globalAlpha = 1;
+            dust(context, terrain.capShade, meteor.x, meteor.y, meteor.radius, share);
         }
-        // Rocks Fall In Over The Last 300 Ms, Trailing Fire
-        for (const meteor of meteors) {
-            const left = meteor.lands - now;
-            if (left <= 0 || left > fallFor) continue;
-            const x = meteor.x + (fall.x * left) / fallFor;
-            const y = meteor.y + (fall.y * left) / fallFor;
-            const size = meteor.radius * 0.16;
-            const fade = ease((fallFor - left) / fadeFor);
-            context.globalAlpha = fade * alphas.faded;
-            context.beginPath();
-            context.moveTo(x, y);
-            context.lineTo(x + fall.x * 0.25, y + fall.y * 0.25);
-            context.lineWidth = size;
-            context.lineCap = "round";
-            context.strokeStyle = colours.warning;
-            context.stroke();
-            context.globalAlpha = fade;
-            circle(context, x, y, size);
-            context.fillStyle = colours.warning;
-            context.fill();
-        }
+        for (const meteor of meteors) drawRock(context, meteor, now);
         // A Light Blue Shield While A Hit Runner Is Safe
         for (const [key, struck] of Object.entries(view.struck)) {
             const position = page.positions?.[Number(key)];

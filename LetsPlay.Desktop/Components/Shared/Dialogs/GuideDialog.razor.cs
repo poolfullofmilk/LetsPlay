@@ -12,9 +12,9 @@ public partial class GuideDialog
             "cursorParty",
             "Cursor Party",
             false,
-            ["2 to 10 Players", "8, 16 or 32 Mini Games"],
+            ["2 to 10 Players", "8, 16 or 37 Mini Games"],
             [
-                "A party of 8, 16 or all 32 mini games, each paying a star for every player you beat, the last one double",
+                "A party of 8, 16 or all 37 mini games, each paying a star for every player you beat, the last one double",
                 "The last placed player picks one of two, then everyone clicks when ready and it counts 3 2 1 Go",
                 "In runner games your mouse steers, right click dashes and Escape lets go",
                 "In pointer games your mouse is your pointer and left clicks count",
@@ -49,7 +49,8 @@ public partial class GuideDialog
             ["1m30s", "Runner"],
             [
                 "Race through a fresh maze of tight corridors to the finish on the right, the long way round",
-                "Walls stun you for a moment, and 4 to 6 sweeping bars send you back to your last checkpoint",
+                "Walls stun you for a moment, red bars and orbs send you back to your last checkpoint",
+                "The middle is dark: you see only what is near you, and the orbs rolling through it",
                 "The first finish leaves everyone else 20s",
             ]
         ),
@@ -204,7 +205,7 @@ public partial class GuideDialog
             true,
             ["45s", "Runner"],
             [
-                "Stand on a tile to dig it, and an empty hole shows how many tiles away the nearest treasure is",
+                "Stand on a tile to dig the one outlined, and an empty hole shows how many tiles away the nearest treasure is",
                 "Every treasure found scores 1, and another hides at once",
             ]
         ),
@@ -245,7 +246,7 @@ public partial class GuideDialog
             ["6 Rounds", "Pointer"],
             [
                 "Watch which cup hides the ball while they shuffle, then click it",
-                "Four cups grow to six, and in the last two rounds two swaps run at once",
+                "Four cups grow to six, and from the third round two swaps run at once",
                 "A right guess scores 2, and the first right guess 1 more",
             ]
         ),
@@ -258,6 +259,7 @@ public partial class GuideDialog
                 "Click to drop your sliding block onto your tower",
                 "Whatever hangs over the edge is cut off, so the tower narrows",
                 "Land it dead centre for a perfect that keeps its width",
+                "Miss your tower and you are out, the tallest one wins",
             ]
         ),
         new(
@@ -266,9 +268,10 @@ public partial class GuideDialog
             true,
             ["50s", "Pointer"],
             [
-                "Click to jump the red bar as it sweeps past",
-                "Stay on the floor when a blue bar comes",
-                "The bars speed up, and three hits put you out",
+                "Click to jump the red bars, and stay down under the blue one",
+                "Amber means the bars are about to stop and turn back, the arrows show the new way",
+                "Hearts float in over whoever has the fewest lives, jump to catch one",
+                "Three hits and you are out, and the most lives left wins",
             ]
         ),
         new(
@@ -277,9 +280,9 @@ public partial class GuideDialog
             true,
             ["45s", "Runner"],
             [
-                "Slide left and right to ski through every gate",
-                "Trees knock you dizzy for a moment",
-                "Gates get narrower and come faster",
+                "Slide left and right to ski through the gates as they rush toward you",
+                "Gates come quicker and narrower toward the finish",
+                "The bright trees with a padded trunk knock you dizzy, the most gates wins",
             ]
         ),
         new(
@@ -307,10 +310,11 @@ public partial class GuideDialog
             "lapDash",
             "Lap Dash",
             true,
-            ["45s", "Runner"],
+            ["50s", "Runner"],
             [
-                "Your runner never stops, steer it round the ring road",
-                "Boost pads speed you up, right click dashes into rivals",
+                "Your runner never stops, steer it round one of three racetracks",
+                "Stay close behind a rival or hit a pad for speed",
+                "Boxes give oil, a turbo or a shield, right click uses it",
                 "The most laps wins",
             ]
         ),
@@ -351,10 +355,66 @@ public partial class GuideDialog
             "slideShot",
             "Slide Shot",
             true,
-            ["4 Rounds", "Pointer"],
+            ["8 Rounds", "Pointer"],
             [
                 "Point where your puck should stop, then everyone's pucks slide at once",
                 "Pucks knock each other away, and the three closest to the target score 3, 2 and 1",
+            ]
+        ),
+        new(
+            "sketchIt",
+            "Sketch It",
+            true,
+            ["5 Rounds", "Pointer"],
+            [
+                "A drawing shows for 2s, then everyone redraws it from memory in one line",
+                "Click to put your pen down and click again to finish, within 8s",
+                "The closer your line to the original the higher your percent, and percents are your points",
+                "Nobody sees a rival's drawing before the reveal",
+            ]
+        ),
+        new(
+            "caveFlight",
+            "Cave Flight",
+            true,
+            ["3 Rounds", "Pointer"],
+            [
+                "Click to flap through the same cave as everyone else, touch the rock and you are out",
+                "The cave narrows, bends and speeds up, and every round starts harder",
+                "Outlast your rivals for a point each, they fly right behind you and never block you",
+            ]
+        ),
+        new(
+            "thinIce",
+            "Thin Ice",
+            true,
+            ["3 Rounds", "Runner"],
+            [
+                "Every tile you skate over cracks, then opens",
+                "Right click leaps over open water or shoves a rival in",
+                "Each rival you outlast scores a point",
+            ]
+        ),
+        new(
+            "beatDrop",
+            "Beat Drop",
+            true,
+            ["50s", "Pointer"],
+            [
+                "Click anywhere exactly as a ring meets its pad, Perfect pays 2 and Good pays 1",
+                "Ten hits in a row double every point until you miss",
+                "A click off the beat ends your combo and costs a point, so never spam",
+            ]
+        ),
+        new(
+            "pipeRush",
+            "Pipe Rush",
+            true,
+            ["4 Rounds", "Pointer"],
+            [
+                "Everyone gets the same board of twisted pipes, bigger every round",
+                "Click a pipe to turn it a quarter, and lead the water from the left to the drain on the right",
+                "The first three across score 3, 2 and 1, and the tanks show how far everyone is",
             ]
         ),
         new(
@@ -364,9 +424,9 @@ public partial class GuideDialog
             ["2 to 10 Players", "3 Boards"],
             [
                 "Cursor Party's mini games with a board between them, on one of three maps the host picks",
-                "After each mini game you take turns, best placed first: click to roll, then click where to walk",
-                "A gem you reach is yours, a star space pays 3 stars and a snare costs your next turn",
-                "A ghost hunts the leader and steals a treasure it catches, the most treasures wins",
+                "You take turns, best placed first: click to roll, then click where to walk, and the most treasures wins",
+                "Winning a mini game or landing on a gift gives an item for your bag, point at anything to read what it does",
+                "Each map strikes every third round, a ghost hunts the leader, and in the last two rounds gems count double",
             ]
         ),
     ];

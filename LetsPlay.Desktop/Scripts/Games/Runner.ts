@@ -96,10 +96,9 @@ export const sweep = (from: Point, to: Point, radius: number, walls?: readonly W
     for (let step = 0; step < steps; step++) {
         // Steps Start Where The Last Ended, Walls Cost Their Share
         let next = inBoard({ x: position.x + stepX, y: position.y + stepY }, radius);
-        const hit = (walls ?? []).find((wall) => touches(next, radius, wall));
-        if (hit) {
+        if (touchesAny(next, radius, walls)) {
             touched = true;
-            next = pushOut(next, radius, hit);
+            next = keepOut(next, radius, walls);
             // A Corner Between Two Walls Holds The Runner Still
             if (touchesAny(next, radius, walls)) return { x: position.x, y: position.y, touched };
         }
@@ -111,10 +110,10 @@ export const sweep = (from: Point, to: Point, radius: number, walls?: readonly W
 export const newRunner = (at: Point): Runner => ({ x: at.x, y: at.y, dashUntil: 0, readyAt: 0, pushX: 0, pushY: 0, pushAt: 0, stunUntil: 0 });
 
 // Starts A Dash After Its Cooldown, Page And Host Alike
-export const startDash = (runner: Runner, now: number): boolean => {
+export const startDash = (runner: Runner, now: number, cooldown = dashCooldown): boolean => {
     if (now < runner.readyAt) return false;
     runner.dashUntil = now + dashMilliseconds;
-    runner.readyAt = now + dashCooldown;
+    runner.readyAt = now + cooldown;
     return true;
 };
 
@@ -133,7 +132,7 @@ export const step = (runner: Runner, target: Point, milliseconds: number, now: n
     if (rules.frozen || (stunned && pushLeft <= 0)) return { touched: false };
     const seconds = Math.min(milliseconds, 100) / 1000;
     const dashing = now < runner.dashUntil;
-    const speed = stunned ? 0 : (rules.speed ?? runnerSpeed) * (dashing ? dashFactor : 1);
+    const speed = stunned ? 0 : (rules.speed ?? runnerSpeed) * (dashing ? (rules.dash?.factor ?? dashFactor) : 1);
     const towardX = target.x - runner.x;
     const towardY = target.y - runner.y;
     const distance = Math.hypot(towardX, towardY);
@@ -165,7 +164,7 @@ export const accept = (previous: Pick<Runner, "x" | "y" | "credit">, claimed: Po
     const radius = rules.radius ?? runnerRadius;
     if (rules.frozen) return { x: previous.x, y: previous.y, touched: false };
     const seconds = Math.min(Math.max(milliseconds, 0), 250) / 1000;
-    const rate = (rules.speed ?? runnerSpeed) * (rules.dashing ? dashFactor : 1);
+    const rate = (rules.speed ?? runnerSpeed) * (rules.dashing ? (rules.dash?.factor ?? dashFactor) : 1);
     // The Clock Earns Travel, No Report Rate Beats It
     const credit = Math.min(creditSeconds, (previous.credit ?? creditSeconds) + seconds * creditRate);
     const allowed = rate * credit + (rules.slack ?? 0);

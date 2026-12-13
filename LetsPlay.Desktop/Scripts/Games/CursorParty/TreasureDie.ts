@@ -41,7 +41,7 @@ const outlineOf = (corners: Vector[]): Vector[] => {
     return [...walk(sorted), ...walk(sorted.toReversed())];
 };
 
-// spin Turns It, tilt 0 Shows Only Its Face
+// spin Turns It, tilt 0 Shows Only Its Top
 export interface DiePose {
     x: number;
     y: number;
@@ -53,9 +53,13 @@ export interface DiePose {
 
 const slant: Vector = [0.74, -0.58, 0.34];
 
+// Seen From Above On A Corner, Top Reads First
+const cornerOn = 0.62;
+const above = 0.95;
+
 export const drawDie = (context: CanvasRenderingContext2D, value: number, { x, y, size, spin, tilt, lift }: DiePose): void => {
     const half = size / 2;
-    const pose = (vector: Vector) => turnAbout(turnAbout(turnAbout(vector, slant, spin), [0, 1, 0], -0.42 * tilt), [1, 0, 0], -0.36 * tilt);
+    const pose = (vector: Vector) => turnAbout(turnAbout(turnAbout(vector, slant, spin), [0, 1, 0], cornerOn * tilt), [1, 0, 0], -Math.PI / 2 + (Math.PI / 2 - above) * tilt);
     // Its Shadow Stays Down, Softer The Higher It Is
     const height = Math.min(1, lift / size);
     for (const [reach, strength] of [
@@ -67,15 +71,15 @@ export const drawDie = (context: CanvasRenderingContext2D, value: number, { x, y
         context.ellipse(x, y + half * 1.04, half * reach * (1 + height * 0.3), half * reach * 0.36, 0, 0, Math.PI * 2);
         context.fill();
     }
-    // The Number Rolled Ends In Front, Opposites Add To 7
+    // The Number Rolled Ends On Top, Opposites Add To 7
     const others = [1, 2, 3, 4, 5, 6].filter((other) => other !== value && other !== 7 - value);
     const faces: [value: number, out: Vector, across: Vector, down: Vector][] = [
-        [value, [0, 0, 1], [1, 0, 0], [0, 1, 0]],
-        [7 - value, [0, 0, -1], [-1, 0, 0], [0, 1, 0]],
+        [value, [0, -1, 0], [1, 0, 0], [0, 0, 1]],
+        [7 - value, [0, 1, 0], [1, 0, 0], [0, 0, -1]],
         [others[0], [1, 0, 0], [0, 0, -1], [0, 1, 0]],
         [7 - others[0], [-1, 0, 0], [0, 0, 1], [0, 1, 0]],
-        [others[1], [0, -1, 0], [1, 0, 0], [0, 0, -1]],
-        [7 - others[1], [0, 1, 0], [1, 0, 0], [0, 0, 1]],
+        [others[1], [0, 0, 1], [1, 0, 0], [0, 1, 0]],
+        [7 - others[1], [0, 0, -1], [-1, 0, 0], [0, 1, 0]],
     ];
     const shown = faces.map(([number, out, across, down]) => ({ number, out: pose(out), across: pose(across), down: pose(down) })).filter((face) => face.out[2] > 0.001);
     // Only The Outline Is Rounded, Faces Meet In Straight Edges

@@ -44,6 +44,9 @@ export interface Seat {
 
     // The Same Install Back In The Seat It Left
     returning?: boolean;
+
+    // Nobody Sits Here, The Host's Page Plays It
+    bot?: boolean;
 }
 
 // What A Game Pushes To state.effects, Emptied Each Tick
@@ -83,7 +86,17 @@ export interface NoteEffect {
     slot?: undefined;
 }
 
-export type Effect = SnapEffect | PushEffect | StunEffect | SoundEffect | NoteEffect;
+// Times Each Mini Game Was Offered Or Played Here
+export type Tally = { [game: string]: number | undefined };
+
+// Tally Changed, The Host's Page Keeps It For Next Party
+export interface TallyEffect {
+    kind: "tally";
+    tally: Tally;
+    slot?: undefined;
+}
+
+export type Effect = SnapEffect | PushEffect | StunEffect | SoundEffect | NoteEffect | TallyEffect;
 
 // How A Page's Mouse Works Right Now
 export interface Control {
@@ -98,6 +111,9 @@ export interface Control {
 
     // The Runner Always Moves Along Its Heading, Turning Toward The Pointer At Most turn Rad/s; heading Is Where It Faces Until First Steered
     steer?: { turn: number; heading: number };
+
+    // Right Click Speed factor (1 Only Signals), Ready After cooldown
+    dash?: { factor: number; cooldown: number };
 }
 
 // How The Board Draws One Player
@@ -165,6 +181,29 @@ export interface DrawPage {
 
     // This Page's Last Left Click, On The Host's Clock
     clickedAt?: number;
+
+    // Where This Page's Mouse Is, Whatever The Mode
+    pointer?: Point;
+}
+
+// Bot Inputs: Own Spot, Everyone's, Luck Stable Per Key
+export interface BotPage {
+    slot: number;
+    now: number;
+    at: Point;
+    positions: Positions;
+    luck(key: string | number): number;
+
+    // Bot Memory Of This Party, Owned By The Game
+    noticed?: Map<string, unknown>;
+    secret?: unknown;
+}
+
+// Bot Output: Mouse Spot, Click There, Dash, Panel Message
+export interface BotMove extends Partial<Point> {
+    click?: boolean;
+    dash?: boolean;
+    message?: GameMessage;
 }
 
 // A Row Of The Score Pills
@@ -188,6 +227,9 @@ export interface StartOptions {
     now: number;
     length?: string;
     map?: string;
+
+    // Mini Games Seen Least Come First
+    tally?: Tally;
 }
 
 // One Of The Two Games Board.ts Runs
@@ -211,6 +253,9 @@ export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
     join(state: State, player: Seat, now?: number): State;
     leave(state: State, slot: number, now: number): State;
     away(state: State, slot: number, away: boolean, now: number): State;
+
+    // Bot Decides From The View And Secret Alone
+    bot?(view: View, secret: Secret | null, page: BotPage): BotMove | null;
     over(state: State): boolean;
 }
 
@@ -274,6 +319,9 @@ export interface MiniGame<Game extends MiniGameState, View extends { endsAt: num
     secret?(game: Game, slot: number, now: number): unknown;
     marks?(game: Game, now: number): Marks;
     control(view: View, slot: number, now: number): Control;
+
+    // Good But Beatable Bot; Null Waits, Missing Wanders
+    bot?(view: View, page: BotPage): BotMove | null;
     draw(context: CanvasRenderingContext2D, view: View, page: DrawPage): void;
     scoreOf(view: View, slot: number, now: number): string;
     done(game: Game, now: number): boolean;

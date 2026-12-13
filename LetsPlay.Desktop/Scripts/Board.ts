@@ -2,8 +2,10 @@
 import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, drawProgressRing, drawRim, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
 import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
 import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, pushMilliseconds, keepOut } from "./Games/Runner.ts";
+import { botOf } from "./Bot.ts";
 import { music, play } from "./Sound.ts";
-import type { Click, Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat } from "./Games/Contract.ts";
+import type { Click, Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat, Tally } from "./Games/Contract.ts";
+import type { Bot } from "./Bot.ts";
 import type { Box } from "./Games/Theme.ts";
 import type { Marker } from "./Games/Players.ts";
 import type { Runner } from "./Games/Runner.ts";
@@ -154,6 +156,10 @@ export interface HostOptions<State extends BoardState, View extends BoardView, S
     length?: string;
     map?: string;
     lags: Lags;
+
+    // Mini Game Seen Counts And Where A New One Goes
+    tally?: Tally;
+    remember?: (tally: Tally) => void;
     send: (slot: number, message: BoardMessage<Secret>, fast?: boolean) => void;
     over: () => void;
     note: (text: string) => void;
@@ -367,7 +373,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
     const onDown = (event: PointerEvent) => {
         const mode = page.control.mode;
         if (event.button === 2) {
-            if (mode === "run" && page.runner && !page.control.frozen && startDash(page.runner, page.now())) {
+            if (mode === "run" && page.runner && !page.control.frozen && startDash(page.runner, page.now(), page.control.dash?.cooldown)) {
                 page.dash = true;
                 play("dash");
             }
@@ -470,7 +476,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         if (page.runner) positions[you] = { x: page.runner.x, y: page.runner.y, dashing: page.now() < page.runner.dashUntil };
         if (page.control.mode === "point") positions[you] = { ...page.pointer };
         noticeLog.bottom = 0;
-        module.draw(context, page.view, page.secret, { now: page.now(), positions, you, clickedAt: page.clickedAt });
+        module.draw(context, page.view, page.secret, { now: page.now(), positions, you, clickedAt: page.clickedAt, pointer: page.pointer });
         drawPlayers(positions, headingsOf(positions));
         // Your Own Hit Flashes The Board's Rim Red
         const hitAge = page.now() - (hitSince.get(you) ?? -Infinity);
@@ -578,7 +584,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             }
 
             // A Thin Ring Fills Round Your Runner While Dash Recharges
-            const charging = slot === you && page.runner ? (page.runner.readyAt - page.now()) / dashCooldown : 0;
+            const charging = slot === you && page.runner ? (page.runner.readyAt - page.now()) / (page.control.dash?.cooldown ?? dashCooldown) : 0;
             if (charging > 0) rings.push(() => drawProgressRing(context, position.x, position.y, size, 1 - charging, colours.textFaint));
 
             markers.push({ slot, x: position.x, y: position.y, size, alpha });
@@ -839,7 +845,7 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
 };
 
 // The Host's Board: Steps The Game, Sends Each Page's Share
-const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, length, map, lags: startLags, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
+const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, length, map, lags: startLags, tally, remember, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
     // Clicks Judged With lags, Contacts With seen, Host Included
     const lags: Lags = {};
     const seen: Lags = {};
@@ -882,7 +888,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     // What Each Friend Last Got, So Only Changes Go
     const sentSecrets: { [slot: number]: string | undefined } = {};
     const sentViews: { [slot: number]: Fields | undefined } = {};
-    let state = module.start(players, { seed, now: startedAt, length, map });
+    let state = module.start(players, { seed, now: startedAt, length, map, tally });
     let view = module.view(state, startedAt);
     let viewJson = "";
     let shown: Fields = {};
@@ -890,13 +896,22 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     let ended = false;
     const ticked = { count: 0, slowest: 0, last: now(), since: now() };
     const slots = () => (view.players ?? players).map((player) => player.slot);
+
+    // Bots Play Through The Same Door As Friends
+    const bots = new Map<number, Bot>();
+    for (const player of players) {
+        if (!player.bot) continue;
+        bots.set(player.slot, botOf(player.slot, seed, (message) => input(player.slot, message)));
+        setLag(player.slot, hostFrame);
+    }
+    const friends = () => slots().filter((slot) => slot !== 0 && !bots.has(slot));
     const secretOf = (slot: number, time: number) => module.secret(state, slot, time);
     const page = pageOf({ canvas, you: 0, module, send: (message) => input(0, message), nameOf });
     page.offset = hostFrame;
     page.place = () => page.placeAt(clockNow() - glide);
 
     const toAll = (message: BoardMessage<Secret>, fast = false) => {
-        for (const slot of slots()) if (slot !== 0) send(slot, message, fast);
+        for (const slot of friends()) send(slot, message, fast);
     };
 
     const input = (slot: number, message: unknown) => {
@@ -915,7 +930,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             // A Runner Starts Where The Game Says, Never Where Claimed
             const runner = (runners[slot] ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time, stamp: -Infinity, at: time }));
             // A Dash Counts Even On A Dropped Report
-            if (message.dash === true && !control.frozen) startDash(runner, time);
+            if (message.dash === true && !control.frozen) startDash(runner, time, control.dash?.cooldown);
             // Before The Last Snap Or Overtaken, It Drags Runners Back
             if (message.snap !== (snaps[slot] ?? 0) || stamp <= runner.stamp) return;
             const pushing = time - runner.pushAt < pushMilliseconds ? (Math.hypot(runner.pushX, runner.pushY) * pushMilliseconds) / 1000 : 0;
@@ -933,12 +948,18 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
 
     const effectTo = (slot: number, effect: Effect) => {
         if (slot === 0) page.effect(effect);
+        else if (bots.has(slot)) bots.get(slot)!.effect(effect, clockNow());
         else send(slot, { t: "effect", effect });
     };
 
     // One Fixed Tick Of The Game
     const step = (time: number) => {
         ticked.count++;
+        // A Bot Sees The Last Tick, Like Everyone
+        for (const [slot, bot] of bots) {
+            const secret = secretOf(slot, time);
+            bot.step((seen) => module.bot?.(view, secret, seen) ?? null, fenced(module.control(view, secret, slot, time)), positions, time);
+        }
         positions = {};
         takenAt = {};
         for (const slot of slots()) {
@@ -960,10 +981,11 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         state = module.tick(state, time, positions, seen);
         for (const effect of state.effects ?? []) {
             if (effect.kind === "note") note(effect.text);
+            else if (effect.kind === "tally") remember?.(effect.tally);
             else if (effect.kind === "sound" && Number.isInteger(effect.slot)) {
                 // A Player's Own Sound Plays On Their Page Alone
                 if (effect.slot === 0) play(effect.name, (effect.at ?? time) - time);
-                else send(effect.slot!, { t: "sound", name: effect.name, at: effect.at });
+                else if (!bots.has(effect.slot!)) send(effect.slot!, { t: "sound", name: effect.name, at: effect.at });
             } else if (effect.kind === "sound") {
                 play(effect.name, (effect.at ?? time) - time);
                 toAll({ t: "sound", name: effect.name, at: effect.at });
@@ -995,7 +1017,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     // Checked 20 Times A Second, Or When A Secret Changed
     const sendOut = (time: number) => {
         const secrets = new Map<number, string>();
-        for (const slot of slots()) if (slot !== 0) secrets.set(slot, JSON.stringify(secretOf(slot, time) ?? null));
+        for (const slot of friends()) secrets.set(slot, JSON.stringify(secretOf(slot, time) ?? null));
         const waiting = [...secrets].some(([slot, secret]) => secret !== sentSecrets[slot] || !sentViews[slot]);
         let fresh = false;
         if (waiting || time - viewAt >= viewEvery) {
@@ -1049,7 +1071,10 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     return {
         input,
         join: (player) => (state = module.join(state, player, clockNow())),
-        leave: (slot) => (state = module.leave(state, slot, clockNow())),
+        leave: (slot) => {
+            bots.delete(slot);
+            state = module.leave(state, slot, clockNow());
+        },
         away: (slot, away) => (state = module.away(state, slot, away, clockNow())),
         lag: (slot, milliseconds) => slot !== 0 && finite(milliseconds) && setLag(slot, milliseconds),
         peek: () => page.peek(),

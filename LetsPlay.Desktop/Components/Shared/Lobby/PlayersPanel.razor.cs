@@ -8,7 +8,7 @@ namespace LetsPlay.Desktop.Components.Shared.Lobby;
 public partial class PlayersPanel
 {
     // Ten At Most, The Host And Nine Friends
-    private const int MostPlayers = 10;
+    public const int MostPlayers = 10;
 
     [Inject]
     public required Party Party { get; set; }

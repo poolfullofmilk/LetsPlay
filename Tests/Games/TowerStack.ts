@@ -8,12 +8,12 @@ import TowerStack, {
     armFor,
     baseOf,
     blockAt,
+    fallenFor,
     grace,
     keptBlocks,
     laneMost,
     laneOf,
     length,
-    missAfter,
     narrowest,
     nextAfter,
     sweepFor,
@@ -36,7 +36,7 @@ const clickAt = (game: TowerStackGame, slot: number, now: number, lag = 0) => {
 
 // When The Sliding Block's Centre Reaches target
 const timeFor = (game: TowerStackGame, slot: number, target: number) => {
-    const slide = game.towers[slot].slide;
+    const slide = game.towers[slot].slide!;
     const lane = laneFor(game, slot);
     const low = lane.left + slide.width / 2;
     const share = (target - low) / (lane.width - slide.width);
@@ -98,7 +98,7 @@ const arithmeticChecks = (check: Check) => {
         isDeepStrictEqual(cut.towers[0].blocks, [[816, 107]]) && drop?.kind === "cut" && isDeepStrictEqual(drop.cut, { centre: 883.5, width: 28 }) && cut.towers[0].height === 1 && cut.perfects[0] === 0 && isDeepStrictEqual(cutSound, [{ kind: "sound", name: "tick", slot: 0 }]),
         JSON.stringify(drop),
     );
-    const respawn = cut.towers[0].slide;
+    const respawn = cut.towers[0].slide!;
     check("after a landing the next block spawns 250 ms later, as wide as the new top", respawn.spawnAt === Math.round(drop!.at) + nextAfter && respawn.width === 107 && respawn.height === 1 && nextAfter === 250);
 
     // A 20 Px Top At 802, Sliding From The Right
@@ -110,11 +110,20 @@ const arithmeticChecks = (check: Check) => {
     const missed = narrowOf();
     const missAt = timeFor(missed, 0, 760);
     const missSound = clickAt(missed, 0, missAt);
-    const again = missed.towers[0].slide;
+    // That Tower Takes No More Clicks
+    const ignored = clickAt(missed, 0, missAt + 900);
     check(
-        "no overlap is a miss: the tower keeps its height, miss to you, the same block again 800 ms later",
-        missed.towers[0].height === 1 && missed.towers[0].drop?.kind === "miss" && missed.towers[0].drop.centre === 760 && again.spawnAt === Math.round(missAt) + missAfter && again.width === 20 && again.height === 1 && isDeepStrictEqual(missSound, [{ kind: "sound", name: "miss", slot: 0 }]),
+        "no overlap is a miss: the tower keeps its height and is over, miss to you, later clicks nothing",
+        missed.towers[0].drop?.kind === "miss" && missed.towers[0].drop.centre === 760 && missed.towers[0].slide === null && !ignored.length && missed.towers[0].height === 1 && isDeepStrictEqual(missSound, [{ kind: "sound", name: "miss", slot: 0 }]),
     );
+    // Over Once Everyone Fell, Or Last Standing Is Tallest
+    const fellOf = (heights: (number | null)[]) => {
+        const game = gameOf(heights.length);
+        heights.forEach((height, slot) => Object.assign(game.towers[slot], height === null ? { height: 3, blocks: [[802, 20]] } : { height, slide: null, drop: { kind: "miss", centre: 760, width: 20, at: goAt + 5000 } }));
+        return game;
+    };
+    const overAt = (heights: (number | null)[], now: number) => TowerStack.done(fellOf(heights), goAt + now);
+    check("the game ends 1.2 s after everyone fell, or once the last one standing is tallest, never while a rival is as tall", overAt([1, 2], 5000 + fallenFor) && !overAt([1, 2], 5000 + fallenFor - 1) && overAt([2, null], 5000 + fallenFor) && !overAt([3, null], 20000) && !overAt([1, null, null], 20000) && fallenFor === 1200);
     const thin = narrowOf();
     clickAt(thin, 0, timeFor(thin, 0, 817));
     const floor = narrowOf();
@@ -146,8 +155,8 @@ const timingChecks = (check: Check) => {
 
     const ending = gameOf(2);
     const endsAt = goAt + length;
-    ending.towers[0].slide.spawnAt = endsAt - 1000;
-    ending.towers[1].slide.spawnAt = endsAt - 1000;
+    ending.towers[0].slide!.spawnAt = endsAt - 1000;
+    ending.towers[1].slide!.spawnAt = endsAt - 1000;
     const inFlight = clickAt(ending, 0, endsAt + 100, 120);
     const after = clickAt(ending, 1, endsAt + 100, 60);
     const doneAt = [endsAt + grace - 1, endsAt + grace].map((now) => TowerStack.done(ending, now));
@@ -192,10 +201,10 @@ const botsOf = (game: TowerStackGame, seed: number) => {
             const slide = tower.slide;
             const lag = slot * 15;
             const seen = now - lag;
-            if (game.away?.has(slot) || seen < slide.spawnAt + armFor + 120 || seen > game.endsAt) continue;
+            if (!slide || game.away?.has(slot) || seen < slide.spawnAt + armFor + 120 || seen > game.endsAt) continue;
             const lane = laneFor(game, slot);
             const key = `${slot} ${slide.spawnAt}`;
-            if (!errors.has(key)) errors.set(key, (random() - 0.5) * 30);
+            if (!errors.has(key)) errors.set(key, (random() - 0.5) * 24);
             const under = tower.blocks.at(-1) ?? baseOf(lane);
             const target = Math.min(Math.max(under[0] + errors.get(key)!, lane.left + slide.width / 2), lane.left + lane.width - slide.width / 2);
             const step = ((lane.width - slide.width) * frame) / sweepFor(slide.height);
@@ -234,10 +243,10 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         }
     }
     const heights = game.slots.map((slot) => game.towers[slot].height);
-    const ended = Math.abs(now - (goAt + length + grace)) <= frame;
+    const ended = now <= goAt + length + grace + frame;
     const ranked = TowerStack.standings(game).length === count && TowerStack.award(game).entries.length > 0;
     check(
-        `a whole game with ${count} players runs, views and draws on every page, perfect, cut and miss all seen, done at 40.15 s`,
+        `a whole game with ${count} players runs, views and draws on every page, perfect, cut and miss all seen, over by 40.15 s at most`,
         !faults.length && ended && ranked && kinds.size === 3 && largest < 8000 && calls > 1000 && Math.max(...heights) > 16,
         faults.length ? [...new Set(faults)].join("; ") : `heights ${heights.join(", ")}, view ${largest} bytes, ${[...kinds].join(", ")}`,
     );

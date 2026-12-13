@@ -2,10 +2,9 @@
 import type { Point, Random } from "../Contract.ts";
 import { seeded } from "../Random.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, strokes, terrain } from "../Theme.ts";
+import { block, church, disc, flame, house, line, mountain, pillar, pool, road, shadow, shape, smoke, stone, torch, tree } from "../Scenery.ts";
+import type { Paint, Spot } from "../Scenery.ts";
 import type { Board, Look } from "./TreasureMap.ts";
-
-type Paint = CanvasRenderingContext2D;
-type Spot = readonly [x: number, y: number];
 
 // Land Along A Trail, Wider Bands Round It
 export const landWidth = 124;
@@ -86,235 +85,6 @@ interface Scenery {
     bare: [x: number, y: number, radius: number][];
     moving: (context: Paint, now: number) => void;
 }
-
-const disc = (context: Paint, colour: string, x: number, y: number, radiusX: number, radiusY = radiusX, tilt = 0) => {
-    context.fillStyle = colour;
-    context.beginPath();
-    context.ellipse(x, y, radiusX, radiusY, tilt, 0, Math.PI * 2);
-    context.fill();
-};
-
-// A Filled Shape Through Its Corners
-const shape = (context: Paint, colour: string, corners: readonly Spot[]) => {
-    context.fillStyle = colour;
-    context.beginPath();
-    corners.forEach(([x, y], index) => (index ? context.lineTo(x, y) : context.moveTo(x, y)));
-    context.closePath();
-    context.fill();
-};
-
-const block = (context: Paint, colour: string, x: number, y: number, width: number, height: number, radius = 2) => {
-    context.fillStyle = colour;
-    context.beginPath();
-    context.roundRect(x, y, width, height, radius);
-    context.fill();
-};
-
-// Curves Through The Middles Of Its Corners
-const traceCurve = (context: Paint, corners: readonly Spot[]) => {
-    context.beginPath();
-    context.moveTo(...corners[0]);
-    for (let index = 1; index < corners.length - 1; index++) {
-        const [corner, next] = [corners[index], corners[index + 1]];
-        const last = index === corners.length - 2;
-        context.quadraticCurveTo(corner[0], corner[1], last ? next[0] : (corner[0] + next[0]) / 2, last ? next[1] : (corner[1] + next[1]) / 2);
-    }
-    if (corners.length === 2) context.lineTo(...corners[1]);
-};
-
-const line = (context: Paint, colour: string, width: number, corners: readonly Spot[], cap: CanvasLineCap = "round") => {
-    context.strokeStyle = colour;
-    context.lineWidth = width;
-    context.lineCap = cap;
-    context.lineJoin = "round";
-    traceCurve(context, corners);
-    context.stroke();
-};
-
-// A Soft Closed Pool Through Its Corners
-const pool = (context: Paint, colour: string, corners: readonly Spot[]) => {
-    const middle = (index: number): Spot => {
-        const [one, other] = [corners[index % corners.length], corners[(index + 1) % corners.length]];
-        return [(one[0] + other[0]) / 2, (one[1] + other[1]) / 2];
-    };
-    context.fillStyle = colour;
-    context.beginPath();
-    context.moveTo(...middle(0));
-    for (let index = 1; index <= corners.length; index++) context.quadraticCurveTo(...corners[index % corners.length], ...middle(index));
-    context.fill();
-};
-
-const shadow = (context: Paint, x: number, y: number, radius: number) => disc(context, terrain.shadow, x + radius * 0.15, y, radius, radius * 0.3);
-
-// A Road For Looks: Plain Earth, Never The Trail's Dots
-const road = (context: Paint, colour: string, width: number, corners: readonly Spot[]) => {
-    line(context, terrain.shadow, width + 6, corners, "butt");
-    line(context, colour, width, corners, "butt");
-};
-
-const house = (context: Paint, x: number, y: number, size: number, wall: string, roof: string, lit = false) => {
-    shadow(context, x, y, 30 * size);
-    block(context, wall, x - 19 * size, y - 26 * size, 38 * size, 26 * size);
-    block(context, terrain.shadow, x + 4 * size, y - 26 * size, 15 * size, 26 * size);
-    shape(context, roof, [
-        [x - 26 * size, y - 22 * size],
-        [x - 14 * size, y - 46 * size],
-        [x + 14 * size, y - 46 * size],
-        [x + 26 * size, y - 22 * size],
-    ]);
-    shape(context, terrain.shadow, [
-        [x - 26 * size, y - 22 * size],
-        [x - 23 * size, y - 28 * size],
-        [x + 23 * size, y - 28 * size],
-        [x + 26 * size, y - 22 * size],
-    ]);
-    block(context, terrain.timber, x - 5 * size, y - 15 * size, 10 * size, 15 * size);
-    for (const side of [-13, 13]) block(context, lit ? colours.warning : terrain.water, x + (side - 3) * size, y - 18 * size, 6 * size, 7 * size, 1);
-};
-
-// A Steepled Church, Its Cross On Top
-const church = (context: Paint, x: number, y: number, size: number, wall: string, roof: string, lit = false) => {
-    house(context, x + 18 * size, y, size, wall, roof, lit);
-    block(context, wall, x - 24 * size, y - 54 * size, 22 * size, 54 * size);
-    shape(context, roof, [
-        [x - 28 * size, y - 52 * size],
-        [x - 13 * size, y - 90 * size],
-        [x + 2 * size, y - 52 * size],
-    ]);
-    disc(context, lit ? colours.warning : terrain.water, x - 13 * size, y - 40 * size, 5 * size);
-    block(context, terrain.timber, x - 18 * size, y - 16 * size, 10 * size, 16 * size);
-    block(context, colours.warning, x - 14 * size, y - 100 * size, 2.5 * size, 13 * size, 0);
-    block(context, colours.warning, x - 17 * size, y - 96 * size, 8.5 * size, 2.5 * size, 0);
-};
-
-// A Mountain, Lit From The Left, Snow On Top
-const mountain = (context: Paint, x: number, y: number, size: number) => {
-    const top = y - 150 * size;
-    shape(context, terrain.rock, [
-        [x - 100 * size, y],
-        [x - 46 * size, y - 74 * size],
-        [x, top],
-        [x + 52 * size, y - 84 * size],
-        [x + 104 * size, y],
-    ]);
-    shape(context, terrain.crag, [
-        [x + 8 * size, y],
-        [x + 18 * size, y - 60 * size],
-        [x, top],
-        [x + 52 * size, y - 84 * size],
-        [x + 104 * size, y],
-    ]);
-    shape(context, terrain.cap, [
-        [x, top],
-        [x - 34 * size, y - 98 * size],
-        [x - 20 * size, y - 104 * size],
-        [x - 10 * size, y - 88 * size],
-        [x + 2 * size, y - 106 * size],
-    ]);
-    shape(context, terrain.capShade, [
-        [x, top],
-        [x + 2 * size, y - 106 * size],
-        [x + 14 * size, y - 90 * size],
-        [x + 22 * size, y - 108 * size],
-        [x + 36 * size, y - 102 * size],
-    ]);
-    // Drifts Bury Its Foot
-    for (const [alongX, wide, high] of [
-        [-70, 48, 15],
-        [0, 66, 21],
-        [72, 50, 16],
-    ]) disc(context, terrain.snow, x + alongX * size, y + 4 * size, wide * size, high * size);
-};
-
-const tree = (context: Paint, look: Look, x: number, y: number, size: number) => {
-    shadow(context, x, y, 13 * size);
-    if (look === "peak") {
-        block(context, terrain.trunk, x - 2 * size, y - 8 * size, 4 * size, 8 * size, 0);
-        for (const [top, half, base] of [
-            [-30, 18, -4],
-            [-42, 14, -18],
-            [-52, 10, -32],
-        ]) {
-            shape(context, terrain.pine, [
-                [x, y + top * size],
-                [x + half * size, y + base * size],
-                [x - half * size, y + base * size],
-            ]);
-            // Snow Lies On The Lit Side
-            shape(context, terrain.cap, [
-                [x, y + top * size],
-                [x - half * size, y + base * size],
-                [x - half * 0.3 * size, y + (base - 5) * size],
-            ]);
-        }
-        return;
-    }
-    const high = look === "cove" ? 34 : 14;
-    context.strokeStyle = terrain.trunk;
-    context.lineCap = "round";
-    context.lineWidth = 5 * size;
-    context.beginPath();
-    context.moveTo(x, y);
-    context.quadraticCurveTo(x + 8 * size, y - (high / 2) * size, x + 4 * size, y - high * size);
-    context.stroke();
-    // Leaves Fan Out From The Top, Darker Ones Behind
-    const top = { x: x + 4 * size, y: y - high * size };
-    for (const [colour, turns, reach] of [
-        [terrain.frond, [-3, -2.2, -0.9, -0.1, 0.5], 22],
-        [terrain.leaf, [-2.6, -1.9, -1.2, -0.5, 0.2], 24],
-    ] as const) {
-        context.strokeStyle = colour;
-        context.lineWidth = 6 * size;
-        context.beginPath();
-        for (const turn of turns) {
-            context.moveTo(top.x, top.y);
-            context.quadraticCurveTo(top.x + Math.cos(turn) * 16 * size, top.y + Math.sin(turn) * 16 * size - 6 * size, top.x + Math.cos(turn) * reach * size, top.y + Math.sin(turn) * 20 * size + 6 * size);
-        }
-        context.stroke();
-    }
-};
-
-// A Rock, Or A Broken Pillar In The Temple
-const stone = (context: Paint, look: Look, x: number, y: number, size: number) => {
-    if (look === "temple") return pillar(context, x, y, 22 * size);
-    shadow(context, x, y, 16 * size);
-    disc(context, terrain.crag, x, y - 6 * size, 15 * size, 10 * size);
-    disc(context, look === "peak" ? terrain.cap : terrain.rock, x - 3 * size, y - 10 * size, 10 * size, 6 * size);
-};
-
-const pillar = (context: Paint, x: number, y: number, height: number) => {
-    shadow(context, x, y, 14);
-    block(context, terrain.slab, x - 8, y - height, 16, height);
-    block(context, terrain.shadow, x + 2, y - height, 6, height, 0);
-    block(context, terrain.slab, x - 11, y - 5, 22, 6);
-    block(context, terrain.moss, x - 11, y - height - 4, 22, 6);
-};
-
-const torch = (context: Paint, x: number, y: number) => {
-    shadow(context, x, y, 9);
-    block(context, terrain.timber, x - 3, y - 26, 6, 26);
-    block(context, terrain.gold, x - 7, y - 30, 14, 6);
-};
-
-// A Flame That Flickers, With Its Glow
-const flame = (context: Paint, x: number, y: number, now: number, size = 1) => {
-    const flicker = 1 + 0.12 * Math.sin(now / 90 + x) + 0.08 * Math.sin(now / 53 + x * 2);
-    drawGlow(context, x, y - 8 * size, 42 * flicker * size, terrain.gold);
-    shape(context, colours.warning, [
-        [x - 6 * size, y],
-        [x, y - 22 * flicker * size],
-        [x + 6 * size, y],
-    ]);
-    disc(context, terrain.cap, x, y - 4 * size, 2.5 * size);
-};
-
-// Puffs Rise, Widen And Fade
-const smoke = (context: Paint, x: number, y: number, now: number, size = 1) => {
-    for (let puff = 0; puff < 3; puff++) {
-        const rise = (now / 3600 + puff / 3) % 1;
-        disc(context, alpha("#ffffff", 0.2 * Math.sin(rise * Math.PI)), x + Math.sin(rise * 4 + puff) * 6 * size + rise * 12 * size, y - rise * 50 * size, (5 + rise * 10) * size);
-    }
-};
 
 // A Sailing Ship, Its Bow Toward heading
 const ship = (context: Paint, x: number, y: number, size: number, heading: 1 | -1, flag: string) => {
@@ -1276,8 +1046,107 @@ const paintStill = (context: Paint, board: Board) => {
     for (const thing of standing.sort((first, second) => first.y - second.y)) thing.paint();
 };
 
-// The Map, Its Still Part Kept, Its Moving Part Fresh
-export const drawScenery = (context: Paint, board: Board, now: number): void => {
+// Where Lamps, Windows And Fires Glow Once It Gets Dark
+const lamps: { [look in Look]: readonly (readonly [x: number, y: number, radius: number])[] } = {
+    cove: [[468, 440, 34], [560, 420, 34], [614, 508, 34], [480, 566, 34], [572, 576, 34], [480, 268, 44], [250, 330, 60], [50, 284, 30], [1558, 708, 34], [1580, 824, 34], [1660, 680, 110], [1857, 376, 70], [1256, 690, 40]],
+    peak: [[498, 330, 44], [1554, 304, 44], [1580, 556, 60], [1524, 748, 44], [1680, 778, 44], [1530, 826, 44], [1624, 840, 44], [1774, 952, 44], [270, 716, 40], [336, 742, 40], [740, 790, 34]],
+    temple: [[1035, 405, 70], [1798, 828, 60], [350, 520, 44], [915, 214, 36], [960, 480, 36], [1110, 480, 36], [1170, 380, 36], [1170, 480, 36], [1430, 274, 36]],
+};
+
+const evening = "#0b1233";
+const sunset = "#e0753d";
+
+// Day To Evening Over The Party, 0 To 1
+const drawEvening = (context: Paint, look: Look, dusk: number) => {
+    if (dusk <= 0) return;
+    const glow = context.createLinearGradient(0, boardHeight, boardWidth, 0);
+    glow.addColorStop(0, alpha(sunset, 0));
+    glow.addColorStop(1, alpha(sunset, 0.2 * Math.sin(Math.PI * dusk)));
+    context.fillStyle = glow;
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    context.fillStyle = alpha(evening, 0.5 * dusk);
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    // Lamps Come On Past Half Way
+    const lit = Math.min(1, Math.max(0, dusk * 2 - 0.6));
+    if (lit <= 0) return;
+    context.save();
+    context.globalAlpha *= lit;
+    for (const [x, y, radius] of lamps[look]) drawGlow(context, x, y, radius, colours.warning);
+    context.restore();
+};
+
+// Cove Cloud Shadows, Temple Mist And Leaves, Peak Snow
+const drawWeather = (context: Paint, look: Look, now: number) => {
+    if (look === "peak") return;
+    const cove = look === "cove";
+    for (let bank = 0; bank < 4; bank++) {
+        const x = ((now / (cove ? 34 : 60) + bank * 620) % (boardWidth + 900)) - 450;
+        const y = 180 + bank * 230 + Math.sin(now / 9000 + bank) * 30;
+        for (const [along, high, wide] of [
+            [-120, 14, 170],
+            [60, -18, 210],
+            [190, 22, 140],
+        ]) disc(context, cove ? "rgba(0, 0, 0, 0.05)" : "rgba(255, 255, 255, 0.022)", x + along, y + high, wide, wide * 0.36);
+    }
+    if (cove) return;
+    for (let leaf = 0; leaf < 14; leaf++) {
+        const fall = (now / (11000 + (leaf % 5) * 1300) + leaf * 0.31) % 1;
+        const x = ((leaf * 283.7) % boardWidth) + Math.sin(now / 1300 + leaf) * 46;
+        disc(context, leaf % 3 ? terrain.leaf : terrain.gold, x, fall * (boardHeight + 40) - 20, 6, 2.6, Math.sin(now / 700 + leaf) * 1.2);
+    }
+};
+
+// The Wind Whips Snow Across The Whole Board
+export const drawBlizzard = (context: Paint, now: number, strength: number): void => {
+    if (strength <= 0) return;
+    context.save();
+    context.globalAlpha *= strength;
+    context.fillStyle = "rgba(200, 215, 230, 0.10)";
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    context.strokeStyle = colours.textSoft;
+    context.lineCap = "round";
+    for (const [width, pace, count] of [
+        [2, 1.1, 70],
+        [3.5, 1.7, 45],
+    ]) {
+        context.lineWidth = width;
+        context.beginPath();
+        for (let flake = 0; flake < count; flake++) {
+            const travelled = now * pace * (0.8 + (flake % 5) * 0.1);
+            const x = boardWidth + 60 - ((flake * 419.3 + travelled) % (boardWidth + 120));
+            const y = (flake * 173.9 + travelled * 0.34) % (boardHeight + 40);
+            context.moveTo(x, y);
+            context.lineTo(x + 18 * pace, y - 6 * pace);
+        }
+        context.stroke();
+    }
+    context.restore();
+};
+
+// Boulders Over A Shut Path, Dropping In As It Shuts
+export const drawRubble = (context: Paint, from: Point, to: Point, share: number): void => {
+    const [x, y] = [(from.x + to.x) / 2, (from.y + to.y) / 2];
+    context.save();
+    context.globalAlpha *= Math.min(1, share * 3);
+    for (const [along, down, size, late] of [
+        [-17, 2, 15, 0],
+        [15, 0, 17, 0.15],
+        [-2, 11, 13, 0.3],
+        [2, -10, 12, 0.4],
+    ]) {
+        const fallen = Math.min(1, Math.max(0, (share - late) / 0.6));
+        const lift = (1 - fallen * fallen) * 160;
+        disc(context, terrain.shadow, x + along + 3, y + down + size * 0.7, size * 1.15, size * 0.45);
+        disc(context, terrain.crag, x + along, y + down - lift, size, size * 0.86);
+        disc(context, terrain.rock, x + along - size * 0.2, y + down - size * 0.25 - lift, size * 0.66, size * 0.46);
+    }
+    context.restore();
+};
+
+// Map: Static Part Kept, Moving Part Fresh, dusk 0-1
+export const drawScenery = (context: Paint, board: Board, now: number, dusk = 0): void => {
     drawLayer(context, "scenery", board.id, (still) => paintStill(still, board));
     maps[board.look].moving(context, now);
+    drawWeather(context, board.look, now);
+    drawEvening(context, board.look, dusk);
 };

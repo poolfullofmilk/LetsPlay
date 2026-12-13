@@ -120,6 +120,15 @@
                           Height="720"
                           Class="map-preview fade-in" />
             }
+
+            @if (Party.IsHost)
+            {
+                @* Bot Switch *@
+                <SettingRow Title="Play with a Bot"
+                            Switch="BotPlays"
+                            SwitchChanged="Party.SeatBotAsync"
+                            SwitchDisabled="@(!BotPlays && lobby.Players.Length == PlayersPanel.MostPlayers)" />
+            }
         }
 
         @* Ready Button *@

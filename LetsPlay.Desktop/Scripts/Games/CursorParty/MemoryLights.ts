@@ -1,8 +1,10 @@
 import type { Control, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { isClick } from "../Contract.ts";
 import { drawMarkers, drawShape, looks } from "../Players.ts";
-import { whole } from "../Random.ts";
-import { alphas, belowRound, boardWidth, colours, countText, drawBoxes, drawRound, drawShadows, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, timerWidth } from "../Theme.ts";
+import { between as amid, seeded, whole } from "../Random.ts";
+import type { Paint } from "../Scenery.ts";
+import { beam, block, disc, oak, pool, shadow, shape, stone, tuft, vignette, wash } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawRound, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain, timerWidth } from "../Theme.ts";
 
 // One Light Of The Sequence And When It Lights
 export interface Light {
@@ -158,24 +160,296 @@ const statusOf = (view: MemoryLightsView, now: number, you: number | undefined):
     return { text: "Your Turn", colour: colours.accent, steps };
 };
 
-// Opaque Base, Its Colour Over It, Brighter Hovered, Then Its Shape
-const drawPad = (context: CanvasRenderingContext2D, pad: number, lit: number, hover: number) => {
+const night = "#0b1233";
+const pond = { across: 186, down: 178 };
+
+const fern = (context: Paint, x: number, y: number, size: number) => {
+    for (const lean of [-2.6, -2.1, -1.57, -1.04, -0.54]) {
+        const tip = { x: x + Math.cos(lean) * 44 * size, y: y + Math.sin(lean) * 34 * size };
+        context.strokeStyle = terrain.frond;
+        context.lineCap = "round";
+        context.lineWidth = 2.5 * size;
+        context.beginPath();
+        context.moveTo(x, y);
+        context.quadraticCurveTo(x + Math.cos(lean) * 18 * size, y + Math.sin(lean) * 34 * size, tip.x, tip.y);
+        for (let leaf = 2; leaf < 8; leaf++) {
+            const share = leaf / 8;
+            const [middleX, middleY] = [x + (tip.x - x) * share, y + (tip.y - y) * share - Math.sin(share * Math.PI) * 5 * size];
+            for (const side of [-1, 1]) {
+                context.moveTo(middleX, middleY);
+                context.lineTo(middleX + side * (11 - leaf) * size, middleY + 3 * size);
+            }
+        }
+        context.stroke();
+    }
+};
+
+// A Great Old Trunk Rising Off The Board, Roots Spread
+const trunk = (context: Paint, x: number, y: number, size: number) => {
+    shadow(context, x, y, 74 * size);
+    shape(context, terrain.timber, [
+        [x - 34 * size, -10],
+        [x - 40 * size, y - 60 * size],
+        [x - 78 * size, y + 4 * size],
+        [x - 26 * size, y - 8 * size],
+        [x - 6 * size, y + 12 * size],
+        [x + 20 * size, y - 8 * size],
+        [x + 74 * size, y + 2 * size],
+        [x + 40 * size, y - 62 * size],
+        [x + 36 * size, -10],
+    ]);
+    shape(context, terrain.shadow, [
+        [x + 8 * size, -10],
+        [x + 12 * size, y - 50 * size],
+        [x + 20 * size, y - 8 * size],
+        [x + 74 * size, y + 2 * size],
+        [x + 40 * size, y - 62 * size],
+        [x + 36 * size, -10],
+    ]);
+    for (const [along, from] of [
+        [-22, 90],
+        [-8, 180],
+        [22, 130],
+    ]) block(context, terrain.shadow, x + along * size, y - from * size, 4 * size, 70 * size, 2);
+    disc(context, terrain.moss, x - 30 * size, y - 22 * size, 16 * size, 7 * size, 0.7);
+};
+
+const door = (context: Paint, x: number, y: number) => {
+    drawGlow(context, x, y - 14, 80, colours.warning);
+    block(context, terrain.trunk, x - 13, y - 34, 26, 36, 13);
+    block(context, colours.warning, x - 9, y - 29, 18, 30, 9);
+    block(context, terrain.trunk, x - 1, y - 29, 2, 30, 0);
+    disc(context, terrain.trunk, x + 4, y - 13, 1.6);
+};
+
+// Little Brown Toadstools, Never The Colour Of A Pad
+const toadstool = (context: Paint, x: number, y: number, size: number) => {
+    shadow(context, x, y, 12 * size);
+    block(context, terrain.plaster, x - 4 * size, y - 16 * size, 8 * size, 16 * size, 3 * size);
+    context.fillStyle = terrain.trunk;
+    context.beginPath();
+    context.arc(x, y - 14 * size, 15 * size, Math.PI, 0);
+    context.fill();
+    for (const [along, up] of [
+        [-7, 19],
+        [1, 24],
+        [8, 18],
+    ]) disc(context, terrain.plaster, x + along * size, y - up * size, 2.2 * size);
+};
+
+// The Clearing By Night, A Pond In Its Middle
+const paintForest = (context: Paint) => {
+    const random = seeded(47);
+    wash(context, [terrain.jungle, terrain.thicket, terrain.jungle], 0, 0, boardWidth, boardHeight);
+    // Leaves Massed Between The Trunks
+    for (let leaf = 0; leaf < 260; leaf++) {
+        const side = random();
+        const spot = side < 0.5 ? { x: random() * boardWidth, y: random() * 150 } : { x: random() < 0.5 ? random() * 190 : boardWidth - random() * 190, y: random() * boardHeight };
+        disc(context, alpha(random() < 0.4 ? terrain.crown : terrain.canopy, 0.5), spot.x, spot.y, amid(random, 26, 64), amid(random, 20, 46), amid(random, -0.6, 0.6));
+    }
+    const round = (reach: number): [x: number, y: number][] => Array.from({ length: 18 }, (_, corner) => [middle.x + Math.cos((corner * Math.PI) / 9) * reach * (1 + (corner % 3) * 0.05), middle.y + Math.sin((corner * Math.PI) / 9) * reach * 0.62 * (1 + ((corner + 1) % 3) * 0.05)]);
+    pool(context, terrain.canopy, round(800));
+    pool(context, terrain.crown, round(690));
+    pool(context, alpha(terrain.grass, 0.7), round(560));
+    for (let patch = 0; patch < 120; patch++) {
+        const [angle, reach] = [random() * Math.PI * 2, amid(random, 200, 700)];
+        tuft(context, random() < 0.5 ? terrain.frond : terrain.tuft, middle.x + Math.cos(angle) * reach, middle.y + Math.sin(angle) * reach * 0.62, amid(random, 0.7, 1.3));
+    }
+
+    // The Pond In Its Stones
+    for (let pebble = 0; pebble < 34; pebble++) {
+        const angle = (pebble * Math.PI) / 17;
+        const [x, y] = [middle.x + Math.cos(angle) * (pond.across + 6), middle.y + Math.sin(angle) * (pond.down + 6)];
+        disc(context, terrain.shadow, x + 3, y + 7, 21, 15);
+        disc(context, pebble % 3 ? terrain.crag : terrain.rock, x, y, amid(random, 15, 22), amid(random, 11, 16), random());
+    }
+    disc(context, terrain.water, middle.x, middle.y, pond.across, pond.down);
+    disc(context, alpha(colours.chrome, 0.3), middle.x, middle.y, pond.across, pond.down);
+    disc(context, alpha(colours.chrome, 0.22), middle.x, middle.y + 10, pond.across - 26, pond.down - 30);
+    for (const [x, y, size, turn] of [
+        [-128, 84, 26, 0.4],
+        [-96, 116, 18, 2],
+        [126, -88, 24, 3.4],
+        [142, 62, 16, 1.2],
+        [-20, 152, 20, 4.4],
+    ]) {
+        context.fillStyle = terrain.leaf;
+        context.beginPath();
+        context.moveTo(middle.x + x, middle.y + y);
+        context.ellipse(middle.x + x, middle.y + y, size, size * 0.66, 0, turn, turn + 5.6);
+        context.fill();
+        if (size > 23) disc(context, terrain.bloom, middle.x + x + 4, middle.y + y - 5, 7, 5);
+    }
+
+    for (const [x, y, size] of [
+        [120, 330, 1.1],
+        [1800, 360, 1.15],
+        [372, 226, 0.8],
+        [1560, 214, 0.85],
+        [44, 720, 1.2],
+        [1880, 760, 1.2],
+        [716, 190, 0.6],
+        [1216, 186, 0.6],
+    ]) trunk(context, x, y, size);
+    for (const [x, y, size] of [
+        [230, 420, 1.5],
+        [1690, 470, 1.5],
+        [150, 900, 1.8],
+        [1774, 936, 1.8],
+        [520, 220, 1.2],
+        [1400, 226, 1.3],
+        [320, 1010, 1.5],
+        [1590, 1030, 1.4],
+        [60, 1060, 1.7],
+        [1880, 1070, 1.7],
+    ]) oak(context, x, y, size);
+    for (const [x, y, size] of [
+        [268, 560, 1.2],
+        [1660, 620, 1.2],
+        [330, 800, 1.1],
+        [1600, 840, 1.1],
+        [470, 960, 1.2],
+        [1450, 980, 1.2],
+        [960, 1010, 1.1],
+        [760, 1030, 0.9],
+        [1160, 1026, 0.9],
+    ]) fern(context, x, y, size);
+    for (const [x, y, size] of [
+        [420, 420, 1],
+        [1500, 400, 1.2],
+        [384, 700, 1.3],
+        [1530, 740, 1],
+        [840, 960, 0.9],
+    ]) stone(context, "cove", x, y, size);
+
+    for (const [x, y, size] of [
+        [300, 470, 1.2],
+        [322, 482, 0.8],
+        [1570, 520, 1.3],
+        [1598, 530, 0.9],
+        [560, 996, 1.1],
+        [1330, 990, 1.2],
+        [1356, 1000, 0.8],
+        [600, 250, 0.9],
+        [1290, 240, 0.8],
+        [420, 850, 0.9],
+    ]) toadstool(context, x, y, size);
+
+    // Night Falls Over It All, Then What Glows In It
+    context.fillStyle = alpha(night, 0.52);
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    for (const [from, to] of [
+        [700, 560],
+        [1020, 960],
+        [1330, 1420],
+    ]) beam(context, terrain.cap, 0.11, [from, 0], [to, 900], 60, 330);
+    disc(context, alpha(terrain.cap, 0.12), middle.x + 70, middle.y - 112, 34, 20);
+    door(context, 124, 336);
+    door(context, 1796, 366);
+    vignette(context, 0.42);
+};
+
+// Fireflies Wander And Blink, Rings Widen On The Pond
+const drawNightLife = (context: Paint, now: number) => {
+    context.strokeStyle = alpha(terrain.cap, 0.1);
+    context.lineWidth = strokes.hair;
+    for (const [x, y, late] of [
+        [-70, -90, 0],
+        [80, 96, 0.5],
+    ]) {
+        const share = (now / 5200 + late) % 1;
+        context.globalAlpha = 1 - share;
+        context.beginPath();
+        context.ellipse(middle.x + x, middle.y + y, 8 + share * 60, 5 + share * 38, 0, 0, Math.PI * 2);
+        context.stroke();
+    }
+    context.globalAlpha = 1;
+    for (let fly = 0; fly < 30; fly++) {
+        const blink = Math.max(0, Math.sin(now / 700 + fly * 1.9));
+        if (!blink) continue;
+        const angle = fly * 2.4;
+        const x = middle.x + Math.cos(angle) * (420 + (fly % 5) * 108) + Math.sin(now / 1900 + fly) * 34;
+        const y = middle.y - 40 + Math.sin(angle) * (290 + (fly % 4) * 52) + Math.cos(now / 1500 + fly * 2) * 24;
+        disc(context, alpha(colours.warning, 0.13 * blink), x, y, 9);
+        disc(context, alpha(colours.warning, 0.9 * blink), x, y, 2.4);
+    }
+};
+
+// Pale Warts Round Each Cap, Clear Of The Shape
+const wartRandom = seeded(9);
+const warts = padSpots.map(() => Array.from({ length: 7 }, (_, wart) => ({ angle: (wart * Math.PI) / 3.5 + amid(wartRandom, -0.3, 0.3), reach: amid(wartRandom, 68, 80), size: wart % 2 ? amid(wartRandom, 5, 8) : amid(wartRandom, 10, 14) })));
+
+// A Mushroom From Above, Glowing Far Round Itself Once Lit
+const drawPad = (context: Paint, pad: number, lit: number, hover: number) => {
     const { x, y } = padSpots[pad];
     const look = looks[pad];
+    // Its Stem In The Cap's Shade, Standing In Grass
+    disc(context, alpha(colours.chrome, alphas.faded), x + 8, y + 112, 74, 18);
+    shape(context, terrain.capShade, [
+        [x - 24, y + 60],
+        [x + 24, y + 60],
+        [x + 32, y + 122],
+        [x - 32, y + 122],
+    ]);
+    shape(context, alpha(night, 0.62 - 0.3 * lit), [
+        [x - 24, y + 60],
+        [x + 24, y + 60],
+        [x + 33, y + 123],
+        [x - 33, y + 123],
+    ]);
+    for (const side of [-34, -8, 22, 42]) tuft(context, terrain.pine, x + side, y + 126, 1.1);
+    disc(context, alpha(colours.chrome, 0.3), x + 4, y + 9, padRadius, padRadius);
+    if (lit > 0) {
+        context.globalAlpha = lit;
+        for (const reach of [padRadius * 2.7, padRadius * 1.9]) drawGlow(context, x, y, reach, look.colour);
+        context.globalAlpha = 1;
+    }
+    disc(context, colours.surface, x, y, padRadius);
+    disc(context, alpha(look.colour, 0.3 + 0.14 * hover + 0.7 * lit * (0.7 - 0.14 * hover)), x, y, padRadius);
+    disc(context, alpha(look.colour, 0.16 + 0.3 * lit), x - 6, y - 10, padRadius * 0.82);
+    // Its Lower Rim Turns Away From The Light
     context.beginPath();
     context.arc(x, y, padRadius, 0, Math.PI * 2);
-    context.fillStyle = colours.lifted;
+    context.ellipse(x - 5, y - 9, padRadius * 0.95, padRadius * 0.93, 0, 0, Math.PI * 2, true);
+    context.fillStyle = alpha(colours.chrome, 0.34 * (1 - lit * 0.6));
     context.fill();
-    context.globalAlpha = Math.max(lit, alphas.tint + (alphas.faded - alphas.tint) * hover);
-    context.fillStyle = look.colour;
+    context.fillStyle = alpha("#ffffff", 0.2 + 0.5 * lit);
+    context.beginPath();
+    for (const { angle, reach, size } of warts[pad]) {
+        const [spotX, spotY] = [x + Math.cos(angle) * reach, y + Math.sin(angle) * reach];
+        context.moveTo(spotX + size, spotY);
+        context.arc(spotX, spotY, size, 0, Math.PI * 2);
+    }
     context.fill();
-    context.globalAlpha = 1;
+    // A Sheen Along Its Upper Edge
+    context.strokeStyle = alpha("#ffffff", 0.14 + 0.3 * lit);
+    context.lineWidth = strokes.ring;
+    context.lineCap = "round";
+    context.beginPath();
+    context.arc(x, y, padRadius - 7, -2.75, -1.9);
+    context.stroke();
     // The Shape Turns Dark As It Lights, Never Colour Alone
     drawShape(context, look.shape, x, y, shapeSize, look.colour, 1 - lit);
     drawShape(context, look.shape, x, y, shapeSize, colours.chrome, lit);
 };
 
-const drawMiddle = (context: CanvasRenderingContext2D, view: MemoryLightsView, now: number, status: Status | null) => {
+// Spores Rise From A Lit Cap, Light On The Water
+const drawSpores = (context: Paint, pad: number, lit: number, now: number) => {
+    const { x, y } = padSpots[pad];
+    for (let spore = 0; spore < 12; spore++) {
+        const rise = (now / 1500 + spore * 0.29) % 1;
+        disc(context, alpha(looks[pad].colour, lit * (1 - rise)), x + Math.sin(spore * 2.4) * 92 + Math.sin(rise * 5 + spore) * 10, y + 30 - rise * 170, 4 * (1 - rise * 0.5));
+    }
+    context.save();
+    context.beginPath();
+    context.ellipse(middle.x, middle.y, pond.across - 4, pond.down - 4, 0, 0, Math.PI * 2);
+    context.clip();
+    context.globalAlpha = lit;
+    drawGlow(context, middle.x + (x - middle.x) * 0.5, middle.y + (y - middle.y) * 0.5, 130, looks[pad].colour);
+    context.restore();
+};
+
+const drawMiddle = (context: Paint, view: MemoryLightsView, now: number, status: Status | null) => {
     if (!status) return;
     drawRound(context, view.round);
     const steps = status.steps;
@@ -293,6 +567,16 @@ export default {
 
     control: () => pointer,
 
+    // Replays Lights At Human Pace, Sometimes Forgetting One
+    bot: (view, { slot, now, luck }) => {
+        const step = view.steps[slot] ?? 0;
+        if (view.out[slot] !== undefined || view.endedAt !== null || now < view.playFrom || now >= view.playUntil || step >= view.lights.length) return null;
+        if (now < (view.stepAt[slot] ?? view.playFrom) + 300 + luck(`pace ${view.round} ${step}`) * 500) return null;
+        const forgot = luck(`recall ${view.round} ${step}`) > 0.97 - view.round * 0.015;
+        const pad = forgot ? (view.lights[step].pad + 1 + Math.floor(luck(`slip ${view.round} ${step}`) * (pads - 1))) % pads : view.lights[step].pad;
+        return { x: padSpots[pad].x, y: padSpots[pad].y, click: true };
+    },
+
     draw: (context, view, page) => {
         const you = page.you;
         const spot = you === undefined ? undefined : page.positions?.[you];
@@ -305,11 +589,12 @@ export default {
         if (last && stepAt !== undefined) lit[last.pad] = Math.max(lit[last.pad], litAt(page.now - stepAt, flashFor));
         const hovered = status?.steps !== undefined && spot ? padAt(spot) : -1;
         const hover = ease(shownFor("memoryLights", hovered >= 0 ? hovered : null, page.now) / pressFor);
-        drawShadows(
-            context,
-            padSpots.map((pad) => ({ x: pad.x - padRadius, y: pad.y - padRadius, width: padRadius * 2, height: padRadius * 2, radius: padRadius })),
-        );
+        drawLayer(context, "memoryLights", "forest", paintForest);
+        drawNightLife(context, page.now);
         padSpots.forEach((pad, index) => drawPad(context, index, lit[index], index === hovered ? hover : 0));
+        lit.forEach((light, pad) => {
+            if (light > 0) drawSpores(context, pad, light, page.now);
+        });
         drawMiddle(context, view, page.now, status);
         // Every Pointer Is Hidden, So Yours Is Drawn Here
         if (view.hidden && spot && you !== undefined) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);

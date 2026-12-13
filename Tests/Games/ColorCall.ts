@@ -325,7 +325,7 @@ const mixedChecks = (check: Check) => {
 
     // What Each Page Draws: The Task Word, Then The Picture And The Name The Table Says
     const texts: string[] = [];
-    const recorder = new Proxy({ measureText: (text: unknown) => ({ width: String(text).length * 12 }) } as { [name: string | symbol]: unknown }, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string) => texts.push(text) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+    const recorder = new Proxy({ measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) } as { [name: string | symbol]: unknown }, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string) => texts.push(text) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
     const game = fresh(2, 9);
     Object.assign(game, { kind: 1, task: "see", decoy: 3 });
     ColorCall.draw(recorder, ColorCall.view(game), { now: game.callAt + 200, you: 0 });

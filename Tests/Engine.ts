@@ -5,7 +5,7 @@ import treasureTrail from "../LetsPlay.Desktop/Scripts/Games/CursorParty/Treasur
 import { seeded } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { pointerSize } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import type { BoardView, GuestBoard, HostBoard } from "../LetsPlay.Desktop/Scripts/Board.ts";
-import type { DrawPage, Effect, GameModule, Point, Seat } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import type { DrawPage, Effect, GameModule, Point, Positions, Seat } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { DotNetReference, LetsPlayApi } from "../LetsPlay.Desktop/Scripts/Party.ts";
 import type { Check, FakeContext, Harness } from "./games.ts";
 
@@ -328,6 +328,7 @@ const reset = () => {
 // Bots Steer Every Page Round, Clicking Now And Then
 const drawnCanvases = new Map<number, FakeCanvas>();
 const drawnViews = new Map<number, unknown>();
+let drawnSpots: Positions = {};
 
 const recordCanvas = <State extends { effects: Effect[] }, View, Secret>(module: GameModule<State, View, Secret>) => {
     const draw = module.draw;
@@ -335,6 +336,7 @@ const recordCanvas = <State extends { effects: Effect[] }, View, Secret>(module:
         const canvas = canvasOf.get(context);
         if (canvas && page.you !== undefined) drawnCanvases.set(page.you, canvas);
         if (page.you !== undefined) drawnViews.set(page.you, view);
+        if (page.you === 0) drawnSpots = page.positions ?? {};
         draw(context, view, secret, page);
     };
 };
@@ -630,7 +632,7 @@ interface ShownLobby {
     phase: string;
     length: string;
     you: number;
-    players: { slot: number; name: string; shape: number; colour: number; ready: boolean; watching: boolean; reconnecting: boolean; ping: number | null }[];
+    players: { slot: number; name: string; bot: boolean; shape: number; colour: number; ready: boolean; watching: boolean; reconnecting: boolean; ping: number | null }[];
 }
 
 interface PartyPage {
@@ -785,6 +787,61 @@ const partyChecks = async (check: Check) => {
     if (process.argv.includes("notes")) console.log(host.notes.join("\n"));
 };
 
+// The Host's Bot: Ready, Playing, And The First To Go
+const botChecks = async (check: Check) => {
+    const kept = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", { value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) }, configurable: true });
+    drawnCanvases.clear();
+    drawnViews.clear();
+    const host = await openPage("Host");
+    startPage(host, true);
+    await advance(200);
+    host.api.bot(true);
+    await advance(300);
+    const bot = seatOf(host, "Bot");
+    const seated = bot?.slot === 1 && bot.bot && bot.ready && host.shown?.phase === "lobby";
+    host.api.bot(false);
+    await advance(300);
+    const unseated = host.shown?.players.length === 1;
+    host.api.bot(true);
+    host.api.ready(true);
+    await advance(500);
+    const bots = botsFor(drawnCanvases);
+    const seen = new Set<string>();
+    const spots = new Set<string>();
+    for (let second = 0; second < 150 && !seen.has("results"); second++) {
+        await advance(1000);
+        const view = drawnViews.get(0) as { phase: string } | undefined;
+        if (view) seen.add(view.phase);
+        const spot = drawnSpots[1];
+        if (spot) spots.add(`${Math.round(spot.x)} ${Math.round(spot.y)}`);
+    }
+    const tally = JSON.parse(kept.get("letsPlayTally") ?? "{}") as { [id: string]: number };
+    check("the host's bot sits down ready, leaves again, and plays a whole mini game alone with the host, never Away", seated && unseated && ["choosing", "play", "results"].every((phase) => seen.has(phase)) && spots.size > 0 && !host.notes.some((note) => note.includes("Bot Went Away")), `${[...seen].join(", ")}, ${spots.size} spots`);
+    check("how often each mini game came up is kept on the host's PC", Object.values(tally).filter((count) => count > 0).length >= 2, JSON.stringify(tally));
+    cancel(bots);
+
+    // Nine Friends Fill The Party, Ninth Takes Bot's Seat
+    host.api.lobby();
+    await advance(300);
+    const back = seatOf(host, "Bot")?.ready === true && host.shown?.phase === "lobby";
+    const friends: PartyPage[] = [];
+    for (let index = 0; index < 9; index++) {
+        const friend = await openPage(`Friend ${index + 1}`);
+        friends.push(friend);
+        startPage(friend, false);
+        linkUp(host, friend);
+        await advance(1000);
+        if (index === 7) check("the bot stays ready in the lobby and gives its seat to the ninth friend", back && seatOf(host, "Bot") !== undefined && host.shown?.players.length === 10);
+    }
+    await advance(1500);
+    check("a full party seats nine friends and no bot", host.shown?.players.length === 10 && seatOf(host, "Bot") === undefined && seatOf(host, "Friend 9") !== undefined, host.shown?.players.map((player) => player.name).join(", "));
+    for (const page of [...friends, host]) page.api.stop();
+    await advance(1000);
+    Reflect.deleteProperty(globalThis, "localStorage");
+    reset();
+};
+
 // A Friend's PC Gone At Once, No Goodbye Heard
 const killFriend = (page: PartyPage) => {
     for (const [id, link] of relay) if (link.friend === page) relay.delete(id);
@@ -829,6 +886,7 @@ export const run = async (harness: Harness) => {
         await snapChecks(harness.check);
         await wallChecks(harness.check);
         await partyChecks(harness.check);
+        await botChecks(harness.check);
     } finally {
         uninstall();
     }

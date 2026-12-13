@@ -1,7 +1,8 @@
 import type { Control, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
-import { between } from "../Random.ts";
-import { alphas, belowRound, boardWidth, cardsTop, colours, countText, depths, drawResultCards, drawRound, drawShadowOf, drawText, drawZone, ease, fadeFor, markers, pillHeight, pointerSize, radii, roundTop, sizes, strokes, tagHeight, tileGap } from "../Theme.ts";
+import { between, seeded } from "../Random.ts";
+import { type Paint, block, disc, line, shape, stands, vignette } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, markers, pillHeight, pointerSize, radii, roundTop, sizes, strokes, terrain, tileGap } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
 
 // A Launch In Px/s
@@ -57,7 +58,7 @@ export interface SlideShotView {
     points: BySlot;
 }
 
-export const ends = 4;
+export const ends = 8;
 export const rink = { x: 960, y: 545, radius: 440 };
 export const puckRadius = 26;
 
@@ -65,7 +66,7 @@ export const puckRadius = 26;
 export const rings = [50, 120, 200];
 export const targetReach = 170;
 export const startRadius = 380;
-export const aimFor = 5000;
+export const aimFor = 4000;
 export const lockFor = 300;
 
 // Pucks Slow By This Much Each Second, In Px/s
@@ -99,8 +100,8 @@ const mostSteps = (slideMost * stepsPerSecond) / 1000;
 
 // What The Board Shows Beside The Rules
 const plateWidth = 240;
-const crossReach = 10;
 const pulseBy = 0.12;
+const trailFor = 130;
 const dots = [0, 14];
 const cardsHigh = belowRound + pillHeight + tileGap;
 
@@ -299,48 +300,132 @@ const traceDiscs = (context: CanvasRenderingContext2D, spots: readonly Point[], 
     }
 };
 
-// The Rink, Its Rim Tinted While Everyone Aims
-const drawRink = (context: CanvasRenderingContext2D, aiming: number) => {
-    context.beginPath();
-    context.arc(rink.x, rink.y, rink.radius, 0, Math.PI * 2);
-    context.globalAlpha = alphas.soft;
-    context.fillStyle = colours.line;
-    context.fill();
-    context.globalAlpha = 1;
-    context.lineWidth = strokes.bold;
-    context.strokeStyle = colours.lineStrong;
-    context.stroke();
-    if (aiming > 0) {
-        context.globalAlpha = aiming * alphas.soft;
-        context.strokeStyle = colours.accent;
-        context.stroke();
-        context.globalAlpha = 1;
+const boards = 24;
+
+// The Curling Hall: Dim Stands, Painted Boards, Pebbled Ice
+const paintHall = (context: Paint) => {
+    const random = seeded(83);
+    stands(context, 89, rink.x, rink.y, () => rink.radius + 84, 15, 18);
+    context.fillStyle = alpha(terrain.timber, alphas.faded);
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    // Stairs Between The Blocks
+    for (const turn of [-0.42, 0.42, Math.PI - 0.42, Math.PI + 0.42]) {
+        const [awayX, awayY] = [Math.cos(turn), Math.sin(turn)];
+        line(context, terrain.shade, 40, [[rink.x + awayX * 520, rink.y + awayY * 520], [rink.x + awayX * 1300, rink.y + awayY * 1300]], "butt");
+        for (let stair = 0; stair < 44; stair++) line(context, alpha(terrain.drift, alphas.tint), 3, [[rink.x + awayX * (530 + stair * 17) - awayY * 18, rink.y + awayY * (530 + stair * 17) + awayX * 18], [rink.x + awayX * (530 + stair * 17) + awayY * 18, rink.y + awayY * (530 + stair * 17) - awayX * 18]], "butt");
     }
-    // The Round Sits On The Rim, A Plate Behind It
+    // A Matted Walk Round The Rink, Pennants Strung Over It
+    disc(context, terrain.shadow, rink.x, rink.y + 6, rink.radius + 92);
+    disc(context, terrain.snow, rink.x, rink.y, rink.radius + 84);
+    disc(context, terrain.shade, rink.x, rink.y, rink.radius + 78);
+    for (let pennant = 0; pennant < 84; pennant++) {
+        const turn = (pennant * Math.PI) / 42;
+        const at = (away: number, aside: number) => [rink.x + Math.cos(turn) * away - Math.sin(turn) * aside, rink.y + Math.sin(turn) * away + Math.cos(turn) * aside] as const;
+        shape(context, alpha([terrain.tile, terrain.sail, terrain.slate, terrain.gold][pennant % 4], alphas.others), [at(rink.radius + 70, -13), at(rink.radius + 70, 13), at(rink.radius + 44, 0)]);
+    }
+    context.strokeStyle = terrain.capShade;
+    context.lineWidth = strokes.hair;
     context.beginPath();
-    context.roundRect((boardWidth - plateWidth) / 2, roundTop - tagHeight / 2, plateWidth, tagHeight, radii.pill);
-    context.fillStyle = colours.surface;
-    context.fill();
+    context.arc(rink.x, rink.y, rink.radius + 70, 0, Math.PI * 2);
+    context.stroke();
+    // Boards In Painted Lengths, Their Top Edge Catching The Light
+    for (let length = 0; length < 24; length++) {
+        context.strokeStyle = length % 3 === 1 ? terrain.slate : length % 6 === 0 ? terrain.tile : terrain.sail;
+        context.lineWidth = boards;
+        context.lineCap = "butt";
+        context.beginPath();
+        context.arc(rink.x, rink.y, rink.radius + boards / 2, (length * Math.PI) / 12, ((length + 0.985) * Math.PI) / 12);
+        context.stroke();
+    }
+    for (const [reach, width, colour] of [[boards - 2, 5, terrain.cap], [3, strokes.bold, terrain.cliff]] as const) {
+        context.strokeStyle = colour;
+        context.lineWidth = width;
+        context.beginPath();
+        context.arc(rink.x, rink.y, rink.radius + reach, 0, Math.PI * 2);
+        context.stroke();
+    }
+    // The Ice, Pebbled By The Sprayer
+    disc(context, terrain.pack, rink.x, rink.y, rink.radius);
+    disc(context, alpha(colours.accent, 0.24), rink.x, rink.y, rink.radius);
+    context.save();
+    context.clip();
+    for (const [x, y, wide] of [[700, 360, 250], [1210, 470, 290], [820, 760, 270]]) for (const size of [1, 0.75, 0.5]) disc(context, alpha(terrain.cap, 0.05), x, y, wide * size, wide * 0.3 * size, -0.35);
+    for (let pebble = 0; pebble < 3600; pebble++) disc(context, alpha(random() < 0.6 ? terrain.cap : terrain.water, between(random, 0.1, 0.3)), rink.x + between(random, -440, 440), rink.y + between(random, -440, 440), between(random, 1, 2.2));
+    // Where Old Stones Curled
+    context.strokeStyle = alpha(terrain.cap, 0.14);
+    context.lineWidth = 5;
+    context.beginPath();
+    for (let track = 0; track < 16; track++) {
+        const [x, y, radius, from] = [rink.x + between(random, -420, 420), rink.y + between(random, -420, 420), between(random, 380, 900), random() * Math.PI * 2];
+        context.moveTo(x + Math.cos(from) * radius, y + Math.sin(from) * radius);
+        context.arc(x, y, radius, from, from + between(random, 0.2, 0.6));
+    }
+    context.stroke();
+    context.restore();
+    // Shade Under The Boards
+    for (const [inside, strength] of [[5, 0.2], [13, 0.12], [24, 0.06]]) {
+        context.strokeStyle = alpha(colours.chrome, strength);
+        context.lineWidth = inside * 2;
+        context.beginPath();
+        context.arc(rink.x, rink.y, rink.radius - inside, 0, Math.PI * 2);
+        context.stroke();
+    }
+    vignette(context, 0.45);
 };
 
-// Three Faint Rings Round The Target, The Bullseye Tinted
+// The Scoreboard Behind The Round
+const drawBoard = (context: Paint) => {
+    for (const side of [-90, 90]) line(context, colours.chrome, 4, [[rink.x + side, 0], [rink.x + side, roundTop]]);
+    block(context, terrain.shadow, rink.x - plateWidth / 2 - 4, roundTop - 24, plateWidth + 12, 60, radii.inner);
+    block(context, terrain.cliff, rink.x - plateWidth / 2 - 6, roundTop - 30, plateWidth + 12, 58, radii.inner);
+    block(context, colours.chrome, rink.x - plateWidth / 2, roundTop - 24, plateWidth, 46, radii.small);
+};
+
+// The Boards Light Up While Everyone Aims
+const drawAiming = (context: CanvasRenderingContext2D, aiming: number) => {
+    if (aiming <= 0) return;
+    for (const [width, strength] of [[22, 0.14], [12, 0.24], [strokes.thin, 1]]) {
+        context.lineWidth = width;
+        context.strokeStyle = alpha(colours.accent, strength * aiming);
+        context.beginPath();
+        context.arc(rink.x, rink.y, rink.radius, 0, Math.PI * 2);
+        context.stroke();
+    }
+};
+
+// The House Painted Into The Ice, Its Lines Across
 const drawHouse = (context: CanvasRenderingContext2D, target: Point) => {
-    drawZone(context, target.x, target.y, rings[0], colours.lineStrong, colours.tonal, strokes.thin);
-    context.beginPath();
-    for (const ring of rings.slice(1)) traceDiscs(context, [target], ring);
+    const base = context.globalAlpha;
+    context.globalAlpha = base * alphas.others;
+    for (const [colour, radius] of [[terrain.slate, rings[2]], [terrain.water, rings[2] - 5], [terrain.slate, rings[2] - 8], [terrain.drift, rings[1]], [terrain.capShade, rings[1] - 4], [terrain.tile, rings[0]], [terrain.capShade, 15]] as const) disc(context, colour, target.x, target.y, radius);
+    context.strokeStyle = alpha(colours.chrome, alphas.faded);
     context.lineWidth = strokes.thin;
-    context.strokeStyle = colours.lineStrong;
-    context.stroke();
     context.beginPath();
-    context.moveTo(target.x - crossReach, target.y);
-    context.lineTo(target.x + crossReach, target.y);
-    context.moveTo(target.x, target.y - crossReach);
-    context.lineTo(target.x, target.y + crossReach);
-    context.lineCap = "round";
-    context.strokeStyle = colours.accent;
+    const [wide, high] = [Math.sqrt(rink.radius ** 2 - (target.y - rink.y) ** 2), Math.sqrt(rink.radius ** 2 - (target.x - rink.x) ** 2)];
+    context.moveTo(rink.x - wide, target.y);
+    context.lineTo(rink.x + wide, target.y);
+    context.moveTo(target.x, rink.y - high);
+    context.lineTo(target.x, rink.y + high);
     context.stroke();
+    disc(context, colours.warning, target.x, target.y, strokes.bold);
+    context.globalAlpha = base;
 };
 
+// A Curling Stone As Wide As The Puck, Turning
+const drawStone = (context: Paint, slot: number, spot: Point, size: number, turn: number, strength: number) => {
+    const { colour } = lookOf(slot);
+    const at = (reach: number, angle = turn) => [spot.x + Math.cos(angle) * reach * size, spot.y + Math.sin(angle) * reach * size] as const;
+    disc(context, terrain.cliff, spot.x, spot.y, puckRadius * size);
+    disc(context, terrain.rock, spot.x - 1, spot.y - 1.5, (puckRadius - 2) * size);
+    for (let fleck = 0; fleck < 7; fleck++) disc(context, fleck % 2 ? terrain.capShade : terrain.cliff, ...at(22, turn + fleck * 0.9), 1.5);
+    const base = context.globalAlpha;
+    context.globalAlpha = base * strength;
+    disc(context, colour, spot.x, spot.y, 20 * size);
+    line(context, colour, 9 * size, [at(16), at(22)]);
+    context.globalAlpha = base;
+    disc(context, colours.chrome, spot.x, spot.y, 17 * size);
+    drawMarker(context, slot, spot.x, spot.y, (markers.card - 3) * size, strength);
+};
 // Your Aim: Dots To Where Your Puck Stops, A Ring
 const drawAim = (context: CanvasRenderingContext2D, from: Point, stop: Point, colour: string, strength: number) => {
     const distance = Math.hypot(stop.x - from.x, stop.y - from.y);
@@ -348,7 +433,7 @@ const drawAim = (context: CanvasRenderingContext2D, from: Point, stop: Point, co
     context.strokeStyle = colour;
     context.lineCap = "round";
     if (distance > touching) {
-        context.globalAlpha = base * strength * alphas.soft;
+        context.globalAlpha = base * strength;
         context.setLineDash(dots);
         context.lineWidth = strokes.ring;
         context.beginPath();
@@ -357,7 +442,7 @@ const drawAim = (context: CanvasRenderingContext2D, from: Point, stop: Point, co
         context.stroke();
         context.setLineDash([]);
     }
-    context.globalAlpha = base * strength * alphas.faded;
+    context.globalAlpha = base * strength * alphas.others;
     context.lineWidth = strokes.thin;
     context.beginPath();
     context.arc(stop.x, stop.y, puckRadius, 0, Math.PI * 2);
@@ -409,12 +494,23 @@ export default {
 
     control: () => pointer,
 
+    // Aims Off By Up To 160 Px, Sure Only Late
+    bot: (view, { now, luck }) => {
+        const end = view.end;
+        if (!end || now >= end.launchAt) return null;
+        const turn = luck(`turn ${view.round}`) * Math.PI * 2;
+        const off = luck(`off ${view.round}`) ** 1.5 * 160 + Math.max(0, end.lockAt - now) / 40;
+        return { x: end.target.x + Math.cos(turn) * off, y: end.target.y + Math.sin(turn) * off };
+    },
+
     draw: (context, view, page) => {
         const now = page.now;
         const you = page.you;
         const end = view.end;
         const spot = you === undefined ? undefined : page.positions?.[you];
-        drawRink(context, end ? Math.min(ease((now - end.at) / fadeFor), 1 - ease((now - end.lockAt) / fadeFor)) : 0);
+        drawLayer(context, "slideShot", "hall", paintHall);
+        drawAiming(context, end ? Math.min(ease((now - end.at) / fadeFor), 1 - ease((now - end.lockAt) / fadeFor)) : 0);
+        drawBoard(context);
         drawRound(context, Math.max(view.round, 1), ends);
         // Fades In As It Shows, Out Before The Next
         const fade = !end ? 0 : Math.min(ease((now - end.at) / fadeFor), view.restAt === null ? 1 : ease((view.restAt + resultFor - lead - now) / fadeFor));
@@ -427,16 +523,27 @@ export default {
             const spots = slots.map((slot) => places[slot]);
             // One Pulse As The Aims Lock
             const pulse = now >= end.lockAt && now < end.launchAt ? Math.sin((Math.PI * (now - end.lockAt)) / lockFor) : 0;
-            const radius = puckRadius * (1 + pulseBy * pulse);
-            drawShadowOf(context, depths.slight, () => traceDiscs(context, spots, radius));
-            context.beginPath();
-            traceDiscs(context, spots, radius);
-            context.fillStyle = colours.lifted;
-            context.fill();
-            context.lineWidth = strokes.hair;
-            context.strokeStyle = colours.lineStrong;
-            context.stroke();
-            slots.forEach((slot, index) => drawMarker(context, slot, spots[index].x, spots[index].y, markers.card, slot === you ? 1 : alphas.others));
+            const size = 1 + pulseBy * pulse;
+            // The Ice Melts Bright Behind A Sliding Stone
+            if (!view.rest && view.shots && now > end.launchAt) {
+                const earlier = slide(end.starts, view.shots, now - end.launchAt - trailFor);
+                slots.forEach((slot, index) => {
+                    for (const [width, strength] of [[34, 0.1], [16, 0.2]]) line(context, alpha(terrain.cap, strength), width, [[earlier[slot].x, earlier[slot].y], [spots[index].x, spots[index].y]]);
+                });
+            }
+            // Light Under The Stones That Scored
+            if (view.gains && view.restAt !== null) {
+                context.globalAlpha = fade * ease((now - view.restAt) / fadeFor);
+                slots.forEach((slot, index) => {
+                    if (view.gains![slot] > 0) drawGlow(context, spots[index].x, spots[index].y, puckRadius * 2.2, colours.good);
+                });
+                context.globalAlpha = fade;
+            }
+            drawShadowOf(context, depths.slight, () => traceDiscs(context, spots, puckRadius * size));
+            slots.forEach((slot, index) => {
+                const from = end.starts[slot];
+                drawStone(context, slot, spots[index], size, Math.atan2(rink.y - from.y, rink.x - from.x) + Math.hypot(spots[index].x - from.x, spots[index].y - from.y) / 90, slot === you ? 1 : alphas.others);
+            });
             // Your Aim Follows Your Pointer, Then Shows What Was Locked
             const mine = you === undefined ? undefined : end.starts[you];
             const shot = !mine || you === undefined ? null : view.shots ? view.shots[you] : spot ? shotOf(mine, spot) : null;
@@ -447,9 +554,12 @@ export default {
             const restAt = view.restAt;
             if (gains && restAt !== null) {
                 context.globalAlpha = fade * ease((now - restAt) / fadeFor);
-                slots.forEach((slot, index) => {
-                    if (gains[slot] > 0) drawText(context, `+${gains[slot]}`, spots[index].x, spots[index].y + puckRadius + sizes.label, { size: sizes.label, weight: 700, colour: colours.good, align: "center" });
-                });
+                const scored = slots.flatMap((slot, index) => (gains[slot] > 0 ? [{ text: `+${gains[slot]}`, x: spots[index].x, y: spots[index].y + puckRadius + sizes.label }] : []));
+                drawBoxes(
+                    context,
+                    scored.map(({ x, y }) => ({ x: x - 26, y: y - 16, width: 52, height: 32, radius: radii.inner })),
+                );
+                for (const { text, x, y } of scored) drawText(context, text, x, y, { size: sizes.label, weight: 700, colour: colours.good, align: "center" });
                 context.globalAlpha = fade;
                 const cards = slots
                     .filter((slot) => slot in gains)

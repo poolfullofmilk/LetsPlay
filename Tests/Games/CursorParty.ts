@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Harness, Check, FakeContext } from "../games.ts";
-import type { Effect, GameModule, GameMessage, Marks, MiniGameState, Point, Positions, Lags, Rectangle, Seat } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import type { Effect, GameModule, Marks, MiniGameState, Point, Positions, Lags, Rectangle, Seat, Tally } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import CashOut, { ceiling, ceilingFor, grace, growth, lead, meanWait, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CashOut.ts";
 import party, { type CursorPartyState, type CursorPartyView, chooseFor, miniGames, passedFor, podiumFor, readyFor, resultsFor, warmUpFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import { type Played, awardEvery, awardFirst, awardsFor, awardsShown, awardsShownLong, partyAwards, pickAwards } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Awards.ts";
@@ -17,7 +17,7 @@ import type { PaintGrabGame, PaintGrabView } from "../../LetsPlay.Desktop/Script
 import type { Target, TargetKind, TargetRushGame, TargetRushView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TargetRush.ts";
 import CursorTag, { frozenFor, itFactor, itGrowthCap, itSpeedOf, pillarCounts, pillarGap, pillarRadii } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorTag.ts";
 import KingOfTheHill, { breath, hillsAt, largest, rush, smallest, wanderOf } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/KingOfTheHill.ts";
-import MazeRace, { barRect, build, cell, columns as mazeColumns, corridor, doorWidth, finishLine, firstFinishLeft, floor, mazeLeft, rows as mazeRows, stunFor, wall } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MazeRace.ts";
+import MazeRace, { barRect, build, cell, columns as mazeColumns, corridor, doorWidth, fewestOrbs, finishLine, firstFinishLeft, floor, mazeLeft, mostOrbs, orbAt, rows as mazeRows, stunFor, wall } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MazeRace.ts";
 import { cellSize, columns as paintColumns, gridTop, splashReach } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/PaintGrab.ts";
 import TargetRush, { kinds, missLock, spawnLead, spawnsPerSecond, targetAt } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TargetRush.ts";
 import { between, seeded, whole } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
@@ -89,7 +89,7 @@ const simulate = (state: CursorPartyState, from: number, to: number, positionsAt
 };
 
 const recorderOf = (texts: string[]) => {
-    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }) };
+    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) };
     return new Proxy(target, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string) => texts.push(text) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
 };
 
@@ -347,7 +347,7 @@ const spanAt = (walls: Rectangle[], x: number, y: number) => {
 };
 
 const mazeChecks = (check: Check) => {
-    // Mazes Differ: The Way In Moves, 4 To 6 Bars
+    // Mazes Differ: The Way In Moves, 7 To 10 Bars
     const waysIn = new Set<number>();
     const barCounts = new Set<number>();
     const shapes = new Set<string>();
@@ -357,7 +357,7 @@ const mazeChecks = (check: Check) => {
         barCounts.add(built.bars.length);
         shapes.add(JSON.stringify(built.walls));
     }
-    check("every maze is new: the way in moves between rows, 4 to 6 bars sweep", shapes.size === 40 && waysIn.size >= 5 && barCounts.size >= 2 && [...barCounts].every((count) => count >= 4 && count <= 6), `${shapes.size} mazes, ${waysIn.size} ways in, bars ${[...barCounts].sort().join(" ")}`);
+    check("every maze is new: the way in moves between rows, 7 to 10 bars sweep", shapes.size === 40 && waysIn.size >= 5 && barCounts.size >= 2 && [...barCounts].every((count) => count >= 7 && count <= 10), `${shapes.size} mazes, ${waysIn.size} ways in, bars ${[...barCounts].sort().join(" ")}`);
 
     let unsolved = 0;
     let barsShut = 0;
@@ -369,7 +369,7 @@ const mazeChecks = (check: Check) => {
         const way = solve([...view.walls, floor], view.checkpoints[0]);
         if (way < 0) unsolved++;
         ways.push(way * 6);
-        if (view.bars.length < 4 || view.bars.some((bar) => bar.x < mazeLeft + mazeColumns * (2 / 3) * cell)) barsMissing++;
+        if (view.bars.length < 7 || view.bars.some((bar) => bar.x < mazeLeft + mazeColumns * (2 / 3) * cell)) barsMissing++;
         if (view.walls.some((piece) => piece.y + piece.height > boardHeight - (hudHeight + pillHeight) / 2)) underPills++;
         // Each Bar Opens Fully For 300 Ms Every Sweep
         for (const bar of view.bars) {
@@ -443,6 +443,27 @@ const mazeChecks = (check: Check) => {
     simulate(state, secondShut, secondShut + frame, () => ({ 0: middle, 1: start }));
     const toThird = simulate(state, secondShut + stunFor, secondShut + stunFor + frame, () => ({ 0: middle, 1: start })).find((effect) => effect.kind === "snap");
     check("a bar sends you back to the last of 3 checkpoints reached", toSecond?.x === second.x && barred && toThird?.x === third.x && toThird?.y === third.y);
+
+    // Orb Sends You Back, Leaving The Way Free Long Enough
+    const [orb] = game.orbs;
+    const met = secondShut + 3000;
+    game.runners[1].checkpoint = 1;
+    const struck = simulate(state, met, met + frame, () => ({ 0: third, 1: orbAt(orb, met) })).some((effect) => effect.kind === "stun" && effect.slot === 1);
+    const toFirst = simulate(state, met + stunFor, met + stunFor + frame, () => ({ 0: third, 1: second })).find((effect) => effect.kind === "snap" && effect.slot === 1);
+    let orbsWrong = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+        const { orbs, checkpoints } = MazeRace.start([0], seeded(seed), 0);
+        if (orbs.length < fewestOrbs || orbs.length > mostOrbs) orbsWrong++;
+        for (const each of orbs) {
+            const inside = each.way.every((spot) => spot.x > checkpoints[1].line && spot.x < checkpoints[2].line && Math.hypot(spot.x - checkpoints[1].x, spot.y - checkpoints[1].y) >= cell);
+            const spots = Array.from({ length: 100 }, (_, share) => orbAt(each, each.phase + (each.period * share) / 100));
+            // Way's Far End Is Free For Over A Second
+            const last = each.way.at(-1)!;
+            const free = spots.filter((spot) => Math.hypot(spot.x - last.x, spot.y - last.y) > cell).length * (each.period / 100);
+            if (!inside || free < 1000) orbsWrong++;
+        }
+    }
+    check("3 to 5 orbs roll through the dark third, clear of where you land, and a hit sends you back to its first line", struck && toFirst?.x === second.x && toFirst?.y === second.y && orbsWrong === 0, `${orbsWrong} wrong`);
 
     // Ranked By Finish Time, Then Progress
     const race = partyIn("mazeRace", 4, 12);
@@ -878,8 +899,32 @@ const partyChecks = (check: Check) => {
         if (phase !== "choosing" && long.phase === "choosing") offersRight &&= long.offer.length === 2 && long.offer[0] !== long.offer[1] && long.offer.every((id) => !long.played.includes(id) && miniGames.some((miniGame) => miniGame.id === id));
         if (long.phase === "choosing" && long.played.length === 8 && !ninth) ninth = partyModule.panel(party.view(long, tick), null, 0, tick)!.text ?? "";
     }
-    check("there are 32 mini games, a long party plays 16 of them once", miniGames.length === 32 && new Set(miniGames.map((miniGame) => miniGame.id)).size === 32 && long.played.length === 16 && new Set(long.played).size === 16 && ninth === "Mini Game 9 of 16" && party.over(long), `${long.played.join()} ${ninth}`);
+    check("there are 37 mini games, a long party plays 16 of them once", miniGames.length === 37 && new Set(miniGames.map((miniGame) => miniGame.id)).size === 37 && long.played.length === 16 && new Set(long.played).size === 16 && ninth === "Mini Game 9 of 16" && party.over(long), `${long.played.join()} ${ninth}`);
     check("every choice offers two mini games not played yet", offersRight);
+
+    // Twelve Short Parties: Every Game Appears, None Far More Often
+    let tally: Tally = {};
+    const offeredTimes = Object.fromEntries(miniGames.map((miniGame) => [miniGame.id, 0]));
+    const pickedTimes = { ...offeredTimes };
+    let mixed = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+        const again = party.start(playersOf(3), { seed, now: 0, tally });
+        for (let choice = 0; choice < 8; choice++) {
+            for (const id of again.offer) offeredTimes[id]++;
+            if (new Set(again.offer.map((id) => miniGames.find((miniGame) => miniGame.id === id)!.mouse)).size === 2) mixed++;
+            pickedTimes[again.offer[0]]++;
+            again.played.push(again.offer[0]);
+            party.input(again, again.chooser!, { kind: "pick", game: again.offer[0] }, 0);
+            // Straight Past The Game Itself
+            again.phase = "results";
+            party.tick(again, again.endsAt, {}, {});
+        }
+        tally = again.effects.flatMap((effect) => (effect.kind === "tally" ? [effect.tally] : [])).at(-1) ?? tally;
+    }
+    const spreadOf = (times: { [id: string]: number }) => Math.max(...Object.values(times)) - Math.min(...Object.values(times));
+    check("every mini game comes up about equally often over parties, a runner beside a pointer game most times", spreadOf(offeredTimes) <= 3 && Math.min(...Object.values(pickedTimes)) >= 1 && mixed > 60, `offered ${Math.min(...Object.values(offeredTimes))} to ${Math.max(...Object.values(offeredTimes))} times, ${mixed} of 96 mixed`);
+    const fresh = party.start(playersOf(2), { seed: 3, now: 0, tally: { targetRush: 40, cursorTag: 41 } });
+    check("a game new to this PC starts level with the least seen", Object.entries(fresh.tally).every(([id, times]) => times <= 1 || (id === "cursorTag" && times === 2)), JSON.stringify(fresh.tally));
     check("a long party's sixteenth counts double", gainedLong.length === 16 && gainedLong[15].every((gained) => gained % 2 === 0 && gained >= 2) && gainedLong.slice(0, 15).every((gains) => gains.every((gained) => gained >= 1 && gained <= 3)), JSON.stringify(gainedLong));
     check("a long party keeps one award of each kind", new Set(long.awards.map((award) => award.title)).size === long.awards.length, JSON.stringify(long.awards));
 
@@ -901,7 +946,7 @@ const partyChecks = (check: Check) => {
 
     // Eight Awards, A Long Party's Most, Fit The Board In Two Columns
     const spots: number[] = [];
-    const measuring: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 20 }) };
+    const measuring: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 20 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) };
     const spotter = new Proxy(measuring, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string, x: number) => spots.push(x) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
     const crowded: CursorPartyView = { ...party.view(whole, now), phase: "awards", awards: [...Array(awardsShownLong).keys()].map((place) => ({ title: "Closest Call", slot: place % 3, name: names[place % 3], text: "350ms", line: "Made it with nothing to spare", at: 0 })) };
     party.draw(spotter, crowded, null, { now, positions: {}, you: 0 });
@@ -1269,7 +1314,7 @@ const readyChecks = (check: Check) => {
     click(shown, 1, 960, 540, 100);
     party.draw(recorderOf(texts), party.view(shown, 500), null, { now: 500, positions: {}, you: 1 });
     const tag = miniGames.find((miniGame) => miniGame.id === "cursorTag")!;
-    check("the ready screen shows the name, the rule and the mouse, a card a player, your own click waiting for the others", [tag.title, tag.rule, "Your mouse steers your runner, right click dashes", "Ready", "Waiting", "Waiting for the others"].every((text) => texts.includes(text)) && !texts.includes("Click when you are ready"), texts.join(" | "));
+    check("the ready screen shows the name, the rule and the mouse, a card a player, your own click waiting for the others", [tag.title, tag.rule, "Your mouse steers your runner", "Ready", "Waiting", "Waiting for the others"].every((text) => texts.includes(text)) && !texts.includes("Click when you are ready"), texts.join(" | "));
 };
 
 // The Party's Own Awards On Made Up Histories, Then Which Awards Show And When

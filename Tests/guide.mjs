@@ -27,27 +27,43 @@ const seed = option("seed", null);
 const shots = {
     cursorParty: { phase: "choosing", waitMs: 1500 },
     treasureTrail: { phase: "board", waitMs: 3000 },
-    lightTrails: { waitMs: 2000, seed: 5 },
-    mazeRace: { seed: 3 },
-    sumoRing: { waitMs: 700, seed: 1 },
-    colorCall: { waitMs: 2500 },
-    treasureDig: { waitMs: 15000 },
-    statues: { waitMs: 2500 },
-    quickDraw: { waitMs: 3500, react: [180, 450] },
-    blindStop: { waitMs: 6000, react: [3800, 5000] },
-    cupShuffle: { waitMs: 9000 },
-    memoryLights: { waitMs: 3000 },
-    musicalChairs: { waitMs: 6000, seed: 1 },
-    towerStack: { waitMs: 22000 },
-    spinJump: { waitMs: 12600, seed: 3 },
-    slalom: { waitMs: 9000 },
-    loneWolf: { waitMs: 3000 },
-    pairUp: { waitMs: 12000 },
-    lapDash: { waitMs: 9000, circuit: [[230, 854], [230, 235], [1692, 235], [1692, 854]] },
-    blendIn: { waitMs: 9000 },
-    jaywalk: { waitMs: 20000, circuit: [[960, 170, 1500, 60], [960, 930, 1500, 60]] },
-    wallBall: { waitMs: 12000 },
-    slideShot: { waitMs: 6800 },
+    lightTrails: { waitMs: 3600, seed: 14 },
+    mazeRace: { waitMs: 22000, seed: 5 },
+    sumoRing: { waitMs: 1300, seed: 7 },
+    colorCall: { waitMs: 8700, seed: 5 },
+    treasureDig: { waitMs: 24000, seed: 5 },
+    statues: { waitMs: 4000, seed: 9 },
+    quickDraw: { waitMs: 1780, seed: 7 },
+    blindStop: { waitMs: 2600, seed: 7 },
+    cupShuffle: { waitMs: 6900, seed: 7 },
+    memoryLights: { waitMs: 1700, seed: 7 },
+    musicalChairs: { waitMs: 4100, seed: 1 },
+    towerStack: { waitMs: 15000, seed: 5 },
+    spinJump: { waitMs: 29500, seed: 11 },
+    slalom: { waitMs: 11800, seed: 12 },
+    loneWolf: { waitMs: 4400, seed: 7 },
+    pairUp: { waitMs: 8000, seed: 3 },
+    lapDash: { waitMs: 16000, seed: 7 },
+    blendIn: { waitMs: 20000, seed: 5 },
+    jaywalk: { waitMs: 9000, seed: 7 },
+    wallBall: { waitMs: 12000, seed: 7 },
+    slideShot: { waitMs: 6800, seed: 7 },
+    sketchIt: { waitMs: 51000, seed: 3 },
+    caveFlight: { waitMs: 7000, seed: 4 },
+    beatDrop: { waitMs: 9760, seed: 2 },
+    kingOfTheHill: { waitMs: 6000, seed: 7 },
+    cursorTag: { waitMs: 9000, seed: 7 },
+    coinRush: { waitMs: 26000, seed: 7 },
+    gemHeist: { waitMs: 6000, seed: 3 },
+    meteorShower: { waitMs: 9000, seed: 7 },
+    thinIce: { waitMs: 17000, seed: 4 },
+    paintGrab: { waitMs: 10060, seed: 11 },
+    wordTrap: { waitMs: 15900, seed: 7 },
+    oddOneOut: { waitMs: 12000, seed: 3 },
+    targetRush: { waitMs: 14000, seed: 1 },
+    cashOut: { waitMs: 4700, seed: 2 },
+    steadyHand: { waitMs: 6000, seed: 5 },
+    pipeRush: { waitMs: 22000, seed: 5 },
 };
 
 execSync("npx tsc -p tsconfig.json", { cwd: root, stdio: "inherit" });
@@ -76,6 +92,10 @@ try {
     fs.mkdirSync(out, { recursive: true });
     const games = ["cursorParty", ...(await page.evaluate("games()")).map((game) => game.id), "treasureTrail"].filter((id) => !only || only.split(",").includes(id));
     for (const game of games) {
+        // A Fresh Page, So A Moment Never Hangs On The Games Before It
+        await page.evaluate(`document.title = "Old"`);
+        await page.send("Page.reload");
+        await page.until(`document.title === "Ready"`, 30);
         if (time) {
             const cost = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), waitMs: 10000, measure: true })})`);
             const shown = (kind) => `${kind} ${cost[kind].average.toFixed(2)} ms average, ${cost[kind].most.toFixed(1)} at most`;
