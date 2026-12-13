@@ -334,12 +334,15 @@ export default {
         drawBoxes(context, [{ x: island.left, y: island.top, width: island.right - island.left, height: island.bottom - island.top, radius: island.radius }], { depth: depths.panel });
         drawLeader(context, view, page.players ?? []);
         // Posts Under One Slight Shadow
-        drawShadowOf(context, depths.slight, () => view.posts.forEach((post) => context.arc(post.x, post.y, post.radius, 0, Math.PI * 2)));
+        const posts = () => {
+            for (const post of view.posts) {
+                context.moveTo(post.x + post.radius, post.y);
+                context.arc(post.x, post.y, post.radius, 0, Math.PI * 2);
+            }
+        };
+        drawShadowOf(context, depths.slight, posts);
         context.beginPath();
-        for (const post of view.posts) {
-            context.moveTo(post.x + post.radius, post.y);
-            context.arc(post.x, post.y, post.radius, 0, Math.PI * 2);
-        }
+        posts();
         context.fillStyle = colours.lifted;
         context.fill();
         // A Soft Accent Glow Round A Boosted Runner

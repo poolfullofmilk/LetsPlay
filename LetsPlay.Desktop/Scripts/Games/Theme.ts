@@ -117,16 +117,10 @@ export const ringGap = 12;
 // Tiles Of A Grid Sit Half A Gap Apart
 export const tileGap = gap / 2;
 
-// The App's Depths, A Contact Shadow Under A Wide One
+// The App's Depths, One Soft Layer Each
 export const depths = {
-    slight: [
-        { drop: 1, blur: 3, spread: 0, alpha: 0.08 },
-        { drop: 3, blur: 12, spread: 0, alpha: 0.12 },
-    ],
-    panel: [
-        { drop: 2, blur: 6, spread: -2, alpha: 0.18 },
-        { drop: 12, blur: 40, spread: -14, alpha: 0.5 },
-    ],
+    slight: { drop: 2, blur: 10, alpha: 0.2 },
+    panel: { drop: 4, blur: 20, alpha: 0.4 },
 };
 
 export type Depth = typeof depths.slight;
@@ -275,24 +269,17 @@ export const drawSurface = (context: CanvasRenderingContext2D, gridSize = 120): 
 const rings = 12;
 
 export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, outline: () => void): void => {
-    const base = context.globalAlpha;
     context.save();
     context.beginPath();
     outline();
     context.strokeStyle = "#000000";
     context.lineJoin = "round";
-    for (const layer of depth) {
-        context.save();
-        context.translate(0, layer.drop);
-        // Rings Span The Blur Round The Edge, Half Dark There
-        context.globalAlpha = base * (1 - (1 - layer.alpha) ** (1 / rings));
-        for (let ring = 1; ring <= rings; ring++) {
-            const reach = layer.spread - layer.blur + (layer.blur * 2 * ring) / rings;
-            if (reach <= 0) continue;
-            context.lineWidth = reach * 2;
-            context.stroke();
-        }
-        context.restore();
+    context.translate(0, depth.drop);
+    // Rings Span The Blur Round The Edge, Half Dark There
+    context.globalAlpha *= 1 - (1 - depth.alpha) ** (1 / rings);
+    for (let ring = rings / 2 + 1; ring <= rings; ring++) {
+        context.lineWidth = depth.blur * ((4 * ring) / rings - 2);
+        context.stroke();
     }
     context.restore();
 };
