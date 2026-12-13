@@ -462,6 +462,8 @@ export default {
         drawBetweenRounds(context, view, page, rounds);
     },
 
+    outs: (view) => Object.keys(view.out).map(Number),
+
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + showFor,

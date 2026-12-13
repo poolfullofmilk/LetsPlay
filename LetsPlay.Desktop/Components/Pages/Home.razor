@@ -50,7 +50,7 @@ else
             <MudDivider />
             <SettingRow Title="Host a Party">
                 @* Host Button *@
-                <MudButton Variant="Variant.Text"
+                <MudButton Variant="Variant.Filled"
                            Color="Color.Info"
                            StartIcon="@Icons.Material.Rounded.Celebration"
                            Disabled="@(Party.State != PartyState.Off)"
@@ -76,7 +76,7 @@ else
                                   Class="tabular flex-grow-1"
                                   OnKeyUp="JoinOnEnterAsync" />
                     @* Join Button *@
-                    <MudButton Variant="Variant.Text"
+                    <MudButton Variant="Variant.Filled"
                                Color="Color.Info"
                                StartIcon="@(Joining ? null : Icons.Material.Rounded.Login)"
                                Class="field-button flex-shrink-0"

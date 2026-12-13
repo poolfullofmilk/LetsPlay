@@ -54,7 +54,7 @@ export const winnerOf = <Entry extends AwardEntry>(random: Random, lowest: boole
 const placesBy = (scores: readonly { slot: number; score: number }[]) => new Map(scores.map((entry) => [entry.slot, 1 + scores.filter((other) => other.score > entry.score).length]));
 
 // The Party's Own Nine, Each To One Player Or Nobody
-export const partyAwards = (random: Random, history: readonly Played[], players: readonly Contender[], chose: { [slot: number]: number | undefined }, awayTicks: { [slot: number]: number | undefined }): CursorPartyAward[] => {
+export const partyAwards = (random: Random, history: readonly Played[], players: readonly Contender[], awayTicks: { [slot: number]: number | undefined }): CursorPartyAward[] => {
     const placesOf = (slot: number) => history.flatMap((played) => played.rows.filter((row) => row.slot === slot).map((row) => row.place));
     // Standings Halfway, By The Stars Won In The First Half, Against The End
     const firstHalf = history.slice(0, Math.floor(history.length / 2));
@@ -139,15 +139,6 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
             lines: ["Won by a whisker", "One star in it"],
             lowest: false,
             entries: ranked.length >= 2 && rankOf(ranked[0]) - rankOf(ranked[1]) === 1 ? [{ slot: ranked[0].slot, value: 1, text: "Won By 1" }] : [],
-        },
-        {
-            title: "Picky",
-            lines: ["Knew what they wanted to play", "The party's own DJ"],
-            lowest: false,
-            entries: entriesOf((player) => {
-                const count = chose[player.slot] ?? 0;
-                return count >= 2 ? { value: count, text: `Chose ${count} Games` } : null;
-            }),
         },
         {
             title: "Daydreamer",

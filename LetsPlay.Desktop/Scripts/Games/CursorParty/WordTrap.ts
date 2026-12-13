@@ -462,6 +462,8 @@ export default {
         drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: view.endedAt === null && view.out.includes(you) ? alphas.faded : 1 }]);
     },
 
+    outs: (view) => view.out,
+
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.nextAt,

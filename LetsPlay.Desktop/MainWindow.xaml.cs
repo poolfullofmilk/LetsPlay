@@ -150,6 +150,9 @@ public partial class MainWindow : Window
             }
         };
 
+        // Test Copies Make No Sound
+        browser.IsMuted = s_quiet;
+
         // No Browser Keys, Zoom, Menus Or Popups
         browser.Settings.AreBrowserAcceleratorKeysEnabled = false;
         browser.Settings.IsZoomControlEnabled = false;

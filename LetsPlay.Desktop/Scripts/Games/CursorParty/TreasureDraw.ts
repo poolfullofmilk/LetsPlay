@@ -5,10 +5,10 @@ import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, dra
 import type { CursorPartyView } from "./CursorParty.ts";
 import { drawDie, poseOf } from "./TreasureDie.ts";
 import { drawItem, itemTexts } from "./TreasureItems.ts";
-import { apart, boardOf, twinOf } from "./TreasureMap.ts";
+import { apart, boardOf, endsOf, twinOf } from "./TreasureMap.ts";
 import type { Board, Kinds } from "./TreasureMap.ts";
 import { drawBlizzard, drawRubble, drawScenery } from "./TreasureScenery.ts";
-import { cardAt, cardHeight, cardsOf, caughtAt, endAt, eventOf, ghostFade, ghostStepFor, jumpFor, landingOf, luckyStars, newsFor, newsOf, optionsOf, preyOf, prizeFor, readFor, rushing, shotEvery, shotFor, spaceRadius, stepFor, stormy, tumbleFor, waitsUntil, warpFor, ways, worthOf } from "./TreasureTurn.ts";
+import { arrowOf, cardAt, cardHeight, cardsOf, caughtAt, eventOf, ghostFade, ghostStepFor, jumpFor, landingOf, luckyStars, newsFor, newsOf, optionsOf, preyOf, prizeFor, readFor, rushing, shotEvery, shotFor, spaceRadius, stepFor, stormy, tumbleFor, waitsUntil, wayAt, warpFor, ways, worthOf } from "./TreasureTurn.ts";
 import type { Card, Go, Haunt, Treasure } from "./TreasureTurn.ts";
 
 // A Crowd On One Space Stands Wider
@@ -108,6 +108,32 @@ const drawSpaces = (context: CanvasRenderingContext2D, board: Board, kinds: Kind
             context.fill();
         }
     });
+};
+
+const arrowSize = 22;
+
+// A Direction To Pick, A Disc With An Arrow
+const drawArrow = (context: CanvasRenderingContext2D, x: number, y: number, angle: number, size: number, colour: string, filled: boolean) => {
+    context.save();
+    context.translate(x, y);
+    context.fillStyle = filled ? colour : colours.popover;
+    disc(context, 0, 0, size);
+    context.fill();
+    context.strokeStyle = filled ? colours.popover : colour;
+    context.lineWidth = strokes.thin;
+    if (!filled) context.stroke();
+    context.rotate(angle);
+    context.lineWidth = strokes.ring;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.beginPath();
+    context.moveTo(-size * 0.5, 0);
+    context.lineTo(size * 0.5, 0);
+    context.moveTo(size * 0.08, -size * 0.42);
+    context.lineTo(size * 0.5, 0);
+    context.lineTo(size * 0.08, size * 0.42);
+    context.stroke();
+    context.restore();
 };
 
 // The Ghost: A Round Head, A Wavy Hem, Two Eyes
@@ -251,6 +277,55 @@ interface Tag {
     y: number;
 }
 
+const nameOf = (view: CursorPartyView, slot: number) => view.players.find((player) => player.slot === slot)?.name ?? "Someone";
+
+const nameHeight = 32;
+const namesShown = 3;
+
+// Every Pawn's Name Under It, Yours A Bright You
+const drawNames = (context: CanvasRenderingContext2D, view: CursorPartyView, pawns: readonly Pawn[], you: number | undefined, whose: number | undefined) => {
+    const groups = new Map<string, Pawn[]>();
+    for (const pawn of pawns) {
+        const key = pawn.space === null ? `walking ${pawn.slot}` : String(pawn.space);
+        groups.set(key, [...(groups.get(key) ?? []), pawn]);
+    }
+    const weight = (slot: number) => (slot === you ? 0 : slot === whose ? 1 : 2);
+    const columns = [...groups.values()]
+        .map((group) => {
+            const sorted = [...group].sort((one, other) => weight(one.slot) - weight(other.slot) || one.slot - other.slot);
+            // A Crowd Names Three, Then Counts The Rest
+            const named = sorted.slice(0, sorted.length > namesShown + 1 ? namesShown : sorted.length);
+            const rows = named.map(({ slot, alpha }) => ({ text: slot === you ? "You" : fitText(context, nameOf(view, slot), 130, sizes.label, 700), mine: slot === you, alpha }));
+            if (named.length < sorted.length) rows.push({ text: `+${sorted.length - named.length}`, mine: false, alpha: 1 });
+            const width = Math.max(...rows.map((row) => textWidth(context, row.text, sizes.label, 700))) + 24;
+            const x = group.reduce((sum, pawn) => sum + pawn.x, 0) / group.length;
+            return { rows, width, height: rows.length * nameHeight, x: Math.min(Math.max(x, gap + width / 2), boardWidth - gap - width / 2), low: Math.max(...group.map((pawn) => pawn.y)), high: Math.min(...group.map((pawn) => pawn.y)), rank: Math.min(...group.map((pawn) => weight(pawn.slot))) };
+        })
+        .sort((one, other) => one.rank - other.rank);
+    const placed: { x: number; y: number; width: number; height: number }[] = [];
+    for (const column of columns) {
+        const { rows, width, height, x, low, high } = column;
+        // Below, Else Above Or Beside, Clear Of Other Names
+        const spots = [
+            { x: x - width / 2, y: low + standHeight + 18 },
+            { x: x - width / 2, y: high - pawnSize * 2 - 14 - height },
+            { x: x + 36, y: (low + high - height) / 2 },
+            { x: x - 36 - width, y: (low + high - height) / 2 },
+        ].map((spot) => ({ ...spot, width, height }));
+        const clear = spots.find((spot) => spot.y >= hudHeight && spot.y + height <= boardHeight - hudHeight && spot.x >= gap && spot.x + width <= boardWidth - gap && placed.every((other) => spot.x + width <= other.x || other.x + other.width <= spot.x || spot.y + height <= other.y || other.y + other.height <= spot.y));
+        const box = clear ?? spots[0];
+        placed.push(box);
+        rows.forEach(({ text, mine, alpha: strength }, place) => {
+            const wide = textWidth(context, text, sizes.label, 700) + 20;
+            const row = { x: box.x + (width - wide) / 2, y: box.y + place * nameHeight, width: wide, height: nameHeight - 2, radius: radii.inner };
+            context.globalAlpha = strength;
+            drawBoxes(context, [row], { fill: mine ? colours.accent : colours.chrome });
+            drawText(context, text, row.x + wide / 2, row.y + row.height / 2 + 1, { size: sizes.label, weight: 700, colour: mine ? colours.chrome : colours.text, align: "center" });
+            context.globalAlpha = 1;
+        });
+    }
+};
+
 const tagGap = 6;
 const tagWidthOf = (context: CanvasRenderingContext2D, tag: Tag) => 20 + markers.small * 2 + 8 + textWidth(context, tag.text, sizes.label, 700);
 
@@ -281,8 +356,6 @@ export const drawPreview = (context: CanvasRenderingContext2D, id: string): void
     drawGhost(context, lair.x, lair.y - 4, ghostSize, 0);
 };
 
-const nameOf = (view: CursorPartyView, slot: number) => view.players.find((player) => player.slot === slot)?.name ?? "Someone";
-
 // What The Board Waits For Or Just Happened
 const sayingOf = (view: CursorPartyView, treasure: Treasure, you: number | undefined, now: number): { slot: number | null; text: string } => {
     const turn = treasure.turn!;
@@ -302,14 +375,19 @@ const sayingOf = (view: CursorPartyView, treasure: Treasure, you: number | undef
     if (go.stage === "choose") return said(go.item === "number" ? (mine ? "Pick your number" : `${who} is picking a number`) : mine ? "Pick who to swap with" : `${who} is picking who to swap with`);
     if (now < go.rolledAt! + tumbleFor) return said(`${who} ${mine ? "are" : "is"} rolling`);
     const rolled = stormy(treasure) ? `${go.dice.reduce((sum, die) => sum + die, 0)}, halved to ${go.rolled}` : go.rolled;
-    if (go.stage === "pick") return said(mine ? `You rolled ${rolled}, click where to go` : `${who} rolled ${rolled}, choosing where to go`);
-    const move = turn.moves.at(-1);
-    if (!move || now < landingOf(move)) return said(`${who} rolled ${rolled}`);
+    if (go.stage === "pick") {
+        const left = go.before === null ? `${who} rolled ${rolled}` : mine ? `${countText(go.left, "step")} left` : `${who} has ${countText(go.left, "step")} left`;
+        return said(`${left}, ${mine ? "pick a direction" : "picking a direction"}`);
+    }
+    const walks = turn.moves.filter((each) => each.slot === go.slot);
+    const move = walks.at(-1);
+    const gems = walks.flatMap((walk) => walk.took).filter((take) => now >= take.at).length;
+    const taken = `${who} took ${gems > 1 ? `${gems} gems` : "a gem"}`;
+    if (!move || go.left > 0 || now < landingOf(move)) return said(gems ? taken : `${who} rolled ${rolled}`);
     if (move.blocked) return said(`${mine ? "Your" : `${who}'s`} shield held`);
     if (move.found === "trap") return said(`${who} stepped in ${move.owner === you ? "your" : `${nameOf(view, move.owner!)}'s`} trap`);
-    if (move.took !== null) return said(move.took === move.path.at(-1) ? `${who} took a gem` : `${who} pulled in a gem`);
     if (move.found === "gift") return said(move.gift ? `${who} got ${itemTexts[move.gift].title}` : `${who} had a full bag, ${countText(luckyStars, "star")} instead`);
-    return said(move.found === "lucky" ? `${who} found ${countText(luckyStars, "star")}` : move.found === "snare" ? `${who} stepped in a snare` : move.warp !== null ? `${who} took a portal` : `${who} rolled ${rolled}`);
+    return said(move.found === "lucky" ? `${who} found ${countText(luckyStars, "star")}` : move.found === "snare" ? `${who} stepped in a snare` : move.warp !== null ? `${who} took a portal` : gems ? taken : `${who} rolled ${rolled}`);
 };
 
 // Whose Go, Dice Once Read, Next Player; Returns Dice Rest
@@ -591,7 +669,7 @@ const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Po
     const said = (title: string, text: string): Tip => ({ key: `space ${space} ${title}`, title, text, ...at });
     const owner = treasure.traps[space];
     const marked = treasure.event !== null && treasure.event.round > treasure.round && eventOf(board) === "cannon" && treasure.event.spaces.includes(space);
-    if (shown.gems.includes(space)) return said("Gem", `Walk onto it for ${countText(worthOf(treasure), "treasure")}, the most treasures wins`);
+    if (shown.gems.includes(space)) return said("Gem", `Walk over it for ${countText(worthOf(treasure), "treasure")}, the most treasures wins`);
     if (owner !== undefined) return said(`${nameOf(view, owner)}'s Trap`, `The next rival here gives them ${countText(luckyStars, "star")} and sits out a turn`);
     if (marked) return said("Aimed At", "The ship fires here as the next round opens, whoever stands here goes back to the start");
     const kind = treasure.kinds[space];
@@ -641,10 +719,11 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
         const spot = board.spaces[Number(space)];
         drawItem(context, "trap", spot.x, spot.y, 20, lookOf(owner).colour);
     }
-    // A Gem Taken Shows Until Its Pawn Lands
-    const pending = moves.filter((move) => now < landingOf(move));
-    const unseen = [...pending.flatMap((move) => (move.drop === null ? [] : [move.drop])), ...(haunt && haunt.drop !== null && now < caughtAt(haunt) ? [haunt.drop] : [])];
-    const gems = [...treasure.gems.filter((gem) => !unseen.includes(gem)), ...pending.flatMap((move) => (move.took === null || unseen.includes(move.took) ? [] : [move.took]))];
+    // A Gem Taken Shows Until Its Pawn Is There
+    const takes = moves.flatMap((move) => move.took.map((take) => ({ ...take, slot: move.slot, worth: move.worth })));
+    const pending = takes.filter((take) => now < take.at);
+    const unseen = [...pending.flatMap((take) => (take.drop === null ? [] : [take.drop])), ...(haunt && haunt.drop !== null && now < caughtAt(haunt) ? [haunt.drop] : [])];
+    const gems = [...treasure.gems.filter((gem) => !unseen.includes(gem)), ...pending.map((take) => take.gem).filter((gem) => !unseen.includes(gem))];
     const worth = worthOf(treasure);
     for (const gem of gems) drawGlow(context, board.spaces[gem].x, board.spaces[gem].y, spaceRadius * (worth > 1 ? 2.2 : 1.7), colours.warning);
     for (const gem of gems) {
@@ -653,16 +732,17 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
         drawGem(context, x, y + 1 + bob, gemReach);
         if (worth > 1) drawText(context, `x${worth}`, x + 22, y - 20, { size: sizes.label, weight: 700, colour: colours.warning, align: "center" });
     }
-    // Ends Ringed, The Hovered Or Walked Way Drawn
+    // The Hovered Or Walked Way Drawn
     const players = view.players.filter((player) => !player.gone && treasure.pawns[player.slot] !== undefined);
     const ringed = go?.slot === you ? colours.accent : colours.text;
     const choosing = go?.stage === "pick" && now >= go.rolledAt! + tumbleFor && treasure.pawns[go.slot] !== undefined;
     const options = choosing ? optionsOf(treasure, go) : [];
     const pointer = go ? page.positions?.[go.slot] : undefined;
-    const under = pointer ? endAt(board, options, pointer) : undefined;
+    const from = go ? treasure.pawns[go.slot]! : 0;
+    const under = pointer ? wayAt(board, from, options, pointer) : undefined;
     const walked = moves.find((move) => move.slot === go?.slot && now < landingOf(move));
-    const shown = walked ? { end: walked.path.at(-1)!, path: walked.path, from: walked.from } : under && { ...under, from: treasure.pawns[go!.slot]! };
-    const strength = ease(shownFor("trailWay", shown ? shown.end : null, now) / pressFor);
+    const shown = walked ? { end: walked.path.at(-1)!, path: walked.path, from: walked.from } : under && { ...under, from };
+    const strength = ease(shownFor("trailWay", shown ? `${shown.from} ${shown.path[0]}` : null, now) / pressFor);
     if (shown) {
         context.globalAlpha = strength;
         context.strokeStyle = ringed;
@@ -676,8 +756,9 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     }
     context.strokeStyle = ringed;
     context.lineWidth = strokes.ring;
-    for (const end of shown && walked ? [shown.end] : options.map((option) => option.end)) {
-        context.globalAlpha = end === shown?.end ? 1 : pulseOf(now);
+    // Where The Steps Left Could End That Way
+    for (const end of walked ? [walked.path.at(-1)!] : under ? endsOf(board, from, under.path[0], go!.left) : []) {
+        context.globalAlpha = walked ? 1 : strength;
         disc(context, board.spaces[end].x, board.spaces[end].y, spaceRadius + 7);
         context.stroke();
     }
@@ -710,6 +791,18 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     };
     if (prey && !resting) ring(prey.slot, colours.danger, 16, [6, 8]);
     ring(go?.slot, ringed, 10 + Math.sin(now / 260) * 2, []);
+    // A Soft Light Under Your Own Pawn
+    const own = pawns.find((pawn) => pawn.slot === you);
+    if (own) drawGlow(context, own.x, own.y, 62 + 8 * Math.sin(now / 400), colours.accent);
+    // Whose Steps Show Wears Its Name Up There
+    const stepping = choosing || walked ? go?.slot : undefined;
+    drawNames(
+        context,
+        view,
+        pawns.filter((pawn) => pawn.slot !== stepping),
+        you,
+        go?.slot,
+    );
     for (const pawn of pawns) drawPawn(context, pawn, now);
     // A Bubble Round Everyone Shielded
     for (const pawn of pawns) {
@@ -735,10 +828,18 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
         const place = { slot: pawn.slot, space: pawn.space, x: pawn.x, y: pawn.top };
         if (turn?.skipped.includes(pawn.slot)) return [{ ...place, text: "Snared", colour: colours.danger, tint: colours.dangerTonal }];
         if (pawn.slot !== go?.slot || go.rolled === null || now < go.rolledAt! + tumbleFor) return [];
-        const left = walked ? walked.path.length - Math.max(0, Math.floor((now - walked.at) / stepFor)) : go.stage === "pick" ? go.rolled : 0;
-        return left > 0 ? [{ ...place, text: String(left), colour: colours.text, tint: pawn.slot === you ? colours.tonal : null }] : [];
+        const left = go.left + (walked ? walked.path.length - Math.max(0, Math.floor((now - walked.at) / stepFor)) : 0);
+        return left > 0 ? [{ ...place, y: place.y - (choosing ? arrowSize * 1.6 : 0), text: `${pawn.slot === you ? "You" : fitText(context, nameOf(view, pawn.slot), 130, sizes.label, 700)}, ${left} Left`, colour: colours.text, tint: pawn.slot === you ? colours.tonal : null }] : [];
     });
     drawTags(context, board, tags);
+    // Over A Crowd On The Same Space Too
+    for (const option of options) {
+        const spot = arrowOf(board, from, option);
+        const next = board.spaces[option.path[0]];
+        const grown = option === under ? 1 + 0.2 * strength : 1 + 0.08 * Math.sin(now / 260);
+        drawArrow(context, spot.x, spot.y, Math.atan2(next.y - board.spaces[from].y, next.x - board.spaces[from].x), arrowSize * grown, ringed, option === under);
+    }
+    context.globalAlpha = 1;
     // What Each Pawn Found, Rising As It Lands
     for (const move of moves) {
         const spot = board.spaces[move.path.at(-1) ?? move.from];
@@ -752,8 +853,8 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
         drawPop(context, haunt.blocked ? "Blocked" : "-1", spot.x, spot.y - spaceRadius - 30, (now - caughtAt(haunt)) / 2, haunt.blocked ? lookOf(haunt.caught).colour : colours.danger);
     }
     // Treasures On The Pills, Changing As Each Gem Arrives
-    const flying = moves.filter((move) => move.took !== null && now < landingOf(move) + gemFlight);
-    const heldNow = (slot: number) => (treasure.held[slot] ?? 0) - flying.filter((move) => move.slot === slot).reduce((sum, move) => sum + move.worth, 0) + (haunt && haunt.caught === slot && !haunt.blocked && now < caughtAt(haunt) ? 1 : 0);
+    const flying = takes.filter((take) => now < take.at + gemFlight);
+    const heldNow = (slot: number) => (treasure.held[slot] ?? 0) - flying.filter((take) => take.slot === slot).reduce((sum, take) => sum + take.worth, 0) + (haunt && haunt.caught === slot && !haunt.blocked && now < caughtAt(haunt) ? 1 : 0);
     const ranked = view.players.filter((player) => !player.gone && !player.watching).sort((one, other) => heldNow(other.slot) - heldNow(one.slot) || other.score - one.score || one.slot - other.slot);
     const scores = ranked.map((player) => ({ slot: player.slot, name: player.name, value: String(heldNow(player.slot)), away: player.away }));
     drawHud(context, { title, endsAt: waitsUntil(treasure, now), now, scores, you });
@@ -769,11 +870,11 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
             drawItem(context, item, x, y, 13 * grown);
         });
     });
-    for (const move of flying) {
-        const share = (now - landingOf(move)) / gemFlight;
-        const place = ranked.findIndex((player) => player.slot === move.slot);
+    for (const take of flying) {
+        const share = (now - take.at) / gemFlight;
+        const place = ranked.findIndex((player) => player.slot === take.slot);
         if (share < 0 || place < 0) continue;
-        const from = board.spaces[move.took!];
+        const from = board.spaces[take.gem];
         const to = { x: pills[place].x + pills[place].width - 30, y: pills[place].y + pillHeight / 2 };
         const along = share * share * (3 - 2 * share);
         const spot = { x: from.x + (to.x - from.x) * along, y: from.y + (to.y - from.y) * along - Math.sin(share * Math.PI) * 130 };

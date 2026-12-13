@@ -4,7 +4,7 @@ import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, cloud, disc, fadeDown, line, moon, shadow, shape, stars, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawLayer, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, namedPills, radii, sizes, strokes, terrain, textWidth } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawCross, drawLayer, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, namedPills, radii, sizes, strokes, terrain, textWidth } from "../Theme.ts";
 
 // A Block By Its Centre And Width
 export type Block = [centre: number, width: number];
@@ -426,8 +426,11 @@ export default {
             context,
             named.map(({ slot, left }) => ({ slot, x: left + markers.small, y: nameY, size: markers.small })),
         );
+        for (const { slot, left } of named) if (view.towers[slot] && !view.towers[slot].slide) drawCross(context, left + markers.small, nameY, markers.small * 1.2);
         for (const { slot, name, left } of named) if (name) drawText(context, name, left + markers.small * 2 + gap / 2, nameY, { size: sizes.label, weight: 500, colour: slot === page.you ? colours.accent : colours.textSoft });
     },
+
+    outs: (view) => view.order.filter((slot) => view.towers[slot] && !view.towers[slot].slide),
 
     scoreOf: (view, slot) => String(view.towers[slot]?.height ?? 0),
 

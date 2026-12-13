@@ -477,6 +477,8 @@ export default {
         );
     },
 
+    outs: (view) => view.early,
+
     scoreOf: (view, slot) => String(view.totals[slot] ?? 0),
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.nextAt,

@@ -57,7 +57,7 @@ export interface Board extends Choice {
     patches: Point[];
 }
 
-// Where A Pawn Can End, And Its Walk
+// A Walk And Where It Ends
 export interface Step {
     end: number;
     path: number[];
@@ -512,36 +512,42 @@ export const dropGem = (board: Board, random: Random, taken: readonly number[], 
     return tries.reduce((best, space) => (board.far[leaderAt][space] > board.far[leaderAt][best] ? space : best));
 };
 
-// Every Space A Pawn Can End On, Gems Stop Sooner
-export const reach = (board: Board, from: number, steps: number, gems: readonly number[]): Step[] => {
-    const ends = new Map<number, number[]>();
-    let frontier = [{ at: from, before: -1, path: [] as number[] }];
-    for (let step = 1; step <= steps; step++) {
-        const next: typeof frontier = [];
-        const seen = new Set<string>();
-        for (const state of frontier) {
-            for (const space of board.ways[state.at]) {
-                // Turn Back Only Where A Shut Path Leaves No Way
-                if (space === state.before && board.ways[state.at].length > 1) continue;
-                const path = [...state.path, space];
-                if (step === steps || gems.includes(space)) {
-                    if (!ends.has(space)) ends.set(space, path);
-                } else if (!seen.has(`${space} ${state.at}`)) {
-                    seen.add(`${space} ${state.at}`);
-                    next.push({ at: space, before: state.at, path });
-                }
-            }
-        }
-        frontier = next;
-    }
-    return [...ends].map(([end, path]) => ({ end, path })).sort((first, second) => first.end - second.end);
+// Ways On From A Space, Back Only When Stuck
+const exits = (board: Board, at: number, before: number | null): number[] => {
+    const on = board.ways[at].filter((space) => space !== before);
+    return on.length ? on : board.ways[at];
 };
 
-// Pick For Away, Timed Out Or Bot: Gem, Else Nearest
-export const autoPick = (board: Board, options: readonly Step[], gems: readonly number[], risky: (space: number) => boolean): Step => {
-    const safe = options.filter((option) => !risky(option.end));
-    const scoreOf = (option: Step) => (gems.includes(option.end) ? -1 : Math.min(Infinity, ...gems.map((gem) => board.far[gem][option.end])));
-    return (safe.length ? safe : options).reduce((best, option) => (scoreOf(option) < scoreOf(best) ? option : best));
+// Every Direction, Walked To The Next Fork Or Last Step
+export const waysFrom = (board: Board, at: number, before: number | null, steps: number): Step[] =>
+    exits(board, at, before).map((first) => {
+        const path = [first];
+        while (path.length < steps) {
+            const on = exits(board, path.at(-1)!, path.at(-2) ?? at);
+            if (on.length > 1) break;
+            path.push(on[0]);
+        }
+        return { end: path.at(-1)!, path };
+    });
+
+// Where The Steps Left Can End, Going One Direction
+export const endsOf = (board: Board, at: number, first: number, steps: number): number[] => {
+    let frontier = new Map([[`${first} ${at}`, [first, at]]]);
+    for (let step = 1; step < steps; step++) frontier = new Map([...frontier.values()].flatMap(([space, before]) => exits(board, space, before).map((next) => [`${next} ${space}`, [next, space]] as const)));
+    return [...new Set([...frontier.values()].map(([space]) => space))];
+};
+
+// For Away Or Bot: Most Gems, Safe End, Nearest Gem
+export const bestWay = (board: Board, at: number, before: number | null, steps: number, gems: readonly number[], risky: (space: number) => boolean): { first: number; score: number } => {
+    const scoreOf = (space: number, from: number, left: number, open: readonly number[]): number => {
+        const rest = open.filter((gem) => gem !== space);
+        const taken = rest.length < open.length ? 100 : 0;
+        if (left > 0) return taken + Math.max(...exits(board, space, from).map((next) => scoreOf(next, space, left - 1, rest)));
+        return taken - (risky(space) ? 50 : 0) - Math.min(40, ...rest.map((gem) => board.far[gem][space]));
+    };
+    return exits(board, at, before)
+        .map((first) => ({ first, score: scoreOf(first, at, steps - 1, gems) }))
+        .reduce((best, way) => (way.score > best.score ? way : best));
 };
 
 // Steps Toward A Space, Nearest Neighbour, Lower Number On Tie

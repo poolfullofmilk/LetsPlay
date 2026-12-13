@@ -582,6 +582,8 @@ export default {
         drawCall(context, view, page.now);
     },
 
+    outs: (view) => Object.keys(view.out).map(Number),
+
     scoreOf: (view, slot) => (view.out[slot] === undefined ? "In" : "Out"),
 
     done: (game, now) => now >= game.endsAt,

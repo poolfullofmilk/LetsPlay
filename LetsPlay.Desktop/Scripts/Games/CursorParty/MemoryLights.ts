@@ -600,6 +600,8 @@ export default {
         if (view.hidden && spot && you !== undefined) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
     },
 
+    outs: (view) => Object.keys(view.out).map(Number),
+
     scoreOf: (view, slot) => (view.out[slot] !== undefined ? "Out" : String(view.rounds[slot] ?? 0)),
 
     // Time Is Up, Everyone Is Out, Or No Round Fits

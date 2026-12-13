@@ -15,7 +15,7 @@ public partial class GuideDialog
             ["2 to 10 Players", "8, 16 or 37 Mini Games"],
             [
                 "A party of 8, 16 or all 37 mini games, each paying a star for every player you beat, the last one double",
-                "The last placed player picks one of two, then everyone clicks when ready and it counts 3 2 1 Go",
+                "Everyone takes turns to pick one of two, then all click when ready and it counts 3 2 1 Go",
                 "In runner games your mouse steers, right click dashes and Escape lets go",
                 "In pointer games your mouse is your pointer and left clicks count",
             ]
@@ -346,8 +346,8 @@ public partial class GuideDialog
             true,
             ["1m", "Pointer"],
             [
-                "Everyone guards one side of the arena, your pointer slides your paddle along it",
-                "A ball that gets past costs a life, three and your side turns into a wall",
+                "Everyone guards a goal on one side, your pointer slides your paddle along it",
+                "A ball that gets past costs a life, three and your goal is boarded up",
                 "Where the ball hits your paddle steers it, and paddles shrink after 15s",
             ]
         ),
@@ -424,9 +424,9 @@ public partial class GuideDialog
             ["2 to 10 Players", "3 Boards"],
             [
                 "Cursor Party's mini games with a board between them, on one of three maps the host picks",
-                "You take turns, best placed first: click to roll, then click where to walk, and the most treasures wins",
-                "Winning a mini game or landing on a gift gives an item for your bag, point at anything to read what it does",
-                "Each map strikes every third round, a ghost hunts the leader, and in the last two rounds gems count double",
+                "You take turns, best placed first: click to roll, then pick a direction at every fork until your steps run out",
+                "Walk over gems to take them, the most wins, while gifts, stars and snares only count where you stop",
+                "Play items before you roll, mind the ghost and the map, and point at anything to read what it does",
             ]
         ),
     ];

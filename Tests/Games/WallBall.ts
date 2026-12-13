@@ -10,7 +10,6 @@ import WallBall, {
     arenaOf,
     ballAt,
     ballRadius,
-    catchFor,
     cornerClear,
     endRest,
     judgeMost,
@@ -28,13 +27,15 @@ import WallBall, {
     paddleShare,
     quicken,
     relaunchAfter,
+    seeBall,
     serve,
+    sinkFor,
     shareAt,
     sidesOf,
     startLives,
 } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/WallBall.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { boardWidth, fadeFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { boardWidth } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 type Timed = Effect & { now: number };
 
@@ -261,19 +262,36 @@ const holdChecks = (check: Check) => {
     const expected = goAt + 100 + ((depthOf(side, game.centre) - ballRadius) / launchSpeed) * 1000;
     const onSide = depthOf(side, hit) - ballRadius;
     const waits = [hitAt, hitAt + 60, hitAt + 5000].every((time) => isDeepStrictEqual(ballAt(before, time), hit));
-    check("a ball meets a guarded side at the moment its leg says and waits there", before.holdAt === hitAt && before.legs.length === 1 && Math.abs(hitAt - expected) < 1.5 && onSide > -0.02 && onSide < 0.9 && waits && speedOf(incoming) > 0, `${(hitAt - expected).toFixed(2)} ms off, ${onSide.toFixed(2)} px short`);
+    check("a ball meets a guarded side at the moment its leg says and the host has it wait there to be judged", before.holdAt === hitAt && before.legs.length === 1 && Math.abs(hitAt - expected) < 1.5 && onSide > -0.02 && onSide < 0.9 && waits && speedOf(incoming) > 0, `${(hitAt - expected).toFixed(2)} ms off, ${onSide.toFixed(2)} px short`);
 
     const next = after.legs[1];
-    const rests = [hitAt, hitAt + 80, hitAt + catchFor - 1].every((time) => Math.hypot(ballAt(after, time).x - hit.x, ballAt(after, time).y - hit.y) < 0.01);
-    const leaves = Math.hypot(ballAt(after, hitAt + catchFor + 100).x - hit.x, ballAt(after, hitAt + catchFor + 100).y - hit.y);
-    check("a saved ball rests on the paddle 200 ms on every page, then leaves from where it hit", catchFor === 200 && after.legs.length >= 2 && after.legs[0].speedX === 0 && after.legs[0].speedY === 0 && after.legs[0].at === hitAt && next.at === hitAt + catchFor && rests && Math.abs(leaves - (speedOf(next) * 100) / 1000) < 0.05 && ball.goneAt === null, `${leaves.toFixed(2)} px after 100 ms`);
+    const leaves = Math.hypot(ballAt(after, hitAt + 100).x - hit.x, ballAt(after, hitAt + 100).y - hit.y);
+    check("a saved ball leaves the moment it touched, from where it hit, its way in kept", after.legs.length >= 2 && isDeepStrictEqual(after.legs[0], incoming) && next.at === hitAt && Math.abs(leaves - (speedOf(next) * 100) / 1000) < 0.05 && ball.goneAt === null, `${leaves.toFixed(2)} px after 100 ms`);
+};
+
+// What A Page Draws Before And After The Host's Word
+const sightChecks = (check: Check) => {
+    const seenWith = (off: number) => {
+        const { game, side, hitAt, before, after } = served(off);
+        const view = WallBall.view(game);
+        const positions = { 2: spotBy(side, alongOf(side, ballAt(before, hitAt)) - off) };
+        const at = (ball: typeof before, now: number) => seeBall(view, `sight ${off}`, ball, game.sides, { now, positions, you: 2 });
+        at(before, hitAt - 5);
+        return { guess: at(before, hitAt + 60), truth: at(after, hitAt + 61), after, hitAt };
+    };
+    const saved = seenWith(reach / 2);
+    const guessed = ballAt(saved.guess, saved.hitAt + 60);
+    const real = ballAt(saved.after, saved.hitAt + 60);
+    const missed = seenWith(reach + 30);
+    const alike = Math.hypot(guessed.x - real.x, guessed.y - real.y) < 0.1 && Math.hypot(saved.truth.off.x, saved.truth.off.y) < 0.1;
+    check("a page bounces a ball or lets it in at once by the paddle it sees, and the host's word changes nothing it had right", alike && saved.guess.legs.length === 2 && missed.guess.goneAt === missed.hitAt && missed.truth.goneAt === missed.hitAt, JSON.stringify([guessed, real, saved.truth.off]));
 };
 
 const saveChecks = (check: Check) => {
     const { game, side, hitAt, incoming, after, effects } = served(0);
     const next = after.legs[1];
     const rise = Math.asin((next.speedX * side.inX + next.speedY * side.inY) / speedOf(next));
-    const heard = isDeepStrictEqual(soundsOf(effects), [["hit", 2, hitAt + catchFor]]);
+    const heard = isDeepStrictEqual(soundsOf(effects), [["hit", 2, hitAt]]);
     check("a paddle under the hit saves: the ball leaves inward 5% faster, its defender hears it and the save counts", game.saves[2] === 1 && game.lives[2] === startLives && Math.abs(speedOf(next) - launchSpeed * quicken) < 0.02 && quicken === 1.05 && rise > leastRise && Math.abs(wayOf(side, next, 1) - wayOf(side, incoming, -1)) < 0.001 && heard, `${speedOf(next).toFixed(2)} px/s, ${rise.toFixed(2)} rad off the side`);
 
     // The Hit Half Way And All The Way Along
@@ -304,11 +322,11 @@ const goalChecks = (check: Check) => {
     const edged = served(reach - 1);
     const { game, ball, hitAt, hit, effects } = missed;
     const sounds = soundsOf(effects);
-    const heard = isDeepStrictEqual(sounds, [["boom", 2, hitAt + catchFor]]);
+    const heard = isDeepStrictEqual(sounds, [["boom", 2, hitAt]]);
     const view = WallBall.view(game);
-    const shown = WallBall.scoreOf(view, 2, hitAt + catchFor - 1) === "3 Lives" && WallBall.scoreOf(view, 2, hitAt + catchFor) === "2 Lives" && WallBall.scoreOf(view, 1, hitAt) === "3 Lives";
-    const sinks = ball.goneAt === hitAt + catchFor && ball.holdAt === hitAt && isDeepStrictEqual(ballAt(ball, hitAt + 150), hit) && view.goals[2] === hitAt + catchFor;
-    check("a paddle away from the hit concedes: a life gone as the ball sinks into the wall 200 ms on, a boom to its defender", game.lives[2] === startLives - 1 && game.saves[2] === 0 && edged.game.saves[2] === 1 && edged.game.lives[2] === startLives && heard && sinks && shown && Math.abs(reach - 163.6) < 0.01, JSON.stringify(sounds));
+    const shown = WallBall.scoreOf(view, 2, hitAt - 1) === "3 Lives" && WallBall.scoreOf(view, 2, hitAt) === "2 Lives" && WallBall.scoreOf(view, 1, hitAt) === "3 Lives";
+    const sinks = ball.goneAt === hitAt && ball.holdAt === hitAt && isDeepStrictEqual(ballAt(ball, hitAt + 150), hit) && view.goals[2] === hitAt;
+    check("a paddle away from the hit concedes: a life gone as the ball crosses the line, a boom to its defender", game.lives[2] === startLives - 1 && game.saves[2] === 0 && edged.game.saves[2] === 1 && edged.game.lives[2] === startLives && heard && sinks && shown && Math.abs(reach - 163.6) < 0.01, JSON.stringify(sounds));
 
     // A New Ball After The Old One Sank
     const sides = new Set<number>();
@@ -333,7 +351,7 @@ const goalChecks = (check: Check) => {
         sides.add(second.side);
         const [leg] = second.legs;
         const fresh = leg.at === due && Math.abs(speedOf(leg) - launchSpeed) < 0.02 && Math.hypot(leg.x - again.centre.x, leg.y - again.centre.y) < 0.02;
-        if (!fresh || due - seenAt > lead || due - seenAt <= lead - frame * 2 || goneBy < first.goneAt! + fadeFor || goneBy > first.goneAt! + fadeFor + frame * 2) faults.push(`seed ${seed}: ${JSON.stringify(leg)} seen ${seenAt}`);
+        if (!fresh || due - seenAt > lead || due - seenAt <= lead - frame * 2 || goneBy < first.goneAt! + sinkFor || goneBy > first.goneAt! + sinkFor + frame * 2) faults.push(`seed ${seed}: ${JSON.stringify(leg)} seen ${seenAt}`);
     }
     check("a new ball launches from the middle 1 s after a goal, announced 150 ms ahead, away from that side", !faults.length && relaunchAfter === 1000 && isDeepStrictEqual([...sides].sort(), [0, 1, 3]), faults.slice(0, 1).join("; "));
 };
@@ -536,7 +554,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number, 
         if (now < goAt) phases.add("before");
         if (balls.some((ball) => now < ball.legs[0].at)) phases.add("announced");
         if (balls.some((ball) => ball.goneAt === null && now >= ball.legs[0].at && (ball.holdAt === null || now < ball.holdAt))) phases.add("flying");
-        if (balls.some((ball) => ball.goneAt === null && ball.legs[0].speedX === 0 && ball.legs[0].speedY === 0 && now < ball.legs[1].at)) phases.add("caught");
+        if (balls.some((ball) => ball.goneAt === null && ball.legs.length > 1)) phases.add("bounced");
         if (balls.some((ball) => ball.goneAt !== null)) phases.add("sinking");
         if (Object.values(view.goals).some((at) => at !== undefined && now >= at && now < at + 600)) phases.add("flash");
         if (Object.values(view.out).some((at) => at !== undefined && now >= at)) phases.add("out");
@@ -565,7 +583,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number, 
     const finished = WallBall.done(game, ended) && ended >= game.endsAt + judgeMost && ended < game.endsAt + judgeMost + frame && standings.length === game.slots.length && WallBall.award(game).entries.length > 0;
     // Two Play Until One Is Out, Ten Play A Minute
     const timed = count === 2 ? left.length === 1 && seconds > 3 && seconds < 59 : left.length > 1 && game.endsAt === goAt + length;
-    const wanted = ["before", "announced", "flying", "caught", "sinking", "flash", ...(count > 2 ? ["out", "away", "gone"] : ["out"])];
+    const wanted = ["before", "announced", "flying", "bounced", "sinking", "flash", ...(count > 2 ? ["out", "away", "gone"] : ["out"])];
     check(
         `a whole game with ${count} players runs, views and draws on every page in every phase`,
         !faults.length && finished && timed && wanted.every((phase) => phases.has(phase)) && largest < 8000 && calls > 1000,
@@ -579,6 +597,7 @@ export async function run({ check, fakeContext }: Harness) {
     launchChecks(check);
     plainChecks(check);
     holdChecks(check);
+    sightChecks(check);
     saveChecks(check);
     goalChecks(check);
     lagChecks(check);

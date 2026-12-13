@@ -3,23 +3,28 @@ import type { BotMove, BotPage, Effect, Point, Random } from "../Contract.ts";
 import { pick, shuffle, whole } from "../Random.ts";
 import { boardWidth, gap, hudHeight } from "../Theme.ts";
 import type { CursorPartyPlayer } from "./CursorParty.ts";
-import { apart, autoPick, boardOf, dropGem, gemsFor, kindsOf, reach, toward, twinOf, withoutLink } from "./TreasureMap.ts";
+import { apart, bestWay, boardOf, dropGem, gemsFor, kindsOf, toward, twinOf, waysFrom, withoutLink } from "./TreasureMap.ts";
 import type { Board, Kinds, Link, SpaceKind, Step } from "./TreasureMap.ts";
 
 export type Item = "twice" | "number" | "shield" | "magnet" | "swap" | "trap";
 export const items: Item[] = ["twice", "number", "shield", "magnet", "swap", "trap"];
 
-// Pawn Move: Walk From at, What It Took, Landing
+// A Gem Taken, And The New One Dropped
+export interface Take {
+    gem: number;
+    at: number;
+    drop: number | null;
+}
+
+// One Walk To A Fork Or The End
 export interface Move {
     slot: number;
     from: number;
     path: number[];
     at: number;
 
-    // Gem Taken, Magnet Pulled If Not Where It Ended
-    took: number | null;
+    took: Take[];
     worth: number;
-    drop: number | null;
     found: SpaceKind | "trap" | null;
 
     // The Item A Gift Held, Or Whose Trap It Was
@@ -49,7 +54,7 @@ export interface Haunt {
     drop: number | null;
 }
 
-// Player's Go: Maybe Item, Roll, Pick, Walk
+// Player's Go: Item, Roll, Then Pick And Walk Per Fork
 export interface Go {
     slot: number;
     stage: "roll" | "choose" | "pick" | "walk";
@@ -61,6 +66,13 @@ export interface Go {
     dice: number[];
     rolled: number | null;
     rolledAt: number | null;
+
+    // Steps Left, And The Space Behind, Never Walked Back To
+    left: number;
+    before: number | null;
+
+    // Once A Choice Timed Out The Rest Walks By Itself
+    auto: boolean;
 }
 
 // Everyone Goes Once, One After Another, Then The Ghost
@@ -124,7 +136,7 @@ export const readFor = 500;
 
 // A Click Seen In Time May Arrive This Late
 export const pickGrace = 150;
-export const firstMove = 200;
+export const firstMove = 120;
 export const stepFor = 180;
 export const betweenMoves = 500;
 export const warpFor = 400;
@@ -289,10 +301,20 @@ export const openTurn = (treasure: Treasure, random: Random, players: readonly C
     turn.opensAt += newsOf(treasure).length ? newsFor : turn.prizes.length ? prizeFor : 0;
 };
 
-// The End Under A Spot, Picked And Drawn Alike
-export const endAt = (board: Board, options: readonly Step[], spot: Point): Step | undefined => {
-    const nearest = options.reduce<Step | null>((best, option) => (!best || apart(board.spaces[option.end], spot) < apart(board.spaces[best.end], spot) ? option : best), null);
-    return nearest && apart(board.spaces[nearest.end], spot) <= spaceRadius + pickReach ? nearest : undefined;
+// Where A Direction's Arrow Sits, Beside The Pawn
+export const arrowOf = (board: Board, at: number, { path }: Step): Point => {
+    const [from, to] = [board.spaces[at], board.spaces[path[0]]];
+    return { x: from.x + (to.x - from.x) * 0.55, y: from.y + (to.y - from.y) * 0.55 };
+};
+
+// The Direction Under A Spot, By Arrow Or Space
+export const wayAt = (board: Board, at: number, options: readonly Step[], spot: Point): Step | undefined => {
+    const near = options
+        .flatMap((option) => [arrowOf(board, at, option), ...option.path.map((space) => board.spaces[space])].map((point, index) => ({ option, index, off: apart(point, spot) })))
+        .filter(({ off }) => off <= spaceRadius + pickReach)
+        // A Space Two Directions Share Counts For The Shorter
+        .sort((one, other) => one.off - other.off || one.index - other.index);
+    return near[0]?.option;
 };
 
 // When A Move's Pawn Lands Or Steps Through
@@ -322,7 +344,8 @@ export const cardsOf = (treasure: Treasure, players: readonly CursorPartyPlayer[
     if (!go) return [];
     const row = (width: number, cards: Omit<Card, "x" | "y" | "width" | "height">[]): Card[] =>
         cards.map((card, place) => ({ ...card, x: (boardWidth - cards.length * (width + gap) + gap) / 2 + place * (width + gap), y: hudHeight + gap, width, height: cardHeight }));
-    const rivals = playing(treasure, players).filter((player) => player.slot !== go.slot);
+    // Never One On The Same Space, That Would Waste It
+    const rivals = playing(treasure, players).filter((player) => treasure.pawns[player.slot] !== treasure.pawns[go.slot]);
     if (go.stage === "roll" && !go.item) return row(itemWidth, (treasure.bags[go.slot] ?? []).map((item) => ({ item, idle: (item === "trap" && !isBare(treasure, treasure.pawns[go.slot]!)) || (item === "swap" && !rivals.length) })));
     if (go.stage !== "choose") return [];
     if (go.item === "number") return row(numberWidth, [1, 2, 3, 4, 5, 6].map((number) => ({ number })));
@@ -344,7 +367,8 @@ const roll = (treasure: Treasure, go: Go, random: Random, now: number, effects: 
     const rolledAt = Math.round(now);
     const dice = chosen !== null ? [chosen] : Array.from({ length: go.item === "twice" ? 2 : 1 }, () => whole(random, 1, 6));
     const sum = dice.reduce((total, die) => total + die, 0);
-    Object.assign(go, { stage: "pick", since: rolledAt, dice, rolled: stormy(treasure) ? Math.ceil(sum / 2) : sum, rolledAt, until: rolledAt + tumbleFor + planFor } satisfies Partial<Go>);
+    Object.assign(go, { stage: "pick", since: rolledAt, dice, rolled: stormy(treasure) ? Math.ceil(sum / 2) : sum, rolledAt, before: null, until: rolledAt + tumbleFor + planFor } satisfies Partial<Go>);
+    go.left = go.rolled!;
     effects.push({ kind: "sound", name: "roll" });
 };
 
@@ -374,17 +398,17 @@ const choose = (treasure: Treasure, go: Go, card: Card, random: Random, now: num
     rollStage(treasure, go, at);
 };
 
-const takeGem = (treasure: Treasure, move: Move, gem: number, random: Random, players: readonly CursorPartyPlayer[]) => {
-    const board = ways(treasure);
-    move.took = gem;
-    move.worth = worthOf(treasure);
+const takeGem = (treasure: Treasure, move: Move, gem: number, at: number, random: Random, players: readonly CursorPartyPlayer[]) => {
+    const take: Take = { gem, at, drop: null };
+    move.took.push(take);
     treasure.held[move.slot] = (treasure.held[move.slot] ?? 0) + move.worth;
     treasure.gems = treasure.gems.filter((other) => other !== gem);
     // A Fallen Treasure Taken Leaves The Board At Its Count
     if (treasure.gems.length >= gemsFor(playing(treasure, players).length)) return;
     const leader = leaderOf(treasure, players);
-    move.drop = dropGem(board, random, takenOf(treasure), pawnsOf(treasure, players), treasure.gems, leader && treasure.pawns[leader.slot]!);
-    treasure.gems.push(move.drop);
+    // Never On The Way Being Walked
+    take.drop = dropGem(ways(treasure), random, [...takenOf(treasure), ...move.path], pawnsOf(treasure, players), treasure.gems, leader && treasure.pawns[leader.slot]!);
+    treasure.gems.push(take.drop);
 };
 
 // What A Space Does To Whoever Lands On It
@@ -421,30 +445,46 @@ const land = (treasure: Treasure, move: Move, end: number, random: Random, playe
     }
 };
 
-const soundOf = (move: Move) => (move.took !== null ? "gem" : move.found === null ? (move.warp !== null ? "dash" : null) : move.blocked ? "seat" : move.found === "snare" || move.found === "trap" ? "miss" : "coin");
+const soundOf = (move: Move) => (move.found === null ? (move.warp !== null ? "dash" : null) : move.blocked ? "seat" : move.found === "snare" || move.found === "trap" ? "miss" : "coin");
 
-// The Pawn Walks, And Whatever It Lands On Happens
-const walk = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], { path }: Step, now: number, effects: Effect[]) => {
+// Everything A Go's Walks Did, For The Log
+const noteOf = (moves: readonly Move[], go: Go, name: string): string => {
+    const gems = moves.reduce((total, move) => total + move.took.length, 0);
+    const { found, warp } = moves.at(-1)!;
+    const what = [gems ? `Took ${gems} Gem${gems > 1 ? "s" : ""}` : null, found && `Found A ${found[0].toUpperCase()}${found.slice(1)}`, warp !== null ? "Took A Portal" : null].filter(Boolean);
+    return [`${name} Rolled ${go.rolled}${go.item ? ` With ${go.item}` : ""}`, ...what].join(" And ");
+};
+
+// Walks To The Next Fork, Only The Last Step Lands
+const walk = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], { path, end }: Step, now: number, effects: Effect[]) => {
     const turn = treasure.turn!;
     const go = turn.go!;
     const board = ways(treasure);
-    const end = path.at(-1)!;
-    const move: Move = { slot: go.slot, from: treasure.pawns[go.slot]!, path, at: Math.round(now) + firstMove, took: null, worth: 0, drop: null, found: null, gift: null, owner: null, blocked: false, warp: null };
+    const from = treasure.pawns[go.slot]!;
+    const move: Move = { slot: go.slot, from, path, at: Math.round(now) + firstMove, took: [], worth: worthOf(treasure), found: null, gift: null, owner: null, blocked: false, warp: null };
     treasure.pawns[go.slot] = end;
-    if (treasure.gems.includes(end)) takeGem(treasure, move, end, random, players);
-    else {
+    const met = treasure.gems;
+    path.forEach((space, index) => {
+        if (met.includes(space) && treasure.gems.includes(space)) takeGem(treasure, move, space, move.at + (index + 1) * stepFor, random, players);
+    });
+    turn.moves.push(move);
+    Object.assign(go, { stage: "walk", since: Math.round(now), left: go.left - path.length, before: path.at(-2) ?? from, until: landingOf(move) } satisfies Partial<Go>);
+    if (go.left === 0) {
         land(treasure, move, end, random, players);
         // A Magnet Pulls In The Nearest Gem Within Reach
         const at = treasure.pawns[go.slot]!;
         const near = go.item === "magnet" ? treasure.gems.filter((gem) => board.far[at][gem] <= magnetReach).sort((one, other) => board.far[at][one] - board.far[at][other]) : [];
-        if (near.length) takeGem(treasure, move, near[0], random, players);
+        if (near.length) takeGem(treasure, move, near[0], landingOf(move), random, players);
+        const sound = soundOf(move);
+        if (sound) effects.push({ kind: "sound", name: sound, at: landingOf(move) });
+        effects.push({ kind: "note", text: noteOf(
+            turn.moves.filter((each) => each.slot === go.slot),
+            go,
+            players.find((each) => each.slot === go.slot)!.name,
+        ) });
+        go.until = settledOf(move) + betweenMoves;
     }
-    const sound = soundOf(move);
-    if (sound) effects.push({ kind: "sound", name: sound, at: landingOf(move) });
-    const what = [move.took !== null ? "Took A Gem" : null, move.found && `Found A ${move.found[0].toUpperCase()}${move.found.slice(1)}`, move.warp !== null ? "Took A Portal" : null].filter(Boolean).join(" And ");
-    effects.push({ kind: "note", text: `${players.find((each) => each.slot === go.slot)!.name} Rolled ${go.rolled}${go.item ? ` With ${go.item}` : ""}${what ? ` And ${what}` : ""}` });
-    turn.moves.push(move);
-    Object.assign(go, { stage: "walk", since: Math.round(now), until: settledOf(move) + betweenMoves } satisfies Partial<Go>);
+    for (const { at } of move.took) effects.push({ kind: "sound", name: "gem", at });
 };
 
 export const ghostFade = 600;
@@ -481,13 +521,18 @@ const haunting = (treasure: Treasure, random: Random, players: readonly CursorPa
     turn.endsAt = caughtAt(haunt) + (haunt.caught === null ? 0 : ghostFade) + boardRest;
 };
 
-export const optionsOf = (treasure: Pick<Treasure, "board" | "shut" | "pawns" | "gems">, go: Pick<Go, "slot" | "rolled">): Step[] => reach(ways(treasure), treasure.pawns[go.slot]!, go.rolled!, treasure.gems);
+export const optionsOf = (treasure: Pick<Treasure, "board" | "shut" | "pawns">, go: Pick<Go, "slot" | "left" | "before">): Step[] => waysFrom(ways(treasure), treasure.pawns[go.slot]!, go.before, go.left);
 
 // Snares, Rivals' Traps And Where The Ship Aims Next
 const riskOf = (treasure: Treasure, slot: number) => (space: number) =>
     treasure.kinds[space] === "snare" || (treasure.traps[space] ?? slot) !== slot || (treasure.event !== null && treasure.event.round > treasure.round && eventOf(boardOf(treasure.board)) === "cannon" && treasure.event.spaces.includes(space));
 
-const autoStep = (treasure: Treasure, go: Pick<Go, "slot" | "rolled">): Step => autoPick(ways(treasure), optionsOf(treasure, go), treasure.gems, riskOf(treasure, go.slot));
+const bestOf = (treasure: Treasure, slot: number, left: number, before: number | null) => bestWay(ways(treasure), treasure.pawns[slot]!, before, left, treasure.gems, riskOf(treasure, slot));
+
+const autoStep = (treasure: Treasure, go: Go): Step => {
+    const { first } = bestOf(treasure, go.slot, go.left, go.before);
+    return optionsOf(treasure, go).find((option) => option.path[0] === first)!;
+};
 
 // Only Whose Go It Is, By When They Saw It
 export const clickBoard = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], slot: number, click: Point & { lag: number }, now: number, effects: Effect[]): void => {
@@ -506,7 +551,7 @@ export const clickBoard = (treasure: Treasure, random: Random, players: readonly
         return;
     }
     if (go.stage !== "pick" || now < go.rolledAt! + tumbleFor) return;
-    const picked = endAt(ways(treasure), optionsOf(treasure, go), click);
+    const picked = wayAt(ways(treasure), treasure.pawns[slot]!, optionsOf(treasure, go), click);
     if (!picked) return;
     effects.push({ kind: "sound", name: "tick", slot });
     walk(treasure, random, players, picked, now, effects);
@@ -520,12 +565,17 @@ export const turnTick = (treasure: Treasure, random: Random, players: readonly C
     // A Leaver's Pawn Stays, A Newcomer's Waits For The Start
     const here = (slot: number) => players.some((player) => player.slot === slot && !player.gone) && treasure.pawns[slot] !== undefined;
     const go = turn.go;
+    if (go?.stage === "walk" && go.left > 0 && now >= go.until && here(go.slot)) {
+        // At A Fork With Steps Left, The Next Choice
+        Object.assign(go, { stage: "pick", since: go.until, until: go.until + planFor } satisfies Partial<Go>);
+        effects.push({ kind: "sound", name: "ready", slot: go.slot });
+    }
     if (!go || (go.stage === "walk" ? now >= go.until : !here(go.slot))) {
         const slot = turn.next.find(here);
         if (slot === undefined) haunting(treasure, random, players, now, effects);
         else {
             turn.next = turn.next.slice(turn.next.indexOf(slot) + 1);
-            turn.go = { slot, stage: "roll", since: 0, until: 0, item: null, dice: [], rolled: null, rolledAt: null };
+            turn.go = { slot, stage: "roll", since: 0, until: 0, item: null, dice: [], rolled: null, rolledAt: null, left: 0, before: null, auto: false };
             rollStage(treasure, turn.go, Math.round(now));
             effects.push({ kind: "sound", name: "ready", slot });
         }
@@ -540,7 +590,11 @@ export const turnTick = (treasure: Treasure, random: Random, players: readonly C
         // An Item Nothing Was Chosen For Stays In The Bag
         if (go.stage === "choose" && (idle || late)) go.item = null;
         if (idle || late) roll(treasure, go, random, now, effects);
-    } else if (late || (idle && now >= go.rolledAt! + tumbleFor + readFor)) walk(treasure, random, players, autoStep(treasure, go), now, effects);
+        return false;
+    }
+    go.auto ||= late;
+    // With One Way Only There Is Nothing To Choose
+    if (late || ((idle || go.auto || optionsOf(treasure, go).length === 1) && now >= go.rolledAt! + tumbleFor + readFor)) walk(treasure, random, players, autoStep(treasure, go), now, effects);
     return false;
 };
 
@@ -561,9 +615,12 @@ export const botGo = (treasure: Treasure, players: readonly CursorPartyPlayer[],
         const leader = [...cards].sort((one, other) => (treasure.held[other.slot!] ?? 0) - (treasure.held[one.slot!] ?? 0))[0];
         return onCard(leader);
     }
-    if (go.stage === "choose") return onCard(cards.find((card) => treasure.gems.includes(autoStep(treasure, { slot, rolled: card.number! }).end)) ?? cards.at(-1));
+    if (go.stage === "choose") {
+        const worth = (card: Card) => bestOf(treasure, slot, card.number!, null).score;
+        return onCard(cards.reduce((best, card) => (worth(card) > worth(best) ? card : best)));
+    }
     if (now < go.rolledAt! + tumbleFor + 600) return null;
     const options = optionsOf(treasure, go);
-    const step = draw("stray") < 0.15 ? pick(() => draw("way"), options) : autoStep(treasure, go);
-    return { ...board.spaces[step.end], click: true };
+    const step = draw(`stray ${go.left}`) < 0.15 ? pick(() => draw(`way ${go.left}`), options) : autoStep(treasure, go);
+    return { ...board.spaces[step.path[0]], click: true };
 };

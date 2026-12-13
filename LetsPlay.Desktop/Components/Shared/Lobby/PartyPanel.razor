@@ -132,7 +132,7 @@
         }
 
         @* Ready Button *@
-        <MudButton Variant="Variant.Text"
+        <MudButton Variant="Variant.Filled"
                    Color="@(IsReady ? Color.Default : Color.Info)"
                    StartIcon="@ReadyIcon"
                    Disabled="@(Lobby is null || Missing > 0)"

@@ -124,6 +124,12 @@ export interface Mark {
     stunned?: boolean;
     knocked?: boolean;
     hidden?: boolean;
+
+    // Out Of The Mini Game Or Round, Crossed In Red
+    out?: boolean;
+
+    // A Pointer Without Its Name, Where Pawns Wear Them
+    unnamed?: boolean;
 }
 
 export type Marks = { [slot: number]: Mark | undefined };
@@ -212,6 +218,7 @@ export interface ScorePill {
     name?: string;
     value: string | number;
     away?: boolean;
+    out?: boolean;
 }
 
 // One Host Lobby Pick With Its Line
@@ -324,6 +331,9 @@ export interface MiniGame<Game extends MiniGameState, View extends { endsAt: num
     bot?(view: View, page: BotPage): BotMove | null;
     draw(context: CanvasRenderingContext2D, view: View, page: DrawPage): void;
     scoreOf(view: View, slot: number, now: number): string;
+
+    // Who Is Out Now, Shown Alike In Every Game
+    outs?(view: View, now: number): number[];
     done(game: Game, now: number): boolean;
     standings(game: Game): Standing[];
 

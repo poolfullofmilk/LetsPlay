@@ -858,7 +858,7 @@ const partyChecks = (check: Check) => {
     const whole = party.start(playersOf(3), { seed: 25, now: 0 });
     const phases = new Set<string>();
     const gainedPerGame: number[][] = [];
-    let choosersRight = true;
+    const choosers: number[] = [whole.chooser!];
     let awardsAt = 0;
     let awardSounds: LooseEffect[] = [];
     let now = 0;
@@ -871,15 +871,12 @@ const partyChecks = (check: Check) => {
         botInput(whole, now);
         phases.add(whole.phase);
         if (phase === "play" && whole.phase !== "play") gainedPerGame.push(whole.players.map((player) => player.gained));
-        if (phase === "results" && whole.phase === "choosing") {
-            const lowest = Math.min(...whole.players.map((player) => player.score));
-            choosersRight &&= whole.players.find((player) => player.slot === whole.chooser)!.score === lowest;
-        }
+        if (phase === "results" && whole.phase === "choosing") choosers.push(whole.chooser!);
     }
     const playedOnce = whole.played.join() === firstEight.join();
     const doubled = gainedPerGame.length === 8 && gainedPerGame[7].every((gained) => gained % 2 === 0 && gained >= 2) && gainedPerGame.slice(0, 7).every((gains) => gains.every((gained) => gained >= 1 && gained <= 3));
     check("a short party plays eight mini games once", playedOnce && whole.total === 8 && ["choosing", "ready", "warmUp", "play", "results", "podium", "awards"].every((phase) => phases.has(phase)), whole.played.join());
-    check("the last placed player picks the next game", choosersRight);
+    check("everyone picks in turn, the same order round after round", choosers.length === 8 && new Set(choosers.slice(0, 3)).size === 3 && choosers.every((slot, index) => slot === choosers[index % 3]), choosers.join());
     check("the eighth mini game counts double", doubled, JSON.stringify(gainedPerGame));
     const titles = whole.awards.map((award) => award.title).join();
     check("awards go one each in play order, unearned ones left out", titles === "Sharpshooter,Slippery,Daredevil,Untouchable,Trailblazer" && whole.awards.find((award) => award.title === "Daredevil")!.slot === 1 && whole.awards.find((award) => award.title === "Sharpshooter")!.slot !== 2, JSON.stringify(whole.awards));
@@ -980,7 +977,7 @@ const partyChecks = (check: Check) => {
     const away = partyIn("cashOut", 3, 27);
     party.away(away, 2, true, 5000);
     toChoosing(away, 5000, false);
-    const skipped = away.chooser !== 2 && away.players[2].score <= away.players[away.chooser!].score;
+    const skipped = away.chooser !== 2 && away.chooser !== null;
     check("away players are skipped for choosing", skipped, `chooser ${away.chooser}`);
 
     // A Player Who Left Keeps Their Score
@@ -1082,6 +1079,18 @@ const changeChecks = (check: Check) => {
     party.away(hidden, 1, true, 5000);
     const hiddenMarks: Marks = party.view(hidden, 5000).marks;
     check("an Away player in a game that hides everyone stays hidden, faded on top", hiddenMarks[1]?.hidden === true && hiddenMarks[1]?.ghost === true && hiddenMarks[0]?.hidden === true, JSON.stringify(hiddenMarks));
+    // Out Reads Alike In Every Game, Away Said Instead
+    const outGames = ["caveFlight", "colorCall", "lightTrails", "memoryLights", "sumoRing", "thinIce", "spinJump", "wallBall", "towerStack", "musicalChairs", "quickDraw", "wordTrap"];
+    const telling = miniGames.filter((miniGame) => "outs" in miniGame).map((miniGame) => miniGame.id);
+    const outParty = party.start(playersOf(3), { seed: 53, now: 0 });
+    outParty.offer = ["sumoRing", "cashOut"];
+    party.input(outParty, outParty.chooser!, { kind: "pick", game: "sumoRing" }, 0);
+    readyAll(outParty, 0);
+    party.tick(outParty, warmUpFor, {}, {});
+    Object.assign(outParty.game!, { out: { 1: 5000, 2: 5000 } });
+    party.away(outParty, 2, true, 5000);
+    const outMarks: Marks = party.view(outParty, 5000).marks;
+    check("someone out is crossed in every game that puts players out, someone Away never", outGames.sort().join() === telling.sort().join() && outMarks[1]?.out === true && !outMarks[0]?.out && !outMarks[2]?.out && outMarks[2]?.ghost === true, `${telling.join()} ${JSON.stringify(outMarks)}`);
     const sitting = partyIn("paintGrab", 2, 52);
     party.away(sitting, 1, true, 5000);
     simulate(sitting, 5000, 5400, () => ({ 0: { x: 400, y: 600 }, 1: { x: 1400, y: 600 } }));
@@ -1321,7 +1330,7 @@ const readyChecks = (check: Check) => {
 const awardChecks = (check: Check) => {
     const historyOf = (...games: number[][]): Played[] => games.map((places, index) => ({ game: `game${index}`, rows: places.map((place, slot) => ({ slot, place, gained: places.length - place + 1 })) }));
     const contenders = (scores: number[]) => scores.map((score, slot) => ({ slot, name: names[slot], score }));
-    const awardOf = (title: string, history: Played[], scores = [10, 10, 10, 10], chose = {}, away = {}) => partyAwards(seeded(91), history, contenders(scores), chose, away).find((award) => award.title === title);
+    const awardOf = (title: string, history: Played[], scores = [10, 10, 10, 10], away = {}) => partyAwards(seeded(91), history, contenders(scores), away).find((award) => award.title === title);
     const swings = historyOf([1, 2, 3, 4], [4, 1, 2, 3], [1, 2, 3, 4]);
     const stays = historyOf([1, 2, 3, 4], [2, 3, 1, 4], [3, 1, 2, 4]);
     const streak = historyOf([1, 2, 3, 4], [1, 2, 3, 4], [2, 1, 3, 4]);
@@ -1332,11 +1341,10 @@ const awardChecks = (check: Check) => {
     check("an award needs its least: 3 games for rollercoaster and steady, 2 seconds, 2 wins running", !awardOf("Rollercoaster", short) && !awardOf("Steady", short) && !awardOf("Bridesmaid", short) && !awardOf("On a Roll", short));
     const spoon = awardOf("Wooden Spoon", swings, [12, 11, 9, 4]);
     const tiedSpoon = awardOf("Wooden Spoon", swings, [12, 11, 4, 4]);
-    const pair = partyAwards(seeded(91), swings, contenders([12, 11]), {}, {});
+    const pair = partyAwards(seeded(91), swings, contenders([12, 11]), {});
     const photo = awardOf("Photo Finish", swings, [12, 11, 9, 4]);
-    const picky = awardOf("Picky", swings, undefined, { 0: 3, 1: 1, 2: 2 });
-    const dreamer = awardOf("Daydreamer", swings, undefined, {}, { 1: 700, 2: 500 });
-    check("wooden spoon, photo finish, picky and daydreamer follow their rules, a tie for last going to one of them", spoon?.slot === 3 && spoon.text === "4 Stars" && [2, 3].includes(tiedSpoon?.slot ?? -1) && !pair.some((award) => award.title === "Wooden Spoon") && photo?.slot === 0 && photo.text === "Won By 1" && !awardOf("Photo Finish", swings, [12, 10, 9, 4]) && !awardOf("Photo Finish", swings, [12, 12, 9, 4]) && picky?.slot === 0 && picky.text === "Chose 3 Games" && !awardOf("Picky", swings, undefined, { 0: 1 }) && dreamer?.slot === 1 && dreamer.text === "Away 11.7s", JSON.stringify([spoon, tiedSpoon, photo, picky, dreamer].map((award) => [award?.slot, award?.text])));
+    const dreamer = awardOf("Daydreamer", swings, undefined, { 1: 700, 2: 500 });
+    check("wooden spoon, photo finish and daydreamer follow their rules, a tie for last going to one of them", spoon?.slot === 3 && spoon.text === "4 Stars" && [2, 3].includes(tiedSpoon?.slot ?? -1) && !pair.some((award) => award.title === "Wooden Spoon") && photo?.slot === 0 && photo.text === "Won By 1" && !awardOf("Photo Finish", swings, [12, 10, 9, 4]) && !awardOf("Photo Finish", swings, [12, 12, 9, 4]) && dreamer?.slot === 1 && dreamer.text === "Away 11.7s", JSON.stringify([spoon, tiedSpoon, photo, dreamer].map((award) => [award?.slot, award?.text])));
 
     // Six Shown Of More, Eight When Long, A Winner With None Yet First, Each 1.2 S After The Last
     const earned = [...Array(10).keys()].map((index) => ({ title: `Award ${index}`, slot: index % 4, name: names[index % 4], text: "1", line: "A line", at: 0 }));

@@ -2,7 +2,7 @@ import type { Control, DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, R
 import { isClick } from "../Contract.ts";
 import { drawMarker, drawShape, lookOf, trace } from "../Players.ts";
 import { between, seeded, shuffle } from "../Random.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawPop, drawRim, drawShadowOf, durationText, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, popFor, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawCross, drawPop, drawRim, drawShadowOf, durationText, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, popFor, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
 
 // A Bar Turns From Its Offset, Red Jumped, Blue Ducked
 export interface Bar {
@@ -962,6 +962,7 @@ export default {
                     const y = spot.y - standHeight - rise;
                     context.globalAlpha = 1;
                     drawMarker(context, slot, x, y, markerSize, ghost * (slot === page.you ? 1 : alphas.others));
+                    if (outAt !== undefined && now >= outAt) drawCross(context, x, y, markerSize);
                     if (burst >= 1) return;
                     drawShape(context, lookOf(slot).shape, x, y, markerSize, colours.text, 1 - burst);
                     context.globalAlpha = 1 - burst;
@@ -996,6 +997,8 @@ export default {
         }
         if (popped >= 0 && popped < popFor) drawPop(context, "+1", x, y, popped, terrain.bloom);
     },
+
+    outs: (view) => Object.keys(view.outAt).map(Number),
 
     scoreOf: (view, slot) => ((view.lives[slot] ?? 0) > 0 ? countText(view.lives[slot], "Life", "Lives") : "Out"),
 

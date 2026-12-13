@@ -536,6 +536,8 @@ export default {
         if (page.now >= view.goAt) drawStatus(context, view, page);
     },
 
+    outs: (view) => view.out,
+
     scoreOf: (view, slot) => String(pointsOf(view, slot)),
 
     done: (game, now) => now >= game.endsAt,

@@ -1,5 +1,5 @@
 // The Board: The Host Runs Games, Every Page Draws Them
-import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawNotice, drawProgressRing, drawRim, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
+import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawCross, drawNotice, drawProgressRing, drawRim, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
 import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
 import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, pushMilliseconds, keepOut } from "./Games/Runner.ts";
 import { botOf } from "./Bot.ts";
@@ -527,6 +527,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         for (const slot of hitSince.keys()) if (!positions[slot]) hitSince.delete(slot);
         const markers: Marker[] = [];
         const tags: Tag[] = [];
+        const crosses: { x: number; y: number; reach: number }[] = [];
         const dizzy: { x: number; y: number; size: number; alpha: number }[] = [];
         // Trails And Rings Wait Until Every Shadow Is Down
         const rings: (() => void)[] = [];
@@ -541,7 +542,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             // Your Own Stun Shows At Once, Others' With The View
             const stunned = mark.stunned || mark.frozen || (slot === you && page.runner && page.now() < page.runner.stunUntil);
             // Others At 80%, So Your Own Stands Out; Below 1 Means No Shadow, Which Would Show Through
-            const alpha = (slot === you ? 1 : alphas.others) * (mark.ghost && slot !== you ? alphas.faded : stunned ? alphas.soft : 1);
+            const alpha = (slot === you ? 1 : alphas.others) * (mark.out ? alphas.soft : mark.ghost && slot !== you ? alphas.faded : stunned ? alphas.soft : 1);
             if (stunned || mark.knocked) dizzy.push({ x: position.x, y: position.y, size, alpha: mark.ghost && slot !== you ? 0.5 : 1 });
             // Every Hit Looks The Same: A Ring Bursting Out As It Fades, From The Frame It Began
             if (!stunned && !mark.knocked) hitSince.delete(slot);
@@ -588,7 +589,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             if (charging > 0) rings.push(() => drawProgressRing(context, position.x, position.y, size, 1 - charging, colours.textFaint));
 
             markers.push({ slot, x: position.x, y: position.y, size, alpha });
-            const name = fitText(context, nameOf(slot) ?? "", 240, sizes.label, 500);
+            if (mark.out) crosses.push({ x: position.x, y: position.y, reach: size });
+            const name = mark.unnamed ? "" : fitText(context, nameOf(slot) ?? "", 240, sizes.label, 500);
             if (!name) continue;
             const tagWidth = textWidth(context, name, sizes.label, 500) + gap * 2;
             // Flip Above Near The Score Row
@@ -614,6 +616,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         for (const ring of rings) ring();
         drawStars(false);
         for (const marker of markers) drawMarker(context, marker.slot, marker.x, marker.y, marker.size, marker.alpha ?? 1);
+        for (const { x, y, reach } of crosses) drawCross(context, x, y, reach * 1.2);
         drawStars(true);
         // Name Tags Under Each, Faded Ones Without A Shadow
         drawBoxes(context, solidTags, { depth: null });

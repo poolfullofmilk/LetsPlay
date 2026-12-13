@@ -198,7 +198,7 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 9;
+const protocol = 10;
 
 // Mini Game Seen Counts, Kept In WebView2 Profile
 const tallyKey = "letsPlayTally";

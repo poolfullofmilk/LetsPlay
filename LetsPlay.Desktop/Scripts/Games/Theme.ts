@@ -147,6 +147,7 @@ export interface Notice {
     text: string;
     top?: number;
     soft?: boolean;
+    bad?: boolean;
 }
 
 // What drawHud Shows, Every Part Left Out When Missing
@@ -359,8 +360,6 @@ export const drawProgressRing = (context: CanvasRenderingContext2D, x: number, y
     context.stroke();
 };
 
-// The Finish Band From x To The Right Edge, Chequered So It Reads Without Colour
-const square = 24;
 // The Board's Rim In One Colour: Amber While Statues Freezes, Red On Your Own Hit
 const rimWidth = 12;
 export const drawRim = (context: CanvasRenderingContext2D, colour: string, alpha: number): void => {
@@ -373,6 +372,24 @@ export const drawRim = (context: CanvasRenderingContext2D, colour: string, alpha
     context.roundRect(rimWidth / 2, rimWidth / 2, boardWidth - rimWidth, boardHeight - rimWidth, radii.board - rimWidth / 2);
     context.stroke();
     context.globalAlpha = base;
+};
+
+// A Red Cross Over Whoever Is Out, Edged Dark
+export const drawCross = (context: CanvasRenderingContext2D, x: number, y: number, reach: number): void => {
+    context.lineCap = "round";
+    for (const [width, colour] of [
+        [reach * 0.6, colours.chrome],
+        [reach * 0.32, colours.danger],
+    ] as const) {
+        context.beginPath();
+        for (const side of [-1, 1]) {
+            context.moveTo(x - reach, y - reach * side);
+            context.lineTo(x + reach, y + reach * side);
+        }
+        context.lineWidth = width;
+        context.strokeStyle = colour;
+        context.stroke();
+    }
 };
 
 // A Hit Shows 300 Ms: A Ring Bursts 40 Px Round The Runner On Every Page, Your Own Also Flashes The Rim
@@ -484,25 +501,27 @@ export const pillBoxes = (count: number): Box[] => {
 
 const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePill[], you?: number): void => {
     const count = scores.length;
-    const boxes: Box[] = pillBoxes(count).map((box, place) => ({ ...box, tint: scores[place].slot === you ? colours.tonal : null }));
+    const boxes: Box[] = pillBoxes(count).map((box, place) => ({ ...box, tint: scores[place].out ? colours.dangerTonal : scores[place].slot === you ? colours.tonal : null }));
     drawBoxes(context, boxes);
     const middle = boardHeight - pillTop - pillHeight / 2;
     scores.forEach((score, place) => {
         const box = boxes[place];
         context.globalAlpha = score.away ? alphas.faded : 1;
         drawMarker(context, score.slot, box.x + padding + markers.small, middle, markers.small);
+        if (score.out) context.globalAlpha = alphas.soft;
 
-        // Away Reads As A Word After The Name; The Score Never Reaches The Shape
-        const awayWidth = score.away ? textWidth(context, "Away", sizes.label, 500) + 12 : 0;
+        // Away Or Out Reads As A Word Before The Score
+        const state = score.away ? "Away" : score.out && score.value !== "Out" ? "Out" : null;
+        const awayWidth = state ? textWidth(context, state, sizes.label, 700) + 12 : 0;
         const value = fitText(context, String(score.value), box.width - padding * 2 - 32 - awayWidth, sizes.label, 700);
         const valueWidth = textWidth(context, value, sizes.label, 700);
-        drawText(context, value, box.x + box.width - padding, middle, { size: sizes.label, weight: 700, align: "right" });
+        drawText(context, value, box.x + box.width - padding, middle, { size: sizes.label, weight: 700, colour: score.value === "Out" ? colours.danger : colours.text, align: "right" });
         const room = box.width - padding * 2 - 32 - valueWidth - 12 - awayWidth;
         const name = count <= namedPills && room > 40 ? fitText(context, score.name ?? "", room, sizes.label, 500) : "";
         if (name) drawText(context, name, box.x + padding + 32, middle, { size: sizes.label, weight: 500, colour: score.slot === you ? colours.accent : colours.textSoft });
-        if (score.away) context.globalAlpha = 1;
-        if (score.away) drawText(context, "Away", box.x + box.width - padding - valueWidth - 12, middle, { size: sizes.label, weight: 500, colour: colours.warning, align: "right" });
         context.globalAlpha = 1;
+        if (state) drawText(context, state, box.x + box.width - padding - valueWidth - 12, middle, { size: sizes.label, weight: 700, colour: score.away ? colours.warning : colours.danger, align: "right" });
+        if (score.out) drawCross(context, box.x + padding + markers.small, middle, markers.small * 1.2);
     });
 };
 
@@ -528,10 +547,27 @@ export const noticeLog = { bottom: 0 };
 // One Line Under The Top Row, Light Blue Or Soft
 export const drawNotice = (context: CanvasRenderingContext2D, notice: Notice): void => {
     const width = textWidth(context, notice.text, sizes.body, 700) + padding * 2 + 16;
-    const box = { x: (boardWidth - width) / 2, y: notice.top ?? hudHeight + gap, width, height: pillHeight, radius: radii.pill, tint: notice.soft ? null : colours.tonal };
+    const box = { x: (boardWidth - width) / 2, y: notice.top ?? hudHeight + gap, width, height: pillHeight, radius: radii.pill, tint: notice.soft ? null : notice.bad ? colours.dangerTonal : colours.tonal };
     noticeLog.bottom = Math.max(noticeLog.bottom, box.y + box.height);
     drawBoxes(context, [box]);
-    drawText(context, notice.text, boardWidth / 2, box.y + pillHeight / 2, { size: sizes.body, weight: 700, colour: notice.soft ? colours.textSoft : colours.accent, align: "center" });
+    drawText(context, notice.text, boardWidth / 2, box.y + pillHeight / 2, { size: sizes.body, weight: 700, colour: notice.soft ? colours.textSoft : notice.bad ? colours.danger : colours.accent, align: "center" });
+};
+
+// Your Own Out, Stamped Big In The Middle
+export const stampFor = 1800;
+export const newsOutFor = 3500;
+export const drawStamp = (context: CanvasRenderingContext2D, text: string, age: number): void => {
+    if (age >= stampFor) return;
+    const size = 1 + 0.5 * (1 - ease(age / fadeFor));
+    const width = textWidth(context, text, sizes.huge, 700) + sizes.huge;
+    const height = sizes.huge * 1.7;
+    context.save();
+    context.globalAlpha = Math.min(1, age / fadeFor, (stampFor - age) / fadeFor);
+    context.translate(boardWidth / 2, boardHeight / 2);
+    context.scale(size, size);
+    drawBoxes(context, [{ x: -width / 2, y: -height / 2, width, height, radius: radii.board, tint: colours.dangerTonal }], { fill: colours.chrome, depth: depths.panel });
+    drawText(context, text, 0, 4, { size: sizes.huge, weight: 700, colour: colours.danger, align: "center" });
+    context.restore();
 };
 
 // What A Rounds Game Shows Between Rounds
@@ -544,17 +580,15 @@ export interface RoundsView {
     points: { [slot: number]: number };
 }
 
-// One Line: The Result, The Next Round Or Out
+// One Line: The Result Or The Next Round
 const roundNoticeOf = (view: RoundsView, page: DrawPage, rounds: number) => {
     const you = page.you ?? -1;
-    const out = view.out[you];
     if (view.points[you] === undefined) return null;
     if (view.endedAt !== null) {
         const name = page.players?.find((player) => player.slot === view.winner)?.name;
-        return { text: name ? `${name} wins round ${view.round}` : `Round ${view.round} is over`, since: view.endedAt, soft: false };
+        return { text: name ? `${name} wins round ${view.round}` : `Round ${view.round} is over`, since: view.endedAt };
     }
-    if (view.round > 1 && page.now < view.goAt) return { text: `Round ${view.round} of ${rounds}`, since: view.goAt - countFrom * 1000, soft: false };
-    if (out !== undefined) return { text: "You are out this round", since: out, soft: true };
+    if (view.round > 1 && page.now < view.goAt) return { text: `Round ${view.round} of ${rounds}`, since: view.goAt - countFrom * 1000 };
     return null;
 };
 

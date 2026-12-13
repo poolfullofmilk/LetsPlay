@@ -627,6 +627,8 @@ export default {
         return landing ? { ...at(landing.way, leapReach), dash: page.luck(`leap ${thought}`) < 0.7 } : at(best.way, best.reach);
     },
 
+    outs: (view) => Object.keys(view.out).map(Number),
+
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + showFor,
