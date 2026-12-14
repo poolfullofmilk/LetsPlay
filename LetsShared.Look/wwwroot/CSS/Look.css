@@ -859,6 +859,11 @@ body {
     animation: fade-in var(--fade);
 }
 
+    /* A Picked Tab's Panel Holds No Box, So Its Children Fade */
+    .mud-tab-panel-active > * {
+        animation: fade-in var(--fade);
+    }
+
 @keyframes fade-in {
     from {
         opacity: 0;
@@ -884,7 +889,8 @@ body {
     .mud-chip.recording .mud-chip-icon,
     .leave,
     .fade-in,
-    .page > * {
+    .page > *,
+    .mud-tab-panel-active > * {
         animation: none;
     }
 
