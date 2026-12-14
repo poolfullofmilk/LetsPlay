@@ -38,7 +38,6 @@
         .guide-list .mud-list-item {
             min-height: var(--row-height);
             border-radius: var(--radius-inner);
-            transition: background-color var(--quick);
         }
 
             .guide-list .mud-list-item:hover,
@@ -156,8 +155,14 @@
     animation: fade-in var(--fade);
 }
 
+/* The Lobby's Choices Come With The Game, Fading In */
+.lobby :is(.mud-select, .setting-row) {
+    animation: fade-in var(--fade);
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .app-bar .mud-button-root {
+    .app-bar .mud-button-root,
+    .lobby :is(.mud-select, .setting-row) {
         animation: none;
     }
 }
