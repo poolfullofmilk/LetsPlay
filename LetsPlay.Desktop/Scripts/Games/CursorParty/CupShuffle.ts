@@ -465,7 +465,7 @@ export default {
     title: "Cup Shuffle",
     rule: "Follow the ball's cup, click it once the cups stop",
     blurb: "Keep your eye on the ball",
-    track: "tense",
+    track: "circus",
     mouse: "point",
     noticeTop: belowRound,
 

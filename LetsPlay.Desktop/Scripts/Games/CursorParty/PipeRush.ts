@@ -639,7 +639,7 @@ export default {
     title: "Pipe Rush",
     rule: "Click the pipes to lead the water across, the first three score",
     blurb: "Turn the pipes, let the water run",
-    track: "chase",
+    track: "arcade",
     mouse: "point",
     noticeTop: belowRound,
 

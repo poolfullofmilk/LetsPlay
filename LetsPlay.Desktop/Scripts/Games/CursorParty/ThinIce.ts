@@ -1,7 +1,7 @@
 import type { Effect, Lags, Marks, MiniGame, MiniGameState, Pillar, Point } from "../Contract.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
-import { disc, shape } from "../Scenery.ts";
+import { disc, pine, shape } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, ease, fadeOutFor, revealFor, strokes, terrain } from "../Theme.ts";
 
 // A Number For Each Slot
@@ -19,7 +19,7 @@ export interface ThinIceGame extends MiniGameState, Ice {
     goAt: number;
     endedAt: number | null;
     winner: number | null;
-    starts: { [slot: number]: Point };
+    starts: { [slot: number]: Point & { heading: number } };
     out: { [slot: number]: number | undefined };
     sank: { [slot: number]: Point | undefined };
     knocked: { [slot: number]: number | undefined };
@@ -38,7 +38,7 @@ export interface ThinIceView extends Ice {
     goAt: number;
     endedAt: number | null;
     winner: number | null;
-    starts: { [slot: number]: Point };
+    starts: { [slot: number]: Point & { heading: number } };
     out: { [slot: number]: number | undefined };
     sank: { [slot: number]: Point | undefined };
     points: BySlot;
@@ -47,6 +47,9 @@ export interface ThinIceView extends Ice {
 export const rounds = 3;
 export const roundFor = 30000;
 export const speed = 420;
+
+// Nobody Can Stop, The Tightest Turn Is 84 Px
+const turn = 5;
 
 // Leap Carries 200 Px, Over Two Open Tiles Max
 export const leap = { factor: 1.6, cooldown: 3000 };
@@ -57,7 +60,7 @@ export const iceShove = 1000;
 // A Plain Bump At This Share, 50 Px
 export const nudge = 0.3;
 
-// Tile Opens This Long After Last Crack, Standing Recracks It
+// Tile Opens This Long After Last Crack, Lingering Recracks It
 export const breakFor = 800;
 
 // One Crack A Tile Each This Often, Whoever Crosses It
@@ -135,12 +138,12 @@ export const openAt = (ice: Ice, tile: number): number => {
 // More Runners Mean More Cracks Held Per Tile
 export const strengthOf = (count: number): number => (count <= 4 ? 2 : count <= 7 ? 3 : 4);
 
-// Starts Evenly Round The Lake
-export const startsOf = (slots: readonly number[]): { [slot: number]: Point } =>
+// Starts Evenly Round The Lake, Everyone Gliding The Same Way
+export const startsOf = (slots: readonly number[]): ThinIceGame["starts"] =>
     Object.fromEntries(
         slots.map((slot, place) => {
             const angle = Math.PI + (place * Math.PI * 2) / slots.length;
-            return [slot, { x: Math.round(middle.x + Math.cos(angle) * lake.across * 0.72), y: Math.round(middle.y + Math.sin(angle) * lake.down * 0.72) }];
+            return [slot, { x: Math.round(middle.x + Math.cos(angle) * lake.across * 0.72), y: Math.round(middle.y + Math.sin(angle) * lake.down * 0.72), heading: Math.atan2(Math.cos(angle) * lake.down, -Math.sin(angle) * lake.across) }];
         }),
     );
 
@@ -220,21 +223,6 @@ const patterns = tiles.map((tile) => {
 const growFor = 250;
 const shardsFor = 600;
 const splashFor = 900;
-
-const pine = (context: CanvasRenderingContext2D, x: number, y: number, size: number) => {
-    disc(context, terrain.shadow, x + 3 * size, y, 17 * size, 5 * size);
-    context.fillStyle = terrain.trunk;
-    context.fillRect(x - 3 * size, y - 10 * size, 6 * size, 10 * size);
-    for (const [top, half, base] of [
-        [-38, 23, -5],
-        [-54, 18, -23],
-        [-68, 13, -41],
-    ]) {
-        shape(context, terrain.pine, [[x, y + top * size], [x + half * size, y + base * size], [x - half * size, y + base * size]]);
-        // Snow Lies On The Lit Side
-        shape(context, terrain.cap, [[x, y + top * size], [x - half * size, y + base * size], [x - half * 0.3 * size, y + (base - 6) * size]]);
-    }
-};
 
 const snowman = (context: CanvasRenderingContext2D, x: number, y: number) => {
     disc(context, terrain.shadow, x + 4, y, 24, 7);
@@ -345,7 +333,7 @@ const paintBanks = (context: CanvasRenderingContext2D) => {
         [1886, 720, 0.8], [1858, 860, 0.95], [1896, 980, 0.9], [1700, 1004, 0.75],
         [24, 600, 0.7], [1898, 560, 0.7],
     ];
-    for (const [x, y, size] of pines) pine(context, x, y, size);
+    for (const [x, y, size] of pines) pine(context, x, y, size, true);
     cabin(context, 1690, 170);
     snowman(context, 1790, 985);
     lantern(context, 300, 168);
@@ -486,9 +474,9 @@ const ways = [...Array(16).keys()].map((way) => ({ x: Math.cos((way * Math.PI) /
 export default {
     id: "thinIce",
     title: "Thin Ice",
-    rule: "Keep skating, the ice breaks behind you, right click leaps",
+    rule: "You never stop gliding, the ice breaks behind you, right click leaps",
     blurb: "Keep skating, the ice gives way",
-    track: "chase",
+    track: "frost",
     mouse: "run",
     level: true,
 
@@ -580,8 +568,8 @@ export default {
         return marks;
     },
 
-    // Still Before Go And Once The Round Ends
-    control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], speed, walls: banks, dash: leap, frozen: now < view.goAt || view.endedAt !== null }),
+    // Always Gliding From Go Until The Round Ends
+    control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], speed, steer: { turn, heading: view.starts[slot].heading }, walls: banks, dash: leap, frozen: now < view.goAt || view.endedAt !== null }),
 
     draw: (context, view, page) => {
         drawLayer(context, "thinIce", "lake", paintLake);

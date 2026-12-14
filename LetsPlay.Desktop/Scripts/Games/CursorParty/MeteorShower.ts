@@ -207,6 +207,33 @@ const paintPlain = (context: Paint) => {
     }
     for (let grain = 0; grain < 420; grain++) disc(context, alpha(random() < 0.5 ? terrain.drift : terrain.shade, 0.5), random() * boardWidth, between(random, 100, boardHeight), between(random, 0.8, 2.2));
     for (const [x, y, size] of [[1880, 560, 26], [1840, 590, 14], [34, 640, 24], [72, 664, 12], [40, 460, 16], [1890, 180, 20], [1700, 1010, 18], [700, 1060, 20], [740, 1072, 11], [1180, 1066, 16], [60, 1040, 24]]) paintBoulder(context, x, y, size);
+    // A Flag And The Boot Prints Round It
+    for (let step = 0; step < 17; step++) {
+        const [x, y] = [1150 + step * 13, 330 - step * 5 + Math.sin(step / 2.4) * 14];
+        disc(context, alpha(terrain.shade, 0.7), x, y + (step % 2 ? 6 : -6), 6, 3.4, -0.3);
+    }
+    disc(context, terrain.shadow, 1112, 342, 24, 6);
+    block(context, terrain.capShade, 1118, 262, 4, 80, 1);
+    shape(context, terrain.tile, [[1122, 264], [1176, 268], [1168, 283], [1176, 300], [1122, 298]]);
+    disc(context, terrain.cap, 1142, 281, 8);
+    // An Old Ship, Nose Down In The Dust
+    context.save();
+    context.translate(540, 968);
+    context.rotate(0.5);
+    disc(context, terrain.shadow, -24, 34, 92, 24, -0.5);
+    shape(context, terrain.slate, [[-96, -26], [-30, -34], [30, -24], [52, 0], [30, 22], [-96, 26]]);
+    shape(context, terrain.shadow, [[-96, 4], [44, 4], [30, 22], [-96, 26]]);
+    for (const side of [-1, 1]) shape(context, terrain.crag, [[-100, 24 * side], [-124, 58 * side], [-58, 28 * side]]);
+    block(context, terrain.shade, -112, -19, 18, 38, 4);
+    disc(context, terrain.shallows, -4, -10, 11, 9);
+    block(context, terrain.tile, -62, -30, 12, 57, 0);
+    context.restore();
+    paintCrater(context, 600, 1012, 42);
+    // Bones Of Something Large, Long Gone
+    for (let rib = 0; rib < 7; rib++) line(context, alpha(terrain.capShade, 0.75), 6, [[1330 + rib * 26, 640], [1318 + rib * 26, 612 - Math.sin(((rib + 1) * Math.PI) / 8) * 26], [1336 + rib * 26, 592 - Math.sin(((rib + 1) * Math.PI) / 8) * 30]]);
+    line(context, alpha(terrain.capShade, 0.75), 8, [[1300, 642], [1400, 650], [1530, 638]]);
+    disc(context, terrain.capShade, 1556, 628, 25, 18, -0.2);
+    disc(context, terrain.shade, 1562, 623, 6, 5);
     // The Planet's Light Fades Across The Dust
     const light = context.createRadialGradient(planet.x, planet.y, 80, planet.x, planet.y, 1500);
     light.addColorStop(0, alpha(colours.accent, 0.2));
@@ -315,7 +342,7 @@ export default {
     title: "Meteor Shower",
     rule: "Dodge the meteors, a hit stuns you, fewest hits wins",
     blurb: "Dodge falling meteors",
-    track: "chase",
+    track: "space",
     mouse: "run",
 
     start: (slots, random, goAt, spots) => ({

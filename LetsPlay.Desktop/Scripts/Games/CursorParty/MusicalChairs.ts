@@ -1,7 +1,7 @@
 import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
-import { runnerRadius } from "../Runner.ts";
+import { openFor, runnerRadius } from "../Runner.ts";
 import { block, disc, line, type Paint, shape, shadow, type Spot, vignette } from "../Scenery.ts";
 import { alpha, belowCue, boardHeight, boardWidth, colours, drawGlow, drawLayer, drawMusicCue, drawShadows, durationText, ease, edge, fadeFor, hudHeight, strokes, terrain } from "../Theme.ts";
 
@@ -130,11 +130,12 @@ const claimChairs = (game: MusicalChairsGame, now: number, positions: Positions,
     }
 };
 
-// The Earliest Touch Within 100 Ms Of The First Sits
-const seatClaims = (game: MusicalChairsGame, now: number, effects: Effect[]) => {
+// The Earliest Touch Sits, Once Nobody Slower Can Beat It
+const seatClaims = (game: MusicalChairsGame, now: number, lags: Lags, effects: Effect[]) => {
     for (const chair of game.chairs) {
-        if (chair.slot !== null || chair.claimedAt === null || now < chair.claimedAt + claimFor) continue;
+        if (chair.slot !== null || chair.claimedAt === null) continue;
         const first = chair.claims.reduce((best, claim) => (claim.seen < best.seen ? claim : best));
+        if (now < chair.claimedAt + openFor(lags, game.slots, first.slot, claimFor)) continue;
         chair.slot = first.slot;
         chair.claims = [];
         game.quickest[first.slot] = Math.min(game.quickest[first.slot] ?? Infinity, first.seen - game.stopAt);
@@ -288,6 +289,37 @@ const paintBallroom = (context: Paint) => {
         shape(context, terrain.timber, [at(0, reach), at(0.5, 58), at(0, 0)]);
     }
     context.globalAlpha = 1;
+    // Dance Steps Laid In Brass, Two Waltzes In The Corners
+    for (const [x, y, way] of [[330, 850, 1], [1590, 330, -1]]) {
+        context.strokeStyle = alpha(terrain.gold, 0.25);
+        context.lineWidth = strokes.thin;
+        context.setLineDash([10, 12]);
+        context.beginPath();
+        context.ellipse(x, y, 112, 78, 0, 0, Math.PI * 2);
+        context.stroke();
+        context.setLineDash([]);
+        for (let step = 0; step < 8; step++) {
+            const turn = way * step * (Math.PI / 4);
+            const [footX, footY] = [x + Math.cos(turn) * 112, y + Math.sin(turn) * 78];
+            const tilt = Math.atan2(Math.cos(turn) * 78 * way, -Math.sin(turn) * 112 * way);
+            const [aheadX, aheadY] = [Math.cos(tilt), Math.sin(tilt)];
+            const side = step % 2 ? 11 : -11;
+            disc(context, alpha(terrain.gold, 0.42), footX - aheadY * side, footY + aheadX * side, 14, 6.5, tilt);
+            disc(context, alpha(terrain.gold, 0.42), footX - aheadY * side - aheadX * 20, footY + aheadX * side - aheadY * 20, 5.5, 5, tilt);
+        }
+    }
+    // Petals And A Few Sheets Of Music Underfoot
+    for (let petal = 0; petal < 70; petal++) disc(context, alpha(petal % 3 ? terrain.tile : terrain.bloom, 0.5), random() * boardWidth, between(random, 130, 1060), 6, 3.5, random() * 3);
+    for (const [x, y, turn] of [[1250, 210, 0.3], [1730, 220, -0.4], [1180, 250, -0.2], [240, 420, 0.5]]) {
+        context.save();
+        context.translate(x, y);
+        context.rotate(turn);
+        block(context, terrain.shadow, -15, -18, 36, 44, 2);
+        block(context, alpha(terrain.sail, 0.75), -18, -22, 36, 44, 2);
+        for (let stave = 0; stave < 4; stave++) block(context, terrain.slate, -13, -15 + stave * 9, 26, 1.5, 0);
+        for (const [alongX, alongY] of [[-8, -12], [2, -5], [8, 4], [-4, 12]]) disc(context, terrain.shade, alongX, alongY, 2.5, 2);
+        context.restore();
+    }
     // Velvet Along The Back, Swags Above It
     block(context, terrain.shadow, 0, 70, boardWidth, 34, 0);
     block(context, terrain.tile, 0, 0, boardWidth, 88, 0);
@@ -481,7 +513,7 @@ export default {
         }
         if (now < game.stopAt) return;
         claimChairs(game, now, positions, lags);
-        seatClaims(game, now, effects);
+        seatClaims(game, now, lags, effects);
         const racing = game.chairs.some((chair) => chair.slot === null && chair.claimedAt !== null);
         const taken = game.chairs.every((chair) => chair.slot !== null);
         // Chairs Filled, 5 S Plus Lag Cap, Or Time Up
@@ -509,8 +541,13 @@ export default {
     // Out Players Are Ghosts Until The Round Ends
     marks: (game) => Object.fromEntries(game.out.map((slot) => [slot, { ghost: true }])),
 
-    // Seated Runners Stay Frozen On Their Chair
-    control: (view, slot) => ({ mode: "run", at: view.starts[slot], frozen: view.chairs.some((chair) => chair.slot === slot) }),
+    // A Free Chair Catches You At Once
+    control: (view, slot, now) => ({
+        mode: "run",
+        at: view.starts[slot],
+        frozen: view.chairs.some((chair) => chair.slot === slot),
+        holds: view.stopAt === null || now < view.stopAt || view.judgedAt !== null || view.out.includes(slot) ? undefined : view.chairs.filter((chair) => chair.slot === null).map(({ x, y }) => ({ x, y, radius: chairRadius })),
+    }),
 
     // Wanders During Music, Runs Late To Free Chair, Maybe Farther
     bot: (view, { slot, now, at, luck }) => {

@@ -12,6 +12,7 @@ import SpinJump, {
     endAfter,
     fadeInFor,
     firstPace,
+    firstTurn,
     grace,
     heartFor,
     heartFrom,
@@ -34,6 +35,7 @@ import SpinJump, {
     stopClear,
     strikes,
     struckOf,
+    turnEvery,
     turnedAt,
     warnFor,
 } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/SpinJump.ts";
@@ -81,11 +83,11 @@ const turnChecks = (check: Check) => {
         const count = 2 + (seed % 9);
         const { bars, turns } = courseOf(seeded(seed), count, goAt);
         const motion = motionOf(turns);
-        if (turns.length < 3 || turns[0] < 7300 || turns[0] > 8700 || turns.at(-1)! > length - 4000) faults.push(`turns ${turns}`);
+        if (turns.length < 3 || turns[0] < firstTurn - 700 || turns[0] > firstTurn + 700 || turns.at(-1)! > length - 4000) faults.push(`turns ${turns}`);
         for (const [index, turn] of turns.entries()) {
-            const apart = turn - (turns[index - 1] ?? turn - 9000);
+            const apart = turn - (turns[index - 1] ?? turn - turnEvery[0]);
             const [before, after] = [speedAt(motion, (turn - slowFor - 1) / 1000), speedAt(motion, (turn + slowFor + 1) / 1000)];
-            if (apart < 8999 || apart > 13001) faults.push(`apart ${apart}`);
+            if (apart < turnEvery[0] - 1 || apart > turnEvery[1] + 1) faults.push(`apart ${apart}`);
             if (Math.sign(before) === Math.sign(after) || Math.abs(speedAt(motion, turn / 1000)) > 1e-9) faults.push(`turn ${before} ${after}`);
             for (const bar of bars.filter((bar) => bar.showAt < goAt + turn)) {
                 for (const place of slotsOf(count)) if (Math.cos(bar.offset + turnedAt(motion, turn / 1000) - angleOf(count, place)) > Math.cos(stopClear) + 1e-9) faults.push(`seed ${seed} stops on a player`);
@@ -97,7 +99,7 @@ const turnChecks = (check: Check) => {
         }
     }
     const plain = motionOf([]);
-    check("the bars turn 1.6 rad/s plus 0.04 a second, and turn back smoothly near 8 s and then every 9 to 13 s, never stopping on a player", !faults.length && speedAt(plain, 0) === firstPace && Math.abs(speedAt(plain, 50) - firstPace - 50 * paceGain) < 1e-9, faults.slice(0, 3).join("; "));
+    check("the bars turn 1.75 rad/s plus 0.05 a second, and turn back smoothly near 7 s and then every 7 to 11 s, never stopping on a player", !faults.length && speedAt(plain, 0) === firstPace && Math.abs(speedAt(plain, 50) - firstPace - 50 * paceGain) < 1e-9, faults.slice(0, 3).join("; "));
 
     // Each Turn In The View 150 Ms Before Its Warning
     const game = gameOf(4, 2);
@@ -113,7 +115,7 @@ const barChecks = (check: Check) => {
     for (let seed = 1; seed <= 100; seed++) {
         const count = 2 + (seed % 9);
         const game = gameOf(count, seed);
-        if (game.bars.map((bar) => `${bar.low} ${bar.showAt - goAt}`).join() !== "true 1000,true 9000,false 17000,true 24000" || barTimes.length !== 4) faults.push("bars");
+        if (game.bars.map((bar) => `${bar.low} ${bar.showAt - goAt}`).join() !== "true 1000,true 7000,false 13000,true 19000" || barTimes.length !== 4) faults.push("bars");
         // Once Shown, 0.6 Rad At Least Before The Next Player
         const first = game.bars[0];
         const angle = first.offset + turnedAt(motionOf([]), (first.showAt + fadeInFor - goAt) / 1000);
@@ -123,7 +125,7 @@ const barChecks = (check: Check) => {
         if (ahead.join() !== "0,1,1,2,2,3,3,4") faults.push(`view ${ahead.join()}`);
         if (slotsOf(count).some((slot) => game.passes[slot].some((pass) => pass.at < goAt + barTimes[0] + fadeInFor))) faults.push("hits while fading in");
     }
-    check("three red bars at 1, 9 and 24 s and one blue at 17 s, each in the view 150 ms ahead and hitting nobody while it fades in", !faults.length, faults.slice(0, 3).join("; "));
+    check("three red bars at 1, 7 and 19 s and one blue at 13 s, each in the view 150 ms ahead and hitting nobody while it fades in", !faults.length, faults.slice(0, 3).join("; "));
 };
 
 const passChecks = (check: Check) => {
@@ -335,7 +337,7 @@ const heartChecks = (check: Check) => {
     simulate(quiet, goAt, goAt + length, () => {
         if (quiet.heart && quiet.heart.slot !== given.at(-1)) given.push(quiet.heart.slot);
     });
-    check("a heart comes about every 8 s, 150 ms ahead, to whoever has the fewest lives, level players in turn and nobody twice running", !faults.length && hearts > 100 && given.length >= 5 && new Set(given.slice(0, 5)).size === 5, faults.slice(0, 3).join("; ") || `${hearts} hearts, ${given}`);
+    check("a heart comes about every 8 s, 150 ms ahead, to whoever has the fewest lives, level players in turn and nobody twice running", !faults.length && hearts > 80 && given.length >= 5 && new Set(given.slice(0, 5)).size === 5, faults.slice(0, 3).join("; ") || `${hearts} hearts, ${given}`);
 };
 
 // A Friend 60 Ms Away, Views Late, Clicks Unsteady
@@ -460,7 +462,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         }
     });
     const left = game.slots.filter((slot) => game.lives[slot] > 0).length;
-    const ended = SpinJump.done(game, now) && Math.abs(now - game.endsAt - grace) <= frame && (game.settledAt === null ? game.endsAt === goAt + length : game.endsAt === game.settledAt + endAfter);
+    const ended = SpinJump.done(game, now) && Math.abs(now - game.endsAt - grace) <= frame && game.endsAt === Math.min(goAt + length, (game.settledAt ?? Infinity) + endAfter);
     const everyPhase = ["waiting", "fading", "playing", "hit", "turning", "heart", "caught"].every((phase) => phases.has(phase));
     check(
         `a whole game with ${count} bots runs, views and draws on every page in every phase`,

@@ -25,17 +25,31 @@ public partial class Home : IDisposable
 
     private bool InGame => Party.Lobby?.Phase == "game";
 
+    // The Code Of The Party They Were In
+    private bool CanRejoin => _typed is not null && _typed == Party.RejoinCode;
+
     private bool Joining => Party.State == PartyState.Joining;
 
     protected override void OnInitialized()
     {
         _name = UserSettings.Load().Name;
+        _typed = Party.RejoinCode;
         Party.Changed += OnChanged;
     }
 
     private void OnChanged()
     {
-        _ = InvokeAsync(StateHasChanged);
+        _ = InvokeAsync(() =>
+        {
+            // Cleared Once In, Back When They Can Rejoin
+            _typed = Party.State switch
+            {
+                PartyState.Live => null,
+                PartyState.Off => _typed ?? Party.RejoinCode,
+                _ => _typed,
+            };
+            StateHasChanged();
+        });
     }
 
     private void TypeName(string? typed)
@@ -59,8 +73,8 @@ public partial class Home : IDisposable
     {
         await Party.JoinAsync(JavaScript, _typed ?? "");
 
-        // A Burned Or Used Code Is Done, Start The Field Fresh For The Next Party
-        if (Party.CodeBurned || Party.State == PartyState.Live)
+        // A Burned Code Is Done
+        if (Party.CodeBurned)
         {
             _typed = null;
         }

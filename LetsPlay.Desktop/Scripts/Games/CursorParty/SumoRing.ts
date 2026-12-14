@@ -336,7 +336,7 @@ export default {
     title: "Sumo Ring",
     rule: "Stay in the ring, right click dashes to shove rivals out",
     blurb: "Shove rivals out of the ring",
-    track: "chase",
+    track: "jungle",
     mouse: "run",
     level: true,
 

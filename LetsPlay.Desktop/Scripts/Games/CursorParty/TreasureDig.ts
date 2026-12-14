@@ -390,7 +390,7 @@ export default {
     title: "Treasure Dig",
     rule: "Stand on a tile to dig, a number tells how far the nearest treasure is",
     blurb: "Follow the numbers to the treasure",
-    track: "think",
+    track: "shanty",
     mouse: "run",
     level: true,
 

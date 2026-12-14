@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Harness, Check, FakeContext } from "../games.ts";
 import type { Effect, GameModule, Marks, MiniGameState, Point, Positions, Lags, Rectangle, Seat, Tally } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import CashOut, { ceiling, ceilingFor, grace, growth, lead, meanWait, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CashOut.ts";
-import party, { type CursorPartyState, type CursorPartyView, chooseFor, miniGames, passedFor, podiumFor, readyFor, resultsFor, warmUpFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
+import party, { type CursorPartyState, type CursorPartyView, chooseFor, mapSongs, miniGames, passedFor, podiumFor, readyFor, resultsFor, warmUpFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import { type Played, awardEvery, awardFirst, awardsFor, awardsShown, awardsShownLong, partyAwards, pickAwards } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Awards.ts";
 import type { CursorTagGame, CursorTagView } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorTag.ts";
 import type { CoinRushGame } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CoinRush.ts";
@@ -22,6 +22,7 @@ import { cellSize, columns as paintColumns, gridTop, splashReach } from "../../L
 import TargetRush, { kinds, missLock, spawnLead, spawnsPerSecond, targetAt } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TargetRush.ts";
 import { between, seeded, whole } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { trackNames } from "../../LetsPlay.Desktop/Scripts/Sound.ts";
+import { pitchOf, songs } from "../../LetsPlay.Desktop/Scripts/Songs.ts";
 import { bumpSpeed, runnerRadius, runnerSpeed, shoveSpeed, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, durationText, goFor, hudHeight, pillHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -1251,7 +1252,19 @@ const guideChecks = (check: Check) => {
 // Each Mini Game Plays Its Own Loop, Only While It Plays, The Podium's After The Last
 const musicChecks = (check: Check) => {
     const unknown = miniGames.filter((miniGame) => !trackNames.includes(miniGame.track)).map((miniGame) => miniGame.id);
-    check("every mini game names a loop the sound has, seven loops in all", !unknown.length && trackNames.length === 7, unknown.join(", "));
+    const used = new Set([...miniGames.map((miniGame) => miniGame.track), ...Object.values(mapSongs), "podium"]);
+    check("every mini game and map names a loop the sound has, and every loop is heard somewhere", !unknown.length && trackNames.length === 15 && trackNames.every((name) => used.has(name)), [...unknown, ...trackNames.filter((name) => !used.has(name))].join(", "));
+    // Every Bar Is Full, Its First Note Fits
+    const letter = (note: string) => note.slice(0, -1);
+    const wrong = Object.entries(songs).flatMap(([name, song]) =>
+        (song!.tune ?? []).flatMap((bar, place) => {
+            const notes = bar.split(" ");
+            const first = notes.find((note) => note !== "." && note !== "-")!;
+            const fits = song!.chords[place].split(" ").some((note) => letter(note) === letter(first)) || notes[0] === ".";
+            return notes.length === song!.pattern.length && song!.tune!.length === song!.chords.length && fits ? [] : [`${name} bar ${place + 1}`];
+        }),
+    );
+    check("every tune fills its bars and starts each on a note of its chord", !wrong.length && pitchOf("A4") === 440 && Math.abs(pitchOf("C4") - 261.63) < 0.01 && Math.abs(pitchOf("Bb3") - 233.08) < 0.01, wrong.join(", "));
     const playingLoop = party.view(partyIn("cursorTag", 2, 70), 5000).music;
     const quiet = party.start(playersOf(2), { seed: 71, now: 0 });
     const choosingLoop = party.view(quiet, 0).music;
@@ -1299,9 +1312,11 @@ const readyChecks = (check: Check) => {
     party.tick(idle, readyFor, {}, {});
     check("15 s unanswered starts anyway", stillReady && idle.phase === "warmUp" && readyFor === 15000);
 
-    const runControl = party.control(party.view(pickedIn("cursorTag", 2, 83), 100), null, 0, 100);
-    const pointControl = party.control(party.view(pickedIn("targetRush", 2, 84), 100), null, 0, 100);
-    check("a click in ready captures the mouse for a runner game only, every pointer shows", runControl.mode === "point" && runControl.capture === true && pointControl.mode === "point" && !pointControl.capture);
+    const pointing = pickedIn("targetRush", 2, 84);
+    const readyControl = party.control(party.view(pointing, 100), null, 0, 100);
+    party.tick(pointing, readyFor, {}, {});
+    const warmControl = party.control(party.view(pointing, readyFor), null, 0, readyFor);
+    check("ready and every game capture the mouse, pointer games too, every pointer shows", readyControl.mode === "point" && readyControl.capture === true && warmControl.mode === "point" && warmControl.capture === true);
 
     // Robin Joined During A Mini Game, So Readies With The Rest Before The Next
     const late = partyIn("cashOut", 2, 85);

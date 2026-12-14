@@ -1,14 +1,19 @@
 // Treasure Trail's Items: What Each Says And How It Looks
-import { colours, strokes } from "../Theme.ts";
+import { drawShape } from "../Players.ts";
+import { colours, drawGem, font, strokes } from "../Theme.ts";
 import type { Item } from "./TreasureTurn.ts";
 
 export const itemTexts: { [item in Item]: { title: string; short: string; about: string } } = {
     twice: { title: "Double Dice", short: "Roll two dice this go", about: "Roll two dice this go and walk their sum" },
     number: { title: "Lucky Die", short: "Pick your own number", about: "Pick the number you roll this go, 1 to 6" },
-    shield: { title: "Shield", short: "Blocks one bad thing", about: "Blocks the next snare, trap, cannonball or ghost, then breaks" },
+    again: { title: "Encore", short: "Go twice in a row", about: "Have another whole go right after this one" },
+    stars: { title: "Star Trail", short: "A star for every step", about: "Every step you walk this go gives you a star" },
+    gold: { title: "Golden Touch", short: "Gems count double", about: "Every gem you take this go counts double" },
+    balloon: { title: "Balloon", short: "Fly close to a gem", about: "Fly to 3 steps from the gem farthest away, then roll" },
+    shield: { title: "Shield", short: "Blocks a trap or ghost", about: "Blocks the next trap or ghost, then breaks" },
     magnet: { title: "Magnet", short: "Pulls in a gem nearby", about: "Pulls in the nearest gem within 3 steps of where you land this go" },
     swap: { title: "Swap", short: "Trade places with a rival", about: "Trade places with a rival you pick, then roll" },
-    trap: { title: "Trap", short: "Leave it on this space", about: "Leave it on your space, the next rival there gives you 3 stars and sits out a turn" },
+    trap: { title: "Trap", short: "Leave it on this space", about: "Leave it on your space, the next rival to stop there gives you 3 stars" },
 };
 
 const dieOf = (context: CanvasRenderingContext2D, x: number, y: number, half: number, turn: number, spots: readonly (readonly [x: number, y: number])[], colour: string) => {
@@ -38,6 +43,55 @@ export const drawItem = (context: CanvasRenderingContext2D, item: Item, x: numbe
         dieOf(context, x - size * 0.34, y + size * 0.26, size * 0.58, -0.2, [[-0.45, -0.45], [0, 0], [0.45, 0.45]], colour);
     } else if (item === "number") {
         dieOf(context, x, y, size * 0.8, 0, [[-0.45, -0.5], [-0.45, 0], [-0.45, 0.5], [0.45, -0.5], [0.45, 0], [0.45, 0.5]], colours.warning);
+    } else if (item === "again") {
+        // Two Arrows Chasing Each Other Round
+        context.strokeStyle = colour === colours.text ? "#f472b6" : colour;
+        context.lineWidth = Math.max(strokes.hair, size * 0.24);
+        for (const turn of [0, Math.PI]) {
+            const tip = turn + 2.3;
+            context.beginPath();
+            context.arc(x, y, size * 0.7, turn, tip);
+            const [endX, endY] = [x + Math.cos(tip) * size * 0.7, y + Math.sin(tip) * size * 0.7];
+            context.moveTo(endX + Math.cos(tip - 0.5) * size * 0.46, endY + Math.sin(tip - 0.5) * size * 0.46);
+            context.lineTo(endX, endY);
+            context.lineTo(endX - Math.cos(tip + 0.9) * size * 0.46, endY - Math.sin(tip + 0.9) * size * 0.46);
+            context.stroke();
+        }
+    } else if (item === "stars") {
+        // A Star With Two Small Ones In Its Wake
+        drawShape(context, "star", x + size * 0.28, y - size * 0.24, size * 0.7, colours.warning);
+        drawShape(context, "star", x - size * 0.42, y + size * 0.34, size * 0.38, colours.warning, 0.75);
+        drawShape(context, "star", x - size * 0.84, y + size * 0.78, size * 0.22, colours.warning, 0.5);
+    } else if (item === "gold") {
+        // A Gem With Its Count
+        drawGem(context, x, y, size * 0.92);
+        context.fillStyle = colours.chrome;
+        context.font = font(size * 0.8, 700);
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText("2", x, y + size * 0.04);
+    } else if (item === "balloon") {
+        // Striped, With Its Basket Under It
+        context.strokeStyle = colours.textSoft;
+        context.lineWidth = strokes.hair;
+        context.beginPath();
+        context.moveTo(x - size * 0.45, y + size * 0.1);
+        context.lineTo(x - size * 0.18, y + size * 0.72);
+        context.moveTo(x + size * 0.45, y + size * 0.1);
+        context.lineTo(x + size * 0.18, y + size * 0.72);
+        context.stroke();
+        for (const [tone, wide] of [
+            [colours.danger, 0.72],
+            [colours.text, 0.42],
+            [colours.danger, 0.16],
+        ] as const) {
+            context.fillStyle = tone;
+            context.beginPath();
+            context.ellipse(x, y - size * 0.28, size * wide, size * 0.72, 0, 0, Math.PI * 2);
+            context.fill();
+        }
+        context.fillStyle = colours.warning;
+        context.fillRect(x - size * 0.22, y + size * 0.66, size * 0.44, size * 0.32);
     } else if (item === "shield") {
         context.fillStyle = colours.accent;
         context.beginPath();

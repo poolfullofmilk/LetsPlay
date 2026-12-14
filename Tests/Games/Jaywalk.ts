@@ -277,8 +277,8 @@ const roundChecks = (check: Check) => {
 
     const timed = gameOf(2);
     check(
-        "jaywalk runs 45 s from Go on the chase loop, a runner game with its rule in 70 letters",
-        timed.endsAt === goAt + length && length === 45000 && !Jaywalk.done(timed, timed.endsAt - 1) && Jaywalk.done(timed, timed.endsAt) && Jaywalk.id === "jaywalk" && Jaywalk.title === "Jaywalk" && Jaywalk.rule === "Cross the road and back, a car knocks you back to the kerb" && Jaywalk.rule.length <= 70 && Jaywalk.blurb === "Dash across the traffic" && Jaywalk.track === "chase" && Jaywalk.mouse === "run" && !("level" in Jaywalk),
+        "jaywalk runs 45 s from Go on the arcade loop, a runner game with its rule in 70 letters",
+        timed.endsAt === goAt + length && length === 45000 && !Jaywalk.done(timed, timed.endsAt - 1) && Jaywalk.done(timed, timed.endsAt) && Jaywalk.id === "jaywalk" && Jaywalk.title === "Jaywalk" && Jaywalk.rule === "Cross the road and back, a car knocks you back to the kerb" && Jaywalk.rule.length <= 70 && Jaywalk.blurb === "Dash across the traffic" && Jaywalk.track === "arcade" && Jaywalk.mouse === "run" && !("level" in Jaywalk),
     );
 };
 

@@ -2,7 +2,7 @@ import type { DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Position
 import { drawShape, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { block, disc, lamp, line, oak, type Paint, pool, shadow, shape, type Spot, stone, vignette } from "../Scenery.ts";
+import { block, disc, lamp, line, oak, pine, pool, shadow, shape, stone, type Paint, type Spot, vignette } from "../Scenery.ts";
 import { alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawShield, drawText, ease, fadeFor, fadeOutFor, namedPills, radii, ringGap, sizes, strokes, terrain } from "../Theme.ts";
 
 // A Number For Each Slot, Or Absent Until Set
@@ -608,19 +608,6 @@ const paintGround = (context: Paint, tones: Tones) => {
     context.globalAlpha = 1;
 };
 
-const pine = (context: Paint, x: number, y: number, size: number) => {
-    shadow(context, x, y, 17 * size);
-    block(context, terrain.trunk, x - 3 * size, y - 10 * size, 6 * size, 10 * size);
-    for (const [top, half, base, colour] of [
-        [-40, 24, -6, terrain.canopy],
-        [-58, 19, -24, terrain.crown],
-        [-74, 13, -43, terrain.pine],
-    ] as const) {
-        shape(context, colour, [[x, y + top * size], [x + half * size, y + base * size], [x - half * size, y + base * size]]);
-        shape(context, terrain.shadow, [[x, y + top * size], [x + half * size, y + base * size], [x + 2 * size, y + base * size]]);
-    }
-};
-
 // The Garages, Their Doors Open On Lit Bays
 const pits = (context: Paint, x: number, y: number) => {
     block(context, terrain.shadow, x - 4, y - 6, 428, 14, 6);
@@ -1071,7 +1058,7 @@ export default {
     title: "Lap Dash",
     rule: "Most laps wins, draft behind rivals, right click uses your item",
     blurb: "Race a real track with items",
-    track: "chase",
+    track: "race",
     mouse: "run",
     level: true,
 

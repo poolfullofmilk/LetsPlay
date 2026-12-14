@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Pillar, Point, Random } from "../Contract.ts";
 import { between, seeded, shuffle, whole } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
-import { block, disc, lamp, line, type Paint, pool, shadow, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, lamp, line, type Paint, pool, shadow, shape, type Spot, vignette } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, durationText, hudHeight, strokes, terrain } from "../Theme.ts";
 
 // Who Is It, Since When, And Who Passed It On
@@ -97,6 +97,7 @@ const crowns = [
     [terrain.canopy, terrain.frond, terrain.leaf],
     [terrain.crown, terrain.tuft, terrain.leaf],
     [terrain.moss, terrain.field, terrain.crop],
+    [terrain.crown, "#8d6474", terrain.bloom],
 ] as const;
 
 // A Tree From Above, Its Round Crown Exactly The Pillar
@@ -194,6 +195,39 @@ const paintPark = (context: Paint, pillars: readonly Pillar[]) => {
         }
     }
     context.stroke();
+    // A Picnic, A Sandpit And A Chalk Hopscotch
+    context.save();
+    context.translate(1500, 800);
+    context.rotate(0.3);
+    block(context, terrain.shadow, -66, -42, 140, 96, 4);
+    block(context, terrain.sail, -70, -48, 140, 96, 4);
+    for (let square = 0; square < 24; square++) if ((square + Math.floor(square / 6)) % 2) block(context, terrain.tile, -66 + (square % 6) * 22, -44 + Math.floor(square / 6) * 22, 22, 22, 0);
+    block(context, terrain.trunk, 22, -30, 40, 28, 6);
+    block(context, terrain.plank, 22, -30, 40, 10, 5);
+    disc(context, terrain.cap, -30, 12, 13);
+    disc(context, terrain.leaf, -30, 12, 5);
+    context.restore();
+    block(context, terrain.shadow, 226, 764, 190, 136, 10);
+    block(context, terrain.plank, 220, 756, 190, 136, 10);
+    block(context, terrain.sand, 230, 766, 170, 116, 6);
+    for (const [x, y] of [[268, 800], [350, 850], [320, 792]]) disc(context, alpha(terrain.lane, 0.7), x, y, 24, 11);
+    shape(context, terrain.crop, [[292, 846], [300, 818], [322, 818], [330, 846]]);
+    shape(context, terrain.tile, [[364, 800], [370, 820], [386, 820], [392, 800]]);
+    context.strokeStyle = alpha(terrain.sail, 0.35);
+    context.lineWidth = strokes.thin;
+    for (let square = 0; square < 6; square++) context.strokeRect(1150 + square * 31, 526 + (square % 2 ? -14 : 0), 28, square % 2 ? 56 : 28);
+    // Flower Beds Where The Walks Bend
+    for (const [bed, x, y, tone] of [[1, 560, 400, terrain.bloom], [2, 1180, 660, terrain.gold], [3, 800, 640, terrain.sail], [4, 1450, 380, terrain.tile]] as const) {
+        const flowers = seeded(bed);
+        disc(context, terrain.shadow, x + 4, y + 6, 62, 28);
+        disc(context, terrain.timber, x, y, 60, 26);
+        for (let flower = 0; flower < 34; flower++) {
+            const [turn, reach] = [flowers() * Math.PI * 2, Math.sqrt(flowers())];
+            const [flowerX, flowerY] = [x + Math.cos(turn) * reach * 52, y + Math.sin(turn) * reach * 20];
+            disc(context, terrain.frond, flowerX + 2, flowerY + 3, 6, 4);
+            disc(context, tone, flowerX, flowerY, 4);
+        }
+    }
     // Tufts Of Longer Grass
     context.strokeStyle = alpha(terrain.leaf, 0.32);
     context.lineWidth = strokes.hair;

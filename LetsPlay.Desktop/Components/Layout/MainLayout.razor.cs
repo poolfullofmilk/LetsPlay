@@ -177,7 +177,7 @@ public partial class MainLayout : IDisposable
             || await ConfirmDialog.AskAsync(
                 DialogService,
                 "Leave the Party",
-                "You lose your seat and score",
+                "You can rejoin and play on with your score",
                 removes: true
             );
     }

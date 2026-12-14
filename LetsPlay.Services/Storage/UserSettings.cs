@@ -14,6 +14,9 @@ public sealed record UserSettings(
     string? SeenCommit = null,
     // Made Once, So Seats Follow This PC, Not A Name
     string? InstallId = null,
+    // The Party To Rejoin, While Its Code May Work
+    string? RejoinCode = null,
+    DateTimeOffset RejoinUntil = default,
     // Loudness From 0 To 1, In Tenths
     double EffectsVolume = 0.6,
     double MusicVolume = 0.3

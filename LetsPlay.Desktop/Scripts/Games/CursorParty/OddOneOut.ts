@@ -4,7 +4,7 @@ import type { Shape } from "../Players.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
-import { beam, block, disc, line, shadow, vignette, wash } from "../Scenery.ts";
+import { beam, block, disc, line, shadow, shape, vignette, wash } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight, terrain } from "../Theme.ts";
 
 export type OddKind = "shape" | "shade" | "turn";
@@ -221,6 +221,19 @@ const paintTank = (context: Paint) => {
     ]) drawGlow(context, x, -60, reach, terrain.cascade);
     for (let far = 0; far < 9; far++) disc(context, alpha("#132833", 0.5), far * 240 + between(random, -60, 60), bed + 10, between(random, 130, 220), between(random, 90, 230));
 
+    // A Wreck Far Off In The Murk
+    context.save();
+    context.translate(1130, 930);
+    context.rotate(-0.14);
+    shape(context, "#1a3541", [[-250, -90], [-214, -84], [-196, -54], [150, -58], [226, -112], [196, 60], [-210, 60]]);
+    for (const [mast, high] of [[-110, 250], [46, 310]]) {
+        line(context, "#1a3541", 13, [[mast, -50], [mast + 8, -high]]);
+        line(context, "#1a3541", 7, [[mast - 62, -high * 0.72], [mast + 76, -high * 0.76]]);
+    }
+    shape(context, alpha("#1a3541", 0.7), [[-50, -230], [108, -236], [84, -150], [40, -176], [-6, -132]]);
+    for (const port of [-130, -60, 10, 80]) disc(context, "#12262f", port, -18, 13);
+    context.restore();
+
     // Sand In Two Banks, Ripples And Pebbles On Them
     for (const [lift, colour] of [
         [26, "#4d4a3c"],
@@ -254,6 +267,22 @@ const paintTank = (context: Paint) => {
         [terrain.bloom, 1130, 1034, 0.6, 0.1],
         [terrain.lava, 480, 1036, 0.6, 0.2],
     ] as const) coral(context, colour, x, y, size, lean);
+    // An Anchor, Starfish And Shells Lie In The Sand
+    context.strokeStyle = terrain.crag;
+    context.lineWidth = 11;
+    context.lineCap = "round";
+    context.beginPath();
+    context.arc(606, 972, 46, 0.35, Math.PI - 0.1);
+    context.moveTo(596, 1014);
+    context.lineTo(626, 900);
+    context.moveTo(592, 916);
+    context.lineTo(652, 932);
+    context.stroke();
+    for (const [x, y, size, colour, tilt] of [[404, 1052, 17, terrain.lava, 0.3], [1010, 1058, 14, terrain.bloom, 0.9], [1392, 1052, 16, terrain.gold, 0.1]] as const) for (let arm = 0; arm < 5; arm++) line(context, colour, size * 0.5, [[x, y], [x + Math.cos(tilt + (arm * Math.PI * 2) / 5) * size, y + Math.sin(tilt + (arm * Math.PI * 2) / 5) * size * 0.7]]);
+    for (const [x, y] of [[540, 1060], [1240, 1064], [1590, 1062]]) {
+        shape(context, terrain.plaster, [[x - 13, y - 7], [x - 7, y - 15], [x, y - 17], [x + 7, y - 15], [x + 13, y - 7], [x, y + 3]]);
+        for (const rib of [-6, 0, 6]) line(context, terrain.shadow, 2, [[x, y + 2], [x + rib, y - 14]]);
+    }
     // An Old Chest, A Little Gold In It
     shadow(context, 900, 1036, 44);
     block(context, terrain.trunk, 864, 1004, 72, 32, 4);

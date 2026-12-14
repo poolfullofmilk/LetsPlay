@@ -1,7 +1,7 @@
 import type { Lags, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import type { Shape } from "../Players.ts";
 import { drawShape } from "../Players.ts";
-import { between, seeded, shuffle, whole } from "../Random.ts";
+import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { beam, block, disc, line, shape, underfoot, vignette, wash } from "../Scenery.ts";
 import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, cueTop, drawCue, drawGlow, drawLayer, drawText, durationText, ease, fadeFor, gap, markers, pillHeight, radii, sizes, strokes, terrain, textWidth, tileGap } from "../Theme.ts";
@@ -15,13 +15,14 @@ interface Kind {
     turned: boolean;
 }
 
-// A Mixed Call: See Means The Picture, Says Means The Name, The Other Shows The Decoy
-export type Task = "see" | "says";
+// What A Call Asks: One Of Two, Or Anything But
+export type Task = "picture" | "name" | "not";
 
 // The Last Call's Safe Tiles, Fading As Fresh Ones Come
 interface Kept {
     layout: string;
     kind: number;
+    task: Task | null;
 }
 
 export interface ColorCallGame extends MiniGameState {
@@ -38,7 +39,7 @@ export interface ColorCallGame extends MiniGameState {
     dropAt: number;
     kind: number | null;
 
-    // A Mixed Call's Task And The Kind Shown Beside The Answer, Picked With The Kind
+    // A Tricky Call's Task And Its Decoy Kind
     task: Task | null;
     decoy: number | null;
     dropping: boolean;
@@ -82,10 +83,11 @@ export const restFor = 1000;
 export const downFor = 1000;
 export const rewindCap = 150;
 
-// From The Third Call Half Are Mixed, Like Word Trap
-export const mixedFrom = 3;
-export const mixedShare = 0.5;
-const tasks: { [task in Task]: string } = { see: "See", says: "Says" };
+// Tricky From The Third Call, Anything But From The Fifth
+export const trickyFrom = 3;
+export const notFrom = 5;
+export const trickyShare = 0.65;
+const tasks: { [task in Task]: string } = { picture: "Follow the Picture", name: "Follow the Name", not: "Anything But" };
 
 // Under The Shortest Call, So Standing Safe From The Call Is Never Close
 export const closeFor = 500;
@@ -122,9 +124,12 @@ export const tileAt = (point: Point) => {
 
 export const centreOf = (tile: number): Point => ({ x: gridLeft + ((tile % columns) + 0.5) * tileSize, y: gridTop + (Math.floor(tile / columns) + 0.5) * tileSize });
 
+// Whether A Kind Of Tile Stays Up After A Call
+export const stays = (call: { kind: number | null; task: Task | null }, kind: number) => (kind === call.kind) !== (call.task === "not");
+
 const onCalled = (game: ColorCallGame, point: Point | undefined) => {
     const tile = point ? tileAt(point) : -1;
-    return tile >= 0 && Number(game.layout[tile]) === game.kind;
+    return tile >= 0 && stays(game, Number(game.layout[tile]));
 };
 
 const lagOf = (lags: Lags, slot: number) => Math.min(Math.max(lags[slot] ?? 0, 0), rewindCap);
@@ -161,14 +166,17 @@ const tilesAt = (view: ColorCallView, now: number) => {
     const tiles: Shown[] = [];
     if (view.last && now < view.backAt + fadeFor) {
         const left = 1 - ease((now - view.backAt) / fadeFor);
-        for (let tile = 0; tile < view.last.layout.length; tile++) if (Number(view.last.layout[tile]) === view.last.kind) tiles.push({ tile, kind: view.last.kind, alpha: left });
+        for (let tile = 0; tile < view.last.layout.length; tile++) {
+            const kind = Number(view.last.layout[tile]);
+            if (stays(view.last, kind)) tiles.push({ tile, kind, alpha: left });
+        }
     }
     if (now < view.backAt) return tiles;
     const shown = ease((now - view.backAt) / fadeFor);
     const dropped = view.kind !== null && now >= view.dropAt;
     for (let tile = 0; tile < view.layout.length; tile++) {
         const kind = Number(view.layout[tile]);
-        if (shown > 0 && (!dropped || kind === view.kind)) tiles.push({ tile, kind, alpha: shown });
+        if (shown > 0 && (!dropped || stays(view, kind))) tiles.push({ tile, kind, alpha: shown });
     }
     return tiles;
 };
@@ -236,7 +244,7 @@ const drawFalling = (context: Paint, view: ColorCallView, now: number) => {
     if (view.kind === null || share < 0 || share >= 1) return;
     const size = 1 - ease(share) * 0.72;
     kinds.forEach((look, kind) => {
-        if (kind === view.kind) return;
+        if (stays(view, kind)) return;
         context.beginPath();
         for (let tile = 0; tile < view.layout.length; tile++) {
             if (Number(view.layout[tile]) !== kind) continue;
@@ -423,23 +431,22 @@ const drawBall = (context: Paint, now: number) => {
     }
 };
 
-// What A Mixed Call Shows: See Pictures The Answer And Names The Decoy, Says The Other Way Round
-export const shownOf = (kind: number, task: Task, decoy: number) => (task === "see" ? { picture: kind, name: decoy } : { picture: decoy, name: kind });
+// What A Call Shows, Decoy Included
+export const shownOf = ({ kind, task, decoy }: { kind: number; task: Task | null; decoy: number | null }) => ({ picture: task === "name" ? (decoy ?? kind) : kind, name: task === "picture" ? (decoy ?? kind) : kind });
 
-// The Call Fades In, Drains Until The Drop, Fades Away; A Mixed One Plain White Behind Its Task Word
+// Drains Until The Drop, Tricky Ones Say What Counts
 const drawCall = (context: CanvasRenderingContext2D, view: ColorCallView, now: number) => {
     if (view.kind === null || now < view.callAt) return;
     const alpha = ease((now - view.callAt) / fadeFor) * (1 - ease((now - view.dropAt - downFor / 2) / fadeFor));
     if (alpha <= 0) return;
-    const look = kinds[view.kind];
-    const mixed = view.task !== null && view.decoy !== null ? { task: view.task, ...shownOf(view.kind, view.task, view.decoy) } : null;
-    const word = mixed ? tasks[mixed.task] : "";
-    const wordWidth = mixed ? textWidth(context, word, sizes.body, 700) + gap : 0;
-    const ink = mixed ? colours.text : look.colour;
+    const { picture, name } = shownOf({ ...view, kind: view.kind });
+    const word = view.task === null ? "" : tasks[view.task];
+    const wordWidth = word ? textWidth(context, word, sizes.body, 700) + gap : 0;
+    const ink = kinds[picture].colour;
     context.globalAlpha = alpha;
-    const box = drawCue(context, kinds[mixed?.name ?? view.kind].name, ink, mixed ? null : look.tint, wordWidth + markers.card * 2);
-    if (mixed) drawText(context, word, box.x + gap, cueTop + pillHeight / 2, { size: sizes.body, weight: 700, colour: colours.accent });
-    drawKind(context, mixed?.picture ?? view.kind, { x: box.x + gap + wordWidth + markers.card, y: cueTop + pillHeight / 2 }, markers.card);
+    const box = drawCue(context, kinds[name].name, ink, word ? null : kinds[picture].tint, wordWidth + markers.card * 2);
+    if (word) drawText(context, word, box.x + gap, cueTop + pillHeight / 2, { size: sizes.body, weight: 700 });
+    drawKind(context, picture, { x: box.x + gap + wordWidth + markers.card, y: cueTop + pillHeight / 2 }, markers.card);
     const left = Math.min(1, Math.max(0, (view.dropAt - now) / (view.dropAt - view.callAt)));
     if (left > 0) {
         context.strokeStyle = ink;
@@ -456,9 +463,9 @@ const drawCall = (context: CanvasRenderingContext2D, view: ColorCallView, now: n
 export default {
     id: "colorCall",
     title: "Color Call",
-    rule: "Stand on the called tile, See means the picture, Says the words",
+    rule: "Run to the called tile, later calls try to trick you, so read them",
     blurb: "Find the called tile in time",
-    track: "think",
+    track: "club",
     mouse: "run",
     noticeTop: gridTop,
 
@@ -489,10 +496,10 @@ export default {
         // The Call And The Drop, Heard Together On Every Page
         if (game.kind === null && now >= game.callAt - callLead) {
             game.kind = whole(game.random, 0, kinds.length - 1);
-            // From The Third Call Half Are Mixed, Each Task Alike, The Decoy Always Another Kind
-            const mixed = game.number >= mixedFrom && game.random() < mixedShare;
-            game.task = mixed ? (game.random() < 0.5 ? "see" : "says") : null;
-            game.decoy = mixed ? (game.kind + whole(game.random, 1, kinds.length - 1)) % kinds.length : null;
+            // Every Task Alike, The Decoy Always Another Kind
+            const tricky = game.number >= trickyFrom && game.random() < trickyShare;
+            game.task = tricky ? pick(game.random, game.number >= notFrom ? ["picture", "name", "not"] : ["picture", "name"]) : null;
+            game.decoy = game.task === "picture" || game.task === "name" ? (game.kind + whole(game.random, 1, kinds.length - 1)) % kinds.length : null;
             effects.push({ kind: "sound", name: "signal", at: game.callAt });
         }
         if (!game.dropping && now >= game.dropAt - callLead) {
@@ -528,7 +535,7 @@ export default {
         const callAt = backAt + restFor;
         const dropAt = callAt + callFor(number);
         if (now < backAt - callLead || dropAt + rewindCap > game.endsAt) return;
-        game.last = game.kind === null ? null : { layout: game.layout, kind: game.kind };
+        game.last = game.kind === null ? null : { layout: game.layout, kind: game.kind, task: game.task };
         game.number = number;
         game.layout = layoutOf(game.random);
         game.backAt = backAt;
@@ -562,11 +569,12 @@ export default {
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
 
-    // Runs To Nearest Called Tile Late, Sometimes Misreads Mixed Calls
+    // Runs To The Nearest Safe Tile, Sometimes Misreading
     bot: (view, { slot, now, at, luck }) => {
         if (view.kind === null || view.out[slot] !== undefined || now < view.callAt + 300 + luck(`call ${view.number}`) * 700) return null;
-        const kind = view.decoy !== null && luck(`read ${view.number}`) < 0.25 ? view.decoy : view.kind;
-        const tiles = [...view.layout].flatMap((digit, tile) => (Number(digit) === kind ? [{ spot: centreOf(tile), jitter: luck(`tile ${view.number} ${tile}`) * 200 }] : []));
+        const misread = view.task !== null && luck(`read ${view.number}`) < 0.25;
+        const call = misread ? { kind: view.decoy ?? view.kind, task: null } : view;
+        const tiles = [...view.layout].flatMap((digit, tile) => (stays(call, Number(digit)) ? [{ spot: centreOf(tile), jitter: luck(`tile ${view.number} ${tile}`) * 200 }] : []));
         const best = tiles.reduce((nearest, tile) => (Math.hypot(tile.spot.x - at.x, tile.spot.y - at.y) + tile.jitter < Math.hypot(nearest.spot.x - at.x, nearest.spot.y - at.y) + nearest.jitter ? tile : nearest));
         return best.spot;
     },

@@ -2,7 +2,7 @@
 import type { Point, Random } from "../Contract.ts";
 import { seeded } from "../Random.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, strokes, terrain } from "../Theme.ts";
-import { block, church, disc, flame, house, line, mountain, pillar, pool, road, shadow, shape, smoke, stone, torch, tree } from "../Scenery.ts";
+import { block, church, disc, flame, glint, house, line, mountain, pillar, pool, road, shadow, shape, smoke, stone, torch, tree } from "../Scenery.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import type { Board, Look } from "./TreasureMap.ts";
 
@@ -135,6 +135,29 @@ const tower = (context: Paint, x: number, y: number, height: number) => {
     block(context, terrain.shadow, x + 3, y - height, 11, height, 3);
     for (const tooth of [-16, -5, 6]) block(context, terrain.slab, x + tooth, y - height - 9, 8, 11, 1);
     block(context, colours.chrome, x - 2, y - height + 14, 4, 11, 2);
+};
+
+// Grazing Sheep, Their Heads Down Or Up
+const sheep = (context: Paint, x: number, y: number, faces: 1 | -1) => {
+    disc(context, terrain.shadow, x, y, 13, 4);
+    for (const leg of [-6, 5]) block(context, colours.chrome, x + leg, y - 6, 2.5, 6, 0);
+    disc(context, terrain.sail, x, y - 10, 12, 8);
+    disc(context, terrain.cap, x - 3, y - 13, 7, 5);
+    disc(context, colours.chrome, x + faces * 12, y - 11, 4.5, 4);
+};
+
+const campfire = (context: Paint, x: number, y: number) => {
+    disc(context, terrain.shadow, x, y + 1, 19, 8);
+    for (const stoneAt of [-14, -7, 0, 7, 14]) disc(context, terrain.rock, x + stoneAt, y + 3 - Math.abs(stoneAt) * 0.3, 4.5, 3.5);
+    line(context, terrain.trunk, 5, [[x - 10, y], [x + 9, y - 7]]);
+    line(context, terrain.timber, 5, [[x + 10, y], [x - 9, y - 7]]);
+};
+
+const barrel = (context: Paint, x: number, y: number) => {
+    shadow(context, x, y, 9);
+    block(context, terrain.trunk, x - 8, y - 20, 16, 20, 5);
+    for (const band of [-16, -7]) block(context, terrain.crag, x - 8.5, y + band, 17, 2.5, 0);
+    disc(context, terrain.plank, x, y - 19, 7, 2.5);
 };
 
 // Pirate Cove: A Mainland Town, A Lagoon, Ships, A Volcano
@@ -333,6 +356,57 @@ const cove: Scenery = {
             },
         },
         {
+            // The Fort's Cannon And Its Shot
+            x: 352,
+            y: 382,
+            room: 20,
+            paint: (context, x, y) => {
+                shadow(context, x, y, 15);
+                line(context, colours.chrome, 9, [[x - 8, y - 9], [x + 16, y - 17]], "butt");
+                disc(context, terrain.trunk, x - 4, y - 6, 7);
+                disc(context, terrain.plank, x - 4, y - 6, 3);
+                for (const [ballX, ballY] of [[-22, 0], [-30, 0], [-26, -6]]) disc(context, colours.chrome, x + ballX, y + ballY - 3, 4);
+            },
+        },
+        {
+            // A Scarecrow In The Corn
+            x: 250,
+            y: 636,
+            room: 14,
+            paint: (context, x, y) => {
+                line(context, terrain.trunk, 3, [[x, y], [x, y - 34]]);
+                line(context, terrain.trunk, 3, [[x - 14, y - 24], [x + 14, y - 24]]);
+                shape(context, terrain.tile, [[x - 12, y - 27], [x + 12, y - 27], [x + 6, y - 10], [x - 6, y - 10]]);
+                disc(context, terrain.thatch, x, y - 33, 5.5);
+                shape(context, terrain.timber, [[x - 10, y - 36], [x - 4, y - 46], [x + 5, y - 45], [x + 10, y - 36]]);
+            },
+        },
+        ...([[204, 552, 1], [232, 572, -1], [196, 584, -1]] as const).map(([x, y, faces]) => ({ x, y, room: 18, paint: (context: Paint) => sheep(context, x, y, faces) })),
+        {
+            // The Pirates' Camp On The Cape, Rum Beside The Fire
+            x: 1596,
+            y: 668,
+            room: 30,
+            paint: (context, x, y) => {
+                campfire(context, x, y);
+                barrel(context, x + 30, y - 2);
+                barrel(context, x + 44, y + 5);
+                line(context, terrain.trunk, 9, [[x - 40, y + 4], [x - 22, y + 12]]);
+            },
+        },
+        {
+            // X Marks The Spot, Half Dug
+            x: 1334,
+            y: 352,
+            room: 10,
+            paint: (context, x, y) => {
+                disc(context, terrain.sand, x, y, 20, 10);
+                for (const lean of [-1, 1]) line(context, colours.danger, 5, [[x - 10, y - 5 * lean], [x + 10, y + 5 * lean]]);
+                line(context, terrain.trunk, 3, [[x + 22, y + 2], [x + 29, y - 24]]);
+                shape(context, terrain.rock, [[x + 17, y], [x + 26, y + 2], [x + 22, y + 12]]);
+            },
+        },
+        {
             // A Chest On The Sandbar
             x: 948,
             y: 618,
@@ -370,6 +444,31 @@ const cove: Scenery = {
         rowboat(context, 1120, 752 + Math.sin(now / 1100) * 2, 0.2);
         // Piers And Boats At The Dock
         rowboat(context, 742, 800 + Math.sin(now / 1000) * 2, -0.5);
+        // The Kraken Feels For The Ship
+        for (const [reach, high, beat] of [[-26, 46, 0], [0, 66, 1.4], [27, 40, 2.6]]) {
+            const sway = Math.sin(now / 1100 + beat) * 9;
+            const [rootX, rootY] = [1112 + reach, 618 + Math.abs(reach) * 0.2];
+            disc(context, terrain.foam, rootX, rootY, 15, 6);
+            line(context, "#7a4a5e", 11, [[rootX, rootY], [rootX - 6, rootY - high * 0.6], [rootX + 6 + sway, rootY - high], [rootX + 20 + sway * 1.6, rootY - high * 0.82]]);
+            line(context, terrain.bloom, 3, [[rootX + 4, rootY - 6], [rootX - 1, rootY - high * 0.6], [rootX + 9 + sway, rootY - high + 6]]);
+        }
+        // A Sea Serpent Swims The Deep, Hump After Hump
+        const swum = 900 + Math.sin(now / 9000) * 70;
+        const way = Math.cos(now / 9000) > 0 ? 1 : -1;
+        for (let hump = 0; hump < 4; hump++) {
+            const rise = 15 + Math.sin(now / 700 - hump * 1.1) * 5 - hump * 2;
+            const x = swum - way * hump * 42;
+            context.fillStyle = hump % 2 ? terrain.frond : terrain.moss;
+            context.beginPath();
+            context.ellipse(x, 262, 19 - hump * 2, Math.max(3, rise), 0, Math.PI, 0);
+            context.fill();
+            disc(context, terrain.foam, x, 263, 24 - hump * 2, 3.5);
+        }
+        const head = 220 + Math.sin(now / 700 + 1) * 4;
+        line(context, terrain.moss, 13, [[swum + way * 26, 262], [swum + way * 38, 246], [swum + way * 34, head]]);
+        disc(context, terrain.moss, swum + way * 42, head, 14, 9);
+        disc(context, colours.warning, swum + way * 44, head - 3, 2.6);
+        disc(context, terrain.foam, swum + way * 26, 263, 14, 3.5);
         // A Whirlpool Turns In The Lagoon
         context.strokeStyle = terrain.foam;
         context.lineWidth = strokes.thin;
@@ -411,6 +510,7 @@ const cove: Scenery = {
         drawGlow(context, 1857, 376, 34 + Math.sin(now / 500) * 6, colours.warning);
         smoke(context, 1857, 368, now, 1.5);
         smoke(context, 571, 396, now, 0.7);
+        flame(context, 1596, 660, now, 0.8);
         // Gulls Over The Water
         context.strokeStyle = terrain.sail;
         context.lineWidth = strokes.hair;
@@ -444,6 +544,36 @@ const tent = (context: Paint, x: number, y: number, colour: string) => {
         [x + 7, y],
     ]);
 };
+
+const penguin = (context: Paint, x: number, y: number, size = 1) => {
+    disc(context, terrain.shadow, x, y, 8 * size, 2.5 * size);
+    disc(context, colours.chrome, x, y - 10 * size, 7 * size, 10 * size);
+    disc(context, terrain.cap, x, y - 8 * size, 4.5 * size, 7.5 * size);
+    disc(context, colours.chrome, x, y - 20 * size, 5 * size);
+    shape(context, colours.warning, [[x - 2 * size, y - 20 * size], [x + 2 * size, y - 20 * size], [x, y - 16 * size]]);
+};
+
+const reindeer = (context: Paint, x: number, y: number, faces: 1 | -1) => {
+    disc(context, terrain.shadow, x, y, 17, 4);
+    for (const leg of [-11, -6, 6, 11]) block(context, terrain.trunk, x + leg - 1.5, y - 14, 3, 14, 0);
+    disc(context, terrain.trunk, x, y - 18, 15, 8);
+    line(context, terrain.trunk, 6, [[x + faces * 11, y - 20], [x + faces * 17, y - 32]]);
+    disc(context, terrain.trunk, x + faces * 20, y - 34, 6, 4);
+    disc(context, colours.danger, x + faces * 26, y - 34, 2);
+    for (const lean of [-4, 4]) line(context, terrain.plank, 2, [[x + faces * 17, y - 37], [x + faces * 14 + lean, y - 46], [x + faces * 18 + lean * 2, y - 53]]);
+};
+
+// Shards Of Blue Ice, Lit Within
+const crystals = (context: Paint, x: number, y: number) => {
+    drawGlow(context, x, y - 20, 62, colours.accent);
+    for (const [along, high, lean, colour] of [[-17, 32, -9, terrain.glaze], [15, 38, 8, terrain.glaze], [0, 56, 2, terrain.cascade], [-28, 18, -8, terrain.cascade], [27, 20, 9, terrain.cascade]] as const) {
+        shape(context, colour, [[x + along - 7, y], [x + along + lean - 5, y - high * 0.8], [x + along + lean, y - high], [x + along + lean + 5, y - high * 0.8], [x + along + 7, y]]);
+        shape(context, alpha(terrain.cap, 0.55), [[x + along - 7, y], [x + along + lean - 5, y - high * 0.8], [x + along + lean, y - high], [x + along - 1, y]]);
+    }
+};
+
+// Where The Village Tree's Lights Hang
+const treeLights: Spot[] = [[1597, 716], [1583, 722], [1604, 730], [1578, 738], [1592, 741], [1610, 746]];
 
 // The Lift's Cable, Up The Far Slope
 const lift = { from: [1570, 300], to: [1850, 96] } as const;
@@ -582,6 +712,52 @@ const peak: Scenery = {
                 shape(context, colours.warning, [[x, y - 47], [x + 11, y - 45], [x, y - 43]]);
             },
         },
+        {
+            // A Ship The Ice Took, Its Sails In Rags
+            x: 690,
+            y: 690,
+            room: 10,
+            paint: (context, x, y) => {
+                context.save();
+                context.translate(x, y);
+                context.rotate(0.13);
+                ship(context, 0, 0, 0.72, -1, terrain.slate);
+                context.restore();
+                for (const [along, wide] of [[-50, 26], [-8, 34], [38, 28]]) disc(context, terrain.cap, x + along, y + 13 + along * 0.1, wide, 8);
+            },
+        },
+        ...([[792, 640, 1], [812, 652, 0.9], [778, 660, 0.8], [830, 634, 0.85]] as const).map(([x, y, size]) => ({ x, y, room: 8, paint: (context: Paint) => penguin(context, x, y, size) })),
+        {
+            // A Fisher On A Crate Beside The Hole
+            x: 590,
+            y: 712,
+            room: 10,
+            paint: (context, x, y) => {
+                disc(context, terrain.cap, x - 30, y + 2, 17, 8);
+                disc(context, terrain.water, x - 30, y + 2, 12, 5);
+                block(context, terrain.timber, x - 9, y - 12, 18, 12, 2);
+                block(context, terrain.tile, x - 7, y - 32, 14, 21, 5);
+                disc(context, terrain.plaster, x, y - 37, 5.5);
+                block(context, terrain.slate, x - 6, y - 44, 12, 6, 3);
+                line(context, terrain.trunk, 2, [[x - 6, y - 22], [x - 28, y - 34]]);
+                line(context, terrain.cap, 1, [[x - 28, y - 34], [x - 30, y + 2]]);
+            },
+        },
+        ...([[614, 256, 1], [662, 226, -1], [704, 268, 1]] as const).map(([x, y, faces]) => ({ x, y, room: 24, paint: (context: Paint) => reindeer(context, x, y, faces) })),
+        { x: 1135, y: 560, room: 30, paint: crystals },
+        { x: 1300, y: 632, room: 10, paint: (context, x, y) => crystals(context, x, y) },
+        {
+            // The Village Tree, A Star On Top
+            x: 1594,
+            y: 752,
+            room: 26,
+            paint: (context, x, y) => {
+                shadow(context, x, y, 22);
+                for (const [top, half, foot] of [[-34, 24, -4], [-46, 18, -20], [-56, 12, -34]]) shape(context, terrain.pine, [[x, y + top], [x + half, y + foot], [x - half, y + foot]]);
+                glint(context, colours.warning, x, y - 58, 9);
+                for (const [along, colour] of [[-20, colours.danger], [-10, terrain.macaw], [18, terrain.gold]] as const) block(context, colour, x + along, y - 7, 9, 8, 1);
+            },
+        },
         // The Station Hut Beside The Rails
         { x: 1775, y: 972, room: 30, paint: (context, x, y) => house(context, x, y, 0.8, terrain.plaster, colours.danger, true) },
     ],
@@ -627,6 +803,21 @@ const peak: Scenery = {
             }
             context.stroke();
         }
+        // The Village Tree's Lights, A Skier Down The Slope
+        treeLights.forEach(([x, y], light) => disc(context, alpha([colours.danger, colours.warning, colours.accent][light % 3], 0.55 + 0.45 * Math.sin(now / 500 + light * 2)), x, y, 2.8));
+        const run = (now / 9000) % 1;
+        const slope: Spot[] = [[1742, 112], [1727, 150], [1740, 172], [1745, 210], [1708, 246], [1660, 268]];
+        const leg = Math.min(slope.length - 2, Math.floor(run * (slope.length - 1)));
+        const part = run * (slope.length - 1) - leg;
+        const [skierX, skierY] = [0, 1].map((axis) => slope[leg][axis] + (slope[leg + 1][axis] - slope[leg][axis]) * part);
+        line(context, colours.chrome, 2, [[skierX - 7, skierY + 2], [skierX + 7, skierY + 4]]);
+        block(context, terrain.macaw, skierX - 3, skierY - 10, 6, 12, 2);
+        disc(context, terrain.tile, skierX, skierY - 13, 3.5);
+        // A Penguin Slides Over The Ice
+        const slid = 740 + Math.sin(now / 3800) * 70;
+        disc(context, colours.chrome, slid, 745, 12, 5);
+        disc(context, terrain.cap, slid, 747, 9, 3);
+        disc(context, colours.chrome, slid + (Math.cos(now / 3800) > 0 ? 12 : -12), 743, 4.5);
         // Chairs Ride The Lift Up And Down
         const [from, to] = [lift.from, lift.to];
         for (const side of [-12, 12]) {
@@ -718,6 +909,30 @@ const idol = (context: Paint, x: number, y: number, size: number, tilt = 0) => {
     context.restore();
 };
 
+// Standing On One Leg In The Shallows
+const flamingo = (context: Paint, x: number, y: number, faces: 1 | -1) => {
+    disc(context, terrain.foam, x, y, 9, 3);
+    line(context, terrain.bloom, 2, [[x, y], [x, y - 20]]);
+    disc(context, terrain.bloom, x, y - 24, 11, 7, faces * -0.2);
+    line(context, terrain.bloom, 3.5, [[x + faces * 8, y - 26], [x + faces * 19, y - 32], [x + faces * 8, y - 42], [x + faces * 15, y - 49]]);
+    disc(context, terrain.bloom, x + faces * 15, y - 49, 4);
+    line(context, colours.chrome, 2.5, [[x + faces * 18, y - 49], [x + faces * 22, y - 45]]);
+};
+
+// Painted Faces, One On The Other
+const totem = (context: Paint, x: number, y: number) => {
+    shadow(context, x, y, 20);
+    shape(context, terrain.gold, [[x - 34, y - 72], [x, y - 62], [x + 34, y - 72], [x + 14, y - 50], [x - 14, y - 50]]);
+    for (const [face, colour] of [terrain.tile, terrain.macaw, terrain.gold].entries()) {
+        const top = y - 26 * (face + 1);
+        block(context, terrain.timber, x - 15, top, 30, 26, 4);
+        block(context, colour, x - 15, top + 2, 30, 8, 2);
+        for (const side of [-7, 7]) disc(context, terrain.sail, x + side, top + 13, 4);
+        for (const side of [-7, 7]) disc(context, colours.chrome, x + side, top + 13, 2);
+        block(context, terrain.sail, x - 8, top + 19, 16, 3.5, 1);
+    }
+};
+
 // Where The Temple's Torches Stand
 const torches: Spot[] = [
     [915, 250],
@@ -751,6 +966,15 @@ const temple: Scenery = {
         pool(context, terrain.pool, [[220, 450], [410, 390], [530, 460], [470, 580], [530, 800], [340, 860], [200, 780], [270, 610]]);
         pool(context, terrain.reed, [[520, 480], [740, 450], [850, 620], [760, 760], [560, 850], [460, 700]]);
         pool(context, terrain.pool, [[550, 520], [720, 490], [810, 620], [720, 730], [570, 800], [500, 690]]);
+        // Great Red Blooms Open Under The Trees
+        for (const [x, y, size] of [[250, 120, 1], [960, 80, 0.9], [1330, 120, 1.1], [1500, 70, 0.8], [1790, 560, 1], [60, 340, 0.8], [1720, 700, 0.9], [300, 1010, 1]]) {
+            for (let petal = 0; petal < 5; petal++) {
+                const turn = (petal * Math.PI * 2) / 5 + x;
+                disc(context, terrain.tile, x + Math.cos(turn) * 17 * size, y + Math.sin(turn) * 11 * size, 14 * size, 10 * size, turn);
+                disc(context, alpha(terrain.sail, 0.35), x + Math.cos(turn) * 19 * size, y + Math.sin(turn) * 12 * size, 4 * size, 2.5 * size);
+            }
+            disc(context, terrain.timber, x, y, 9 * size, 6 * size);
+        }
         // The Cliff The Waterfalls Leave
         shape(context, terrain.wall, [[372, -10], [396, 92], [428, 120], [440, 186], [500, 214], [590, 234], [676, 216], [704, 168], [740, 148], [752, 70], [782, -10]]);
         for (const face of [
@@ -853,6 +1077,22 @@ const temple: Scenery = {
                 house(context, x, y - 23, 0.95, terrain.timber, terrain.thatch, true);
             },
         },
+        ...([[610, 552, 1], [648, 572, -1], [632, 606, 1], [690, 640, -1]] as const).map(([x, y, faces]) => ({ x, y, room: 10, paint: (context: Paint) => flamingo(context, x, y, faces) })),
+        { x: 1448, y: 392, room: 30, paint: totem },
+        {
+            // An Expedition's Tent, Crate And Map
+            x: 1062,
+            y: 664,
+            room: 36,
+            paint: (context, x, y) => {
+                tent(context, x, y, terrain.thatch);
+                shadow(context, x + 42, y, 12);
+                block(context, terrain.plank, x + 32, y - 17, 21, 17, 2);
+                line(context, terrain.timber, 2.5, [[x + 33, y - 16], [x + 52, y - 1]]);
+                block(context, terrain.sail, x - 46, y - 5, 17, 11, 1);
+                line(context, colours.danger, 2, [[x - 43, y + 2], [x - 33, y - 1]]);
+            },
+        },
         ...torches.map(([x, y]) => ({ x, y, room: 18, paint: torch })),
     ],
     bare: [
@@ -910,6 +1150,25 @@ const temple: Scenery = {
         for (const [x, y] of torches) flame(context, x, y - 30, now, 0.8);
         drawGlow(context, 1035, 405, 26 + Math.sin(now / 600) * 5, colours.accent);
         drawGlow(context, 1798, 828, 34 + Math.sin(now / 700) * 6, terrain.gold);
+        // Eyes In The Dark Open And Close
+        for (const [x, y, beat] of [[1640, 60, 0], [860, 1010, 2200], [1880, 640, 4100], [40, 560, 5600]]) {
+            if ((now + beat) % 7400 > 3600 || (now + beat) % 1900 < 130) continue;
+            for (const side of [-8, 8]) disc(context, colours.warning, x + side, y, 4, 2.6);
+        }
+        // A Monkey Swings On Its Vine
+        const swing = Math.sin(now / 900) * 0.5;
+        const [monkeyX, monkeyY] = [1250 + Math.sin(swing) * 120, 20 + Math.cos(swing) * 120];
+        line(context, terrain.frond, 4, [[1250, 0], [monkeyX, monkeyY]]);
+        line(context, terrain.trunk, 4, [[monkeyX, monkeyY - 8], [monkeyX - 7, monkeyY + 6]]);
+        disc(context, terrain.trunk, monkeyX, monkeyY + 16, 9, 12);
+        disc(context, terrain.trunk, monkeyX, monkeyY, 8);
+        disc(context, terrain.plaster, monkeyX + 1, monkeyY + 2, 5, 4.5);
+        line(context, terrain.trunk, 3, [[monkeyX, monkeyY + 26], [monkeyX + 12 - swing * 14, monkeyY + 38], [monkeyX + 20 - swing * 14, monkeyY + 30]]);
+        // Butterflies Over The Flowers
+        for (const [butterfly, x, y, colour] of [[0, 900, 620, terrain.macaw], [1, 1600, 380, terrain.gold], [2, 330, 360, terrain.bloom]] as const) {
+            const [flyX, flyY, open] = [x + Math.sin(now / 1700 + butterfly * 2) * 44, y + Math.sin(now / 1100 + butterfly) * 20, 1.5 + Math.abs(Math.sin(now / 130 + butterfly)) * 5];
+            for (const side of [-1, 1]) disc(context, colour, flyX + side * open * 0.8, flyY, open, 5);
+        }
         // Fireflies Over The Jungle
         for (let fly = 0; fly < 22; fly++) {
             const [x, y] = [((fly * 331) % 1800) + 60 + Math.sin(now / 1900 + fly) * 30, (fly % 2 ? 110 : 890) + ((fly * 67) % 90) + Math.cos(now / 1500 + fly * 2) * 16];
@@ -1096,49 +1355,45 @@ const drawWeather = (context: Paint, look: Look, now: number) => {
     }
 };
 
-// The Wind Whips Snow Across The Whole Board
-export const drawBlizzard = (context: Paint, now: number, strength: number): void => {
-    if (strength <= 0) return;
+// Green And Violet Curtains Sway Over The Whole Board
+export const drawAurora = (context: Paint, now: number, strength: number): void => {
     context.save();
     context.globalAlpha *= strength;
-    context.fillStyle = "rgba(200, 215, 230, 0.10)";
+    context.fillStyle = "rgba(12, 16, 48, 0.28)";
     context.fillRect(0, 0, boardWidth, boardHeight);
-    context.strokeStyle = colours.textSoft;
-    context.lineCap = "round";
-    for (const [width, pace, count] of [
-        [2, 1.1, 70],
-        [3.5, 1.7, 45],
-    ]) {
-        context.lineWidth = width;
+    context.globalCompositeOperation = "screen";
+    for (const [colour, base, tall, pace] of [
+        ["52, 211, 153", 190, 190, 2600],
+        ["167, 139, 250", 330, 210, 3400],
+        ["56, 189, 248", 470, 200, 3000],
+    ] as const) {
+        const edgeAt = (x: number) => base + Math.sin(x / 260 + now / pace) * 70 + Math.sin(x / 97 - now / (pace * 0.7)) * 24;
+        const fade = context.createLinearGradient(0, base - tall, 0, base + 90);
+        fade.addColorStop(0, `rgba(${colour}, 0)`);
+        fade.addColorStop(0.75, `rgba(${colour}, 0.34)`);
+        fade.addColorStop(1, `rgba(${colour}, 0)`);
+        context.fillStyle = fade;
         context.beginPath();
-        for (let flake = 0; flake < count; flake++) {
-            const travelled = now * pace * (0.8 + (flake % 5) * 0.1);
-            const x = boardWidth + 60 - ((flake * 419.3 + travelled) % (boardWidth + 120));
-            const y = (flake * 173.9 + travelled * 0.34) % (boardHeight + 40);
-            context.moveTo(x, y);
-            context.lineTo(x + 18 * pace, y - 6 * pace);
-        }
-        context.stroke();
+        for (let x = 0; x <= boardWidth; x += 32) context.lineTo(x, edgeAt(x));
+        for (let x = boardWidth; x >= 0; x -= 32) context.lineTo(x, edgeAt(x + 60) - tall - Math.sin(x / 140 + now / pace) * 40);
+        context.fill();
     }
     context.restore();
 };
 
-// Boulders Over A Shut Path, Dropping In As It Shuts
-export const drawRubble = (context: Paint, from: Point, to: Point, share: number): void => {
-    const [x, y] = [(from.x + to.x) / 2, (from.y + to.y) / 2];
+const idolFor = 3200;
+
+// Gold Sparks Rise Over The Jungle As The Idol Gives
+export const drawIdolGold = (context: Paint, age: number): void => {
+    if (age < 0 || age >= idolFor) return;
+    const share = age / idolFor;
     context.save();
-    context.globalAlpha *= Math.min(1, share * 3);
-    for (const [along, down, size, late] of [
-        [-17, 2, 15, 0],
-        [15, 0, 17, 0.15],
-        [-2, 11, 13, 0.3],
-        [2, -10, 12, 0.4],
-    ]) {
-        const fallen = Math.min(1, Math.max(0, (share - late) / 0.6));
-        const lift = (1 - fallen * fallen) * 160;
-        disc(context, terrain.shadow, x + along + 3, y + down + size * 0.7, size * 1.15, size * 0.45);
-        disc(context, terrain.crag, x + along, y + down - lift, size, size * 0.86);
-        disc(context, terrain.rock, x + along - size * 0.2, y + down - size * 0.25 - lift, size * 0.66, size * 0.46);
+    context.globalAlpha *= Math.sin(share * Math.PI);
+    for (let spark = 0; spark < 60; spark++) {
+        const x = (spark * 397.3) % boardWidth;
+        const y = ((spark * 211.7) % boardHeight) - share * (120 + (spark % 5) * 50);
+        if (spark % 4 === 0) drawGlow(context, x, y, 46, colours.warning);
+        disc(context, terrain.gold, x + Math.sin(age / 400 + spark) * 14, y, 2 + (spark % 3));
     }
     context.restore();
 };

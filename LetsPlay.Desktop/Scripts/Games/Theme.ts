@@ -1,5 +1,5 @@
 import type { DrawPage, ScorePill } from "./Contract.ts";
-import { drawMarker, drawMarkers } from "./Players.ts";
+import { drawMarker, drawMarkers, lookOf } from "./Players.ts";
 
 // The Board Every Page Draws, Scaled To Its Window
 export const boardWidth = 1920;
@@ -491,37 +491,60 @@ export const drawTimerIn = (context: CanvasRenderingContext2D, box: Box, left: n
     drawTime(context, box.x + padding + 34 + (box.width - padding * 2 - 34) / 2, middle, left);
 };
 
+// Dark Fades Behind The Top And Bottom Rows, No Boxes
+const scrim = 110;
+const drawScrims = (context: CanvasRenderingContext2D): void => {
+    for (const side of [0, boardHeight]) {
+        const fade = context.createLinearGradient(0, side, 0, Math.abs(side - scrim));
+        for (const [share, strength] of [
+            [0, 0.86],
+            [0.5, 0.6],
+            [0.75, 0.2],
+            [1, 0],
+        ]) fade.addColorStop(share, `rgba(10, 12, 18, ${strength})`);
+        context.fillStyle = fade;
+        context.fillRect(0, side ? boardHeight - scrim : 0, boardWidth, scrim);
+    }
+};
+
 // Bottom Row: Each Player's Shape, Name And Score, You Tinted; Past 8 A Name Would Keep 3 Letters, So Every Pill Shows Shape And Score Alone
 export const namedPills = 8;
 export const pillBoxes = (count: number): Box[] => {
-    const width = Math.min(320, (boardWidth - edge * 2 - (count - 1) * gap) / count);
-    const left = (boardWidth - (count * width + (count - 1) * gap)) / 2;
-    return Array.from({ length: count }, (_, place) => ({ x: left + place * (width + gap), y: boardHeight - pillTop - pillHeight, width, height: pillHeight, radius: radii.pill }));
+    const apart = gap * 2;
+    const width = Math.min(320, (boardWidth - edge * 2 - (count - 1) * apart) / count);
+    const left = (boardWidth - (count * width + (count - 1) * apart)) / 2;
+    return Array.from({ length: count }, (_, place) => ({ x: left + place * (width + apart), y: boardHeight - pillTop - pillHeight, width, height: pillHeight, radius: radii.pill }));
 };
 
+// Where A Name Starts, After The Shape
+const scoreLeft = markers.card * 2 + 12;
 const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePill[], you?: number): void => {
     const count = scores.length;
-    const boxes: Box[] = pillBoxes(count).map((box, place) => ({ ...box, tint: scores[place].out ? colours.dangerTonal : scores[place].slot === you ? colours.tonal : null }));
-    drawBoxes(context, boxes);
-    const middle = boardHeight - pillTop - pillHeight / 2;
+    const boxes = pillBoxes(count);
+    const middle = boardHeight - pillTop - pillHeight / 2 - 3;
     scores.forEach((score, place) => {
         const box = boxes[place];
+        // A Line In Their Colour, Yours Full, Red Once Out
+        context.fillStyle = score.out ? colours.danger : alpha(lookOf(score.slot).colour, score.slot === you ? 1 : alphas.soft);
         context.globalAlpha = score.away ? alphas.faded : 1;
-        drawMarker(context, score.slot, box.x + padding + markers.small, middle, markers.small);
+        context.beginPath();
+        context.roundRect(box.x, box.y + box.height - strokes.ring, box.width, strokes.ring, strokes.ring / 2);
+        context.fill();
+        drawMarker(context, score.slot, box.x + markers.card, middle, markers.card);
         if (score.out) context.globalAlpha = alphas.soft;
 
         // Away Or Out Reads As A Word Before The Score
         const state = score.away ? "Away" : score.out && score.value !== "Out" ? "Out" : null;
         const awayWidth = state ? textWidth(context, state, sizes.label, 700) + 12 : 0;
-        const value = fitText(context, String(score.value), box.width - padding * 2 - 32 - awayWidth, sizes.label, 700);
-        const valueWidth = textWidth(context, value, sizes.label, 700);
-        drawText(context, value, box.x + box.width - padding, middle, { size: sizes.label, weight: 700, colour: score.value === "Out" ? colours.danger : colours.text, align: "right" });
-        const room = box.width - padding * 2 - 32 - valueWidth - 12 - awayWidth;
-        const name = count <= namedPills && room > 40 ? fitText(context, score.name ?? "", room, sizes.label, 500) : "";
-        if (name) drawText(context, name, box.x + padding + 32, middle, { size: sizes.label, weight: 500, colour: score.slot === you ? colours.accent : colours.textSoft });
+        const value = fitText(context, String(score.value), box.width - scoreLeft - awayWidth, sizes.title, 700);
+        const valueWidth = textWidth(context, value, sizes.title, 700);
+        drawText(context, value, box.x + box.width, middle, { size: sizes.title, weight: 700, colour: score.value === "Out" ? colours.danger : colours.text, align: "right" });
+        const room = box.width - scoreLeft - valueWidth - 12 - awayWidth;
+        const name = count <= namedPills && room > 40 ? fitText(context, score.name ?? "", room, sizes.body, 600) : "";
+        if (name) drawText(context, name, box.x + scoreLeft, middle, { size: sizes.body, weight: 600, colour: score.slot === you ? colours.accent : colours.text });
         context.globalAlpha = 1;
-        if (state) drawText(context, state, box.x + box.width - padding - valueWidth - 12, middle, { size: sizes.label, weight: 700, colour: score.away ? colours.warning : colours.danger, align: "right" });
-        if (score.out) drawCross(context, box.x + padding + markers.small, middle, markers.small * 1.2);
+        if (state) drawText(context, state, box.x + box.width - valueWidth - 12, middle, { size: sizes.label, weight: 700, colour: score.away ? colours.warning : colours.danger, align: "right" });
+        if (score.out) drawCross(context, box.x + markers.card, middle, markers.card * 1.2);
     });
 };
 
@@ -586,7 +609,9 @@ const roundNoticeOf = (view: RoundsView, page: DrawPage, rounds: number) => {
     if (view.points[you] === undefined) return null;
     if (view.endedAt !== null) {
         const name = page.players?.find((player) => player.slot === view.winner)?.name;
-        return { text: name ? `${name} wins round ${view.round}` : `Round ${view.round} is over`, since: view.endedAt };
+        // Nobody Left Means The Last Went Out Together
+        const draw = Object.keys(view.points).every((slot) => view.out[Number(slot)] !== undefined);
+        return { text: name ? `${name} wins round ${view.round}` : `Round ${view.round} is ${draw ? "a draw" : "over"}`, since: view.endedAt };
     }
     if (view.round > 1 && page.now < view.goAt) return { text: `Round ${view.round} of ${rounds}`, since: view.goAt - countFrom * 1000 };
     return null;
@@ -699,30 +724,22 @@ export const drawResultCards = (context: CanvasRenderingContext2D, cards: readon
 
 // Floating Glass: Title Left, Rule Centred, Time Right, Scores Below
 export const drawHud = (context: CanvasRenderingContext2D, { title, rule, endsAt, now, scores, you, notice }: Hud): void => {
-    const boxes: Box[] = [];
-    const titleWidth = title ? textWidth(context, title, sizes.title, 700) + padding * 2 : 0;
-    const titleBox = title && { x: edge, y: pillTop, width: titleWidth, height: pillHeight, radius: radii.pill };
-    if (titleBox) boxes.push(titleBox);
+    drawScrims(context);
+    const middle = pillTop + pillHeight / 2;
+    const titleWidth = title ? textWidth(context, title, sizes.title, 700) + gap * 2 : 0;
+    if (title) drawText(context, title, edge, middle, { size: sizes.title, weight: 700, colour: "#ffffff" });
+    // Its Right Edge On The Last Score's
     const timed = endsAt != null && now != null;
-    const timerBox = timed && { x: boardWidth - edge - timerWidth(context), y: pillTop, width: timerWidth(context), height: pillHeight, radius: radii.pill };
-    if (timerBox) boxes.push(timerBox);
-    let ruleBox: Box | null = null;
-    let ruleText = "";
+    const timer = timerWidth(context);
+    if (timed) drawTimerIn(context, { x: boardWidth - edge - timer + padding, y: pillTop, width: timer, height: pillHeight, radius: 0 }, endsAt - now);
     if (rule) {
         // Centred On The Board, Pushed Clear Of Title And Timer
-        const from = edge + (titleBox ? titleWidth + gap : 0);
-        const to = boardWidth - edge - (timerBox ? timerBox.width + gap : 0);
-        ruleText = fitText(context, rule, to - from - padding * 2, sizes.body, 500);
-        const width = textWidth(context, ruleText, sizes.body, 500) + padding * 2;
-        const x = Math.min(Math.max((boardWidth - width) / 2, from), to - width);
-        ruleBox = { x, y: pillTop, width, height: pillHeight, radius: radii.pill };
-        boxes.push(ruleBox);
+        const from = edge + titleWidth;
+        const to = boardWidth - edge - (timed ? timer : 0);
+        const text = fitText(context, rule, to - from, sizes.body, 500);
+        const width = textWidth(context, text, sizes.body, 500);
+        drawText(context, text, Math.min(Math.max((boardWidth - width) / 2, from), to - width), middle, { size: sizes.body, weight: 500 });
     }
-    drawBoxes(context, boxes);
-    const middle = pillTop + pillHeight / 2;
-    if (titleBox) drawText(context, title, titleBox.x + padding, middle, { size: sizes.title, weight: 700 });
-    if (ruleBox) drawText(context, ruleText, ruleBox.x + ruleBox.width / 2, middle, { size: sizes.body, weight: 500, align: "center" });
-    if (timerBox) drawTimerIn(context, timerBox, endsAt - now);
     if (scores?.length) drawScores(context, scores, you);
     if (notice) drawNotice(context, notice);
 };

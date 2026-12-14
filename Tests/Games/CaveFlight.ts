@@ -21,6 +21,7 @@ import CaveFlight, {
     roundFor,
     rounds,
     showFor,
+    togetherFor,
     touches,
     travelled,
 } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CaveFlight.ts";
@@ -171,6 +172,16 @@ const roundChecks = (check: Check) => {
         game.points[0] === 2 && !game.points[1] && !game.points[2] && !game.points[3] && game.winner === 0 && game.endedAt !== null && named("boom").map((effect) => effect.slot).join() === "1,2" && named("out").length === 1 && named("finish").length === 1,
         JSON.stringify(game.points),
     );
+    // Nobody Flaps, One Starting Lower, So One Lands First
+    const closeCall = (height: number) => {
+        const close = gameOf(2, 5);
+        close.flaps[1] = [[0, height]];
+        const crashed = close.out;
+        simulate(close, goAt, goAt + 4000, () => {});
+        return { points: close.points, apart: (crashed[0] ?? Infinity) - crashed[1]! };
+    };
+    const near = closeCall(700);
+    check("crashes closer together than rivals are drawn late tie, so nobody outlasts someone they saw go on", near.apart > 80 && near.apart < togetherFor(2) && !near.points[0] && !near.points[1] && togetherFor(10) === 540, JSON.stringify(near));
     check("a count and go are heard together before the next round, 4.5 s after the last", counts.length === 4 && counts[3] === breakFor && breakFor === 4500, counts.join());
     const first = game.cave;
     const endedAt = game.endedAt!;

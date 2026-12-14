@@ -18,8 +18,6 @@ public partial class PlayersPanel
 
     private bool _picking;
 
-    private string? Count => Lobby is null ? null : $"{Lobby.Players.Length} of {MostPlayers}";
-
     // Five A Line, Each With Its Number
     private IEnumerable<(string Shape, int Index)[]> ShapeRows =>
         Lobby!.Shapes.Select((shape, index) => (shape, index)).Chunk(5);
@@ -69,6 +67,19 @@ public partial class PlayersPanel
     private Task TakeColourAsync(int colour)
     {
         return Party.ChooseLookAsync(null, colour);
+    }
+
+    // Who They Are, Then How They Are Linked
+    private string AboutOf(PlayerView player)
+    {
+        string?[] parts =
+        [
+            player.Slot == Lobby!.You ? "You" : null,
+            player.Slot == 0 ? "Host" : null,
+            player.Route,
+            player.Ping is { } ping ? $"{ping}ms" : null,
+        ];
+        return string.Join(", ", parts.Where(part => part is not null));
     }
 
     private static (string Text, Color Color) StateOf(PlayerView player)

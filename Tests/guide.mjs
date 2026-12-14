@@ -1,4 +1,4 @@
-// Draws The Guide's Pictures With The Real Board In Headless Edge: node Tests/guide.mjs [--count 6] [--only cashOut] [--out folder] [--wait 3000] [--seed 7] [--time]
+// Draws The Guide's Pictures With The Real Board In Headless Edge: node Tests/guide.mjs [--count 6] [--only cashOut] [--out folder] [--wait 3000] [--seed 7] [--map frostPeak] [--time]
 // Builds Scripts, Writes Guide Pictures, Or Times With --time
 import { connect } from "./cdp.mjs";
 import { execSync, spawn } from "node:child_process";
@@ -22,15 +22,16 @@ const time = process.argv.includes("--time");
 // Milliseconds Into Play And The Seed For Every Game Shot, To Try Another Moment Or Layout
 const wait = option("wait", null);
 const seed = option("seed", null);
+const map = option("map", null);
 
 // Moments Worth Showing, Each Game's Own Wait Into Its Play
 const shots = {
     cursorParty: { phase: "choosing", waitMs: 1500 },
-    treasureTrail: { phase: "board", waitMs: 10150 },
+    treasureTrail: { phase: "board", waitMs: 11200 },
     lightTrails: { waitMs: 3600, seed: 14 },
     mazeRace: { waitMs: 22000, seed: 5 },
     sumoRing: { waitMs: 1300, seed: 7 },
-    colorCall: { waitMs: 8700, seed: 5 },
+    colorCall: { waitMs: 12600, seed: 5 },
     treasureDig: { waitMs: 24000, seed: 5 },
     statues: { waitMs: 4000, seed: 9 },
     quickDraw: { waitMs: 1780, seed: 7 },
@@ -56,7 +57,7 @@ const shots = {
     coinRush: { waitMs: 26000, seed: 7 },
     gemHeist: { waitMs: 6000, seed: 3 },
     meteorShower: { waitMs: 9000, seed: 7 },
-    thinIce: { waitMs: 17000, seed: 4 },
+    thinIce: { waitMs: 7500, seed: 4 },
     paintGrab: { waitMs: 10060, seed: 11 },
     wordTrap: { waitMs: 15900, seed: 7 },
     oddOneOut: { waitMs: 12000, seed: 3 },
@@ -103,7 +104,7 @@ try {
             continue;
         }
         const started = Date.now();
-        const url = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), ...(wait ? { waitMs: Number(wait) } : {}), ...(seed ? { seed: Number(seed) } : {}) })})`);
+        const url = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), ...(wait ? { waitMs: Number(wait) } : {}), ...(seed ? { seed: Number(seed) } : {}), ...(map ? { map } : {}) })})`);
         const file = path.join(out, `${game}.webp`);
         fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
         console.log(`${game}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB in ${((Date.now() - started) / 1000).toFixed(1)} s`);

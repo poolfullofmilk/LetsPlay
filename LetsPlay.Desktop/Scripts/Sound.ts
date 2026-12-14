@@ -1,4 +1,5 @@
-// Short Tones And Seven Quiet Music Loops, No Sound Files
+// Short Tones And Quiet Music Loops, No Sound Files
+import { pitchOf, songs } from "./Songs.ts";
 
 // Pitch, Seconds, Then An Optional Slide And Wave
 type Tone = [frequency: number, seconds: number, slide?: number, wave?: OscillatorType];
@@ -99,22 +100,38 @@ export const play = (name: string, delay = 0): void => {
     }
 };
 
-// step: Seconds A Note; pattern: Which Chord Tone Each Of 8 Steps Plays, -1 Rests; bass: The Steps That Sound The Root An Octave Down
-interface Track { step: number; wave: OscillatorType; chords: number[][]; pattern: number[]; bass: number[] }
-const C = [261.63, 329.63, 392], G = [196, 246.94, 293.66], Am = [220, 261.63, 329.63], F = [174.61, 220, 261.63], Em = [164.81, 196, 246.94];
-const Dm = [293.66, 349.23, 440], Bb = [233.08, 293.66, 349.23], Gm = [196, 233.08, 293.66], A = [220, 277.18, 329.63];
-const tracks: { [name: string]: Track | undefined } = {
-    party: { step: 0.25, wave: "triangle", chords: [C, G, Am, F], pattern: [0, 1, 2, 1, 0, 2, 1, 2], bass: [0] },
-    chase: { step: 0.1875, wave: "triangle", chords: [Am, F, C, G], pattern: [0, 2, 1, 2, 0, 2, 1, 2], bass: [0, 4] },
-    tense: { step: 0.375, wave: "sine", chords: [Dm, Bb, Gm, A], pattern: [0, -1, 2, -1, 1, -1, 2, -1], bass: [0] },
-    think: { step: 0.3, wave: "sine", chords: [F, Dm, Bb, C], pattern: [0, 2, 1, -1, 0, 1, 2, -1], bass: [] },
-    dance: { step: 0.2, wave: "triangle", chords: [C, Am, F, G], pattern: [0, 1, 2, 1, 2, 1, 0, 1], bass: [0, 2, 4, 6] },
-    podium: { step: 0.25, wave: "triangle", chords: [C, F, G, C], pattern: [0, 1, 2, 2, 1, 2, 0, 2], bass: [0, 4] },
-    board: { step: 0.3, wave: "triangle", chords: [C, Em, F, G], pattern: [0, -1, 1, 2, -1, 1, 0, -1], bass: [0] },
+// A Song With Its Notes Read Once
+interface Track {
+    step: number;
+    wave: OscillatorType;
+    chords: number[][];
+    pattern: number[];
+    bass: number[];
+    tune: ({ pitch: number; steps: number } | null)[];
+    kick: number[];
+    hat: number[];
+}
+
+const trackOf = (name: string): Track | undefined => {
+    const song = songs[name];
+    if (!song) return undefined;
+    const { tune = [], kick = [], hat = [], chords, ...rest } = song;
+    const names = tune.join(" ").split(" ").filter(Boolean);
+    const held = (from: number) => names.slice(from + 1).findIndex((other) => other !== "-");
+    return {
+        ...rest,
+        kick,
+        hat,
+        chords: chords.map((chord) => chord.split(" ").map(pitchOf)),
+        tune: names.map((each, place) => (each === "-" || each === "." ? null : { pitch: pitchOf(each), steps: 1 + (held(place) < 0 ? names.length - place - 1 : held(place)) })),
+    };
 };
 
+// A Square Wave Sounds Far Louder Than The Others
+const loudness: { [wave in OscillatorType]?: number } = { square: 0.3 };
+
 // Every Loop A Game May Name
-export const trackNames = Object.keys(tracks);
+export const trackNames = Object.keys(songs);
 
 let bus: GainNode | null = null;
 let playing: string | null = null;
@@ -126,17 +143,23 @@ let timer: ReturnType<typeof setInterval> | undefined;
 const schedule = () => {
     if (!audio || !bus || !track) return;
     const level = volumes().music * 0.1;
-    const { chords, pattern, bass, wave } = track;
+    const { chords, pattern, bass, wave, tune, kick, hat } = track;
+    const lead = level * (loudness[wave] ?? 1);
     // Notes Booked 0.3 S Ahead, So Timers Never Gap
     while (nextAt < audio.currentTime + 0.3) {
         const chord = chords[Math.floor(step / pattern.length) % chords.length];
         const beat = step % pattern.length;
         const tone = pattern[beat];
         if (level > 0) {
-            // The Lead An Octave Up, Each Bass Note Lasting Until The Next Bass Step
-            if (tone >= 0) note(audio, bus, chord[tone] * 2, nextAt, track.step * 0.9, level, wave);
+            const sung = tune[step % tune.length];
+            if (sung) note(audio, bus, sung.pitch, nextAt, track.step * (sung.steps + 0.4), lead, wave);
+            // Chords Stay Soft Under A Tune, Else Lead
+            if (tone >= 0) note(audio, bus, chord[tone] * (tune.length ? 1 : 2), nextAt, track.step * 0.9, tune.length ? level * 0.45 : lead, tune.length ? "triangle" : wave);
+            // Each Bass Note Lasts Until The Next
             const bassAt = bass.indexOf(beat);
             if (bassAt >= 0) note(audio, bus, chord[0] / 2, nextAt, track.step * ((bass[bassAt + 1] ?? pattern.length) - beat), level * 0.8);
+            if (kick.includes(beat)) note(audio, bus, 130, nextAt, 0.14, level * 1.1, "sine", 45);
+            if (hat.includes(beat)) note(audio, bus, 7000, nextAt, 0.025, level * 0.3, "triangle", 5000);
         }
         nextAt += track.step;
         step++;
@@ -145,7 +168,7 @@ const schedule = () => {
 
 // Plays The Loop A Game Names, Another Name Fades The Old One Out First, Null Stops At Once
 export const music = (name: string | null): void => {
-    const wanted = name && tracks[name] ? name : null;
+    const wanted = name && songs[name] ? name : null;
     if (wanted === playing) return;
     playing = wanted;
     clearInterval(timer);
@@ -155,7 +178,7 @@ export const music = (name: string | null): void => {
         setTimeout(() => fading.disconnect(), 500);
         bus = null;
     }
-    track = wanted ? tracks[wanted] : undefined;
+    track = wanted ? trackOf(wanted) : undefined;
     if (!track) return;
     audio ??= new AudioContext();
     bus = audio.createGain();

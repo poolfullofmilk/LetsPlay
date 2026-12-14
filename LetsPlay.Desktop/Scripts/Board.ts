@@ -196,10 +196,9 @@ const tickMilliseconds = 1000 / 60;
 
 // After A Hitch At Most 5 Ticks, The Rest Dropped
 const catchUp = 5;
-const viewEvery = 50;
 
-// Fast Screens Draw Every Second Or Third Refresh, Evenly
-const drawEvery = 8;
+// Every Refresh Up To 360 Hz, Every Second Above
+const drawEvery = 4;
 const snapDistance = 20;
 
 // Others Drawn 50 Ms Behind, On The Host's Page Too
@@ -370,6 +369,12 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         page.moved = true;
     };
 
+    // Windows May Refuse For A Moment, Like Right After Escape
+    const capture = (tries = 4): void => {
+        if ((page.control.mode !== "run" && !page.control.capture) || !canvas.isConnected || document.pointerLockElement === canvas) return;
+        canvas.requestPointerLock?.()?.catch?.(() => tries && setTimeout(() => capture(tries - 1), 400));
+    };
+
     const onDown = (event: PointerEvent) => {
         const mode = page.control.mode;
         if (event.button === 2) {
@@ -395,7 +400,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         }
 
         // A Runner Needs The Mouse Captured, And A Click The Game Says So Captures It Too
-        if ((mode === "run" || page.control.capture) && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {});
+        capture();
     };
 
     const noMenu = (event: Event) => event.preventDefault();
@@ -745,7 +750,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         context.globalAlpha = before;
     };
 
-    // The Screen's Refresh Is The Quickest Of The Last 30
+    // The Middle Refresh, A Hitch Never Changes The Pace
     const refreshes: number[] = [];
     let lastRefresh = 0;
     let waited = 0;
@@ -756,7 +761,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         lastRefresh = time;
 
         // Fast Screens Skip The Same Number Of Refreshes Each Frame
-        if (++waited < Math.max(1, Math.round(drawEvery / Math.min(...refreshes, drawEvery)))) return;
+        const refresh = refreshes.toSorted((one, other) => one - other)[refreshes.length >> 1] ?? drawEvery;
+        if (++waited < Math.max(1, Math.round(drawEvery / refresh))) return;
         waited = 0;
         const milliseconds = time - page.lastFrame;
         page.lastFrame = time;
@@ -779,6 +785,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
     page.stop = () => {
         cancelAnimationFrame(frame);
+        page.control = { mode: "none" };
         document.removeEventListener("visibilitychange", onVisibility);
         canvas.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerdown", onDown);
@@ -895,7 +902,6 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     let view = module.view(state, startedAt);
     let viewJson = "";
     let shown: Fields = {};
-    let viewAt = -Infinity;
     let ended = false;
     const ticked = { count: 0, slowest: 0, last: now(), since: now() };
     const slots = () => (view.players ?? players).map((player) => player.slot);
@@ -1017,20 +1023,15 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         }
     };
 
-    // Checked 20 Times A Second, Or When A Secret Changed
+    // Checked Every Tick, So Friends See A Change At Once
     const sendOut = (time: number) => {
         const secrets = new Map<number, string>();
         for (const slot of friends()) secrets.set(slot, JSON.stringify(secretOf(slot, time) ?? null));
-        const waiting = [...secrets].some(([slot, secret]) => secret !== sentSecrets[slot] || !sentViews[slot]);
-        let fresh = false;
-        if (waiting || time - viewAt >= viewEvery) {
-            viewAt = time;
-            const json = JSON.stringify(view);
-            fresh = json !== viewJson;
-            if (fresh) {
-                viewJson = json;
-                shown = JSON.parse(json);
-            }
+        const json = JSON.stringify(view);
+        const fresh = json !== viewJson;
+        if (fresh) {
+            viewJson = json;
+            shown = JSON.parse(json);
         }
 
         // Pages Mostly Share A Last View, So Patches Are Shared

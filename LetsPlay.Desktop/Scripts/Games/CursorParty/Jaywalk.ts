@@ -415,7 +415,7 @@ export default {
     title: "Jaywalk",
     rule: "Cross the road and back, a car knocks you back to the kerb",
     blurb: "Dash across the traffic",
-    track: "chase",
+    track: "arcade",
     mouse: "run",
 
     // Everyone Heads For The Top Kerb First

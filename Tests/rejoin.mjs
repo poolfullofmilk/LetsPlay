@@ -73,7 +73,10 @@ for (let tries = 0; tries < 120 && !back; tries++) {
     }
 }
 
-const rejoined = back && (await join(back, code));
+// A Restarted App Still Knows The Code
+await back?.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Rejoin")`, 40).catch(() => false);
+await back?.clickText("button", "Rejoin");
+const rejoined = back && (await back.until(`window.letsPlay?.peek?.()?.you != null`, 60).catch(() => false));
 const after = back && (await peek(back));
 const seconds = (Date.now() - killedAt) / 1000;
 check("Holds The Seat Meanwhile", held === 3, `${held} players on the host`);
@@ -83,6 +86,17 @@ const counted = await host.until(`window.letsPlay.peek()?.players === 3`, 10).ca
 check("Counts No Duplicate", Boolean(counted), `${(await peek(host)).players} players`);
 const steering = await back?.until(`window.letsPlay.peek()?.board?.phase != null`, 20).catch(() => false);
 check("Shows The Running Game Again", Boolean(steering), (await peek(back))?.board?.phase ?? "-");
+
+// Amy Leaves, Then Rejoins With One Press, The Code Still There
+const amySlot = (await peek(amy)).you;
+await amy.clickText("button", "Leave Party");
+await amy.until(`!!document.querySelector(".mud-dialog")`, 5);
+await amy.clickText(".mud-dialog button", "Yes");
+const offered = await amy.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Rejoin")`, 15).catch(() => false);
+await amy.shot(path.join(folder, "Rejoin.png"));
+await amy.clickText("button", "Rejoin");
+await amy.until(`window.letsPlay.peek()?.board?.phase != null`, 30).catch(() => false);
+check("Rejoins With One Press", Boolean(offered) && (await peek(amy))?.you === amySlot, `slot ${amySlot} then ${(await peek(amy))?.you}`);
 
 // 3. Cleo Joins Late, Watches Until The Next Mini Game
 const late = await join(cleo, code);

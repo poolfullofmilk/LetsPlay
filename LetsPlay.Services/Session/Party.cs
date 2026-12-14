@@ -22,6 +22,9 @@ public sealed class Party
 
     // Proved, Linked And Shown The Lobby Within This
     private static readonly TimeSpan s_joinLimit = TimeSpan.FromSeconds(45);
+
+    // A Marathon And Then Some
+    private static readonly TimeSpan s_rejoinFor = TimeSpan.FromHours(3);
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
     // Never Reused, So A Late Call Finds Nothing
@@ -47,6 +50,13 @@ public sealed class Party
 
     // True When The Last Join Burned Its Code
     public bool CodeBurned { get; private set; }
+
+    // The Code To Rejoin With, Until That Party Ends
+    public string? RejoinCode { get; private set; } =
+        UserSettings.Load() is { RejoinCode: { } code } settings
+        && settings.RejoinUntil > DateTimeOffset.Now
+            ? code
+            : null;
 
     public event Action? Changed;
 
@@ -121,6 +131,7 @@ public sealed class Party
 
             // In Once The Host's Page Sends Its Lobby
             await shown.Task.WaitAsync(limit.Token);
+            KeepForRejoin(typed);
             return;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -134,12 +145,14 @@ public sealed class Party
         }
         catch (NoRoomException)
         {
+            KeepForRejoin(null);
             Say("No open party with this code", NoticeLevel.Warning);
         }
         catch (WrongCodeException)
         {
             // Their App Burns That Code And Shows A New One
             CodeBurned = true;
+            KeepForRejoin(null);
             s_logger.Warn("Entered A Wrong Code");
             Say("Wrong code, ask the host for the new one", NoticeLevel.Warning);
         }
@@ -189,6 +202,13 @@ public sealed class Party
         }
 
         s_logger.Info(IsHost ? "Ended The Party" : "Left The Party");
+
+        // Between Games Nothing Waits For Them
+        if (!IsHost && Lobby?.Phase != "game")
+        {
+            KeepForRejoin(null);
+        }
+
         await EndAsync();
     }
 
@@ -266,6 +286,11 @@ public sealed class Party
             return;
         }
 
+        if (reason == "ended")
+        {
+            KeepForRejoin(null);
+        }
+
         Say(
             reason switch
             {
@@ -295,7 +320,7 @@ public sealed class Party
         Say(
             hosted
                 ? "The page restarted and the party ended, host it again"
-                : "The page restarted, join again with the code",
+                : "The page restarted, rejoin to play on",
             NoticeLevel.Warning
         );
     }
@@ -420,6 +445,11 @@ public sealed class Party
             return;
         }
 
+        if (reason == "bye")
+        {
+            KeepForRejoin(null);
+        }
+
         Say(
             reason == "bye" ? "The host ended the party"
                 // Never In, So Nothing Was Lost
@@ -501,6 +531,24 @@ public sealed class Party
         // What The Person Saw, So A Report Can Be Answered
         s_logger.Info($"Said \"{text}\"");
         Said?.Invoke(text, level);
+    }
+
+    private void KeepForRejoin(string? code)
+    {
+        if (code is null && RejoinCode is null)
+        {
+            return;
+        }
+
+        // Saved Too, So A Restarted App Still Knows It
+        RejoinCode = code;
+        (
+            UserSettings.Load() with
+            {
+                RejoinCode = code,
+                RejoinUntil = DateTimeOffset.Now + s_rejoinFor,
+            }
+        ).Save();
     }
 
     private void Set(PartyState state)

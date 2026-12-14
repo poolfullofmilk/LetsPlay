@@ -4,13 +4,54 @@
     --row-height: 48px;
 }
 
-/* The Lobby: Players Wide, The Party Beside */
+/* The Lobby Stands Centred Over The Picked Board */
 .lobby {
-    display: grid;
-    grid-template-columns: 2fr 1fr;
-    align-items: start;
-    gap: 24px;
+    min-height: calc(100vh - var(--page-top) - var(--page-bottom));
 }
+
+/* The Picked Board Fills The Window, Blurred And Dark */
+.lobby-backdrop {
+    position: fixed;
+    /* Past The Edges, Where A Blur Fades Out */
+    inset: -48px;
+    z-index: -1;
+    background-position: center;
+    background-size: cover;
+    filter: blur(16px) brightness(0.4);
+    transition: background-image var(--fade);
+}
+
+    /* Over The Window's Own Colour */
+    .page:has(> .lobby-backdrop) {
+        isolation: isolate;
+    }
+
+/* The Picture Left, The Choices Beside */
+.lobby-setup {
+    display: grid;
+    grid-template-columns: 272px minmax(0, 1fr);
+    align-items: center;
+    gap: 20px;
+    width: min(100%, 880px);
+}
+
+    /* Two A Line, The Last Alone Fills Its Line */
+    .lobby-fields {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+    }
+
+        .lobby-fields > * {
+            flex: 1 1 40%;
+            min-height: var(--field-height);
+            margin: 0;
+            padding-block: 0;
+        }
+
+        .lobby-fields > .lobby-ready {
+            flex-basis: 100%;
+        }
 
 /* Volume Rows In Fixed Columns, So Sliding Moves Nothing */
 .volume-popover {
@@ -86,47 +127,79 @@
     height: var(--field-height);
 }
 
-/* Fixed Columns, Rows Reaching Into The Panel's Padding */
+/* Everyone Side By Side, Centred, Wrapping When Full */
 .player-list {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) 112px 80px 64px;
-    column-gap: 8px;
-    margin-inline: -16px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 24px 16px;
+    max-width: 880px;
 }
 
-    /* Status Chips Fill Their Column, Words Centred */
-    .player-list .status-chip {
-        justify-self: stretch;
-        justify-content: center;
-    }
-
-/* The Code Row Keeps One Height Whatever It Holds */
-.code-row {
-    min-height: var(--field-height);
-}
-
-/* A Player's Row, Darkening Like Every Row */
+/* A Player's Mark, Name And State */
 .player-row {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-items: start;
-    min-height: var(--row-height);
-    padding-inline: 16px;
-    border-radius: var(--radius-inner);
-    transition: background-color var(--quick);
+    width: 144px;
+    text-align: center;
 }
 
-    .player-row:hover {
-        background-color: var(--row-hover);
+    /* Their Shape On A Disc In Their Colour */
+    .player-mark {
+        display: grid;
+        place-items: center;
+        width: 80px;
+        height: 80px;
+        margin-bottom: 8px;
+        border-radius: 50%;
+        background-color: color-mix(in srgb, currentColor 20%, transparent);
     }
 
-/* Pings Line Up Whatever Their Digits */
-.ping {
-    justify-self: end;
-    text-align: right;
+        .player-mark .mud-icon-root {
+            font-size: 40px;
+        }
+
+        /* Yours Is One Button, The Whole Disc */
+        .player-mark .mud-icon-button {
+            width: 80px;
+            height: 80px;
+        }
+
+/* Ten Players Fit A 720p Window */
+@media (max-height: 800px) {
+    .lobby {
+        gap: 20px !important;
+    }
+
+    .player-list {
+        row-gap: 12px;
+    }
+
+    .player-mark,
+    .player-mark .mud-icon-button {
+        width: 56px;
+        height: 56px;
+    }
+
+        .player-mark .mud-icon-root {
+            font-size: 32px;
+        }
 }
+
+/* The Code Stays Centred, Its Buttons Beside */
+.code-row {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    column-gap: 12px;
+    width: 100%;
+    min-height: 56px;
+}
+
+    .code-row > :first-child {
+        grid-column: 2;
+    }
 
 /* A Hero Surface, 16 By 9, As Large As Fits */
 .board {

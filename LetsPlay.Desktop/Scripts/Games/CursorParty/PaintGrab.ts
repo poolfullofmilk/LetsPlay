@@ -510,7 +510,7 @@ export default {
     title: "Paint Grab",
     rule: "Paint the most cells, grab the buckets",
     blurb: "Paint the most cells",
-    track: "party",
+    track: "club",
     mouse: "run",
     level: true,
     noticeTop: gridTop + gap,

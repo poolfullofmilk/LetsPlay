@@ -106,6 +106,9 @@ export interface Control {
     at?: Point;
     frozen?: boolean;
 
+    // Round Spots That Catch A Runner Touching One At Once
+    holds?: (Point & { radius: number })[];
+
     // A Left Click Also Captures The Mouse, As In run Mode
     capture?: boolean;
 

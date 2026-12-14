@@ -506,7 +506,7 @@ const smoothChecks = async (check: Check) => {
 const paceChecks = async (check: Check) => {
     const rates: string[] = [];
     let even = true;
-    for (const hertz of [60, 144, 165, 240, 360]) {
+    for (const hertz of [60, 144, 240, 360, 480]) {
         clock.frame = 1000 / hertz;
         const drawnAt: number[] = [];
         const wired = wire(probeOf((page) => page.you === 2 && drawnAt.push(clock.now)), pair, () => 10);
@@ -517,7 +517,7 @@ const paceChecks = async (check: Check) => {
         rates.push(`${hertz} Hz ${Math.round(1000 / gaps[0])}`);
     }
     clock.frame = 1000 / 60;
-    check("every screen draws evenly, each refresh up to 165 Hz, about 120 a second above", even && rates.join() === "60 Hz 60,144 Hz 144,165 Hz 165,240 Hz 120,360 Hz 120", rates.join(", "));
+    check("every screen draws evenly, each refresh up to 360 Hz, every second one above", even && rates.join() === "60 Hz 60,144 Hz 144,240 Hz 240,360 Hz 360,480 Hz 240", rates.join(", "));
 };
 
 // One 300 Ms Late Dot Leaves The Clock Alone
@@ -772,6 +772,16 @@ const partyChecks = async (check: Check) => {
     await advance(3000);
     const benAfter = seatOf(host, "Ben");
     check("a friend back keeps their seat", benAfter?.slot === benBefore?.slot && host.shown?.players.length === playersBefore && !benAfter?.reconnecting, `slot ${benBefore?.slot} then ${benAfter?.slot}, ${host.notes.filter((note) => note.includes("Ben")).at(-1)}`);
+
+    // Ben Leaves And Comes Back In The Same Look
+    ben.api.stop();
+    await advance(2000);
+    const without = seatOf(host, "Ben") === undefined;
+    startPage(ben, false);
+    linkUp(host, ben);
+    await advance(3000);
+    const again = seatOf(host, "Ben");
+    check("a friend who left gets their own seat and look back", without && again?.slot === benBefore?.slot && again?.shape === benBefore?.shape && again?.colour === benBefore?.colour, JSON.stringify([benBefore, again]));
 
     // Dan Runs Another Version
     const dan = await openPage("Dan");

@@ -1,6 +1,6 @@
 // Scene Pieces Shared By Every Game Drawing A Place
-import type { Positions } from "./Contract.ts";
-import { seeded } from "./Random.ts";
+import type { Positions, Random } from "./Contract.ts";
+import { between, pick, seeded } from "./Random.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, strokes, terrain } from "./Theme.ts";
 import type { Look } from "./CursorParty/TreasureMap.ts";
 
@@ -72,24 +72,25 @@ export const road = (context: Paint, colour: string, width: number, corners: rea
     line(context, colour, width, corners, "butt");
 };
 
+// Every Spot Has Its Own Luck, No Two Match
+const luckAt = (x: number, y: number): Random => seeded(Math.round(x) * 7919 + Math.round(y) * 104729);
+
 export const house = (context: Paint, x: number, y: number, size: number, wall: string, roof: string, lit = false): void => {
+    const random = luckAt(x, y);
+    const [ridge, high, door, beams, boxes] = [pick(random, [4, 14, 19]), between(random, 42, 52), pick(random, [-11, 0, 0, 11]), random() < 0.4, random() < 0.5];
+    const at = (alongX: number, up: number): Spot => [x + alongX * size, y - up * size];
     shadow(context, x, y, 30 * size);
-    block(context, wall, x - 19 * size, y - 26 * size, 38 * size, 26 * size);
-    block(context, terrain.shadow, x + 4 * size, y - 26 * size, 15 * size, 26 * size);
-    shape(context, roof, [
-        [x - 26 * size, y - 22 * size],
-        [x - 14 * size, y - 46 * size],
-        [x + 14 * size, y - 46 * size],
-        [x + 26 * size, y - 22 * size],
-    ]);
-    shape(context, terrain.shadow, [
-        [x - 26 * size, y - 22 * size],
-        [x - 23 * size, y - 28 * size],
-        [x + 23 * size, y - 28 * size],
-        [x + 26 * size, y - 22 * size],
-    ]);
-    block(context, terrain.timber, x - 5 * size, y - 15 * size, 10 * size, 15 * size);
-    for (const side of [-13, 13]) block(context, lit ? colours.warning : terrain.water, x + (side - 3) * size, y - 18 * size, 6 * size, 7 * size, 1);
+    block(context, wall, ...at(-19, 26), 38 * size, 26 * size);
+    block(context, terrain.shadow, ...at(4, 26), 15 * size, 26 * size);
+    if (beams) for (const beam of [-19, -6, 5, 17]) block(context, terrain.timber, ...at(beam, 23), 2 * size, 23 * size, 0);
+    shape(context, roof, [at(-26, 22), at(-ridge, high), at(ridge, high), at(26, 22)]);
+    shape(context, terrain.shadow, [at(-26, 22), at(-23, 28), at(23, 28), at(26, 22)]);
+    block(context, terrain.timber, ...at(door - 5, 15), 10 * size, 15 * size);
+    // Windows Where The Door Is Not
+    for (const side of [-13, 0, 13].filter((place) => Math.abs(place - door) > 8)) {
+        block(context, lit ? colours.warning : terrain.water, ...at(side - 3, 18), 6 * size, 7 * size, 1);
+        if (boxes) block(context, terrain.bloom, ...at(side - 4, 10.5), 8 * size, 2 * size, 1);
+    }
 };
 
 // A Steepled Church, Its Cross On Top
@@ -109,76 +110,77 @@ export const church = (context: Paint, x: number, y: number, size: number, wall:
 
 // A Mountain, Lit From The Left, Snow On Top
 export const mountain = (context: Paint, x: number, y: number, size: number): void => {
-    const top = y - 150 * size;
-    shape(context, terrain.rock, [
-        [x - 100 * size, y],
-        [x - 46 * size, y - 74 * size],
-        [x, top],
-        [x + 52 * size, y - 84 * size],
-        [x + 104 * size, y],
-    ]);
-    shape(context, terrain.crag, [
-        [x + 8 * size, y],
-        [x + 18 * size, y - 60 * size],
-        [x, top],
-        [x + 52 * size, y - 84 * size],
-        [x + 104 * size, y],
-    ]);
-    shape(context, terrain.cap, [
-        [x, top],
-        [x - 34 * size, y - 98 * size],
-        [x - 20 * size, y - 104 * size],
-        [x - 10 * size, y - 88 * size],
-        [x + 2 * size, y - 106 * size],
-    ]);
-    shape(context, terrain.capShade, [
-        [x, top],
-        [x + 2 * size, y - 106 * size],
-        [x + 14 * size, y - 90 * size],
-        [x + 22 * size, y - 108 * size],
-        [x + 36 * size, y - 102 * size],
-    ]);
+    const random = luckAt(x, y);
+    const at = (alongX: number, up: number): Spot => [x + alongX * size, y - up * size];
+    const high = between(random, 138, 160);
+    // Each Has Shoulders Of Its Own
+    const [left, right] = [
+        [between(random, -58, -38), between(random, 62, 92)],
+        [between(random, 42, 64), between(random, 62, 96)],
+    ];
+    const down = ([alongX, up]: number[], share: number): Spot => at(alongX * share, high + (up - high) * share);
+    shape(context, terrain.rock, [at(-100, 0), at(left[0], left[1]), at(0, high), at(right[0], right[1]), at(104, 0)]);
+    shape(context, terrain.crag, [at(8, 0), at(18, 60), at(0, high), at(right[0], right[1]), at(104, 0)]);
+    shape(context, terrain.shadow, [at(-60, 0), at(left[0] + 8, left[1] - 12), at(-18, 38), at(-26, 0)]);
+    shape(context, terrain.cap, [at(0, high), down(left, 0.7), at(-20, high - 46), at(-10, high - 62), at(2, high - 44)]);
+    shape(context, terrain.capShade, [at(0, high), at(2, high - 44), at(14, high - 60), at(22, high - 42), down(right, 0.72)]);
     // Drifts Bury Its Foot
-    for (const [alongX, wide, high] of [
+    for (const [alongX, wide, deep] of [
         [-70, 48, 15],
         [0, 66, 21],
         [72, 50, 16],
-    ]) disc(context, terrain.snow, x + alongX * size, y + 4 * size, wide * size, high * size);
+    ]) disc(context, terrain.snow, x + alongX * size, y + 4 * size, wide * size, deep * size);
 };
 
-export const tree = (context: Paint, look: Look, x: number, y: number, size: number): void => {
-    shadow(context, x, y, 13 * size);
-    if (look === "peak") {
-        block(context, terrain.trunk, x - 2 * size, y - 8 * size, 4 * size, 8 * size, 0);
-        for (const [top, half, base] of [
-            [-30, 18, -4],
-            [-42, 14, -18],
-            [-52, 10, -32],
-        ]) {
-            shape(context, terrain.pine, [
-                [x, y + top * size],
-                [x + half * size, y + base * size],
-                [x - half * size, y + base * size],
-            ]);
-            // Snow Lies On The Lit Side
-            shape(context, terrain.cap, [
-                [x, y + top * size],
-                [x - half * size, y + base * size],
-                [x - half * 0.3 * size, y + (base - 5) * size],
-            ]);
-        }
-        return;
+// A Bare Tree, Its Branches Forking Up
+const bareTree = (context: Paint, random: Random, colour: string, x: number, y: number, size: number) => {
+    const high = between(random, 44, 60) * size;
+    line(context, colour, 5 * size, [[x, y], [x + 3 * size, y - high]]);
+    for (const [up, side] of [[0.42, -1], [0.55, 1], [0.7, -1], [0.8, 1]]) line(context, colour, 2.5 * size, [[x + 2 * size, y - high * up], [x + side * 10 * size, y - high * (up + 0.1)], [x + side * between(random, 13, 20) * (1.3 - up) * size, y - high * (up + 0.3)]]);
+};
+
+// A Pine Of Two To Four Tiers, Left Lit
+export const pine = (context: Paint, x: number, y: number, size: number, snowy = false): void => {
+    const random = luckAt(x, y);
+    const [high, wide, count, dry] = [between(random, 54, 88) * size, between(random, 18, 27) * size, 2 + Math.floor(random() * 3), random() < 0.06];
+    const colour = pick(random, [terrain.pine, terrain.pine, terrain.canopy, terrain.crown, terrain.moss]);
+    shadow(context, x, y, wide * 0.8);
+    if (dry) return bareTree(context, random, terrain.trunk, x, y, size);
+    block(context, terrain.trunk, x - 3 * size, y - 10 * size, 6 * size, 10 * size, 0);
+    const step = (high - 5 * size) / (count + 0.9);
+    for (let tier = 0; tier < count; tier++) {
+        const [half, foot] = [wide * (1 - tier / (count + 0.7)), y - 5 * size - tier * step];
+        const top = foot - step * 1.9;
+        shape(context, colour, [[x, top], [x + half, foot], [x + half * 0.45, foot - 3 * size], [x, foot + 2 * size], [x - half * 0.45, foot - 3 * size], [x - half, foot]]);
+        shape(context, terrain.shadow, [[x, top], [x + half, foot], [x + half * 0.45, foot - 3 * size], [x + 1, foot + 2 * size]]);
+        // Snow Lies On The Lit Side
+        if (snowy) shape(context, terrain.cap, [[x, top], [x - half, foot], [x - half * 0.3, foot - 6 * size]]);
     }
-    const high = look === "cove" ? 34 : 14;
+};
+
+// A Low Bush, Some In Flower
+const bush = (context: Paint, random: Random, x: number, y: number, size: number) => {
+    const [wide, flowers] = [between(random, 13, 20) * size, random() < 0.6 ? pick(random, [terrain.bloom, terrain.sail, terrain.gold]) : null];
+    shadow(context, x, y, wide);
+    for (const [colour, alongX, up, share] of [[terrain.frond, 0.45, 0.42, 0.66], [terrain.frond, -0.35, 0.4, 0.74], [terrain.leaf, -0.2, 0.62, 0.56]] as const) disc(context, colour, x + alongX * wide, y - up * wide, share * wide, share * wide * 0.8);
+    if (flowers) for (let flower = 0; flower < 5; flower++) disc(context, flowers, x + between(random, -0.75, 0.75) * wide, y - between(random, 0.25, 1) * wide, 2.2 * size);
+};
+
+// A Palm, Leaning And As Tall As Its Spot Says
+export const palm = (context: Paint, x: number, y: number, size: number, high = 34): void => {
+    const random = luckAt(x, y);
+    const [lean, tall] = [between(random, -10, 10), high * between(random, 0.8, 1.35)];
+    shadow(context, x, y, 13 * size);
     context.strokeStyle = terrain.trunk;
     context.lineCap = "round";
     context.lineWidth = 5 * size;
     context.beginPath();
     context.moveTo(x, y);
-    context.quadraticCurveTo(x + 8 * size, y - (high / 2) * size, x + 4 * size, y - high * size);
+    context.quadraticCurveTo(x + lean * 1.4 * size, y - (tall / 2) * size, x + lean * size, y - tall * size);
     context.stroke();
     // Leaves Fan Out From The Top, Darker Ones Behind
-    const top = { x: x + 4 * size, y: y - high * size };
+    const top = { x: x + lean * size, y: y - tall * size };
+    const swing = between(random, -0.2, 0.2);
     for (const [colour, turns, reach] of [
         [terrain.frond, [-3, -2.2, -0.9, -0.1, 0.5], 22],
         [terrain.leaf, [-2.6, -1.9, -1.2, -0.5, 0.2], 24],
@@ -186,20 +188,62 @@ export const tree = (context: Paint, look: Look, x: number, y: number, size: num
         context.strokeStyle = colour;
         context.lineWidth = 6 * size;
         context.beginPath();
-        for (const turn of turns) {
+        for (const fan of turns) {
+            const turn = fan + swing;
             context.moveTo(top.x, top.y);
             context.quadraticCurveTo(top.x + Math.cos(turn) * 16 * size, top.y + Math.sin(turn) * 16 * size - 6 * size, top.x + Math.cos(turn) * reach * size, top.y + Math.sin(turn) * 20 * size + 6 * size);
         }
         context.stroke();
     }
+    if (high > 20 && random() < 0.5) for (const nut of [-3, 3]) disc(context, terrain.timber, top.x + nut * size, top.y + 4 * size, 3 * size);
 };
 
-// A Rock, Or A Broken Pillar In The Temple
+// Broad Leaves Standing Up From The Ground
+const broadLeaves = (context: Paint, random: Random, x: number, y: number, size: number) => {
+    shadow(context, x, y, 14 * size);
+    for (const lean of [-0.95, 0.95, -0.5, 0.5, 0]) {
+        const reach = between(random, 24, 36) * size;
+        const [endX, endY] = [x + Math.sin(lean) * reach, y - Math.cos(lean) * reach];
+        disc(context, lean > 0 ? terrain.frond : terrain.leaf, (x + endX) / 2, (y + endY) / 2, 5.5 * size, reach / 2, lean);
+        line(context, terrain.shadow, size, [[x, y], [endX, endY]]);
+    }
+};
+
+// What Grows On Each Map, Its Own Mix
+export const tree = (context: Paint, look: Look, x: number, y: number, size: number): void => {
+    const random = luckAt(x + 1, y);
+    const kind = random();
+    if (look === "peak") return pine(context, x, y, size * 0.82, true);
+    if (look === "cove") {
+        if (kind < 0.62) return palm(context, x, y, size);
+        return kind < 0.84 ? bush(context, random, x, y, size) : oak(context, x, y, size * 0.75);
+    }
+    if (kind < 0.4) return palm(context, x, y, size, 14);
+    if (kind < 0.65) return broadLeaves(context, random, x, y, size);
+    if (kind < 0.85) return bush(context, random, x, y, size);
+    palm(context, x, y, size * 1.1, 40);
+};
+
+// One To Three Rocks, Or A Broken Pillar
 export const stone = (context: Paint, look: Look, x: number, y: number, size: number): void => {
-    if (look === "temple") return pillar(context, x, y, 22 * size);
+    const random = luckAt(x, y);
+    if (look === "temple") {
+        if (random() < 0.65) return pillar(context, x, y, between(random, 14, 40) * size);
+        // A Drum Fallen On Its Side
+        shadow(context, x, y, 18 * size);
+        block(context, terrain.slab, x - 17 * size, y - 14 * size, 30 * size, 14 * size, 3);
+        disc(context, terrain.ruin, x + 13 * size, y - 7 * size, 4 * size, 7 * size);
+        return block(context, terrain.moss, x - 14 * size, y - 16 * size, 14 * size, 5 * size);
+    }
     shadow(context, x, y, 16 * size);
-    disc(context, terrain.crag, x, y - 6 * size, 15 * size, 10 * size);
-    disc(context, look === "peak" ? terrain.cap : terrain.rock, x - 3 * size, y - 10 * size, 10 * size, 6 * size);
+    for (let rock = Math.floor(random() * 3); rock >= 0; rock--) {
+        const [alongX, wide, high] = [rock ? (rock === 1 ? -1 : 1) * between(random, 10, 14) * size : 0, between(random, 11, 17) * size * (rock ? 0.6 : 1), between(random, 12, 20) * size * (rock ? 0.6 : 1)];
+        const peak = between(random, -0.35, 0.2) * wide;
+        const foot = y + (rock ? 2 * size : 0);
+        const at = (across: number, up: number): Spot => [x + alongX + across * wide, foot - up * high];
+        shape(context, terrain.crag, [at(-1, 0), at(-0.85, 0.5), [x + alongX + peak, foot - high], at(0.7, 0.72), at(1, 0)]);
+        shape(context, look === "peak" ? terrain.cap : terrain.rock, [at(-0.85, 0.5), [x + alongX + peak, foot - high], at(0.7, 0.72), at(0.05, 0.5)]);
+    }
 };
 
 export const pillar = (context: Paint, x: number, y: number, height: number): void => {
@@ -236,13 +280,29 @@ export const smoke = (context: Paint, x: number, y: number, now: number, size = 
     }
 };
 
-// A Leafy Round Tree, Lit From The Left
+// A Leafy Tree: Round, Tall, Pale Or In Blossom
 export const oak = (context: Paint, x: number, y: number, size: number): void => {
-    shadow(context, x, y, 24 * size);
-    block(context, terrain.trunk, x - 3.5 * size, y - 20 * size, 7 * size, 20 * size, 0);
-    disc(context, terrain.frond, x + 4 * size, y - 36 * size, 24 * size, 22 * size);
-    disc(context, terrain.frond, x - 13 * size, y - 28 * size, 15 * size, 13 * size);
-    disc(context, terrain.leaf, x - 4 * size, y - 41 * size, 17 * size, 14 * size);
+    const random = luckAt(x, y);
+    const kind = random();
+    const [wide, high] = [between(random, 0.85, 1.15) * size, between(random, 0.9, 1.15) * size];
+    const [dark, light] = pick(random, [[terrain.frond, terrain.leaf], [terrain.frond, terrain.leaf], [terrain.crown, terrain.frond], [terrain.field, terrain.crop]]);
+    shadow(context, x, y, 24 * wide);
+    if (kind < 0.2) {
+        // A Slim Poplar
+        block(context, terrain.trunk, x - 3 * size, y - 16 * size, 6 * size, 16 * size, 0);
+        disc(context, dark, x + 2 * size, y - 42 * high, 14 * wide, 34 * high);
+        return disc(context, light, x - 3 * size, y - 48 * high, 8 * wide, 24 * high);
+    }
+    block(context, kind < 0.4 ? terrain.sail : terrain.trunk, x - 3.5 * size, y - 20 * size, 7 * size, 20 * size, 0);
+    // A Birch's Pale Trunk Has Dark Marks
+    if (kind < 0.4) for (const mark of [6, 13]) block(context, terrain.timber, x - 3.5 * size, y - mark * size, 4 * size, 2 * size, 0);
+    const side = random() < 0.5 ? -1 : 1;
+    disc(context, dark, x + 4 * size, y - 36 * high, 24 * wide, 22 * high);
+    disc(context, dark, x + side * 14 * wide, y - 27 * high, 15 * wide, 13 * high);
+    disc(context, dark, x - side * 12 * wide, y - 44 * high, 13 * wide, 11 * high);
+    disc(context, light, x - 4 * size, y - 41 * high, 17 * wide, 14 * high);
+    disc(context, light, x - 14 * wide, y - 29 * high, 7 * wide, 5 * high);
+    if (kind > 0.8) for (let blossom = 0; blossom < 9; blossom++) disc(context, terrain.bloom, x + between(random, -20, 18) * wide, y - between(random, 24, 54) * high, 2.6 * size);
 };
 
 // A Street Lamp, Its Light Pooled Under It When lit
@@ -260,13 +320,17 @@ export const stars = (context: Paint, seed: number, left: number, top: number, w
     for (let star = 0; star < count; star++) disc(context, alpha("#ffffff", 0.15 + random() * 0.45), left + random() * width, top + random() ** 1.6 * height, 0.8 + random() * 1.4);
 };
 
+// A Few In Every Crowd Wear Colours
+const fans = [colours.danger, colours.warning, terrain.macaw, terrain.leaf, terrain.bloom];
+const seatTone = (random: Random, strength: number): string => (random() < 0.12 ? alpha(pick(random, fans), strength * 3.2) : alpha("#ffffff", strength));
+
 // Dim Seated Heads In Rows, A Show's Crowd
 export const crowd = (context: Paint, seed: number, left: number, top: number, width: number, rows: number, size: number): void => {
     const random = seeded(seed);
     for (let row = 0; row < rows; row++)
         for (let x = left + (row % 2) * size; x < left + width; x += size * 2) {
             const [spotX, spotY] = [x + (random() - 0.5) * size * 0.5, top + row * size * 1.5 + (random() - 0.5) * size * 0.4];
-            const colour = alpha("#ffffff", 0.05 + random() * 0.06);
+            const colour = seatTone(random, 0.05 + random() * 0.06);
             disc(context, colour, spotX, spotY, size * 0.42);
             disc(context, colour, spotX, spotY + size * 0.95, size * 0.8, size * 0.6);
         }
@@ -314,16 +378,18 @@ export const moon = (context: Paint, x: number, y: number, radius: number): void
     ]) disc(context, alpha(terrain.capShade, 0.7), x + alongX * radius, y + alongY * radius, size * radius, size * radius * 0.88);
 };
 
-// A Flat Bottomed Cloud, One Even Tone
+// A Flat Bottomed Cloud, Its Puffs By Its Size
+const puffs = [
+    [[-44, 26, 26], [-4, 38, 36], [42, 24, 24]],
+    [[-56, 18, 18], [-22, 34, 30], [24, 42, 34], [58, 18, 18]],
+    [[-40, 36, 32], [8, 26, 26], [46, 32, 26]],
+    [[-58, 14, 14], [-30, 24, 22], [6, 30, 28], [40, 20, 20]],
+];
 export const cloud = (context: Paint, colour: string, x: number, y: number, size: number): void => {
     context.fillStyle = colour;
     context.beginPath();
     context.roundRect(x - 90 * size, y - 24 * size, 180 * size, 24 * size, 12 * size);
-    for (const [alongX, up, radius] of [
-        [-44, 26, 26],
-        [-4, 38, 36],
-        [42, 24, 24],
-    ]) {
+    for (const [alongX, up, radius] of puffs[Math.round(size * 10) % puffs.length]) {
         context.moveTo(x + (alongX + radius) * size, y - up * size);
         context.arc(x + alongX * size, y - up * size, radius * size, 0, Math.PI * 2);
     }
@@ -480,7 +546,7 @@ export const stands = (context: Paint, seed: number, x: number, y: number, radiu
             const reach = radiusAt(angle) + (row + 0.5) * deep;
             angle += ((random() < 0.07 ? 5 : 2.1) * size) / reach;
             const [headX, headY] = [x + Math.cos(angle) * reach, y + Math.sin(angle) * reach];
-            const colour = alpha("#ffffff", (0.06 + random() * 0.07) * Math.max(0.35, 1 - row * 0.05));
+            const colour = seatTone(random, (0.06 + random() * 0.07) * Math.max(0.35, 1 - row * 0.05));
             disc(context, colour, headX, headY, size * 0.42);
             disc(context, colour, headX, headY + size * 0.8, size * 0.8, size * 0.55);
         }

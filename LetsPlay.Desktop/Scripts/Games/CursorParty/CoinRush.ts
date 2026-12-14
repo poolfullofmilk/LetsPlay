@@ -249,6 +249,44 @@ const paintVault = (context: Paint) => {
     disc(context, terrain.ruin, 960, 540, 60);
     disc(context, terrain.stone, 960, 540, 44);
     context.globalAlpha = 1;
+    // Scratched Pictures: A Ship, A Serpent, An Eye
+    context.strokeStyle = alpha(terrain.slab, 0.5);
+    context.lineWidth = strokes.ring;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.beginPath();
+    context.moveTo(250, 780);
+    context.quadraticCurveTo(340, 850, 430, 780);
+    context.lineTo(250, 780);
+    context.moveTo(340, 780);
+    context.lineTo(340, 660);
+    context.quadraticCurveTo(420, 700, 345, 755);
+    for (let x = 1400; x <= 1660; x += 10) {
+        const y = 320 + Math.sin((x - 1400) / 26) * 24;
+        if (x === 1400) context.moveTo(x, y);
+        else context.lineTo(x, y);
+    }
+    context.lineTo(1690, 300);
+    context.moveTo(1690, 300);
+    context.lineTo(1674, 330);
+    context.moveTo(1420, 800);
+    context.quadraticCurveTo(1520, 710, 1620, 800);
+    context.quadraticCurveTo(1520, 890, 1420, 800);
+    context.moveTo(1550, 800);
+    context.arc(1520, 800, 30, 0, Math.PI * 2);
+    for (const lash of [-50, 0, 50]) {
+        context.moveTo(1520 + lash, 738 + Math.abs(lash) * 0.2);
+        context.lineTo(1520 + lash * 1.3, 712 + Math.abs(lash) * 0.2);
+    }
+    context.stroke();
+    // An Explorer Who Stayed Too Long, His Hat Beside Him
+    for (let rib = 0; rib < 5; rib++) line(context, terrain.plaster, 4, [[300 + rib * 13, 300], [294 + rib * 13, 318], [302 + rib * 13, 334]]);
+    line(context, terrain.plaster, 5, [[288, 316], [372, 318]]);
+    for (const [reachX, reachY] of [[402, 292], [410, 344]]) line(context, terrain.plaster, 5, [[370, 318], [390, (318 + reachY) / 2], [reachX + 24, reachY]]);
+    disc(context, terrain.plaster, 266, 314, 17, 15);
+    for (const eye of [-6, 5]) disc(context, terrain.shade, 262, 314 + eye, 4);
+    disc(context, terrain.trunk, 232, 276, 32, 15, -0.3);
+    disc(context, terrain.plank, 230, 270, 17, 11, -0.3);
     // Daylight Falls Cool Through The Broken Roof
     const shaft = context.createRadialGradient(960, 540, 60, 960, 540, 620);
     shaft.addColorStop(0, alpha(colours.accent, 0.13));

@@ -435,6 +435,32 @@ const paintSquare = (context: Paint) => {
         }
     }
     context.restore();
+    // Chalk Left By Children, Puddles And Fallen Leaves
+    context.strokeStyle = alpha(terrain.sail, 0.32);
+    context.lineWidth = strokes.ring;
+    context.lineCap = "round";
+    context.beginPath();
+    for (let square = 0; square < 7; square++) context.rect(330 + square * 44, 830 - (square % 3 === 1 ? 22 : 0), 42, square % 3 === 1 ? 88 : 44);
+    context.moveTo(1580, 290);
+    context.arc(1545, 290, 35, 0, Math.PI * 2);
+    for (let ray = 0; ray < 10; ray++) {
+        const turn = (ray * Math.PI) / 5;
+        context.moveTo(1545 + Math.cos(turn) * 48, 290 + Math.sin(turn) * 48);
+        context.lineTo(1545 + Math.cos(turn) * 68, 290 + Math.sin(turn) * 68);
+    }
+    context.moveTo(1400, 880);
+    context.lineTo(1400, 810);
+    context.lineTo(1445, 770);
+    context.lineTo(1490, 810);
+    context.lineTo(1490, 880);
+    context.lineTo(1400, 880);
+    context.rect(1434, 840, 22, 40);
+    context.stroke();
+    for (const [x, y, wide] of [[520, 320, 92], [1230, 420, 70], [820, 900, 80]]) {
+        disc(context, alpha(terrain.slate, 0.4), x, y, wide, wide * 0.42, 0.1);
+        disc(context, alpha(terrain.shallows, 0.45), x - wide * 0.12, y - 4, wide * 0.7, wide * 0.24, 0.1);
+    }
+    for (let leaf = 0; leaf < 80; leaf++) disc(context, alpha([terrain.tile, terrain.gold, terrain.crop][leaf % 3], 0.55), random() * boardWidth, between(random, 130, 1000), 7, 3.5, random() * 3);
     // A Kerb Round The Room, Nobody Walks Beyond
     context.strokeStyle = terrain.slab;
     context.lineWidth = strokes.bold;
@@ -580,7 +606,7 @@ export default {
     title: "Blend In",
     rule: "Hide in the crowd, grab stars, dash to tackle a rival",
     blurb: "Hide in the crowd, catch rivals",
-    track: "think",
+    track: "sneak",
     mouse: "run",
     level: true,
 

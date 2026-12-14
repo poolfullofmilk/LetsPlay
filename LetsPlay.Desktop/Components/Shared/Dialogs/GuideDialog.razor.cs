@@ -16,7 +16,7 @@ public partial class GuideDialog
             [
                 "A party of 8, 16 or all 37 mini games, each paying a star for every player you beat, the last one double",
                 "Everyone takes turns to pick one of two, then all click when ready and it counts 3 2 1 Go",
-                "In runner games your mouse steers, right click dashes and Escape lets go",
+                "In runner games your mouse steers and right click dashes, Escape frees it in any game",
                 "In pointer games your mouse is your pointer and left clicks count",
             ]
         ),
@@ -135,7 +135,7 @@ public partial class GuideDialog
             ["45s", "Runner"],
             [
                 "Stand on a tile of the called kind before the others drop",
-                "From the third call See means the picture and Says means the words",
+                "From the third call some are tricks: Follow the Picture, Follow the Name or Anything But",
                 "Calls come quicker each time, and anyone off a called tile is out",
             ]
         ),
@@ -390,7 +390,7 @@ public partial class GuideDialog
             true,
             ["3 Rounds", "Runner"],
             [
-                "Every tile you skate over cracks, then opens",
+                "You never stop gliding, and every tile you cross cracks, then opens",
                 "Right click leaps over open water or shoves a rival in",
                 "Each rival you outlast scores a point",
             ]
@@ -425,7 +425,7 @@ public partial class GuideDialog
             [
                 "Cursor Party's mini games with a board between them, on one of three maps the host picks",
                 "You take turns, best placed first: click to roll, then pick a direction at every fork until your steps run out",
-                "Walk over gems to take them, the most wins, while gifts, stars and snares only count where you stop",
+                "Walk over gems to take them, the most wins, while gifts, stars and Roll Again only count where you stop",
                 "Play items before you roll, mind the ghost and the map, and point at anything to read what it does",
             ]
         ),

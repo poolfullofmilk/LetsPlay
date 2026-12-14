@@ -143,8 +143,77 @@ const roses = (context: Paint, seed: number, count: number, spotAt: (share: numb
     }
 };
 
-// A Lawn Mown In Stripes, Rose Beds In Its Middle
-const parterre = (context: Paint, seed: number, left: number, top: number, width: number, height: number) => {
+// A Ring Of Earth, Parted By Four Little Paths
+const ringGarden = (context: Paint, x: number, y: number) => {
+    for (const [colour, size] of [[terrain.pine, 1.07], [terrain.timber, 1], [terrain.pine, 0.72], [terrain.grass, 0.65]] as const) disc(context, colour, x, y, 168 * size, 112 * size);
+    for (const [alongX, alongY] of [[1, 0], [0, 1]]) block(context, terrain.grass, x - 13 - 170 * alongX, y - 13 - 114 * alongY, 26 + 340 * alongX, 26 + 228 * alongY, 4);
+    roses(context, 344, 60, (share) => {
+        const turn = ((Math.floor(share * 4) + 0.14 + 0.72 * ((share * 4) % 1)) * Math.PI) / 2;
+        return [x + Math.cos(turn) * 142, y + Math.sin(turn) * 94];
+    });
+    for (let leaf = 0; leaf < 8; leaf++) {
+        const turn = (leaf * Math.PI) / 4;
+        for (const [colour, size] of [[terrain.pine, 1], [terrain.frond, 0.7]] as const) disc(context, colour, x + Math.cos(turn) * 44, y + Math.sin(turn) * 30, 24 * size, 9 * size, Math.atan2(Math.sin(turn) * 30, Math.cos(turn) * 44));
+    }
+    disc(context, terrain.bloom, x, y, 11, 9);
+};
+
+// Low Hedges Woven Into Two Loops, Lavender Between
+const knotGarden = (context: Paint, x: number, y: number) => {
+    block(context, terrain.lane, x - 200, y - 116, 400, 232, 18);
+    const random = seeded(71);
+    for (let sprig = 0; sprig < 150; sprig++) {
+        const [spotX, spotY] = [x + between(random, -186, 186), y + between(random, -102, 102)];
+        line(context, sprig % 3 ? "#7d6f9e" : terrain.frond, 4, [[spotX, spotY], [spotX + between(random, -3, 3), spotY - 9]]);
+    }
+    for (const [colour, width, lift] of [[terrain.shadow, 22, 5], [terrain.pine, 20, 0], [terrain.frond, 11, -3]] as const) {
+        context.strokeStyle = colour;
+        context.lineWidth = width;
+        for (const side of [-1, 1]) {
+            context.beginPath();
+            context.ellipse(x + side * 62, y + lift, 118, 78, 0, 0, Math.PI * 2);
+            context.stroke();
+        }
+        context.strokeRect(x - 200, y - 116 + lift, 400, 232);
+    }
+    for (const alongX of [-200, 0, 200]) for (const alongY of [-116, 116]) disc(context, terrain.frond, x + alongX, y + alongY - 4, 17, 15);
+};
+
+// Tulips In Rows, One Colour Each
+const tulipRows = (context: Paint, x: number, y: number) => {
+    for (const [row, colour] of [terrain.tile, terrain.gold, terrain.sail, terrain.bloom, terrain.lava].entries()) {
+        const top = y - 104 + row * 48;
+        block(context, terrain.timber, x - 196 + Math.abs(row - 2) * 26, top - 9, 392 - Math.abs(row - 2) * 52, 24, 12);
+        for (let tulip = -176 + Math.abs(row - 2) * 26; tulip <= 176 - Math.abs(row - 2) * 26; tulip += 16) {
+            line(context, terrain.frond, 3, [[x + tulip, top + 6], [x + tulip, top - 6]]);
+            disc(context, colour, x + tulip, top - 9, 4.5, 6);
+        }
+    }
+};
+
+// An Eight Pointed Star Of Flower Beds
+const starBeds = (context: Paint, x: number, y: number) => {
+    const at = (turn: number, reach: number): Spot => [x + Math.cos(turn) * reach * 1.6, y + Math.sin(turn) * reach];
+    const random = seeded(89);
+    for (let point = 0; point < 8; point++) {
+        const turn = (point * Math.PI) / 4;
+        const corners = [at(turn, 28), at(turn - 0.3, 68), at(turn, 124), at(turn + 0.3, 68)];
+        shape(context, terrain.pine, corners.map(([cornerX, cornerY]): Spot => [x + (cornerX - x) * 1.08, y + (cornerY - y) * 1.08 + 3]));
+        shape(context, terrain.timber, corners);
+        for (let flower = 0; flower < 26; flower++) {
+            const reach = between(random, 36, 112);
+            const spread = 0.24 * Math.min((reach - 28) / 40, (124 - reach) / 56);
+            const [flowerX, flowerY] = at(turn + between(random, -spread, spread), reach);
+            disc(context, terrain.frond, flowerX + 2, flowerY + 2, 6, 4);
+            disc(context, point % 2 ? terrain.gold : terrain.sail, flowerX, flowerY, 4, 3.5);
+        }
+    }
+    disc(context, terrain.pine, x, y, 30, 19);
+    disc(context, terrain.frond, x, y - 3, 24, 15);
+};
+
+// A Striped Lawn, Each With Its Own Garden
+const parterre = (context: Paint, kind: number, left: number, top: number, width: number, height: number) => {
     const [middleX, middleY] = [left + width / 2, top + height / 2];
     block(context, terrain.shadow, left - 5, top - 2, width + 12, height + 10, 46);
     block(context, terrain.pine, left, top, width, height, 42);
@@ -165,18 +234,11 @@ const parterre = (context: Paint, seed: number, left: number, top: number, width
         context.fill();
     }
     context.restore();
-    // A Ring Of Earth, Parted By Four Little Paths
-    for (const [colour, size] of [[terrain.pine, 1.07], [terrain.timber, 1], [terrain.pine, 0.72], [terrain.grass, 0.65]] as const) disc(context, colour, middleX, middleY, 168 * size, 112 * size);
-    for (const [alongX, alongY] of [[1, 0], [0, 1]]) block(context, terrain.grass, middleX - 13 - 170 * alongX, middleY - 13 - 114 * alongY, 26 + 340 * alongX, 26 + 228 * alongY, 4);
-    roses(context, seed, 60, (share) => {
-        const turn = ((Math.floor(share * 4) + 0.14 + 0.72 * ((share * 4) % 1)) * Math.PI) / 2;
-        return [middleX + Math.cos(turn) * 142, middleY + Math.sin(turn) * 94];
-    });
-    for (let leaf = 0; leaf < 8; leaf++) {
-        const turn = (leaf * Math.PI) / 4;
-        for (const [colour, size] of [[terrain.pine, 1], [terrain.frond, 0.7]] as const) disc(context, colour, middleX + Math.cos(turn) * 44, middleY + Math.sin(turn) * 30, 24 * size, 9 * size, Math.atan2(Math.sin(turn) * 30, Math.cos(turn) * 44));
-    }
-    disc(context, terrain.bloom, middleX, middleY, 11, 9);};
+    if (kind === 0) ringGarden(context, middleX, middleY);
+    if (kind === 1) knotGarden(context, middleX, middleY);
+    if (kind === 2) tulipRows(context, middleX, middleY);
+    if (kind === 3) starBeds(context, middleX, middleY);
+};
 
 // The Palace Gate, Open In The Middle
 const gate = (context: Paint) => {
@@ -210,7 +272,7 @@ const paintGarden = (context: Paint) => {
     context.fillRect(0, 0, boardWidth, boardHeight);
     // Raked Gravel
     for (let pebble = 0; pebble < 1500; pebble++) disc(context, random() < 0.5 ? alpha(terrain.sail, alphas.faded) : alpha(terrain.stone, alphas.soft), random() * boardWidth, random() * boardHeight, between(random, 1.2, 2.8), between(random, 1, 2));
-    for (const [left, top, width] of [[206, 138, 660], [1054, 138, 660], [206, 612, 660], [1054, 612, 660]]) parterre(context, left + top, left, top, width, 362);
+    for (const [kind, left, top] of [[0, 206, 138], [1, 1054, 138], [2, 206, 612], [3, 1054, 612]]) parterre(context, kind, left, top, 660, 362);
     // A Compass Laid In The Crossing
     disc(context, terrain.shadow, 960, 559, 118);
     disc(context, terrain.rock, 960, 556, 116);

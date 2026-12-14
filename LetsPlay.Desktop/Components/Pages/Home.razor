@@ -20,12 +20,7 @@
 
     @if (!InGame)
     {
-        <MudContainer MaxWidth="MaxWidth.Large"
-                      Gutters="false"
-                      Class="lobby">
-            <PlayersPanel Lobby="Party.Lobby" />
-            <PartyPanel />
-        </MudContainer>
+        <PartyPanel />
     }
 }
 else
@@ -60,7 +55,7 @@ else
                 </MudButton>
             </SettingRow>
             <MudDivider />
-            <SettingRow Title="Join a Party">
+            <SettingRow Title="@(CanRejoin ? "Rejoin Your Party" : "Join a Party")">
                 <MudStack Row
                           AlignItems="AlignItems.Center"
                           Spacing="2"
@@ -85,7 +80,7 @@ else
                         {
                             <ButtonSpinner />
                         }
-                        Join
+                        @(CanRejoin ? "Rejoin" : "Join")
                     </MudButton>
                 </MudStack>
             </SettingRow>

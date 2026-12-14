@@ -455,7 +455,7 @@ export default {
     title: "Slide Shot",
     rule: "Aim where your puck should stop, closest to the target scores",
     blurb: "Slide your puck onto the target",
-    track: "tense",
+    track: "frost",
     mouse: "point",
     noticeTop: belowRound,
 

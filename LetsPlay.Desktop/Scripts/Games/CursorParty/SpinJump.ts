@@ -135,12 +135,12 @@ const sameClick = 50;
 // In The View 150 Ms Ahead, Bars Hitting After 600
 export const showLead = 150;
 export const fadeInFor = 600;
-export const barTimes = [1000, 9000, 17000, 24000];
+export const barTimes = [1000, 7000, 13000, 19000];
 export const nearest = 0.6;
 
 // Warned, Then Slowing, None In The Last 4 S
-export const firstTurn = 8000;
-export const turnEvery = [9000, 13000] as const;
+export const firstTurn = 7000;
+export const turnEvery = [7000, 11000] as const;
 export const warnFor = 1200;
 export const slowFor = 800;
 const lastTurn = length - 4000;
@@ -157,12 +157,15 @@ export const leeway = 60;
 const courseTries = 4000;
 
 // Radians A Second At Go, And What Each Second Adds
-export const firstPace = 1.6;
-export const paceGain = 0.04;
+export const firstPace = 1.75;
+export const paceGain = 0.05;
 const lap = Math.PI * 2;
 const paceAt = (seconds: number) => firstPace + paceGain * seconds;
 
 const hubShare = 0.07;
+
+// Bars Start At The Post's Face, Never Inside It
+const postShare = hubShare * 0.45;
 const drum = 40;
 const lamps = 23;
 const wedges = 24;
@@ -730,7 +733,7 @@ const drawArrows = (context: CanvasRenderingContext2D, turn: NonNullable<ReturnT
 const drawHub = (context: CanvasRenderingContext2D, turned: number, warning: number) => {
     const width = across * hubShare;
     const top = centre.y - highBy - highWidth;
-    const post = width * 0.45;
+    const post = across * postShare;
     fillOval(context, terrain.cliff, centre.x, centre.y, width, upDown * hubShare);
     context.fillStyle = terrain.slate;
     context.fillRect(centre.x - post, top, post * 2, centre.y - top);
@@ -743,6 +746,22 @@ const drawHub = (context: CanvasRenderingContext2D, turned: number, warning: num
         context.rect(centre.x + Math.cos(angle) * (post - half) - half, top, half * 2, centre.y - top);
     }
     context.fill();
+    // A Turning Collar For Each Height
+    for (const [up, thick] of [
+        [lowBy, lowWidth],
+        [highBy, highWidth],
+    ]) {
+        context.fillStyle = terrain.shade;
+        context.beginPath();
+        context.ellipse(centre.x, centre.y - up - thick * 0.6, post * 1.3, post * 0.74, 0, Math.PI, lap);
+        context.ellipse(centre.x, centre.y - up + thick * 0.6, post * 1.3, post * 0.74, 0, 0, Math.PI);
+        context.fill();
+        fillOval(context, terrain.cliff, centre.x, centre.y - up - thick * 0.6, post * 1.3, post * 0.74);
+        fillOval(context, terrain.slate, centre.x, centre.y - up - thick * 0.6, post, post * 0.57);
+    }
+    // The Post Goes On Up From Its Lower Collar
+    context.fillStyle = terrain.slate;
+    context.fillRect(centre.x - post, centre.y - highBy + highWidth, post * 2, highBy - highWidth - lowBy - lowWidth * 0.6);
     fillOval(context, terrain.cliff, centre.x, top, width * 0.7, upDown * hubShare * 0.7);
     if (warning > 0) {
         context.globalAlpha = warning;
@@ -763,7 +782,7 @@ const standBar = (context: CanvasRenderingContext2D, bar: Bar, angle: number, sh
     const [colour, width, up] = bar.low ? [colours.danger, lowWidth, lowBy] : [colours.accent, highWidth, highBy];
     const standing: Standing[] = [];
     for (let piece = 0; piece < pieces; piece++) {
-        const [from, to] = [piece / pieces, (piece + 1) / pieces];
+        const [from, to] = [Math.max(postShare, piece / pieces), (piece + 1) / pieces];
         standing.push({
             y: floorAt(angle, (from + to) / 2).y,
             paint: () => {
@@ -772,9 +791,16 @@ const standBar = (context: CanvasRenderingContext2D, bar: Bar, angle: number, sh
                 context.globalAlpha = shown;
                 strokeLine(context, colour, width, trail, cap);
                 if (piece % 2) strokeLine(context, bar.low ? colours.textFaint : colours.hover, width, trail, cap);
-                if (flash <= 0) return;
-                context.globalAlpha = shown * flash;
-                strokeLine(context, colours.warning, width, trail, cap);
+                if (flash > 0) {
+                    context.globalAlpha = shown * flash;
+                    strokeLine(context, colours.warning, width, trail, cap);
+                }
+                if (piece) return;
+                // The Knuckle It Is Bolted On By
+                const joint = floorAt(angle, postShare);
+                context.globalAlpha = shown;
+                fillOval(context, terrain.cliff, joint.x, joint.y - up, width * 0.66, width * 0.66);
+                fillOval(context, terrain.slate, joint.x, joint.y - up - 1, width * 0.34, width * 0.34);
             },
         });
     }
@@ -807,7 +833,7 @@ export default {
     title: "Spin Jump",
     rule: "Click to jump red, stay down for blue, amber means they turn back",
     blurb: "Jump the red bars, duck the blue",
-    track: "dance",
+    track: "circus",
     mouse: "point",
 
     start: (slots, random, goAt) => {

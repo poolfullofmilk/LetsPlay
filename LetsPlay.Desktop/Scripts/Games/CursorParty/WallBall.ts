@@ -637,7 +637,7 @@ export default {
     title: "Wall Ball",
     rule: "Guard your goal with your paddle, three in and you are out",
     blurb: "Keep the ball out of your goal",
-    track: "chase",
+    track: "arcade",
     mouse: "point",
 
     start: (slots, random, goAt) => {

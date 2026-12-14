@@ -1,4 +1,4 @@
-import type { Control, Effect, Point, Position, Positions, Wall } from "./Contract.ts";
+import type { Control, Effect, Lags, Point, Position, Positions, Wall } from "./Contract.ts";
 import { boardHeight, boardWidth, hudHeight } from "./Theme.ts";
 
 // Runner Or Shared Cursor, Kept Alike By Page And Host
@@ -40,6 +40,9 @@ export const pushMilliseconds = 500;
 // Travel Time Earned And Banked
 export const creditSeconds = 0.3;
 export const creditRate = 1.1;
+
+// A Late Friend's Claim Rides Out This Much Jitter
+export const claimSlack = 50;
 
 // Small Steps, So A Dash Never Jumps A Wall
 const stepLength = runnerRadius / 2;
@@ -131,6 +134,8 @@ export const step = (runner: Runner, target: Point, milliseconds: number, now: n
     const pushLeft = 1 - (now - runner.pushAt) / pushMilliseconds;
     if (rules.frozen || (stunned && pushLeft <= 0)) return { touched: false };
     const seconds = Math.min(milliseconds, 100) / 1000;
+    // A Hold In Reach Draws The Runner To Its Middle
+    target = rules.holds?.find((hold) => Math.hypot(hold.x - runner.x, hold.y - runner.y) < hold.radius + radius) ?? target;
     const dashing = now < runner.dashUntil;
     const speed = stunned ? 0 : (rules.speed ?? runnerSpeed) * (dashing ? (rules.dash?.factor ?? dashFactor) : 1);
     const towardX = target.x - runner.x;
@@ -175,6 +180,12 @@ export const accept = (previous: Pick<Runner, "x" | "y" | "credit">, claimed: Po
     const moved = sweep(previous, { x: previous.x + towardX * scale, y: previous.y + towardY * scale }, radius, rules.walls);
     previous.credit = Math.max(0, credit - Math.hypot(moved.x - previous.x, moved.y - previous.y) / rate);
     return moved;
+};
+
+// A Claim Stays Open Only For Slower Players
+export const openFor = (lags: Lags, slots: readonly number[], first: number, most: number): number => {
+    const later = Math.max(...slots.map((slot) => lags[slot] ?? 0)) - (lags[first] ?? 0);
+    return later > 0 ? Math.min(most, later + claimSlack) : 0;
 };
 
 // Bumps Between Runners, Any Mini Game Can Use Them

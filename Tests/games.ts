@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { lookOf, looks, placementPoints, playerColours, playerShapes, useLooks } from "../LetsPlay.Desktop/Scripts/Games/Players.ts";
 import { seeded, shuffle, whole } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { accept, creditSeconds, dashCooldown, newRunner, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { accept, claimSlack, creditSeconds, dashCooldown, newRunner, openFor, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { countText, durationText } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 // What Each Game's Checks Get From Here
@@ -98,6 +98,13 @@ const sharedChecks = () => {
     }
     check("a steered runner turns no faster than 8 rad/s and never stops", turned <= 8 / 60 + 1e-9 && turned > 8 / 60 - 1e-9 && Math.abs(slowest - 8) < 0.01, `${(turned * 60).toFixed(2)} rad/s at most, ${slowest.toFixed(2)} px a frame at least`);
     check("a dash doubles speed, then waits 4 s", dashed && !again && dasher.x - 200 > runnerSpeed * 0.3 * 1.9 && startDash(dasher, dashCooldown), `${(dasher.x - 200).toFixed(0)} px in 0.3 s`);
+
+    // A Hold Touched On The Way Keeps The Runner
+    const caught = newRunner({ x: 300, y: 500 });
+    for (let frame = 0; frame < 60; frame++) step(caught, { x: 900, y: 520 }, 1000 / 60, frame * (1000 / 60), { holds: [{ x: 600, y: 520, radius: 40 }] });
+    check("a runner touching a hold stands in its middle at once, never past it", Math.hypot(caught.x - 600, caught.y - 520) < 0.01, `${caught.x.toFixed(0)}, ${caught.y.toFixed(0)}`);
+    const opens = [openFor({ 0: 66, 1: 66 }, [0, 1], 0, 150), openFor({ 0: 66, 1: 100 }, [0, 1], 0, 150), openFor({ 0: 66, 1: 100 }, [0, 1], 1, 150), openFor({ 0: 66, 1: 400 }, [0, 1], 0, 150)];
+    check("a claim settles at once unless someone slower could have been first, then waits their lag at most", opens.join() === `0,${34 + claimSlack},0,150`, opens.join());
 
     // Walls Block, Pillars Push Round
     const wall = { x: 600, y: 300, width: 40, height: 400 };

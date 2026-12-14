@@ -7,8 +7,8 @@ import { drawDie, poseOf } from "./TreasureDie.ts";
 import { drawItem, itemTexts } from "./TreasureItems.ts";
 import { apart, boardOf, endsOf, twinOf } from "./TreasureMap.ts";
 import type { Board, Kinds } from "./TreasureMap.ts";
-import { drawBlizzard, drawRubble, drawScenery } from "./TreasureScenery.ts";
-import { arrowOf, cardAt, cardHeight, cardsOf, caughtAt, eventOf, ghostFade, ghostStepFor, jumpFor, landingOf, luckyStars, newsFor, newsOf, optionsOf, preyOf, prizeFor, readFor, rushing, shotEvery, shotFor, spaceRadius, stepFor, stormy, tumbleFor, waitsUntil, wayAt, warpFor, ways, worthOf } from "./TreasureTurn.ts";
+import { drawAurora, drawIdolGold, drawScenery } from "./TreasureScenery.ts";
+import { arrowOf, cardAt, cardHeight, cardsOf, caughtAt, coinStars, eventOf, ghostFade, ghostStepFor, jumpFor, landingOf, lit, luckyStars, newsFor, newsOf, optionsOf, passedAt, preyOf, prizeFor, readFor, rushing, shotEvery, shotFor, spaceRadius, stepFor, tumbleFor, waitsUntil, walksOf, wayAt, warpFor, worthOf } from "./TreasureTurn.ts";
 import type { Card, Go, Haunt, Treasure } from "./TreasureTurn.ts";
 
 // A Crowd On One Space Stands Wider
@@ -23,9 +23,11 @@ const standHeight = 10;
 const gemReach = 18;
 const gemFlight = 700;
 const ghostSize = 24;
+const trailFor = 1400;
 const badge = 19;
 const chipHeight = 44;
 const portalColour = "#a78bfa";
+const againColour = "#f472b6";
 
 const pulseOf = (now: number) => alphas.soft + (1 - alphas.soft) * (0.5 + 0.5 * Math.sin(now / 260));
 
@@ -51,6 +53,28 @@ const drawGift = (context: CanvasRenderingContext2D, x: number, y: number) => {
     context.stroke();
 };
 
+// A Small Heap Of Gold Coins
+const drawGold = (context: CanvasRenderingContext2D, x: number, y: number, size = 1) => {
+    for (const [along, up] of [
+        [-9, 5],
+        [9, 5],
+        [0, 7],
+        [-5, -1],
+        [6, -1],
+        [0, -7],
+    ]) {
+        context.fillStyle = "#b45309";
+        disc(context, x + along * size, y + (up + 2) * size, 8.5 * size, 5 * size);
+        context.fill();
+        context.fillStyle = colours.warning;
+        disc(context, x + along * size, y + up * size, 8.5 * size, 5 * size);
+        context.fill();
+        context.fillStyle = "rgba(255, 255, 255, 0.45)";
+        disc(context, x + (along - 2) * size, y + (up - 1) * size, 3.5 * size, 1.6 * size);
+        context.fill();
+    }
+};
+
 // A Spiral Turning Into Its Middle
 const drawSwirl = (context: CanvasRenderingContext2D, x: number, y: number) => {
     context.strokeStyle = portalColour;
@@ -69,8 +93,8 @@ const drawSwirl = (context: CanvasRenderingContext2D, x: number, y: number) => {
 
 // Every Space A Glass Disc, Specials Tinted With Signs
 const drawSpaces = (context: CanvasRenderingContext2D, board: Board, kinds: Kinds) => {
-    const tintOf = (space: number) => (kinds[space] === "lucky" ? colours.goodTonal : kinds[space] === "snare" ? colours.dangerTonal : kinds[space] === "gift" ? colours.tonal : twinOf(board, space) !== null ? alpha(portalColour, alphas.tint) : null);
-    const edgeOf = (space: number) => (kinds[space] === "lucky" ? colours.good : kinds[space] === "snare" ? colours.danger : kinds[space] === "gift" ? colours.accent : twinOf(board, space) !== null ? portalColour : colours.textFaint);
+    const tintOf = (space: number) => (kinds[space] === "lucky" ? colours.goodTonal : kinds[space] === "again" ? alpha(againColour, alphas.tint) : kinds[space] === "gift" ? colours.tonal : twinOf(board, space) !== null ? alpha(portalColour, alphas.tint) : null);
+    const edgeOf = (space: number) => (kinds[space] === "lucky" ? colours.good : kinds[space] === "again" ? againColour : kinds[space] === "gift" ? colours.accent : twinOf(board, space) !== null ? portalColour : colours.textFaint);
     drawBoxes(
         context,
         board.spaces.map((spot, space) => ({ x: spot.x - spaceRadius, y: spot.y - spaceRadius, width: spaceRadius * 2, height: spaceRadius * 2, radius: spaceRadius, tint: tintOf(space) })),
@@ -84,7 +108,7 @@ const drawSpaces = (context: CanvasRenderingContext2D, board: Board, kinds: Kind
         context.stroke();
         if (kinds[space] === "lucky") drawShape(context, "star", spot.x, spot.y, 12, colours.good);
         else if (kinds[space] === "gift") drawGift(context, spot.x, spot.y + 1);
-        else if (kinds[space] === "snare") drawItem(context, "trap", spot.x, spot.y, 15, colours.danger);
+        else if (kinds[space] === "again") drawItem(context, "again", spot.x, spot.y, 15);
         else if (twinOf(board, space) !== null) drawSwirl(context, spot.x, spot.y);
         else if (space === board.start) {
             // The Start Flies A Small Flag
@@ -266,7 +290,7 @@ const drawPawn = (context: CanvasRenderingContext2D, pawn: Pawn, now: number) =>
     context.restore();
 };
 
-// Small Tag Over A Pawn, Steps Left Or Snared
+// Small Tag Over A Pawn, The Steps It Has Left
 interface Tag {
     slot: number;
     text: string;
@@ -374,12 +398,12 @@ const sayingOf = (view: CursorPartyView, treasure: Treasure, you: number | undef
     if (go.stage === "roll") return said(mine ? (bag ? "Use an item, or click the map to roll" : "Your turn, click to roll") : `${who} is about to roll`);
     if (go.stage === "choose") return said(go.item === "number" ? (mine ? "Pick your number" : `${who} is picking a number`) : mine ? "Pick who to swap with" : `${who} is picking who to swap with`);
     if (now < go.rolledAt! + tumbleFor) return said(`${who} ${mine ? "are" : "is"} rolling`);
-    const rolled = stormy(treasure) ? `${go.dice.reduce((sum, die) => sum + die, 0)}, halved to ${go.rolled}` : go.rolled;
+    const rolled = lit(treasure) ? `${go.dice.reduce((sum, die) => sum + die, 0)}, doubled to ${go.rolled}` : go.rolled;
     if (go.stage === "pick") {
         const left = go.before === null ? `${who} rolled ${rolled}` : mine ? `${countText(go.left, "step")} left` : `${who} has ${countText(go.left, "step")} left`;
         return said(`${left}, ${mine ? "pick a direction" : "picking a direction"}`);
     }
-    const walks = turn.moves.filter((each) => each.slot === go.slot);
+    const walks = walksOf(turn, go);
     const move = walks.at(-1);
     const gems = walks.flatMap((walk) => walk.took).filter((take) => now >= take.at).length;
     const taken = `${who} took ${gems > 1 ? `${gems} gems` : "a gem"}`;
@@ -387,7 +411,7 @@ const sayingOf = (view: CursorPartyView, treasure: Treasure, you: number | undef
     if (move.blocked) return said(`${mine ? "Your" : `${who}'s`} shield held`);
     if (move.found === "trap") return said(`${who} stepped in ${move.owner === you ? "your" : `${nameOf(view, move.owner!)}'s`} trap`);
     if (move.found === "gift") return said(move.gift ? `${who} got ${itemTexts[move.gift].title}` : `${who} had a full bag, ${countText(luckyStars, "star")} instead`);
-    return said(move.found === "lucky" ? `${who} found ${countText(luckyStars, "star")}` : move.found === "snare" ? `${who} stepped in a snare` : move.warp !== null ? `${who} took a portal` : gems ? taken : `${who} rolled ${rolled}`);
+    return said(move.found === "lucky" ? `${who} found ${countText(luckyStars, "star")}` : move.found === "again" ? `${who} ${mine ? "go" : "goes"} again` : move.warp !== null ? `${who} took a portal` : gems ? taken : `${who} rolled ${rolled}`);
 };
 
 // Whose Go, Dice Once Read, Next Player; Returns Dice Rest
@@ -401,21 +425,19 @@ const drawTurn = (context: CanvasRenderingContext2D, view: CursorPartyView, trea
     const markerRoom = slot === null ? 0 : markers.card * 2 + 12;
     const wide = textWidth(context, text, sizes.body, 700);
     const nextWide = next.length ? gap * 2 + textWidth(context, "Next", sizes.label) + 12 + textWidth(context, name, sizes.label, 700) + 12 + next.length * (markers.small * 2 + 8) - 8 : 0;
-    const width = padding * 2 + markerRoom + wide + (dieRoom ? gap + dieRoom : 0) + nextWide;
-    const box = { x: (boardWidth - width) / 2, y: (hudHeight - pillHeight) / 2, width, height: pillHeight, radius: radii.pill, tint: turn.go?.slot === you && turn.go?.stage !== "walk" ? colours.tonal : null };
-    drawBoxes(context, [box]);
-    const middle = box.y + pillHeight / 2;
-    let x = box.x + padding;
+    const width = markerRoom + wide + (dieRoom ? gap + dieRoom : 0) + nextWide;
+    const middle = hudHeight / 2;
+    let x = (boardWidth - width) / 2;
     if (slot !== null) drawMarkers(context, [{ slot, x: x + markers.card, y: middle, size: markers.card }]);
     x += markerRoom;
-    drawText(context, text, x, middle, { size: sizes.body, weight: 700, colour: box.tint ? colours.accent : colours.text });
+    drawText(context, text, x, middle, { size: sizes.body, weight: 700, colour: turn.go?.slot === you && turn.go?.stage !== "walk" ? colours.accent : colours.text });
     x += wide + (dieRoom ? gap : 0);
     const rest = { x: x + barDie / 2, y: middle };
     x += dieRoom;
     if (!next.length) return rest;
     x += gap * 2;
     context.fillStyle = colours.lineStrong;
-    context.fillRect(x - gap - 1, box.y + 14, 2, pillHeight - 28);
+    context.fillRect(x - gap - 1, middle - 14, 2, 28);
     drawText(context, "Next", x, middle, { size: sizes.label, colour: colours.textSoft });
     x += textWidth(context, "Next", sizes.label) + 12;
     drawText(context, name, x, middle, { size: sizes.label, weight: 700 });
@@ -492,9 +514,9 @@ const drawCards = (context: CanvasRenderingContext2D, view: CursorPartyView, tre
     context.restore();
 };
 
-const eventNames = { cannon: "Cannon Fire", blizzard: "Blizzard", path: "Rockslide" };
-const eventSoon = { cannon: "The ship fires at the marked spaces next round", blizzard: "Every roll is cut in half next round", path: "Rocks shut the marked path next round" };
-const eventNow = { cannon: "Anyone on a marked space is blown back to the start", blizzard: "Every roll is cut in half this round", path: "One path is shut, the last one is open again" };
+const eventNames = { coins: "Gold Rain", lights: "Northern Lights", gifts: "Idol's Gift" };
+const eventSoon = { coins: "The ship fires gold onto the marked spaces next round", lights: "Every roll counts double next round", gifts: "The idol hands everyone an item next round" };
+const eventNow = { coins: `Walk over the gold for ${countText(coinStars, "star")} each`, lights: "Every roll counts double this round", gifts: "The idol handed everyone an item" };
 const rushLine = "Gems count double and the ghost is faster";
 
 // Round Opening News Under Top Bar, Clear Of Map
@@ -504,7 +526,7 @@ const drawNews = (context: CanvasRenderingContext2D, board: Board, treasure: Tre
     const news = newsOf(treasure);
     if (!news.length || age >= newsFor) return;
     const kind = eventOf(board);
-    const lines = news.map((each) => (each === "rush" ? { title: "Final Rush", text: rushLine, colour: colours.warning } : { title: eventNames[kind], text: (each === "soon" ? eventSoon : eventNow)[kind], colour: each === "soon" ? colours.warning : colours.danger }));
+    const lines = news.map((each) => (each === "rush" ? { title: "Final Rush", text: rushLine, colour: colours.warning } : { title: eventNames[kind], text: (each === "soon" ? eventSoon : eventNow)[kind], colour: each === "soon" ? colours.accent : colours.good }));
     const width = Math.max(...lines.map((line) => Math.max(textWidth(context, line.title, sizes.title, 700), textWidth(context, line.text, sizes.body)))) + gap * 4;
     const height = 112;
     const strength = ease(age / fadeFor) * ease((newsFor - age) / fadeFor);
@@ -537,7 +559,7 @@ const chipsOf = (context: CanvasRenderingContext2D, board: Board, treasure: Trea
         // The First Round Says The Map Explains Itself
         ...(treasure.round === 1 ? [{ text: "Hover anything to see what it does", about: "Spaces, gems, items, players and the ghost all explain themselves", colour: colours.textSoft, tint: null }] : []),
         ...(rushing(treasure) ? [{ text: "Final Rush", about: rushLine, colour: colours.warning, tint: colours.warningTonal }] : []),
-        ...(soon ? [{ text: `${eventNames[kind]} Next`, about: eventSoon[kind], colour: colours.warning, tint: colours.warningTonal }] : event && kind === "blizzard" ? [{ text: eventNames[kind], about: eventNow[kind], colour: colours.danger, tint: colours.dangerTonal }] : []),
+        ...(soon ? [{ text: `${eventNames[kind]} Next`, about: eventSoon[kind], colour: colours.accent, tint: colours.tonal }] : lit(treasure) ? [{ text: eventNames[kind], about: eventNow[kind], colour: colours.good, tint: colours.goodTonal }] : []),
     ];
     return shown.map((chip, place) => ({ ...chip, x: edge, y: hudHeight + gap / 2 + place * (chipHeight + gap / 2), width: textWidth(context, chip.text, sizes.label, 700) + padding * 2, height: chipHeight }));
 };
@@ -551,7 +573,7 @@ const drawChips = (context: CanvasRenderingContext2D, chips: readonly Chip[]) =>
     for (const chip of chips) drawText(context, chip.text, chip.x + padding, chip.y + chip.height / 2 + 1, { size: sizes.label, weight: 700, colour: chip.colour });
 };
 
-// Amber Aims On What The Next Event Hits
+// Amber Rings Where Gold Lands Next
 const drawMarks = (context: CanvasRenderingContext2D, board: Board, treasure: Treasure, now: number) => {
     const event = treasure.event;
     if (!event || event.round <= treasure.round) return;
@@ -560,33 +582,11 @@ const drawMarks = (context: CanvasRenderingContext2D, board: Board, treasure: Tr
     context.strokeStyle = colours.warning;
     context.lineWidth = strokes.thin;
     context.lineCap = "round";
-    if (eventOf(board) === "path") {
-        const [one, other] = event.spaces.map((space) => board.spaces[space]);
-        const [x, y] = [(one.x + other.x) / 2, (one.y + other.y) / 2];
-        context.lineWidth = strokes.ring;
-        context.setLineDash([2, 12]);
-        context.beginPath();
-        context.moveTo(one.x + (other.x - one.x) * 0.3, one.y + (other.y - one.y) * 0.3);
-        context.lineTo(one.x + (other.x - one.x) * 0.7, one.y + (other.y - one.y) * 0.7);
+    context.setLineDash([6, 9]);
+    for (const space of event.spaces) {
+        disc(context, board.spaces[space].x, board.spaces[space].y, spaceRadius + 6);
         context.stroke();
-        context.setLineDash([]);
-        drawBoxes(context, [{ x: x - 18, y: y - 18, width: 36, height: 36, radius: 18, tint: colours.warningTonal }], { fill: colours.popover });
-        drawText(context, "!", x, y + 1, { size: sizes.body, weight: 700, colour: colours.warning, align: "center" });
-    } else
-        for (const space of event.spaces) {
-            const { x, y } = board.spaces[space];
-            disc(context, x, y, spaceRadius + 5);
-            for (const [alongX, alongY] of [
-                [1, 0],
-                [-1, 0],
-                [0, 1],
-                [0, -1],
-            ]) {
-                context.moveTo(x + alongX * (spaceRadius - 4), y + alongY * (spaceRadius - 4));
-                context.lineTo(x + alongX * (spaceRadius + 13), y + alongY * (spaceRadius + 13));
-            }
-            context.stroke();
-        }
+    }
     context.restore();
 };
 
@@ -594,7 +594,7 @@ const drawMarks = (context: CanvasRenderingContext2D, board: Board, treasure: Tr
 const gun = { x: 1256, y: 660 };
 const blastFor = 600;
 
-// Cannonballs Arc From The Ship And Burst Where They Land
+// Gold Arcs From The Ship And Glints Where It Lands
 const drawShots = (context: CanvasRenderingContext2D, board: Board, treasure: Treasure, now: number) => {
     const turn = treasure.turn!;
     turn.shots.forEach((space, index) => {
@@ -603,12 +603,7 @@ const drawShots = (context: CanvasRenderingContext2D, board: Board, treasure: Tr
         if (since < 0) return;
         if (since < shotFor) {
             const share = since / shotFor;
-            context.fillStyle = colours.chrome;
-            disc(context, gun.x + (spot.x - gun.x) * share, gun.y + (spot.y - gun.y) * share - Math.sin(share * Math.PI) * 220, 11);
-            context.fill();
-            context.lineWidth = strokes.hair;
-            context.strokeStyle = colours.textSoft;
-            context.stroke();
+            drawGold(context, gun.x + (spot.x - gun.x) * share, gun.y + (spot.y - gun.y) * share - Math.sin(share * Math.PI) * 220);
             return;
         }
         const share = (since - shotFor) / blastFor;
@@ -616,15 +611,9 @@ const drawShots = (context: CanvasRenderingContext2D, board: Board, treasure: Tr
         context.save();
         context.globalAlpha = 1 - ease(share);
         drawGlow(context, spot.x, spot.y, 90, colours.warning);
-        context.strokeStyle = colours.warning;
-        context.lineWidth = strokes.ring;
-        disc(context, spot.x, spot.y, spaceRadius + 50 * ease(share));
-        context.stroke();
-        context.fillStyle = colours.textSoft;
-        for (let puff = 0; puff < 6; puff++) {
-            const angle = (puff * Math.PI) / 3 + index;
-            disc(context, spot.x + Math.cos(angle) * 44 * ease(share), spot.y + Math.sin(angle) * 32 * ease(share) - 18 * share, 11 * (1 - share * 0.5));
-            context.fill();
+        for (let spark = 0; spark < 6; spark++) {
+            const angle = (spark * Math.PI) / 3 + index;
+            drawShape(context, "star", spot.x + Math.cos(angle) * 54 * ease(share), spot.y + Math.sin(angle) * 40 * ease(share) - 18 * share, 7, colours.warning);
         }
         context.restore();
     });
@@ -656,7 +645,7 @@ const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Po
     const about = (slot: number, at: Point): Tip => {
         const player = view.players.find((each) => each.slot === slot);
         const bag = (treasure.bags[slot] ?? []).map((item) => itemTexts[item].title);
-        return { key: `player ${slot}`, title: nameOf(view, slot), text: [countText(treasure.held[slot] ?? 0, "treasure"), countText(player?.score ?? 0, "star"), bag.length ? `holds ${bag.join(" and ")}` : "no items", ...(treasure.shields.includes(slot) ? ["shielded"] : [])].join(", "), ...at };
+        return { key: `player ${slot}`, title: nameOf(view, slot), text: [countText(treasure.held[slot] ?? 0, "treasure"), countText(player?.score ?? 0, "star"), bag.length ? `holds ${new Intl.ListFormat("en-GB").format(bag)}` : "no items", ...(treasure.shields.includes(slot) ? ["shielded"] : [])].join(", "), ...at };
     };
     const pill = pillBoxes(shown.pills.length).findIndex((box) => cardAt([box], spot));
     if (pill >= 0) return about(shown.pills[pill], { x: spot.x, y: boardHeight - hudHeight - gap * 2 });
@@ -668,14 +657,15 @@ const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Po
     const at = { x: board.spaces[space].x, y: board.spaces[space].y - spaceRadius - 8 };
     const said = (title: string, text: string): Tip => ({ key: `space ${space} ${title}`, title, text, ...at });
     const owner = treasure.traps[space];
-    const marked = treasure.event !== null && treasure.event.round > treasure.round && eventOf(board) === "cannon" && treasure.event.spaces.includes(space);
+    const marked = treasure.event !== null && treasure.event.round > treasure.round && treasure.event.spaces.includes(space);
     if (shown.gems.includes(space)) return said("Gem", `Walk over it for ${countText(worthOf(treasure), "treasure")}, the most treasures wins`);
-    if (owner !== undefined) return said(`${nameOf(view, owner)}'s Trap`, `The next rival here gives them ${countText(luckyStars, "star")} and sits out a turn`);
-    if (marked) return said("Aimed At", "The ship fires here as the next round opens, whoever stands here goes back to the start");
+    if (owner !== undefined) return said(`${nameOf(view, owner)}'s Trap`, `The next rival to stop here gives them ${countText(luckyStars, "star")}`);
+    if (treasure.coins.includes(space)) return said("Gold", `Walk over it for ${countText(coinStars, "star")}`);
+    if (marked) return said("Gold Lands Here", `The ship fires gold here as the next round opens, worth ${countText(coinStars, "star")}`);
     const kind = treasure.kinds[space];
     if (kind === "gift") return said("Gift", "Land here for a random item, use it before one of your next rolls");
     if (kind === "lucky") return said("Lucky Space", `Land here for ${countText(luckyStars, "star")}`);
-    if (kind === "snare") return said("Snare", "Land here and you sit out your next turn");
+    if (kind === "again") return said("Roll Again", "Land here and you have another go at once");
     if (twinOf(board, space) !== null) return said("Portal", "Land here to step out of the other portal");
     if (space === board.start) return said("Start", "Everyone began here");
     if (space === board.lair) return said("Ghost's Lair", "The ghost sleeps here between hunts");
@@ -702,7 +692,7 @@ const drawTip = (context: CanvasRenderingContext2D, tip: Tip | null, now: number
 export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, title: string): void => {
     const treasure = view.treasure;
     if (!treasure) return;
-    const board = ways(treasure);
+    const board = boardOf(treasure.board);
     const turn = treasure.turn;
     const go = turn?.go ?? null;
     const now = page.now;
@@ -711,9 +701,16 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     const haunt = turn?.haunt ?? null;
     drawScenery(context, board, now, treasure.rounds > 1 ? (treasure.round - 1) / (treasure.rounds - 1) : 0);
     // Own Kinds Alone, So New Traps Never Repaint Them
+    // The Lights Hang Behind The Spaces
+    if (turn && lit(treasure)) drawAurora(context, now, ease((now - turn.openedAt) / newsFor));
     drawLayer(context, "spaces", `${board.id} ${JSON.stringify(treasure.kinds)}`, (layer) => drawSpaces(layer, board, treasure.kinds));
-    if (treasure.shut && turn) drawRubble(context, board.spaces[treasure.shut[0]], board.spaces[treasure.shut[1]], treasure.event?.round === treasure.round ? (now - turn.openedAt) / 700 : 1);
     drawMarks(context, board, treasure, now);
+    // Gold Shows Once It Landed, Until A Pawn Reaches It
+    const unpaid = moves.flatMap((move) => move.coins.filter((space) => now < passedAt(move, space)));
+    for (const space of [...treasure.coins, ...unpaid]) {
+        const shot = turn?.shots.indexOf(space) ?? -1;
+        if (shot < 0 || now >= turn!.openedAt + shot * shotEvery + shotFor) drawGold(context, board.spaces[space].x, board.spaces[space].y);
+    }
     for (const [space, owner] of Object.entries(treasure.traps)) {
         if (owner === undefined) continue;
         const spot = board.spaces[Number(space)];
@@ -822,11 +819,10 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     drawGhost(context, ghostSpot.x, ghostSpot.y, ghostSize, now);
     context.globalAlpha = 1;
     if (turn) drawShots(context, board, treasure, now);
-    drawBlizzard(context, now, stormy(treasure) && turn ? ease((now - turn.openedAt) / newsFor) : 0);
-    // Over A Pawn, The Steps It Has Left, Or Snared
+    if (turn && treasure.event?.round === treasure.round && eventOf(board) === "gifts") drawIdolGold(context, now - turn.openedAt);
+    // Over A Pawn, The Steps It Has Left
     const tags = pawns.flatMap((pawn): Tag[] => {
         const place = { slot: pawn.slot, space: pawn.space, x: pawn.x, y: pawn.top };
-        if (turn?.skipped.includes(pawn.slot)) return [{ ...place, text: "Snared", colour: colours.danger, tint: colours.dangerTonal }];
         if (pawn.slot !== go?.slot || go.rolled === null || now < go.rolledAt! + tumbleFor) return [];
         const left = go.left + (walked ? walked.path.length - Math.max(0, Math.floor((now - walked.at) / stepFor)) : 0);
         return left > 0 ? [{ ...place, y: place.y - (choosing ? arrowSize * 1.6 : 0), text: `${pawn.slot === you ? "You" : fitText(context, nameOf(view, pawn.slot), 130, sizes.label, 700)}, ${left} Left`, colour: colours.text, tint: pawn.slot === you ? colours.tonal : null }] : [];
@@ -843,11 +839,16 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     // What Each Pawn Found, Rising As It Lands
     for (const move of moves) {
         const spot = board.spaces[move.path.at(-1) ?? move.from];
-        const bad = move.found === "snare" || move.found === "trap";
-        const text = bad ? (move.blocked ? "Blocked" : "Snared") : move.found === "lucky" || (move.found === "gift" && !move.gift) ? `+${countText(luckyStars, "Star")}` : move.gift ? itemTexts[move.gift].title : null;
+        const bad = move.found === "trap";
+        const text = bad ? (move.blocked ? "Blocked" : "Trapped") : move.found === "again" ? "Roll Again" : move.found === "lucky" || (move.found === "gift" && !move.gift) ? `+${countText(luckyStars, "Star")}` : move.gift ? itemTexts[move.gift].title : null;
         if (text) drawPop(context, text, spot.x, spot.y - spaceRadius - 30, (now - landingOf(move)) / 2, bad && !move.blocked ? colours.danger : lookOf(move.slot).colour);
+        for (const space of move.coins) drawPop(context, `+${countText(coinStars, "Star")}`, board.spaces[space].x, board.spaces[space].y - spaceRadius - 8, (now - passedAt(move, space)) / 2, colours.warning);
+        // Star Trail Leaves A Star On Every Step
+        if (move.stars) for (const space of move.path) {
+            const age = (now - passedAt(move, space)) / trailFor;
+            if (age >= 0 && age < 1) drawShape(context, "star", board.spaces[space].x, board.spaces[space].y - 40 * ease(age), 13, colours.warning, 1 - age);
+        }
     }
-    for (const jump of turn?.jumps ?? []) if (jump.from === jump.to) drawPop(context, "Blocked", board.spaces[jump.from].x, board.spaces[jump.from].y - spaceRadius - 30, (now - jump.at) / 2, lookOf(jump.slot).colour);
     if (haunt && haunt.caught !== null) {
         const spot = board.spaces[haunt.path.at(-1) ?? haunt.from];
         drawPop(context, haunt.blocked ? "Blocked" : "-1", spot.x, spot.y - spaceRadius - 30, (now - caughtAt(haunt)) / 2, haunt.blocked ? lookOf(haunt.caught).colour : colours.danger);

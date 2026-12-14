@@ -2,7 +2,8 @@ import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random 
 import { isClick } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { shuffle, whole } from "../Random.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawShadowOf, drawText, ease, fadeFor, hudHeight, markers, popFor, ringGap, sizes, strokes } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawShadowOf, drawText, ease, fadeFor, hudHeight, markers, popFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
+import { beam, block, disc, line } from "../Scenery.ts";
 import { scatter } from "./CaveFlight.ts";
 
 // A Note By Its Half Beat And Its Pad
@@ -159,12 +160,45 @@ const strokeCircle = (context: CanvasRenderingContext2D, x: number, y: number, r
 };
 
 // A Dark Hall, Bars Of Sound, A Lit Floor
+// A Speaker Tower, Its Cones On The Beat
+const drawStack = (context: CanvasRenderingContext2D, x: number, pulse: number) => {
+    block(context, terrain.shadow, x - 84, floorTop - 366, 184, 380, 12);
+    block(context, colours.surface, x - 92, floorTop - 372, 184, 378, 12);
+    for (const [up, radius] of [[322, 26], [226, 58], [84, 70]]) {
+        disc(context, colours.lifted, x, floorTop - up, radius);
+        disc(context, colours.chrome, x, floorTop - up, radius * 0.84 + 4 * pulse);
+        disc(context, colours.lifted, x, floorTop - up, radius * 0.32 + 5 * pulse);
+    }
+};
+
+// Sweeping Light Heads And Two Mirror Balls
+const drawRig = (context: CanvasRenderingContext2D, beats: number, pulse: number) => {
+    const tones = [colours.accentBlue, colours.good, colours.danger, colours.warning];
+    for (let head = 0; head < 6; head++) {
+        const x = 260 + head * 280;
+        const lean = Math.sin(beats * 0.4 + head * 1.3) * 300;
+        beam(context, tones[(head + Math.floor(beats / 4)) % tones.length], 0.16 + 0.2 * pulse, [x, 92], [x + lean, floorTop + 80], 16, 170);
+        block(context, colours.chrome, x - 15, 80, 30, 20, 6);
+    }
+    block(context, colours.lifted, 0, 76, boardWidth, 8, 0);
+    for (const x of [150, boardWidth - 150]) {
+        line(context, colours.textSoft, 2, [[x, 84], [x, 142]]);
+        disc(context, terrain.slate, x, 190, 48);
+        for (let facet = 0; facet < 40; facet++) {
+            const [turn, up] = [((facet % 8) / 8 + beats / 32) % 1, Math.floor(facet / 8) - 2];
+            const wide = Math.sqrt(1 - (up / 2.8) ** 2) * 44;
+            block(context, alpha(terrain.cap, 0.2 + 0.7 * scatter(facet + Math.floor(beats * 2))), x - Math.cos(turn * Math.PI) * wide - 4, 190 + up * 17 - 6, 9, 12, 2);
+        }
+    }
+};
+
 const drawHall = (context: CanvasRenderingContext2D, beats: number, pulse: number, tone: string) => {
     context.fillStyle = colours.page;
     context.fillRect(0, 0, boardWidth, boardHeight);
     context.globalAlpha = 0.45 + 0.4 * pulse;
     drawGlow(context, boardWidth / 2, floorTop, 1100, colours.accentBlue);
     context.globalAlpha = 1;
+    drawRig(context, beats, pulse);
     const count = 48;
     const width = boardWidth / count;
     const beat = Math.floor(beats);
@@ -177,6 +211,7 @@ const drawHall = (context: CanvasRenderingContext2D, beats: number, pulse: numbe
         context.roundRect(bar * width + 5, floorTop - height, width - 10, height + 20, 8);
     }
     context.fill();
+    for (const x of [120, boardWidth - 120]) drawStack(context, x, pulse);
     // Nearer Rows Wider
     const rows = 4;
     const columns = 12;

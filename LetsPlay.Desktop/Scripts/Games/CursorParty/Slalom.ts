@@ -787,7 +787,7 @@ export default {
     title: "Slalom",
     rule: "Ski through the gates, a tree knocks you dizzy",
     blurb: "Through the gates, round the trees",
-    track: "chase",
+    track: "race",
     mouse: "run",
 
     start: (slots, random, goAt) => ({

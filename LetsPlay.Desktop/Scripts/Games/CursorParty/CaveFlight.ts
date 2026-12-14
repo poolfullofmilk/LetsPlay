@@ -31,6 +31,9 @@ export interface CaveFlightGame extends MiniGameState {
     // The Last Six Flaps, Enough For Every Page
     flaps: { [slot: number]: Flap[] };
     out: SomeSlots;
+
+    // Crashed Together So Far, Not Yet Scored
+    fallen: number[];
     points: BySlot;
     beats: BySlot;
 }
@@ -178,13 +181,14 @@ export const touches = (cave: Cave, x: number, y: number): boolean =>
     });
 
 // Everyone In The Middle, The First Flap Theirs At Go
-const freshRound = (random: Random, slots: readonly number[], round: number): Pick<CaveFlightGame, "round" | "endedAt" | "winner" | "cave" | "flaps" | "out"> => ({
+const freshRound = (random: Random, slots: readonly number[], round: number): Pick<CaveFlightGame, "round" | "endedAt" | "winner" | "cave" | "flaps" | "out" | "fallen"> => ({
     round,
     endedAt: null,
     winner: null,
     cave: caveOf(random, round),
     flaps: Object.fromEntries(slots.map((slot) => [slot, [[0, middle]]])),
     out: {},
+    fallen: [],
 });
 
 const endRound = (game: CaveFlightGame, left: number[], now: number, effects: Effect[]) => {
@@ -201,6 +205,9 @@ const endRound = (game: CaveFlightGame, left: number[], now: number, effects: Ef
 // Rivals Show This Far In The Past, Their Flaps Known
 const behindFirst = 220;
 const behindEach = 40;
+
+// Crashes Closer Than That Look Swapped, So They Tie
+export const togetherFor = (flyers: number): number => behindFirst + Math.max(0, flyers - 2) * behindEach;
 
 // Before Go They Wait Further Apart, 44 Px Each
 const rowFirst = 90;
@@ -465,7 +472,7 @@ export default {
     title: "Cave Flight",
     rule: "Click to flap, touch the rock and you are out, outlast the rest",
     blurb: "Flap through the cave the longest",
-    track: "chase",
+    track: "space",
     mouse: "point",
 
     start: (slots, random, goAt) => ({
@@ -489,7 +496,7 @@ export default {
         const time = now - game.goAt - grace;
         if (time < 0) return;
         const x = travelled(time);
-        let fallen = 0;
+        let fell = false;
         for (const slot of game.slots) {
             if (game.out[slot] !== undefined) continue;
             // Away Players Are Out Silently, Nobody Outlasts Them
@@ -497,13 +504,18 @@ export default {
             if (!away && !touches(game.cave, x, heightAt(game.flaps[slot], time))) continue;
             game.out[slot] = Math.round(game.goAt + time);
             if (away) continue;
-            fallen += 1;
+            game.fallen.push(slot);
+            fell = true;
             effects.push({ kind: "sound", name: "boom", slot });
         }
-        // Everyone Still In Outlasted Each Rival Who Went Out
+        if (fell) effects.push({ kind: "sound", name: "out" });
         const left = game.slots.filter((slot) => game.out[slot] === undefined);
-        for (const slot of left) game.points[slot] += fallen;
-        if (fallen) effects.push({ kind: "sound", name: "out" });
+        // Anyone Crashing Just After Shares That Moment
+        const last = Math.max(0, ...game.fallen.map((slot) => game.out[slot]!));
+        if (left.length && time < roundFor && game.goAt + time < last + togetherFor(game.slots.length)) return;
+        // Everyone Still In Outlasted Each Rival Who Went Out
+        for (const slot of left) game.points[slot] += game.fallen.length;
+        game.fallen = [];
         if (left.length <= 1 || time >= roundFor) endRound(game, left, now, effects);
     },
 
@@ -569,7 +581,8 @@ export default {
             const time = resting ? clock : clock - behind;
             const waiting = behind && (behind - behindFirst) * rowSpread + rowFirst;
             const x = from(flyerX - waiting, flyerX - camera + travelled(time), ease(clock / closeUpFor));
-            const outAt = view.out[slot] === undefined ? (you && view.endedAt === null ? crashSeen(view.cave, flaps, time) : undefined) : view.out[slot]! - view.goAt;
+            // Your Crash Stays, Even One After The Round Was Won
+            const outAt = view.out[slot] === undefined ? (you ? crashSeen(view.cave, flaps, Math.min(time, (view.endedAt ?? Infinity) - view.goAt)) : undefined) : view.out[slot]! - view.goAt;
             if (outAt !== undefined && time >= outAt) {
                 const age = page.now - view.goAt - behind - outAt;
                 drawCrash(context, slot, flyerX - (camera - travelled(outAt)), heightAt(flaps, outAt), age, strength);

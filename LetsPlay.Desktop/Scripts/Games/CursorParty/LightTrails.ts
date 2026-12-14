@@ -361,7 +361,7 @@ export default {
     title: "Light Trails",
     rule: "Never touch a trail or the wall, you cannot stop, outlast the rest",
     blurb: "Leave a trail, outlast the rest",
-    track: "chase",
+    track: "arcade",
     mouse: "run",
     level: true,
 

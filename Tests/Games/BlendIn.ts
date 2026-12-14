@@ -393,9 +393,9 @@ const roundChecks = (check: Check) => {
     const scores = BlendIn.standings(ranked).map((standing) => standing.score).join();
     const texts = ranked.slots.map((slot) => BlendIn.resultOf(ranked, slot)).join();
     ranked.slots = [0, 2, 3];
-    const facts = BlendIn.id === "blendIn" && BlendIn.title === "Blend In" && BlendIn.rule === "Hide in the crowd, grab stars, dash to tackle a rival" && BlendIn.rule.length <= 70 && BlendIn.blurb === "Hide in the crowd, catch rivals" && BlendIn.track === "think" && BlendIn.mouse === "run" && BlendIn.level === true;
+    const facts = BlendIn.id === "blendIn" && BlendIn.title === "Blend In" && BlendIn.rule === "Hide in the crowd, grab stars, dash to tackle a rival" && BlendIn.rule.length <= 70 && BlendIn.blurb === "Hide in the crowd, catch rivals" && BlendIn.track === "sneak" && BlendIn.mouse === "run" && BlendIn.level === true;
     check(
-        "ranked by points, Sherlock to the most catches, a leaver out of both; 60 s from Go on the think loop, levelled",
+        "ranked by points, Sherlock to the most catches, a leaver out of both; 60 s from Go on the sneak loop, levelled",
         scores === "3,7,3,1" && texts === "3 Points,7 Points,3 Points,1 Point" && BlendIn.scoreOf(BlendIn.view(ranked, goAt), 1) === "7" && award.title === "Sherlock" && !award.lowest && award.lines.join("|") === "Knew exactly who was who|Nobody fooled them" && award.entries.map((entry) => `${entry.slot} ${entry.value} ${entry.text}`).join() === "0 1 1 Catch,1 3 3 Catches" && BlendIn.standings(ranked).map((standing) => standing.slot).join() === "0,2,3" && BlendIn.award(ranked).entries.length === 1 && facts && ranked.endsAt === goAt + length && length === 60000 && !BlendIn.done(ranked, ranked.endsAt - 1) && BlendIn.done(ranked, ranked.endsAt),
         `${scores}; ${texts}`,
     );

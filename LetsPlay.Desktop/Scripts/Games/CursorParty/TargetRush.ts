@@ -2,6 +2,7 @@ import type { Control, Effect, MiniGame, MiniGameState, Point, Positions, Random
 import { isClick } from "../Contract.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
+import { openFor } from "../Runner.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { block, bulbs, disc, fadeDown, house, lamp, line, pool, shadow, shape, stars, vignette } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
@@ -423,7 +424,7 @@ export default {
     title: "Target Rush",
     rule: "Smaller pays more, gold 5, bombs -3, 3 in a row doubles the next",
     blurb: "Click targets, skip bombs",
-    track: "party",
+    track: "circus",
     mouse: "point",
 
     start: (slots, random, goAt) => ({
@@ -452,8 +453,10 @@ export default {
         }
         // A Claimed Target Goes To The Earliest Reaction
         for (const target of game.targets) {
-            if (!target.claims || target.done || now < target.claimedAt! + claimWindow) continue;
+            if (!target.claims || target.done) continue;
             const winner = target.claims.reduce((best, entry) => (entry.seen < best.seen ? entry : best));
+            // Nobody Slower Left To Wait For, It Bursts At Once
+            if (now < target.claimedAt! + openFor(lags, game.slots, winner.slot, claimWindow)) continue;
             if (target.kind !== "bomb") award(game, winner.slot, target, now, effects);
             target.done = true;
         }

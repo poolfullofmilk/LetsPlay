@@ -75,7 +75,7 @@ const play = (count: number, seed: number, watch: (game: MusicalChairsGame, now:
         const free = view.stopAt !== null && now >= view.stopAt ? view.chairs.filter((chair) => chair.slot === null) : [];
         for (const slot of game.slots) {
             const target = [...free].sort((first, second) => apart(first, positions[slot]) - apart(second, positions[slot]))[0];
-            if (target && !MusicalChairs.control(view, slot).frozen) positions[slot] = toward(positions[slot], target, (runnerSpeed * (1 - slot * 0.04) * frame) / 1000);
+            if (target && !MusicalChairs.control(view, slot, now).frozen) positions[slot] = toward(positions[slot], target, (runnerSpeed * (1 - slot * 0.04) * frame) / 1000);
         }
     }
     return game;
@@ -143,7 +143,7 @@ const seatChecks = (check: Check) => {
     const seatView = MusicalChairs.view(seating, seating.stopAt + 200);
     check(
         "the first runner to touch a free chair takes it, snapped on and frozen there",
-        chair.slot === 0 && snap?.slot === 0 && snap.x === chair.x && snap.y === chair.y && seated.some((effect) => effect.name === "seat" && effect.slot === 0) && MusicalChairs.control(seatView, 0).frozen === true && !MusicalChairs.control(seatView, 1).frozen,
+        chair.slot === 0 && snap?.slot === 0 && snap.x === chair.x && snap.y === chair.y && seated.some((effect) => effect.name === "seat" && effect.slot === 0) && MusicalChairs.control(seatView, 0, 0).frozen === true && !MusicalChairs.control(seatView, 1, 0).frozen,
     );
 
     // Earliest By What Each Saw, Lag 100 Ms At Most
@@ -183,7 +183,7 @@ const seatChecks = (check: Check) => {
     const judgedAt = full.judgedAt ?? 0;
     simulate(full, full.stopAt + 400, judgedAt + outFor + frame, () => idle(3, sat));
     const again = MusicalChairs.view(full, judgedAt + outFor + frame);
-    check("then the chairs go and the music starts again, the out stay ghosts", full.chairs.length === 0 && again.music && full.out.join() === "2" && full.round === 1 && !MusicalChairs.control(again, 0).frozen);
+    check("then the chairs go and the music starts again, the out stay ghosts", full.chairs.length === 0 && again.music && full.out.join() === "2" && full.round === 1 && !MusicalChairs.control(again, 0, 0).frozen);
 
     // One Left Wins The Round, Then Everyone Is Back
     simulate(full, judgedAt + outFor + frame, full.stopAt, () => idle(3, sat));
@@ -284,7 +284,7 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
                     drawn += context.calls.count;
                 }
                 for (const slot of game.slots) {
-                    const control = MusicalChairs.control(view, slot);
+                    const control = MusicalChairs.control(view, slot, now);
                     if (control.mode !== "run" || !control.at) faults.push("control");
                     MusicalChairs.scoreOf(view, slot);
                 }

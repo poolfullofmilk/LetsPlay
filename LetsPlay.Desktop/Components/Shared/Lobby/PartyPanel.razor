@@ -1,22 +1,38 @@
-<Panel Title="@(Party.IsHost ? "Your Party" : "Party")"
-       Count="@StartsText">
-    <MudStack Spacing="4"
-              Class="pb-2">
-        @if (Party.IsHost)
-        {
-            @* Code Row *@
-            <MudStack @key="Party.Code"
-                      Row
-                      AlignItems="AlignItems.Center"
-                      Spacing="1"
-                      Class="code-row fade-in">
-                @if (Party.Code is { } code)
-                {
-                    <MudText Typo="Typo.h6"
-                             Class="@(Locked ? "tabular mud-typography-nowrap mud-text-secondary" : "tabular mud-typography-nowrap")">
-                        @PartyCode.Format(code)
-                    </MudText>
-                    <MudSpacer />
+@* Backdrop *@
+<MudElement HtmlTag="div"
+            Class="lobby-backdrop"
+            Style="@($"background-image:url({Picture})")" />
+
+<MudStack AlignItems="AlignItems.Center"
+          Justify="Justify.Center"
+          Spacing="8"
+          Class="lobby">
+    <MudStack AlignItems="AlignItems.Center"
+              Spacing="0"
+              Class="mud-width-full">
+        <MudText Typo="Typo.subtitle1"
+                 Color="@(Lobby?.StartsIn is null ? Color.Default : Color.Info)">
+            @Caption
+        </MudText>
+        @* Code Row *@
+        <MudElement @key="Party.Code"
+                    HtmlTag="div"
+                    Class="code-row fade-in">
+            @if (!Party.IsHost)
+            {
+                <MudText Typo="Typo.h3">
+                    @HostName
+                </MudText>
+            }
+            else if (Party.Code is { } code)
+            {
+                <MudText Typo="Typo.h3"
+                         Class="@(Locked ? "tabular mud-typography-nowrap mud-text-secondary" : "tabular mud-typography-nowrap")">
+                    @PartyCode.Format(code)
+                </MudText>
+                <MudStack Row
+                          Spacing="1"
+                          Class="code-actions">
                     @* Copy Code Button *@
                     <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
                                 Text="Copy Code"
@@ -30,114 +46,118 @@
                                 Text="@(Locked ? "Open Party" : "Lock Party")"
                                 Color="@(Locked ? Color.Warning : Color.Default)"
                                 OnClick="() => Party.Lock(!Locked)" />
-                }
-                else if (Party.Room == RoomState.Offline)
-                {
+                </MudStack>
+            }
+            else if (Party.Room == RoomState.Offline)
+            {
+                <MudStack Row
+                          AlignItems="AlignItems.Center"
+                          Spacing="4">
                     @* Server Offline *@
                     <ServerOffline Text="Could not reach the server, trying again"
                                    ButtonText="Try Now"
                                    OnClick="Party.NewCode" />
-                }
-                else
-                {
-                    <MudText Typo="Typo.body2"
-                             Color="@RoomColor">
-                        @RoomText
-                    </MudText>
-                }
-            </MudStack>
-        }
-        else
-        {
-            <MudText Typo="Typo.body2"
-                     Class="code-row d-flex align-center">
-                @($"Hosted by {HostName}")
-            </MudText>
-        }
-
-        <MudDivider />
-
-        @if (Lobby is { } lobby)
-        {
-            @* Game Select *@
-            @if (lobby.Games.Length > 1)
-            {
-                <ChoiceSelect T="string"
-                              Value="lobby.Game"
-                              ValueChanged="Party.ChooseAsync"
-                              Label="Game"
-                              ReadOnly="@(!Party.IsHost)"
-                              ToStringFunc="TitleOf">
-                    @foreach (var game in lobby.Games)
-                    {
-                        <MudSelectItem Value="game.Id">
-                            <ItemLabel Text="@game.Title"
-                                       Detail="@AboutOf(game.Id)" />
-                        </MudSelectItem>
-                    }
-                </ChoiceSelect>
+                </MudStack>
             }
-
-            @* Length Select *@
-            <ChoiceSelect T="string"
-                          Value="lobby.Length"
-                          ValueChanged="Party.ChooseLengthAsync"
-                          Label="Length"
-                          ReadOnly="@(!Party.IsHost)"
-                          ToStringFunc="LengthOf">
-                @foreach (var length in Lengths)
-                {
-                    <MudSelectItem Value="length.Id">
-                        <ItemLabel Text="@length.Title"
-                                   Detail="@length.About" />
-                    </MudSelectItem>
-                }
-            </ChoiceSelect>
-
-            @if (Maps.Length > 0)
+            else
             {
-                @* Board Select *@
-                <ChoiceSelect T="string"
-                              Value="lobby.Map"
-                              ValueChanged="Party.ChooseMapAsync"
-                              Label="Board"
-                              ReadOnly="@(!Party.IsHost)"
-                              ToStringFunc="MapOf">
-                    @foreach (var map in Maps)
-                    {
-                        <MudSelectItem Value="map.Id">
-                            <ItemLabel Text="@map.Title"
-                                       Detail="@map.About" />
-                        </MudSelectItem>
-                    }
-                </ChoiceSelect>
-
-                @* Board Picture *@
-                <MudImage @key="lobby.Map"
-                          Src="@($"Guide/{lobby.Map}.webp")"
-                          Alt="@MapOf(lobby.Map)"
-                          Width="1280"
-                          Height="720"
-                          Class="map-preview fade-in" />
+                <MudText Typo="Typo.body1"
+                         Color="@RoomColor">
+                    @RoomText
+                </MudText>
             }
-
-            @if (Party.IsHost)
-            {
-                @* Bot Switch *@
-                <SettingRow Title="Play with a Bot"
-                            Switch="BotPlays"
-                            SwitchChanged="Party.SeatBotAsync"
-                            SwitchDisabled="@(!BotPlays && lobby.Players.Length == PlayersPanel.MostPlayers)" />
-            }
-        }
-
-        @* Ready Button *@
-        <MudButton Variant="Variant.Filled"
-                   Color="@(IsReady ? Color.Default : Color.Info)"
-                   StartIcon="@ReadyIcon"
-                   Disabled="@(Lobby is null || Missing > 0)"
-                   OnClick="ToggleReadyAsync">
-            @ReadyText
-        </MudButton>
+        </MudElement>
     </MudStack>
-</Panel>
+
+    <PlayersPanel Lobby="Lobby" />
+
+    @if (Lobby is { } lobby)
+    {
+        @* Setup Panel *@
+        <MudPaper Elevation="4"
+                  Class="rounded-panel pa-5 lobby-setup fade-in">
+            @* Game Picture *@
+            <MudImage @key="Picture"
+                      Src="@Picture"
+                      Alt="@(Maps.Length > 0 ? MapOf(lobby.Map) : TitleOf(lobby.Game))"
+                      Width="1280"
+                      Height="720"
+                      Class="map-preview fade-in" />
+            <MudElement HtmlTag="div"
+                        Class="lobby-fields">
+                @* Game Select *@
+                @if (lobby.Games.Length > 1)
+                {
+                    <ChoiceSelect T="string"
+                                  Value="lobby.Game"
+                                  ValueChanged="Party.ChooseAsync"
+                                  Label="Game"
+                                  ReadOnly="@(!Party.IsHost)"
+                                  ToStringFunc="TitleOf">
+                        @foreach (var game in lobby.Games)
+                        {
+                            <MudSelectItem Value="game.Id">
+                                <ItemLabel Text="@game.Title"
+                                           Detail="@AboutOf(game.Id)" />
+                            </MudSelectItem>
+                        }
+                    </ChoiceSelect>
+                }
+
+                @* Length Select *@
+                <ChoiceSelect T="string"
+                              Value="lobby.Length"
+                              ValueChanged="Party.ChooseLengthAsync"
+                              Label="Length"
+                              ReadOnly="@(!Party.IsHost)"
+                              ToStringFunc="LengthOf">
+                    @foreach (var length in Lengths)
+                    {
+                        <MudSelectItem Value="length.Id">
+                            <ItemLabel Text="@length.Title"
+                                       Detail="@length.About" />
+                        </MudSelectItem>
+                    }
+                </ChoiceSelect>
+
+                @if (Maps.Length > 0)
+                {
+                    @* Board Select *@
+                    <ChoiceSelect T="string"
+                                  Value="lobby.Map"
+                                  ValueChanged="Party.ChooseMapAsync"
+                                  Label="Board"
+                                  ReadOnly="@(!Party.IsHost)"
+                                  ToStringFunc="MapOf">
+                        @foreach (var map in Maps)
+                        {
+                            <MudSelectItem Value="map.Id">
+                                <ItemLabel Text="@map.Title"
+                                           Detail="@map.About" />
+                            </MudSelectItem>
+                        }
+                    </ChoiceSelect>
+                }
+
+                @if (Party.IsHost)
+                {
+                    @* Bot Switch *@
+                    <SettingRow Title="Play with a Bot"
+                                Switch="BotPlays"
+                                SwitchChanged="Party.SeatBotAsync"
+                                SwitchDisabled="@(!BotPlays && lobby.Players.Length == PlayersPanel.MostPlayers)" />
+                }
+
+                @* Ready Button *@
+                <MudButton Variant="Variant.Filled"
+                           Color="@(IsReady ? Color.Default : Color.Info)"
+                           StartIcon="@ReadyIcon"
+                           Disabled="@(Missing > 0)"
+                           Class="lobby-ready"
+                           OnClick="ToggleReadyAsync">
+                    @ReadyText
+                </MudButton>
+            </MudElement>
+        </MudPaper>
+    }
+</MudStack>

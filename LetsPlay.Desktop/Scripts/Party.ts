@@ -132,8 +132,8 @@ export interface Party {
     // The Whole View So Far, Until A Board Takes It
     held: { view?: ViewMessage };
 
-    // Seats Freed This Game, By The Install That Had Them
-    freed: Map<number, string>;
+    // Who Sat In Each Seat Freed This Game
+    freed: Map<number, Player>;
     you: number | null;
     lastAlive: number;
     hostLostAt: number | null;
@@ -198,7 +198,7 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 10;
+const protocol = 11;
 
 // Mini Game Seen Counts, Kept In WebView2 Profile
 const tallyKey = "letsPlayTally";
@@ -532,19 +532,22 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
         if (!freeSeats().length) dropBot();
         // Freed Seats Wait For Their Install, Newcomers Take Unplayed Seats
         const free = freeSeats();
-        const slot = free.find((seat) => installId !== "" && party!.freed.get(seat) === installId) ?? free.find((seat) => !party!.freed.has(seat)) ?? free[0];
+        const slot = free.find((seat) => installId !== "" && party!.freed.get(seat)?.installId === installId) ?? free.find((seat) => !party!.freed.has(seat)) ?? free[0];
         if (slot == null || party!.players.size >= mostPlayers) {
             note(`Turned Away ${name}, The Party Is Full`);
             return turnAway(peer, { t: "full" });
         }
 
         const seatName = freeName(name);
-        const returning = installId !== "" && party!.freed.get(slot) === installId;
+        const was = party!.freed.get(slot);
+        const returning = installId !== "" && was?.installId === installId;
         player = newPlayer(slot, seatName, peer.id, installId);
+        // Their Own Look Too, Unless Someone Took It
+        if (returning) for (const key of ["shape", "colour"] as const) if (![...party!.players.values()].some((other) => other[key] === was![key])) player[key] = was![key];
         party!.players.set(slot, player);
         party!.freed.delete(slot);
         party!.board?.join({ slot, name: seatName, returning });
-        note(`Seated ${seatName} In Seat ${slot}`);
+        note(returning ? `Gave ${seatName} Seat ${slot} Back` : `Seated ${seatName} In Seat ${slot}`);
     }
 
     send(peer, { t: "welcome", slot: player.slot, protocol });
@@ -564,7 +567,7 @@ const drop = (id: number, tellApp: boolean, freeSeat = true, why = "") => {
     if (player && freeSeat) {
         if (why) note(`Freed ${player.name}'s Seat, ${why}`);
         party!.players.delete(player.slot);
-        if (party!.board) party!.freed.set(player.slot, player.installId);
+        if (party!.board) party!.freed.set(player.slot, player);
         party!.board?.leave(player.slot);
     }
 
@@ -821,6 +824,12 @@ const markActive = () => {
     send(party.host, { t: "alive" });
 };
 
+// Once A Burst, With What Windows Thinks Of The Page
+let refusedAt = -Infinity;
+document.addEventListener("pointerlockerror", () => {
+    if (now() - refusedAt > 5000) note(`Failed To Capture The Mouse, The Page ${document.hasFocus() ? "Has" : "Lacks"} Focus`);
+    refusedAt = now();
+});
 for (const kind of ["pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(kind, markActive, { passive: true, capture: true });
 
 const stopAll = () => {

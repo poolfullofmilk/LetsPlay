@@ -2,7 +2,7 @@ import type { DrawPage, MiniGame, MiniGameState, Point, Positions, Random } from
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
-import { block, disc, house, line, type Paint, pool, shadow, shape, smoke, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, house, line, pine, pool, shadow, shape, smoke, type Paint, type Spot, vignette } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, hudHeight, strokes, terrain } from "../Theme.ts";
 
 // One Wave Of A Wander: Its Period And Start
@@ -99,20 +99,6 @@ const watchShove = (game: KingOfTheHillGame, by: number, victim: number, now: nu
     if (now < (game.shoveAt[by] ?? 0) || !hillsAt(game, now).some((hill) => within(positions[victim]!, hill))) return;
     game.shoveAt[by] = now + dashSpacing;
     game.shoves.push({ by, victim, until: now + shoveWatch });
-};
-
-// A Pine Without Snow, Lit From The Left
-const pine = (context: Paint, x: number, y: number, size: number) => {
-    shadow(context, x, y, 15 * size);
-    block(context, terrain.trunk, x - 2 * size, y - 9 * size, 4 * size, 9 * size, 0);
-    for (const [top, half, base] of [
-        [-34, 19, -6],
-        [-48, 15, -21],
-        [-60, 11, -37],
-    ]) {
-        shape(context, terrain.canopy, [[x, y + top * size], [x + half * size, y + base * size], [x - half * size, y + base * size]]);
-        shape(context, terrain.pine, [[x, y + top * size], [x - half * 0.1 * size, y + base * size], [x - half * size, y + base * size]]);
-    }
 };
 
 // A Dry Stone Wall, Two Courses And Its Coping

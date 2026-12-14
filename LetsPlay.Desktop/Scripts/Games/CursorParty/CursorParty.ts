@@ -7,6 +7,7 @@ import { awardsFor, awardsShownFor, drawAwards, floor, ordinal, partyAwards, pic
 import type { Played } from "./Awards.ts";
 import { drawTrail } from "./TreasureDraw.ts";
 import { boardOf, mapChoices } from "./TreasureMap.ts";
+import type { Look } from "./TreasureMap.ts";
 import { drawCelebration, drawParty, drawStep } from "./PartyScenery.ts";
 import { botGo, clickBoard, newTreasure, openTurn, turnTick, waitsUntil } from "./TreasureTurn.ts";
 import type { Treasure } from "./TreasureTurn.ts";
@@ -48,6 +49,9 @@ import TreasureDig from "./TreasureDig.ts";
 import WallBall from "./WallBall.ts";
 import WordTrap from "./WordTrap.ts";
 
+// Each Map Has Its Own Loop
+export const mapSongs: { [look in Look]: string } = { cove: "shanty", peak: "frost", temple: "jungle" };
+
 export type CursorPartyPhase = "choosing" | "ready" | "warmUp" | "play" | "results" | "board" | "podium" | "awards";
 
 export interface CursorPartyPlayer {
@@ -60,6 +64,9 @@ export interface CursorPartyPlayer {
 
     // Joined Mid Game, Plays From The Next One
     watching: boolean;
+
+    // Came Back, Plays On Once No Mini Game Runs
+    back?: boolean;
 }
 
 export interface CursorPartyResults {
@@ -177,9 +184,9 @@ export const awayShare = 0.25;
 export const levelMost = 100;
 const none: Control = { mode: "none" };
 
-// On The Ready Screen Every Pointer Shows, And Before A Runner Game The Same Click Captures The Mouse
-const readyPoint: Control = { mode: "point" };
-const readyRun: Control = { mode: "point", capture: true };
+// Every Game Captures The Mouse, The Board Leaves It Free
+const boardPoint: Control = { mode: "point" };
+const readyPoint: Control = { mode: "point", capture: true };
 
 // The Only Cast: Mini Games Get Their Own State Back
 const miniGameOf = (id: string | null) => miniGames.find((miniGame) => miniGame.id === id) as unknown as PartyMiniGame;
@@ -347,9 +354,13 @@ const levelled = (state: CursorPartyState, now: number, positions: Positions, la
 const afterResults = (state: CursorPartyState, now: number) => {
     const results = state.results;
     state.results = null;
+    // Whoever Came Back Meanwhile Plays On From Here
+    for (const player of state.players) if (player.back && !player.gone) Object.assign(player, { watching: false, back: false });
     if (!state.treasure || !results) return nextOrEnd(state, now);
     const places = [...new Set(results.rows.map((row) => row.place))].sort((first, second) => first - second);
     const order = places.flatMap((place) => shuffle(state.random, results.rows.filter((row) => row.place === place).map((row) => row.slot)));
+    // Unranked, So Last, But Never Without A Go
+    order.push(...state.players.map((player) => player.slot).filter((slot) => !order.includes(slot)));
     const winners = results.rows.filter((row) => row.place === 1).map((row) => row.slot);
     openTurn(state.treasure, state.random, state.players, order, winners, now, state.effects);
     state.phase = "board";
@@ -367,13 +378,11 @@ const forget = (state: CursorPartyState, slot: number) => {
     delete treasure.pawns[slot];
     delete treasure.held[slot];
     delete treasure.bags[slot];
-    treasure.snared = treasure.snared.filter((other) => other !== slot);
     treasure.shields = treasure.shields.filter((other) => other !== slot);
     treasure.traps = Object.fromEntries(Object.entries(treasure.traps).filter(([, owner]) => owner !== slot));
     const turn = treasure.turn;
     if (!turn) return;
     turn.next = turn.next.filter((other) => other !== slot);
-    turn.skipped = turn.skipped.filter((other) => other !== slot);
     turn.moves = turn.moves.filter((move) => move.slot !== slot);
     turn.jumps = turn.jumps.filter((jump) => jump.slot !== slot);
     turn.prizes = turn.prizes.filter((prize) => prize.slot !== slot);
@@ -495,6 +504,23 @@ const drawPodium = (context: CanvasRenderingContext2D, view: CursorPartyView) =>
 const readyTop = 290;
 const readyInside = 64;
 
+// Whoever Came Back Reads Their Stars Are Safe
+const watchText = (me?: { score: number }) => (me?.score ? `Your ${countText(me.score, "Star")} are safe, you join the next game` : "Watching, you join the next game");
+
+// Draws The Coming Game Once, So Its Start Never Hitches
+let rehearsed = "";
+const rehearse = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, you?: number) => {
+    const next = `${view.gameId} ${view.endsAt}`;
+    if (next === rehearsed || page.now < view.endsAt - readyFor + fadeFor * 2) return;
+    rehearsed = next;
+    const miniGame = miniGameOf(view.gameId);
+    const slots = view.players.filter((player) => !player.gone && !player.watching).map((player) => player.slot);
+    const game = miniGame.start(slots, seeded(1), page.now + warmUpFor, spotsFor(slots));
+    context.save();
+    miniGame.draw(context, miniGame.view(game, page.now), { ...page, you, positions: spotsFor(slots), players: view.players, secret: you === undefined ? undefined : miniGame.secret?.(game, you, page.now) });
+    context.restore();
+};
+
 // Ready Screen, Name, Rule, Mouse Panel, Player Cards Turning Green
 const drawReady = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, you?: number) => {
     const miniGame = miniGameOf(view.gameId);
@@ -520,7 +546,7 @@ const drawReady = (context: CanvasRenderingContext2D, view: CursorPartyView, pag
         });
     drawResultCards(context, cards, { ...page, players: view.players });
     const me = view.players.find((player) => player.slot === you);
-    const notice = !me || me.watching ? { text: "Watching, you join the next game", soft: true } : view.ready.includes(me.slot) ? { text: "Waiting for the others", soft: true } : { text: "Click when you are ready" };
+    const notice = !me || me.watching ? { text: watchText(me), soft: true } : view.ready.includes(me.slot) ? { text: "Waiting for the others", soft: true } : { text: "Click when you are ready" };
     drawHud(context, { endsAt: view.endsAt, now: page.now, scores: scoresOf(standingsOf(view), (player) => totalOf(view, player)), you, notice });
 };
 
@@ -647,7 +673,7 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
             results: state.results,
             gameId: state.gameId,
             game,
-            music: state.phase === "play" && miniGame && game?.music !== false ? miniGame.track : state.phase === "board" ? "board" : state.phase === "podium" || state.phase === "awards" ? "podium" : null,
+            music: state.phase === "play" && miniGame && game?.music !== false ? miniGame.track : state.phase === "board" && state.treasure ? mapSongs[boardOf(state.treasure.board).look] : state.phase === "podium" || state.phase === "awards" ? "podium" : null,
             marks: state.phase === "board" ? Object.fromEntries(state.players.map(({ slot }) => [slot, { unnamed: true }])) : { ...own, ...outs, ...faded },
             players: state.players.map(({ slot, name, score, gained, away, gone, watching }) => ({ slot, name, score, gained, away, gone, watching })),
             awards: state.phase === "awards" ? state.reveal : [],
@@ -660,11 +686,11 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
     control: (view, secret, slot, now) => {
         const player = view.players.find((entry) => entry.slot === slot);
         if (!player || player.watching || player.gone) return none;
-        if (view.phase === "ready") return miniGameOf(view.gameId).mouse === "run" ? readyRun : readyPoint;
+        if (view.phase === "ready") return readyPoint;
         // Only Whose Go It Is Points, Everyone Sees It
-        if (view.phase === "board") return view.treasure?.turn?.go?.slot === slot && (view.treasure.turn.go.stage !== "walk" || view.treasure.turn.go.left > 0) ? readyPoint : none;
+        if (view.phase === "board") return view.treasure?.turn?.go?.slot === slot && (view.treasure.turn.go.stage !== "walk" || view.treasure.turn.go.left > 0) ? boardPoint : none;
         if (!view.game) return none;
-        const control = miniGameOf(view.gameId).control(view.game, slot, now);
+        const control = { ...miniGameOf(view.gameId).control(view.game, slot, now), capture: true };
         // Nobody Moves Before Go, By Every Page's Own Clock So All Start Together; A Click Still Captures The Mouse
         return view.phase === "warmUp" ? { ...control, frozen: control.frozen || now < view.endsAt } : control;
     },
@@ -712,8 +738,8 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
             const miniGame = miniGameOf(view.gameId);
             // Board.js Sends No Names, The View Holds Them
             miniGame.draw(context, view.game, { ...page, players: view.players, secret });
-            const watching = view.players.find((player) => player.slot === you)?.watching;
-            const notice = watching ? { text: "Watching, you join the next game", soft: true, top: miniGame.noticeTop } : view.phase === "warmUp" && view.number === view.total ? { text: "This one counts double", top: miniGame.noticeTop } : null;
+            const me = view.players.find((player) => player.slot === you);
+            const notice = me?.watching ? { text: watchText(me), soft: true, top: miniGame.noticeTop } : view.phase === "warmUp" && view.number === view.total ? { text: "This one counts double", top: miniGame.noticeTop } : null;
             const outs = outsOf(miniGame, view.game, players, page.now);
             drawOuts(context, players, outs, you, page.now, miniGame.noticeTop);
             const scores = scoresOf(players, (player) => miniGame.scoreOf(view.game!, player.slot, page.now)).map((score) => ({ ...score, out: outs.includes(score.slot) }));
@@ -725,6 +751,7 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
             return;
         }
         if (view.phase === "board") return drawTrail(context, view, page, title);
+        if (view.phase === "ready") rehearse(context, view, page, you);
         drawParty(context, page.now);
         if (view.phase === "podium" || view.phase === "awards") drawCelebration(context, page.now);
         if (view.phase === "ready") return drawReady(context, view, page, you);
@@ -739,10 +766,18 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
         const fresh = { slot: player.slot, name: player.name, score: 0, gained: 0, away: false, gone: false, watching: true };
         const known = state.players.findIndex((entry) => entry.slot === player.slot);
         if (known < 0) state.players.push(fresh);
-        // A Returning Player Keeps Their Score, Treasures And Pawn, Someone Else In The Seat Starts At 0 With Neither
-        else if (state.players[known].gone) {
-            state.players[known] = player.returning ? { ...state.players[known], name: player.name, gone: false, away: false, watching: true } : fresh;
-            if (!player.returning) forget(state, player.slot);
+        else if (state.players[known].gone && player.returning) {
+            // All Is Kept, Only A Running Game Is Missed
+            const was = state.players[known];
+            const back = was.back || !was.watching;
+            state.players[known] = { ...was, name: player.name, gone: false, away: false, watching: state.game !== null || !back, back };
+            // A Turn They Missed Still Comes
+            const turn = state.phase === "board" ? state.treasure?.turn : null;
+            if (turn && back && turn.endsAt === null && turn.go?.slot !== player.slot && !turn.next.includes(player.slot) && !turn.moves.some((move) => move.slot === player.slot)) turn.next.push(player.slot);
+        } else if (state.players[known].gone) {
+            // Someone Else In The Seat Starts With Nothing
+            state.players[known] = fresh;
+            forget(state, player.slot);
         }
         return state;
     },

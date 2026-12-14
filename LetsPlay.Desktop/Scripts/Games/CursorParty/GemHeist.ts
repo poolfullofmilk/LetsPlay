@@ -344,7 +344,7 @@ export default {
     title: "Gem Heist",
     rule: "Carry the gem to your pad, right click dashes to steal it",
     blurb: "Carry the gem home, steal it back",
-    track: "chase",
+    track: "sneak",
     mouse: "run",
     level: true,
 

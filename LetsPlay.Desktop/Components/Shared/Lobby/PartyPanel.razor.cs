@@ -56,9 +56,15 @@ public partial class PartyPanel : IDisposable
         : IsReady ? Icons.Material.Rounded.Close
         : Icons.Material.Rounded.Check;
 
-    // Beside The Title, So Nothing Below Moves
-    private string? StartsText =>
-        Lobby?.StartsIn is { } seconds ? $"Starting in {Math.Ceiling(seconds)}s" : null;
+    // Above The Code, So Nothing Below Moves
+    private string Caption =>
+        Lobby?.StartsIn is { } seconds ? $"Starting in {Math.Ceiling(seconds)}s"
+        : Party.IsHost ? "Party Code"
+        : "Hosted by";
+
+    // The Board Picked, Else The Game
+    private string Picture =>
+        $"Guide/{(Maps.Length > 0 ? Lobby!.Map : Lobby?.Game ?? "cursorParty")}.webp";
 
     protected override void OnInitialized()
     {

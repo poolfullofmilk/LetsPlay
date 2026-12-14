@@ -3,7 +3,7 @@ import { isClick } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, cloud, disc, fadeDown, line, moon, pool, shadow, shape, stars, tree, vignette } from "../Scenery.ts";
+import { block, cloud, disc, fadeDown, line, moon, palm, pool, shadow, shape, stars, vignette } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 
 // The Last Bank Gets Its Bonus When The Round Settles
@@ -180,7 +180,7 @@ const paintSite = (context: Paint) => {
     }
     block(context, terrain.cliff, x - 16, y - 16, width + 32, height + 32, 26);
     block(context, colours.chrome, x, y, width, height, 16);
-    for (const [palmX, palmY, size] of [[60, 772, 2], [470, 766, 1.6], [1380, 772, 1.8], [1900, 792, 2.2], [1010, 742, 1.1], [230, 800, 1.7], [1700, 830, 1.8]]) tree(context, "cove", palmX, palmY, size);
+    for (const [palmX, palmY, size] of [[60, 772, 2], [470, 766, 1.6], [1380, 772, 1.8], [1900, 792, 2.2], [1010, 742, 1.1], [230, 800, 1.7], [1700, 830, 1.8]]) palm(context, palmX, palmY, size);
     for (const [bush, bushY, size] of [[170, 890, 1.4], [980, 898, 1.2], [1480, 884, 1.5], [620, 902, 1], [1850, 886, 1.3]]) for (const along of [-22, 0, 20]) disc(context, terrain.thicket, bush + along * size, bushY - Math.abs(along) * 0.2, 20 * size, 14 * size);
     for (let reed = 0; reed < 60; reed++) {
         const [reedX, reedY] = [random() * boardWidth, between(random, 916, 948)];
