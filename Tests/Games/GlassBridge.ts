@@ -61,7 +61,7 @@ const deckChecks = (check: Check) => {
 const wayChecks = (check: Check) => {
     const game = gameOf(6);
     const held = new Set([...Array(20).keys()].flatMap((seed) => gameOf(6, seed + 1).ways.flat()));
-    check("one pane a step holds, from the seed, any row as likely", game.ways.length === rounds && game.ways.every((way) => way.length === steps) && isDeepStrictEqual(game.ways, gameOf(6).ways) && held.size === 4);
+    check("one pane a step holds, from the seed, each row as likely", game.ways.length === rounds && game.ways.every((way) => way.length === steps) && isDeepStrictEqual(game.ways, gameOf(6).ways) && held.size === 4);
     // The Same View Whatever The Way, Until Someone Finds It
     const other = { ...gameOf(6), ways: game.ways.map((way) => way.map((row) => (row + 1) % game.rows)) };
     check("no view tells the way before it is found", JSON.stringify(GlassBridge.view(game, goAt)) === JSON.stringify(GlassBridge.view(other, goAt)) && !("secret" in GlassBridge));
