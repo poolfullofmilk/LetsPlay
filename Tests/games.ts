@@ -2,9 +2,10 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { Effect } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { lookOf, looks, placementPoints, playerColours, playerShapes, useLooks } from "../LetsPlay.Desktop/Scripts/Games/Players.ts";
 import { seeded, shuffle, whole } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { accept, claimSlack, creditSeconds, dashCooldown, newRunner, openFor, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { accept, bump, claimSlack, creditSeconds, dashCooldown, dashSlack, newRunner, openFor, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { countText, durationText } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 // What Each Game's Checks Get From Here
@@ -98,6 +99,17 @@ const sharedChecks = () => {
     }
     check("a steered runner turns no faster than 8 rad/s and never stops", turned <= 8 / 60 + 1e-9 && turned > 8 / 60 - 1e-9 && Math.abs(slowest - 8) < 0.01, `${(turned * 60).toFixed(2)} rad/s at most, ${slowest.toFixed(2)} px a frame at least`);
     check("a dash doubles speed, then waits 4 s", dashed && !again && dasher.x - 200 > runnerSpeed * 0.3 * 1.9 && startDash(dasher, dashCooldown), `${(dasher.x - 200).toFixed(0)} px in 0.3 s`);
+
+    // A Dash Counts Up To 50 Ms Early
+    const signalled = newRunner({ x: 200, y: 500 });
+    const taken = [0, 849, 850, 1749, 1750].map((at) => startDash(signalled, at, 900, dashSlack));
+    check("the host takes a dash 50 ms early at most, and the next wait is never shorter for it", taken.join() === "true,false,true,false,true", taken.join());
+    // Slots May Come In Another Order Each Tick
+    const pauses = {};
+    const pushes: Effect[] = [];
+    bump([0, 1], { 0: { x: 500, y: 500, dashing: true, from: { x: 470, y: 500 } }, 1: { x: 530, y: 500 } }, pauses, 1000, pushes);
+    bump([1, 0], { 0: { x: 535, y: 500, dashing: true, from: { x: 500, y: 500 } }, 1: { x: 530, y: 500 } }, pauses, 1017, pushes);
+    check("a shove stands whichever way round the next tick names the two", pushes.filter((effect) => effect.kind === "push" && effect.slot === 1).length === 1, `${pushes.filter((effect) => effect.kind === "push").length} pushes`);
 
     // A Hold Touched On The Way Keeps The Runner
     const caught = newRunner({ x: 300, y: 500 });

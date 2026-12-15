@@ -2,7 +2,7 @@ import type { BotMove, BotPage, Choice, Control, DrawPage, Effect, GameModule, L
 import { isClick } from "../Contract.ts";
 import { drawMarker, drawMarkers, placementPoints, standingsText } from "../Players.ts";
 import { pick, seeded, shuffle } from "../Random.ts";
-import { alphas, boardWidth, colours, countFrom, countText, drawBoxes, drawCount, drawCross, drawHud, drawNotice, drawResultCards, drawRim, drawStamp, drawText, ease, edge, fadeFor, fitText, gap, goFor, hudHeight, markers, newsOutFor, noticeLog, padding, pillHeight, radii, shownFor, sizes, stampFor, textWidth } from "../Theme.ts";
+import { alphas, boardWidth, colours, countFrom, countText, drawBoxes, drawCount, drawCross, drawHud, drawNotice, drawResultCards, drawRim, drawStamp, drawText, ease, edge, fadeFor, fitText, gap, goFor, hudHeight, markers, newsOutFor, noticeLog, padding, pillHeight, radii, shownFor, sizes, stampFor, tagHeight, textWidth } from "../Theme.ts";
 import { awardsFor, awardsShownFor, drawAwards, floor, ordinal, partyAwards, pickAwards, winnerOf } from "./Awards.ts";
 import type { Played } from "./Awards.ts";
 import { drawTrail } from "./TreasureDraw.ts";
@@ -16,11 +16,18 @@ import BlendIn from "./BlendIn.ts";
 import BlindStop from "./BlindStop.ts";
 import CashOut from "./CashOut.ts";
 import CaveFlight from "./CaveFlight.ts";
+import ChainReaction from "./ChainReaction.ts";
 import CoinRush from "./CoinRush.ts";
 import ColorCall from "./ColorCall.ts";
 import CupShuffle from "./CupShuffle.ts";
 import CursorTag from "./CursorTag.ts";
+import FairShare from "./FairShare.ts";
+import FoodFight from "./FoodFight.ts";
+import FruitSlice from "./FruitSlice.ts";
 import GemHeist from "./GemHeist.ts";
+import GlassBridge from "./GlassBridge.ts";
+import GoldenGoal from "./GoldenGoal.ts";
+import Hoops from "./Hoops.ts";
 import Jaywalk from "./Jaywalk.ts";
 import KingOfTheHill from "./KingOfTheHill.ts";
 import LapDash from "./LapDash.ts";
@@ -31,10 +38,13 @@ import MemoryLights from "./MemoryLights.ts";
 import MeteorShower from "./MeteorShower.ts";
 import MusicalChairs from "./MusicalChairs.ts";
 import OddOneOut from "./OddOneOut.ts";
+import OrderUp from "./OrderUp.ts";
 import PaintGrab from "./PaintGrab.ts";
 import PairUp from "./PairUp.ts";
 import PipeRush from "./PipeRush.ts";
 import QuickDraw from "./QuickDraw.ts";
+import Sheepdog from "./Sheepdog.ts";
+import ShortFuse from "./ShortFuse.ts";
 import SketchIt from "./SketchIt.ts";
 import Slalom from "./Slalom.ts";
 import SlideShot from "./SlideShot.ts";
@@ -166,7 +176,7 @@ export interface CursorPartyView {
     awards: CursorPartyAward[];
 }
 
-export const miniGames = [TargetRush, CursorTag, MazeRace, KingOfTheHill, PaintGrab, CashOut, MeteorShower, LightTrails, SumoRing, MusicalChairs, ColorCall, CoinRush, SteadyHand, QuickDraw, MemoryLights, OddOneOut, GemHeist, TreasureDig, Statues, WordTrap, BlindStop, CupShuffle, TowerStack, SpinJump, Slalom, LoneWolf, PairUp, LapDash, BlendIn, Jaywalk, WallBall, SlideShot, SketchIt, CaveFlight, ThinIce, BeatDrop, PipeRush];
+export const miniGames = [TargetRush, CursorTag, MazeRace, KingOfTheHill, PaintGrab, CashOut, MeteorShower, LightTrails, SumoRing, MusicalChairs, ColorCall, CoinRush, SteadyHand, QuickDraw, MemoryLights, OddOneOut, GemHeist, TreasureDig, Statues, WordTrap, BlindStop, CupShuffle, TowerStack, SpinJump, Slalom, LoneWolf, PairUp, LapDash, BlendIn, Jaywalk, WallBall, SlideShot, SketchIt, CaveFlight, ThinIce, BeatDrop, PipeRush, Sheepdog, FairShare, FoodFight, FruitSlice, GoldenGoal, Hoops, ShortFuse, ChainReaction, GlassBridge, OrderUp];
 
 // Mini Games Per Length, A Marathon Plays Every One
 export const gamesFor = (length: string | undefined): number => (length === "marathon" ? miniGames.length : length === "long" ? 16 : 8);
@@ -241,13 +251,15 @@ const intro = (state: FreshState, id: string, now: number) => {
 // Everyone Playing And Not Away Clicked
 const allReady = (state: CursorPartyState) => state.players.every((player) => player.gone || player.watching || player.away || state.ready.includes(player.slot));
 
+const awayIn = (state: CursorPartyState) => new Set(state.players.filter((player) => player.away).map((player) => player.slot));
+
 // The Countdown And The Mini Game Itself, For Everyone Playing
 const launch = (state: CursorPartyState, now: number) => {
     const id = state.gameId!;
     const slots = state.players.filter((player) => !player.gone && !player.watching).map((player) => player.slot);
     state.phase = "warmUp";
     state.endsAt = now + warmUpFor;
-    state.game = miniGameOf(id).start(slots, state.random, state.endsAt, spotsFor(slots));
+    state.game = miniGameOf(id).start(slots, state.random, state.endsAt, spotsFor(slots), awayIn(state));
     state.ticks = 0;
     state.awayTicks = {};
     state.trail = {};
@@ -457,7 +469,7 @@ const drawLineup = (context: CanvasRenderingContext2D, view: CursorPartyView) =>
     const perRow = 10;
     const rows = Math.ceil(miniGames.length / perRow);
     const width = (boardWidth - edge * 2 - gap * (perRow - 1)) / perRow;
-    const height = pillHeight;
+    const height = tagHeight;
     // A Shorter Last Row Sits Centred
     const shortBy = (place: number) => perRow - Math.min(perRow, miniGames.length - place + (place % perRow));
     const boxes = miniGames.map((miniGame, place) => ({ x: edge + (place % perRow) * (width + gap) + (shortBy(place) * (width + gap)) / 2, y: floor - height * rows - gap * (rows - 1) + Math.floor(place / perRow) * (height + gap), width, height, radius: radii.pill }));
@@ -527,7 +539,8 @@ const drawReady = (context: CanvasRenderingContext2D, view: CursorPartyView, pag
     const since = view.endsAt - readyFor;
     const rule = fitText(context, miniGame.rule, boardWidth - edge * 2 - readyInside * 2, sizes.title);
     // A Rule Naming Right Click Already Explains It
-    const mouse = miniGame.mouse === "point" ? "Your mouse is your pointer, left click counts" : miniGame.rule.includes("right click") ? "Your mouse steers your runner" : "Your mouse steers your runner, right click dashes";
+    const pointing = miniGame.click ? "Your mouse is your pointer, left click counts" : "Your mouse is your pointer";
+    const mouse = miniGame.mouse === "point" ? pointing : /right click/i.test(miniGame.rule) ? "Your mouse steers your runner" : "Your mouse steers your runner, right click dashes";
     const doubled = view.number === view.total;
     // Explanation On A Glass Panel Under A Shadow
     const width = readyInside * 2 + Math.max(textWidth(context, miniGame.title, sizes.display, 700), textWidth(context, rule, sizes.title), textWidth(context, mouse, sizes.body));
@@ -630,7 +643,7 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
         else if (state.phase === "play") {
             const miniGame = miniGameOf(state.gameId);
             // Away Players Sit Out The Running Mini Game
-            const away = new Set(state.players.filter((player) => player.away).map((player) => player.slot));
+            const away = awayIn(state);
             state.game!.away = away;
             // Every Tick Is The Same Step, So Ticks Add Up Away Time
             state.ticks += 1;
@@ -800,4 +813,4 @@ export const partyOf = ({ id, title, board, minutes }: { id: string; title: stri
     over: (state) => state.over,
 }) satisfies GameModule<CursorPartyState, CursorPartyView, unknown>;
 
-export default partyOf({ id: "cursorParty", title: "Cursor Party", board: false, minutes: ["About 8m", "About 16m", "About 38m"] });
+export default partyOf({ id: "cursorParty", title: "Cursor Party", board: false, minutes: ["About 8m", "About 16m", "About 49m"] });

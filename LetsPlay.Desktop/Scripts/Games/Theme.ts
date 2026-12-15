@@ -603,10 +603,13 @@ export interface RoundsView {
     points: { [slot: number]: number };
 }
 
+// Back In Their Seat Mid Game, So They Only Watch
+export const isWatching = (page: DrawPage): boolean => Boolean(page.players?.some((player) => player.slot === page.you && player.watching));
+
 // One Line: The Result Or The Next Round
 const roundNoticeOf = (view: RoundsView, page: DrawPage, rounds: number) => {
     const you = page.you ?? -1;
-    if (view.points[you] === undefined) return null;
+    if (view.points[you] === undefined || isWatching(page)) return null;
     if (view.endedAt !== null) {
         const name = page.players?.find((player) => player.slot === view.winner)?.name;
         // Nobody Left Means The Last Went Out Together

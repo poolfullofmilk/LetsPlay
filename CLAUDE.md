@@ -109,7 +109,7 @@ It guards against a friend, or someone posing as one, reaching the host's PC thr
 ## Verify
 
 - `powershell -File ~/.claude/scripts/Check.ps1` from the root, `powershell -File ..\LetsShared\Sync.ps1 -App . -Check` (prints `Shared Copy Matches <pin>`) and `npm run check` (the page and the tests typed).
-- Each test runs once a round, on the final code, only where the change reaches (`Docs/Verify.md` says how): `npm test` (858 checks) for anything under `Scripts` or the game tests; `dotnet run Tests/Party.cs` (21) for the session layer; `party.mjs` on one game for a party, page, board or game change; both games and `rejoin.mjs` only for a relay, link or protocol change; a look over CDP only at the screens touched.
+- Each test runs once a round, on the final code, only where the change reaches (`Docs/Verify.md` says how): `npm test` (1141 checks) for anything under `Scripts` or the game tests; `dotnet run Tests/Party.cs` (21) for the session layer; `party.mjs` on one game for a party, page, board or game change; both games and `rejoin.mjs` only for a relay, link or protocol change; a look over CDP only at the screens touched.
 - Then update this file and `Docs` for anything they describe.
 
 ## Every Repository Of The Owner's

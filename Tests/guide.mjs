@@ -41,7 +41,7 @@ const shots = {
     musicalChairs: { waitMs: 4100, seed: 1 },
     towerStack: { waitMs: 15000, seed: 5 },
     spinJump: { waitMs: 29500, seed: 11 },
-    slalom: { waitMs: 11800, seed: 12 },
+    slalom: { waitMs: 30000, seed: 12 },
     loneWolf: { waitMs: 4400, seed: 7 },
     pairUp: { waitMs: 8000, seed: 3 },
     lapDash: { waitMs: 16000, seed: 7 },
@@ -65,6 +65,16 @@ const shots = {
     cashOut: { waitMs: 4700, seed: 2 },
     steadyHand: { waitMs: 6000, seed: 5 },
     pipeRush: { waitMs: 22000, seed: 5 },
+    sheepdog: { waitMs: 24000, seed: 7 },
+    fairShare: { waitMs: 7300, seed: 1 },
+    foodFight: { waitMs: 8300, seed: 12 },
+    fruitSlice: { waitMs: 34150, seed: 9 },
+    goldenGoal: { waitMs: 11640, seed: 9 },
+    hoops: { waitMs: 16080, seed: 8 },
+    shortFuse: { waitMs: 6000, seed: 1 },
+    chainReaction: { waitMs: 4200, seed: 21 },
+    glassBridge: { waitMs: 7600, seed: 11 },
+    orderUp: { waitMs: 36960, seed: 11 },
 };
 
 execSync("npx tsc -p tsconfig.json", { cwd: root, stdio: "inherit" });

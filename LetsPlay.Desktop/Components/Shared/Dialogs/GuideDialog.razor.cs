@@ -12,9 +12,9 @@ public partial class GuideDialog
             "cursorParty",
             "Cursor Party",
             false,
-            ["2 to 10 Players", "8, 16 or 37 Mini Games"],
+            ["2 to 10 Players", "8, 16 or 47 Mini Games"],
             [
-                "A party of 8, 16 or all 37 mini games, each paying a star for every player you beat, the last one double",
+                "A party of 8, 16 or all 47 mini games, each paying a star for every player you beat, the last one double",
                 "Everyone takes turns to pick one of two, then all click when ready and it counts 3 2 1 Go",
                 "In runner games your mouse steers and right click dashes, Escape frees it in any game",
                 "In pointer games your mouse is your pointer and left clicks count",
@@ -281,7 +281,7 @@ public partial class GuideDialog
             ["45s", "Runner"],
             [
                 "Slide left and right to ski through the gates as they rush toward you",
-                "Gates come quicker and narrower toward the finish",
+                "Gates come quicker and narrower toward the finish, and the ones with arrows swing from side to side",
                 "The bright trees with a padded trunk knock you dizzy, the most gates wins",
             ]
         ),
@@ -415,6 +415,120 @@ public partial class GuideDialog
                 "Everyone gets the same board of twisted pipes, bigger every round",
                 "Click a pipe to turn it a quarter, and lead the water from the left to the drain on the right",
                 "The first three across score 3, 2 and 1, and the tanks show how far everyone is",
+            ]
+        ),
+        new(
+            "sheepdog",
+            "Sheepdog",
+            true,
+            ["50s", "Runner"],
+            [
+                "Sheep run from your dog, so get behind them",
+                "Every sheep in your own pen is a point, the black one is 3",
+                "Right click barks and sends every sheep nearby running",
+                "Scared sheep bunch up, so drive a few home together",
+            ]
+        ),
+        new(
+            "fairShare",
+            "Fair Share",
+            true,
+            ["6 Rounds", "Pointer"],
+            [
+                "One click cuts the treat straight through the pin, towards your pointer, and there is no second try",
+                "Make both halves as equal as you can by eye within 7s, the three closest score 3, 2 and 1",
+                "Nobody sees a rival's cut before the reveal, where the best one opens the treat",
+            ]
+        ),
+        new(
+            "foodFight",
+            "Food Fight",
+            true,
+            ["45s", "Runner"],
+            [
+                "Right click throws a pie the way you run",
+                "A hit is a point, 2 from far away, and tables stop pies",
+                "Grab the cake and your next throw splashes everyone near",
+            ]
+        ),
+        new(
+            "fruitSlice",
+            "Fruit Slice",
+            true,
+            ["45s", "Pointer"],
+            [
+                "Swipe your mouse quickly through the fruit to slice it, no clicking, and everyone slices their own",
+                "From the third fruit in one swipe each counts 2, and the small golden one pays 5",
+                "A bomb costs 3 points and blunts your blade for a second",
+            ]
+        ),
+        new(
+            "goldenGoal",
+            "Golden Goal",
+            true,
+            ["3 Halves", "Runner"],
+            [
+                "Run into the ball to kick it, right click dashes to shoot or to shove a rival away",
+                "A goal scores 1 for everyone in your team and 2 for the last of you to touch the ball",
+                "Goals in the last 5s count double, and every half draws new teams",
+            ]
+        ),
+        new(
+            "hoops",
+            "Hoops",
+            true,
+            ["45s", "Pointer"],
+            [
+                "Click to shoot toward your pointer, harder the further away it is",
+                "A basket scores 2, or 3 from behind the line, and sends you to the next spot",
+                "Three misses send you on too",
+                "The hoop slides up and down in the last 15s",
+            ]
+        ),
+        new(
+            "shortFuse",
+            "Short Fuse",
+            true,
+            ["1m", "Runner"],
+            [
+                "Right click drops a bomb on your cell, and it goes off after 2s",
+                "A blast runs along the lanes, breaks the first crate it meets and sets off other bombs",
+                "Blasts reach one cell further every 10s",
+                "Getting caught costs a life, by your own bomb too, and three put you out",
+            ]
+        ),
+        new(
+            "chainReaction",
+            "Chain Reaction",
+            true,
+            ["5 Rounds", "Pointer"],
+            [
+                "One click a round lights a firework, and every lantern it touches goes up as another in your colour",
+                "Each lantern your chain sets off scores a point, and whoever reaches one first keeps it",
+                "Click early for a full sky, or wait until the lanterns drift together",
+            ]
+        ),
+        new(
+            "glassBridge",
+            "Glass Bridge",
+            true,
+            ["3 Rounds", "Runner"],
+            [
+                "Only one pane in each step holds, and the first to find it scores a point",
+                "A wrong pane shatters and sends you back to the start, but now everyone knows",
+                "Right click dashes into a rival and shoves them onto glass nobody tried",
+                "The first three across score 3, 2 and 1",
+            ]
+        ),
+        new(
+            "orderUp",
+            "Order Up",
+            true,
+            ["45s", "Pointer"],
+            [
+                "Click the fillings your ticket shows from the bottom up, each right one scores a point",
+                "The last one serves the burger and the next order is up at once, growing from 3 fillings to 7",
+                "A wrong tray stops your hands for 0.8s, and the trays change places after every third burger",
             ]
         ),
         new(

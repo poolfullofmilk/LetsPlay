@@ -9,6 +9,9 @@ export interface Gate {
     at: number;
     x: number;
     gap: number;
+
+    // Pixels It Swings Each Way Until The Line
+    swing: number;
 }
 
 export interface Tree {
@@ -65,29 +68,38 @@ export const walls: Wall[] = [
 export const startsFrom = 480;
 export const startsTo = 1440;
 
-// First At 2.5 S, Then 1500 To 1000 Ms Apart
-export const firstGate = 2500;
-export const slowestGap = 1500;
-export const quickestGap = 1000;
+// First At 2.2 S, Then 1000 To 540 Ms Apart
+export const firstGate = 2200;
+export const slowestGap = 1000;
+export const quickestGap = 540;
 export const endRoom = 500;
 
-// Gaps Narrow From 340 To 220 Px
-export const widest = 340;
-export const narrowest = 220;
+// Gaps Narrow From 220 To 100 Px
+export const widest = 220;
+export const narrowest = 100;
 
-// Moves 120 Px Least, 55% Of A Runner's Reach Most
+// Moves 220 Px Least, 60 To 95% Reach Most
 export const firstCentre = 960;
-export const leastMove = 120;
-export const reachShare = 0.55;
+export const leastMove = 220;
+export const easiestReach = 0.6;
+export const hardestReach = 0.95;
 export const courseLeft = 300;
 export const courseRight = 1620;
 
-// One Tree 60%, Two 20%, 150 Px Off The Line
-export const oneTree = 0.6;
+// Every Second Gate Swings From The 13th On
+export const swingFrom = 12;
+export const swingEvery = 2;
+export const swingWidth = 150;
+export const swingFor = 1800;
+
+// One Tree 50%, Two 20%, 110 Px Off The Line
+export const oneTree = 0.5;
 export const twoTrees = 0.2;
 export const treeLeft = 140;
 export const treeRight = 1780;
-export const treeClear = 150;
+export const treeClear = 110;
+export const treeNear = 260;
+export const nearShare = 0.6;
 export const treeTries = 20;
 export const trunk = 44;
 export const stunFor = 700;
@@ -109,7 +121,7 @@ const sideBands = [
     [1500, 3200],
 ] as const;
 const driftEvery = 35;
-const crowdEvery = 3;
+const crowdEvery = 5;
 const netEvery = 1700;
 const netFor = 900;
 const hutAfter = 450;
@@ -133,6 +145,9 @@ export const projected = (x: number, secondsAway: number): Point & { scale: numb
 export const startsOf = (slots: number[]): { [slot: number]: Point } =>
     Object.fromEntries(slots.map((slot, place) => [slot, { x: slots.length > 1 ? Math.round(startsFrom + ((startsTo - startsFrom) * place) / (slots.length - 1)) : boardWidth / 2, y: lineY }]));
 
+// Where A Gate Is Now, Its x At The Line
+export const gateAt = (gate: Gate, now: number): number => gate.x + gate.swing * Math.sin(((gate.at - now) / swingFor) * Math.PI * 2);
+
 // The Straight Line Between Two Gates' Centres At A Moment
 export const lineAt = (from: Gate, to: Gate, at: number): number => from.x + ((to.x - from.x) * (at - from.at)) / (to.at - from.at);
 
@@ -144,7 +159,7 @@ export const courseOf = (random: Random, goAt: number): Course => {
     for (let index = 0; index < count; index++) {
         if (index > 0) {
             const apart = slowestGap - ((slowestGap - quickestGap) * (index - 1)) / (count - 2);
-            const most = (reachShare * runnerSpeed * apart) / 1000;
+            const most = ((easiestReach + ((hardestReach - easiestReach) * index) / (count - 1)) * runnerSpeed * apart) / 1000;
             const side = pick(
                 random,
                 [-1, 1].filter((each) => x + each * leastMove >= courseLeft && x + each * leastMove <= courseRight),
@@ -153,7 +168,8 @@ export const courseOf = (random: Random, goAt: number): Course => {
             x += side * Math.max(leastMove, Math.floor(between(random, leastMove, Math.min(most, room))));
             at += apart;
         }
-        gates.push({ at: Math.round(at), x, gap: Math.round(widest - ((widest - narrowest) * index) / (count - 1)) });
+        const swings = index >= swingFrom && (index - swingFrom) % swingEvery === 0;
+        gates.push({ at: Math.round(at), x, gap: Math.round(widest - ((widest - narrowest) * index) / (count - 1)), swing: swings ? pick(random, [-swingWidth, swingWidth]) : 0 });
     }
     const trees: Tree[] = [];
     for (const [index, from] of gates.slice(0, -1).entries()) {
@@ -163,8 +179,9 @@ export const courseOf = (random: Random, goAt: number): Course => {
         for (const share of shares) {
             const treeAt = Math.round(from.at + (to.at - from.at) * share);
             for (let attempt = 0; attempt < treeTries; attempt++) {
-                const treeX = Math.round(between(random, treeLeft, treeRight));
-                if (Math.abs(treeX - lineAt(from, to, treeAt)) < treeClear) continue;
+                const ideal = lineAt(from, to, treeAt);
+                const treeX = Math.round(random() < nearShare ? ideal + pick(random, [-1, 1]) * between(random, treeClear, treeNear) : between(random, treeLeft, treeRight));
+                if (treeX < treeLeft || treeX > treeRight || Math.abs(treeX - ideal) < treeClear) continue;
                 trees.push({ at: treeAt, x: treeX });
                 break;
             }
@@ -616,7 +633,10 @@ const drawGate = (context: Paint, gate: Gate, now: number, result: string | unde
         context.quadraticCurveTo((near + far) / 2, -70 + sway, near, -70);
         context.closePath();
         context.fill();
-        block(context, terrain.shade, Math.min(near, far) + 8, -108 + sway / 2, 46, 12, 4);
+        const middle = -102 + sway / 2;
+        // Arrows On A Gate That Swings, Else A Bar
+        if (gate.swing) shape(context, terrain.shade, [[near + side * 50, middle], [near + side * 14, middle - 20], [near + side * 14, middle + 20]]);
+        else block(context, terrain.shade, Math.min(near, far) + 8, middle - 6, 46, 12, 4);
     }
 };
 
@@ -775,7 +795,7 @@ const drawStanding = (context: Paint, view: SlalomView, time: number, now: numbe
     for (const side of [-1, 1]) each(lift.chairEvery, side * now * lift.pace, (index, at) => stand(at, lift.x + side * lift.apart, () => drawChair(context, index, now)));
     stand(view.goAt + hutAfter, boardWidth + 190, () => drawHut(context, now));
     stand(gates.at(-1)!.at + 1, boardWidth / 2, () => drawArch(context), 1, boardWidth / 2);
-    for (const [index, gate] of gates.entries()) stand(gate.at, gate.x, () => drawGate(context, gate, now, runs?.[index]), 1, gate.gap);
+    for (const [index, gate] of gates.entries()) stand(gate.at, gateAt(gate, time), () => drawGate(context, gate, now, runs?.[index]), 1, gate.gap);
     for (const tree of trees) stand(tree.at, tree.x, () => drawTree(context));
     things.sort((first, second) => second.at - first.at);
     for (const thing of things) thing.paint();
@@ -826,9 +846,9 @@ export default {
         const next = view.course.gates.findIndex((gate) => gate.at > now);
         if (next < 0) return null;
         const gate = view.course.gates[next];
-        const from = view.course.gates[next - 1] ?? { at: view.goAt, x: view.starts[slot]?.x ?? at.x, gap: gate.gap };
+        const from = view.course.gates[next - 1] ?? { ...gate, at: view.goAt, x: view.starts[slot]?.x ?? at.x };
         const seen = Math.max(from.at, now - 60 - 160 * luck(`late ${next}`));
-        const off = (luck(`off ${next}`) - 0.5) * gate.gap * (luck(`slip ${next}`) < 0.25 ? 2.4 : 0.9);
+        const off = (luck(`off ${next}`) - 0.5) * gate.gap * (luck(`slip ${next}`) < 0.3 ? 3 : 1);
         return { x: lineAt(from, gate, seen) + (off * (now - from.at)) / (gate.at - from.at), y: lineY };
     },
 

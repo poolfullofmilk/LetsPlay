@@ -8,8 +8,11 @@ import Slalom, {
     courseLeft,
     courseOf,
     courseRight,
+    easiestReach,
     endRoom,
     firstGate,
+    gateAt,
+    hardestReach,
     leastMove,
     length,
     lineAt,
@@ -17,9 +20,12 @@ import Slalom, {
     narrowest,
     projected,
     quickestGap,
-    reachShare,
     slowestGap,
     stunFor,
+    swingEvery,
+    swingFor,
+    swingFrom,
+    swingWidth,
     treeClear,
     trunk,
     widest,
@@ -51,7 +57,7 @@ const simulate = (game: SlalomGame, from: number, to: number, positionsAt: (now:
 // One Gate At 6 S, One Tree At 8 S
 const plainOf = (count: number) => {
     const game = gameOf(count);
-    game.course = { gates: [{ at: goAt + 6000, x: 960, gap: 300 }], trees: [{ at: goAt + 8000, x: 600 }] };
+    game.course = { gates: [{ at: goAt + 6000, x: 960, gap: 300, swing: 0 }], trees: [{ at: goAt + 8000, x: 600 }] };
     return game;
 };
 
@@ -68,14 +74,21 @@ const courseChecks = (check: Check) => {
             const before = gates[index - 1];
             const apart = gate.at - before.at;
             const move = Math.abs(gate.x - before.x);
-            if (move < leastMove || move > (reachShare * runnerSpeed * apart) / 1000) faults.push(`move ${move} in ${apart}`);
+            const share = easiestReach + ((hardestReach - easiestReach) * index) / (gates.length - 1);
+            if (move < leastMove || move > (share * runnerSpeed * (apart + 1)) / 1000) faults.push(`move ${move} in ${apart}`);
             if (gate.gap > before.gap) faults.push("gap grows");
             if (index > 1 && apart > before.at - gates[index - 2].at + 1) faults.push("time grows");
         }
         const [first, last] = [gates[1].at - gates[0].at, gates.at(-1)!.at - gates.at(-2)!.at];
         if (first !== slowestGap || Math.abs(last - quickestGap) > 1) faults.push(`times ${first} to ${last}`);
     }
-    check("over 200 seeds every gate is reachable from the last, 120 px over at least, inside x 300 to 1620, gaps 340 to 220, every 1500 to 1000 ms, the last 500 ms before the end", !faults.length, faults.slice(0, 3).join("; ") || `${courses[0].gates.length} gates`);
+    check("over 200 seeds every gate is reachable from the last, 220 px over at least, inside x 300 to 1620, gaps 220 to 100, every 1000 to 540 ms, the last 500 ms before the end", !faults.length, faults.slice(0, 3).join("; ") || `${courses[0].gates.length} gates`);
+
+    // A Swinging Gate Meets The Line At Its x
+    const still = courses.every((course) => course.gates.every((gate, index) => Math.abs(gate.swing) === (index >= swingFrom && (index - swingFrom) % swingEvery === 0 ? swingWidth : 0)));
+    const swinging = courses[0].gates[swingFrom];
+    const turns = [0, 1 / 4, 1 / 2, 3 / 4].map((share) => Math.round(gateAt(swinging, swinging.at - swingFor * share) - swinging.x));
+    check("every second gate from the 13th swings 150 px each way and stands at its own x as it reaches the line", still && isDeepStrictEqual(turns.map(Math.abs), [0, swingWidth, 0, swingWidth]) && turns[1] === -turns[3] && courses[0].gates.slice(0, swingFrom).every((gate) => gateAt(gate, gate.at - 700) === gate.x), turns.join());
 
     // On The Racing Line: Every Gate, No Tree
     let trees = 0;
@@ -94,7 +107,7 @@ const courseChecks = (check: Check) => {
         });
         if (game.slots.some((slot) => game.points[slot] !== game.course.gates.length) || effects.some((effect) => effect.kind === "stun")) misses.push(`seed ${seed} run`);
     }
-    check("every tree stands 150 px from the line between its gates, and skiing that line clears every gate and touches no tree", !misses.length && trees > 600 && fastest <= runnerSpeed * reachShare + 1, misses.slice(0, 3).join("; ") || `${trees} trees, ${fastest.toFixed(0)} px/s at most`);
+    check("every tree stands 110 px from the line between its gates, and skiing that line clears every gate and touches no tree", !misses.length && trees > 1200 && fastest <= runnerSpeed * hardestReach + 1, misses.slice(0, 3).join("; ") || `${trees} trees, ${fastest.toFixed(0)} px/s at most`);
 
     const same = isDeepStrictEqual(courseOf(seeded(9), goAt), courseOf(seeded(9), goAt)) && !isDeepStrictEqual(courseOf(seeded(9), goAt), courseOf(seeded(10), goAt));
     const view = Slalom.view(gameOf(10, 3));
@@ -152,7 +165,7 @@ const judgeChecks = (check: Check) => {
 const streakChecks = (check: Check) => {
     // Through, Through, Missed, Then Three Through
     const game = gameOf(2);
-    game.course = { gates: [1, 2, 3, 4, 5, 6].map((second) => ({ at: goAt + second * 1000, x: 960, gap: 300 })), trees: [] };
+    game.course = { gates: [1, 2, 3, 4, 5, 6].map((second) => ({ at: goAt + second * 1000, x: 960, gap: 300, swing: 0 })), trees: [] };
     simulate(game, goAt, goAt + 6500, (now) => ({ 0: { x: now > goAt + 2500 && now < goAt + 3500 ? 400 : 960, y: lineY } }));
     const award = Slalom.award(game);
     check("streaks grow through gates and end at a miss, the best kept", game.runs[0] === "110111" && game.best[0] === 3 && game.streak[0] === 3 && game.points[0] === 5 && game.runs[1] === "------" && award.entries.length === 1, game.runs[0]);
@@ -212,7 +225,7 @@ const botChecks = (check: Check) => {
     }
     gates.sort((first, second) => first - second);
     const middle = gates[gates.length / 2];
-    check("bots ski well but miss a few gates", middle >= 24 && middle <= 31 && gates[0] >= 15 && gates.at(-1)! <= 34, `${gates[0]} to ${gates.at(-1)} gates, ${middle} in the middle`);
+    check("bots clear over half of the 55 gates, never all of them", middle >= 27 && middle <= 38 && gates[0] >= 15 && gates.at(-1)! <= 48, `${gates[0]} to ${gates.at(-1)} gates, ${middle} in the middle`);
 };
 
 // A Whole Bot Game, Every Page Drawn

@@ -12,7 +12,7 @@ A window a test opens goes on the screen the owner is not using. On the gaming P
 
 ## The Games
 
-`npm test` (`node Tests/games.ts`) runs every game rule and the engine without a screen, every game with 10 players too. A pass is 858 of 858. `node Tests/games.ts <part>` runs only the files whose name holds it (`cursor`, `treasure`, `engine`, `SumoRing`) with the shared checks, and prints only what fails.
+`npm test` (`node Tests/games.ts`) runs every game rule and the engine without a screen, every game with 10 players too. A pass is 1141 of 1141. `node Tests/games.ts <part>` runs only the files whose name holds it (`cursor`, `treasure`, `engine`, `SumoRing`) with the shared checks, and prints only what fails.
 
 `Tests/Engine.ts` runs the real `Board.ts` and `Party.ts` on a fake clock, canvas and links with set delays and jitter: even glides and frames at every refresh rate, a page clock and lag that one slow packet cannot move, the host's fixed step and catch up, one snap a trip, a pointer judged on a wall's edge, seating, a link tried once more, `Amy 2`, looks claimed apart, the Length, a late joiner, a friend back and another version told so. `node Tests/games.ts engine bytes` adds the bytes a second to one friend over 8 minutes of each game (with 10 players about 18 KB/s of dots and 1.5 KB/s of views and effects), and `notes` prints the host's log lines.
 
@@ -41,7 +41,7 @@ Alone in a party, turn on Play with a Bot in the host's lobby. `node Tests/Games
 
 ## The Guide's Pictures
 
-`node Tests/guide.mjs` builds the scripts and serves `wwwroot`, `LetsShared.Look`'s `wwwroot` under `/_content/LetsShared.Look` and `Tests/guide.html` to headless Edge, which draws each game on the real board on a fake clock with the app's own bots in all six seats (the host Sam and five friends) at the moment its `shots` entry sets: the phase, the ms into play and a seed. It writes `wwwroot/Guide/<id>.webp` at 1280 by 720 and each board alone as `<board>.webp` for the lobby: 42 pictures, about 2.6 MB.
+`node Tests/guide.mjs` builds the scripts and serves `wwwroot`, `LetsShared.Look`'s `wwwroot` under `/_content/LetsShared.Look` and `Tests/guide.html` to headless Edge, which draws each game on the real board on a fake clock with the app's own bots in all six seats (the host Sam and five friends) at the moment its `shots` entry sets: the phase, the ms into play and a seed. It writes `wwwroot/Guide/<id>.webp` at 1280 by 720 and each board alone as `<board>.webp` for the lobby: 52 pictures, about 3.1 MB.
 
 - `guide.html` links `Look.css` for Nunito; without it the text falls back to Segoe UI with no error.
 - Each game is drawn on a fresh page with its own fake clock, so its moment is the same alone or in a full run.

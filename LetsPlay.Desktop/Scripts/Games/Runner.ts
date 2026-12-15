@@ -112,11 +112,15 @@ export const sweep = (from: Point, to: Point, radius: number, walls?: readonly W
 
 export const newRunner = (at: Point): Runner => ({ x: at.x, y: at.y, dashUntil: 0, readyAt: 0, pushX: 0, pushY: 0, pushAt: 0, stunUntil: 0 });
 
+// Reports Come Unevenly, So The Host Takes One This Early
+export const dashSlack = 50;
+
 // Starts A Dash After Its Cooldown, Page And Host Alike
-export const startDash = (runner: Runner, now: number, cooldown = dashCooldown): boolean => {
-    if (now < runner.readyAt) return false;
+export const startDash = (runner: Runner, now: number, cooldown = dashCooldown, slack = 0): boolean => {
+    if (now < runner.readyAt - slack) return false;
     runner.dashUntil = now + dashMilliseconds;
-    runner.readyAt = now + cooldown;
+    // One Taken Early Never Shortens The Next Wait
+    runner.readyAt = Math.max(now, runner.readyAt) + cooldown;
     return true;
 };
 
@@ -230,7 +234,8 @@ export const bump = (slots: readonly number[], positions: Positions, pauses: { [
             const one = positions[first];
             const other = positions[second];
             if (!one || !other) continue;
-            const pair = `${first}:${second}`;
+            // Alike Whichever Way Round The Slots Come
+            const pair = `${Math.min(first, second)}:${Math.max(first, second)}`;
             // A Dash Never Asks The Plain Pause: It Shoves A Rival Once, However Long They Overlap
             let dashed = false;
             for (const [by, victim, dasher, rival, side] of [

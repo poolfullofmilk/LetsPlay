@@ -897,15 +897,15 @@ const partyChecks = (check: Check) => {
         if (phase !== "choosing" && long.phase === "choosing") offersRight &&= long.offer.length === 2 && long.offer[0] !== long.offer[1] && long.offer.every((id) => !long.played.includes(id) && miniGames.some((miniGame) => miniGame.id === id));
         if (long.phase === "choosing" && long.played.length === 8 && !ninth) ninth = partyModule.panel(party.view(long, tick), null, 0, tick)!.text ?? "";
     }
-    check("there are 37 mini games, a long party plays 16 of them once", miniGames.length === 37 && new Set(miniGames.map((miniGame) => miniGame.id)).size === 37 && long.played.length === 16 && new Set(long.played).size === 16 && ninth === "Mini Game 9 of 16" && party.over(long), `${long.played.join()} ${ninth}`);
+    check("there are 47 mini games, a long party plays 16 of them once", miniGames.length === 47 && new Set(miniGames.map((miniGame) => miniGame.id)).size === 47 && long.played.length === 16 && new Set(long.played).size === 16 && ninth === "Mini Game 9 of 16" && party.over(long), `${long.played.join()} ${ninth}`);
     check("every choice offers two mini games not played yet", offersRight);
 
-    // Twelve Short Parties: Every Game Appears, None Far More Often
+    // Sixteen Short Parties: Every Game Appears, None Far More Often
     let tally: Tally = {};
     const offeredTimes = Object.fromEntries(miniGames.map((miniGame) => [miniGame.id, 0]));
     const pickedTimes = { ...offeredTimes };
     let mixed = 0;
-    for (let seed = 1; seed <= 12; seed++) {
+    for (let seed = 1; seed <= 16; seed++) {
         const again = party.start(playersOf(3), { seed, now: 0, tally });
         for (let choice = 0; choice < 8; choice++) {
             for (const id of again.offer) offeredTimes[id]++;
@@ -920,7 +920,7 @@ const partyChecks = (check: Check) => {
         tally = again.effects.flatMap((effect) => (effect.kind === "tally" ? [effect.tally] : [])).at(-1) ?? tally;
     }
     const spreadOf = (times: { [id: string]: number }) => Math.max(...Object.values(times)) - Math.min(...Object.values(times));
-    check("every mini game comes up about equally often over parties, a runner beside a pointer game most times", spreadOf(offeredTimes) <= 3 && Math.min(...Object.values(pickedTimes)) >= 1 && mixed > 60, `offered ${Math.min(...Object.values(offeredTimes))} to ${Math.max(...Object.values(offeredTimes))} times, ${mixed} of 96 mixed`);
+    check("every mini game comes up about equally often over parties, a runner beside a pointer game most times", spreadOf(offeredTimes) <= 3 && Math.min(...Object.values(pickedTimes)) >= 1 && mixed > 80, `offered ${Math.min(...Object.values(offeredTimes))} to ${Math.max(...Object.values(offeredTimes))} times, picked ${Math.min(...Object.values(pickedTimes))} at least, ${mixed} of 128 mixed`);
     const fresh = party.start(playersOf(2), { seed: 3, now: 0, tally: { targetRush: 40, cursorTag: 41 } });
     check("a game new to this PC starts level with the least seen", Object.entries(fresh.tally).every(([id, times]) => times <= 1 || (id === "cursorTag" && times === 2)), JSON.stringify(fresh.tally));
     check("a long party's sixteenth counts double", gainedLong.length === 16 && gainedLong[15].every((gained) => gained % 2 === 0 && gained >= 2) && gainedLong.slice(0, 15).every((gains) => gains.every((gained) => gained >= 1 && gained <= 3)), JSON.stringify(gainedLong));
@@ -1081,7 +1081,7 @@ const changeChecks = (check: Check) => {
     const hiddenMarks: Marks = party.view(hidden, 5000).marks;
     check("an Away player in a game that hides everyone stays hidden, faded on top", hiddenMarks[1]?.hidden === true && hiddenMarks[1]?.ghost === true && hiddenMarks[0]?.hidden === true, JSON.stringify(hiddenMarks));
     // Out Reads Alike In Every Game, Away Said Instead
-    const outGames = ["caveFlight", "colorCall", "lightTrails", "memoryLights", "sumoRing", "thinIce", "spinJump", "wallBall", "towerStack", "musicalChairs", "quickDraw", "wordTrap"];
+    const outGames = ["caveFlight", "colorCall", "lightTrails", "memoryLights", "sumoRing", "thinIce", "spinJump", "wallBall", "towerStack", "musicalChairs", "quickDraw", "wordTrap", "shortFuse"];
     const telling = miniGames.filter((miniGame) => "outs" in miniGame).map((miniGame) => miniGame.id);
     const outParty = party.start(playersOf(3), { seed: 53, now: 0 });
     outParty.offer = ["sumoRing", "cashOut"];
@@ -1172,6 +1172,18 @@ const changeChecks = (check: Check) => {
     const firstTexts = texts.splice(0, texts.length);
     party.draw(recorder, party.view(firstWarm, 100), null, { now: 100, positions: {}, you: 0 });
     check("the last game's countdown says it counts double", firstTexts.includes("This one counts double") && !texts.includes("This one counts double"));
+    // What The Mouse Does, Told Right Before Every Game
+    const told = miniGames.map((miniGame) => {
+        const ready = party.start(playersOf(3), { seed: 66, now: 0 });
+        ready.offer = [miniGame.id];
+        party.input(ready, ready.chooser!, { kind: "pick", game: miniGame.id }, 0);
+        texts.length = 0;
+        party.draw(recorder, party.view(ready, 100), null, { now: 100, positions: {}, you: 0 });
+        return { miniGame, mouse: texts.find((text) => text.startsWith("Your mouse")) ?? "" };
+    });
+    const isTrue = ({ miniGame, mouse }: (typeof told)[number]) => mouse.includes("left click") === (miniGame.mouse === "point" && "click" in miniGame) && !(mouse.includes("right click") && /right click/i.test(miniGame.rule));
+    const untrue = told.filter((each) => !each.mouse || !isTrue(each)).map(({ miniGame }) => miniGame.id);
+    check("the ready screen names a click only where the game takes one, once", !untrue.length, untrue.join(", "));
     const tagRule = miniGames.find((miniGame) => miniGame.id === "cursorTag")!.rule;
     const cashRule = miniGames.find((miniGame) => miniGame.id === "cashOut")!.rule;
     check("the rules name the dash and the last bank bonus", tagRule.includes("right click dashes") && cashRule.includes("+50%") && miniGames.every((miniGame) => miniGame.rule.length <= 70 && miniGame.blurb.length <= 34 && !/[.!]$/.test(miniGame.rule)));

@@ -6,7 +6,7 @@
 
 ## Features
 - Hosts a party of 2 to 10 with one 9 digit code, nothing to sign up for
-- Plays Cursor Party, 37 quick mini games for everyone's mouse, 8, 16 or all of them a party
+- Plays Cursor Party, 47 quick mini games for everyone's mouse, 8, 16 or all of them a party
 - Plays Treasure Trail, the same mini games with a board between them: three maps to pick from, gems to race for, ten items to play, portals, gold rain and a ghost
 - Adds a bot to play against when nobody else is around
 - Shows every game in a guide, a picture and a few lines each

@@ -1,7 +1,7 @@
 // The Board: The Host Runs Games, Every Page Draws Them
 import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawCross, drawNotice, drawProgressRing, drawRim, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
 import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
-import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, pushMilliseconds, keepOut } from "./Games/Runner.ts";
+import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, dashSlack, pushMilliseconds, keepOut } from "./Games/Runner.ts";
 import { botOf } from "./Bot.ts";
 import { music, play } from "./Sound.ts";
 import type { Click, Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat, Tally } from "./Games/Contract.ts";
@@ -939,7 +939,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             // A Runner Starts Where The Game Says, Never Where Claimed
             const runner = (runners[slot] ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time, stamp: -Infinity, at: time }));
             // A Dash Counts Even On A Dropped Report
-            if (message.dash === true && !control.frozen) startDash(runner, time, control.dash?.cooldown);
+            if (message.dash === true && !control.frozen) startDash(runner, time, control.dash?.cooldown, dashSlack);
             // Before The Last Snap Or Overtaken, It Drags Runners Back
             if (message.snap !== (snaps[slot] ?? 0) || stamp <= runner.stamp) return;
             const pushing = time - runner.pushAt < pushMilliseconds ? (Math.hypot(runner.pushX, runner.pushY) * pushMilliseconds) / 1000 : 0;

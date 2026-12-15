@@ -45,6 +45,9 @@ export interface Seat {
     // The Same Install Back In The Seat It Left
     returning?: boolean;
 
+    // Sees The Running Mini Game Out Before They Play
+    watching?: boolean;
+
     // Nobody Sits Here, The Host's Page Plays It
     bot?: boolean;
 }
@@ -320,7 +323,9 @@ export interface MiniGame<Game extends MiniGameState, View extends { endsAt: num
 
     // Every Runner Judged As Old As The Slowest Friend's, For Games Of Contact
     level?: boolean;
-    start(slots: number[], random: Random, goAt: number, spots: { [slot: number]: Point }): Game;
+
+    // Who Is Away As It Starts, Their Slots Too
+    start(slots: number[], random: Random, goAt: number, spots: { [slot: number]: Point }, away?: Set<number>): Game;
     tick(game: Game, now: number, positions: Positions, lags: Lags, effects: Effect[]): void;
     click?(game: Game, slot: number, message: GameMessage, now: number, effects: Effect[]): void;
     view(game: Game, now: number): View;
