@@ -1,9 +1,8 @@
-// Hoops, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, GameMessage, Point, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import Hoops, { type HoopsGame, apart, armFor, ballRadius, board, flightMost, flightOf, furthest, gravity, handsY, hoop, leastFor, mostTries, nearest, pageAhead, playFor, pull, quickest, ringAt, shotOf, slideBy, slideFor, spotsOf, standing, threeFrom, yourThrow } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Hoops.ts";
+import Hoops, { type HoopsGame, apart, armFor, ballRadius, board, flightMost, flightOf, furthest, goldsOf, gravity, handsY, hoop, leastFor, mostTries, nearest, pageAhead, playFor, pull, quickest, ringAt, shotOf, slideBy, slideFor, spotsOf, standing, threeFrom, yourThrow } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Hoops.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const frame = 1000 / 60;
@@ -15,7 +14,6 @@ const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", 
 const gameOf = (count: number, seed = count): HoopsGame => Hoops.start([...Array(count).keys()], seeded(seed), goAt);
 const clickAt = ({ x, y }: Point, lag = 0): GameMessage => ({ kind: "click", x, y, lag });
 
-// An Aim That Drops Through, And One Far Too Short
 const goodAim = (x: number, over = 260): Point => {
     const speedY = -Math.sqrt(2 * gravity * (handsY - hoop.y + over));
     const seconds = -speedY / gravity + Math.sqrt((2 * over) / gravity);
@@ -23,7 +21,6 @@ const goodAim = (x: number, over = 260): Point => {
 };
 const missAim = (x: number): Point => ({ x: x + 40, y: 560 });
 
-// The Hoop Slides Late, So Higher Until One Drops In
 const sureAim = (x: number, at: number): Point => Array.from({ length: 60 }, (_, count) => goodAim(x, 60 + count * 4)).find((aim) => flightOf(x, shotOf(0, 1, x, aim, at), endsAt).in !== null)!;
 
 const throwAt = (game: HoopsGame, slot: number, aim: Point, now: number, lag = 0) => {
@@ -43,6 +40,11 @@ const spotChecks = (check: Check) => {
     const kept = lists.every((spots) => spots.every((x, index) => x >= furthest && x <= nearest && (!index || Math.abs(x - spots[index - 1]) >= apart)));
     const far = lists.flat().filter((x) => x < threeFrom).length / lists.flat().length;
     check("spots lie on the court, each far from the one before, the same for the same seed", kept && isDeepStrictEqual(spotsOf(seeded(7)), spotsOf(seeded(7))) && far > 0.35 && far < 0.6, `${Math.round(far * 100)}% count 3`);
+
+    const golden = lists.map((spots, seed) => goldsOf(seeded(seed + 1), spots));
+    const lone = golden.every((golds, list) => golds.every((spot, index) => lists[list][spot] >= threeFrom && spot - 1 !== golds[index - 1]));
+    const share = golden.flat().length / lists.flat().length;
+    check("about one spot in five is golden, only where a basket counts 2, never two in a row", lone && Math.abs(share - 0.2) < 0.02 && isDeepStrictEqual(gameOf(3, 5).golds, gameOf(8, 5).golds), `${Math.round(share * 100)}%`);
 
     const heights = Array.from({ length: Math.round(playFor / frame) }, (_, tick) => ringAt(endsAt, goAt + tick * frame));
     const still = heights.slice(0, Math.floor((playFor - slideFor) / frame)).every((height) => height === hoop.y);
@@ -67,7 +69,6 @@ const flightChecks = (check: Check) => {
     let [baskets, deepest, longest, rattles] = [0, 0, 0, 0];
     for (let count = 0; count < 6000; count++) {
         const [x, at] = [between(random, furthest, nearest), Math.round(between(random, goAt, endsAt))];
-        // Wild Throws And Nearly Good Ones
         const good = goodAim(x, between(random, 60, 300));
         const aim = count % 3 ? { x: good.x + between(random, -40, 40), y: good.y + between(random, -40, 40) } : { x: random() * 1920, y: random() * 1080 };
         const { in: into, ready, hits, path } = flightOf(x, shotOf(0, 1, x, aim, at), endsAt);
@@ -90,7 +91,6 @@ const flightChecks = (check: Check) => {
     }
     check("6000 throws all come down, none through ring or board, each basket from above", !faults.length && deepest < 3 && baskets > 1500 && rattles < 10, faults.length ? faults.slice(0, 3).join("; ") : `${baskets} baskets, longest ${(longest / 1000).toFixed(1)}s, ${rattles} hits at most, ${deepest.toFixed(1)} px deep`);
 
-    // Hard Throws From Below, And Some Off The Board
     const within = (spot: Point) => Math.abs(spot.x - hoop.x) < hoop.half - ballRadius;
     const fan = Array.from({ length: 900 }, (_, count) => flightOf(1250, shotOf(0, 1, 1250, { x: 1600 + (count % 30) * 10, y: 60 + Math.floor(count / 30) * 8 }, goAt), endsAt).path);
     const through = fan.filter((path) => path.some((spot, step) => step > 0 && within(spot) && spot.y < hoop.y - 1 && path[step - 1].y > hoop.y));
@@ -102,8 +102,9 @@ const flightChecks = (check: Check) => {
 const scoreChecks = (check: Check) => {
     const game = gameOf(2);
     game.spots = [900, 300, 1100, 500];
+    game.golds = [2];
     const sounds = throwAt(game, 0, goodAim(900), goAt + 100);
-    const dropsAt = sounds.find((sound) => sound.name === "coin")?.at ?? 0;
+    const dropsAt = sounds.find((sound) => sound.name === "swish")?.at ?? 0;
     tickAt(game, dropsAt - 1);
     const before = pointsOf(game);
     tickAt(game, dropsAt);
@@ -114,6 +115,11 @@ const scoreChecks = (check: Check) => {
     const during = throwAt(game, 0, goodAim(300), dropsAt + armFor + 300);
     tickAt(game, dropsAt + 4000);
     check("from behind the line it counts 3, one ball at a time", !tooSoon.length && far.some((sound) => sound.name === "gem") && !during.length && pointsOf(game) === 5);
+
+    const gold = throwAt(game, 0, goodAim(1100), dropsAt + 4000).some((sound) => sound.name === "gem");
+    const said = Hoops.view(game).golds;
+    tickAt(game, dropsAt + 7000);
+    check("a golden ball counts 3 from a near spot, and the page is told ahead", gold && pointsOf(game) === 8 && isDeepStrictEqual(said, [2]) && isDeepStrictEqual(Hoops.view({ ...game, golds: [2, 5, 9] }).golds, [2]));
 
     const misses = gameOf(2);
     const spotsSeen: number[] = [];
@@ -172,7 +178,6 @@ const timeChecks = (check: Check) => {
     check("ranked by points, equal ones together, the award from 2 swishes", isDeepStrictEqual(Hoops.standings(ranked).map(({ score }) => score), [5, 8, 5, 0]) && Hoops.resultOf(ranked, 1) === "8 Points" && isDeepStrictEqual(entries, [{ slot: 0, value: 2, text: "2 Swishes" }, { slot: 1, value: 4, text: "4 Swishes" }]));
 };
 
-// Your Own Page Before And After The Host's Word
 const pageChecks = (check: Check) => {
     const results = [[90, 14], [150, -25], [0, 0]].map(([late, off]) => {
         const game = gameOf(2);
@@ -202,7 +207,6 @@ const pageChecks = (check: Check) => {
     check("a throw the host never took is taken back", isDeepStrictEqual(asked, [true, true, false]));
 };
 
-// A Whole Game Of Bots, Drawn On Three Pages
 const wholeGame = (count: number, seed: number, fakeContext?: () => FakeContext) => {
     const game = gameOf(count, seed);
     const faults: string[] = [];
@@ -226,7 +230,7 @@ const wholeGame = (count: number, seed: number, fakeContext?: () => FakeContext)
         if (fakeContext) drawAt(goAt - 3000);
         for (let tick = 0; tick < 6000 && !Hoops.done(game, now); tick++, now = goAt + tick * frame) {
             const view = Hoops.view(game);
-            for (const [slot, bot] of bots.entries()) bot.step((page) => Hoops.bot(view, page), Hoops.control(), {}, now);
+            for (const bot of bots.values()) bot.step((page) => Hoops.bot(view, page), Hoops.control(), {}, now);
             tickAt(game, now);
             if (fakeContext && tick % 8 === 0) drawAt(now);
         }

@@ -1,8 +1,7 @@
-// Musical Chairs, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MusicalChairs, { type MusicalChairsGame, chairClear, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, outOf, stopLead } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MusicalChairs.ts";
+import MusicalChairs, { type MusicalChairsGame, chairClear, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, outOf, stopLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MusicalChairs.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, edge, gap, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -15,7 +14,6 @@ const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", 
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 
-// Spots On The Board's Rim, Out Of Every Chair's Reach
 const rim: Point[] = [
     { x: 20, y: 90 },
     { x: 1900, y: 90 },
@@ -29,7 +27,6 @@ const rim: Point[] = [
 
 const idle = (count: number, moved: Positions = {}): Positions => ({ ...Object.fromEntries([...Array(count).keys()].map((slot) => [slot, rim[slot]])), ...moved });
 
-// Start Spots On The Party's Wide Ring
 const spotsOf = (slots: number[]) =>
     Object.fromEntries(
         slots.map((slot, place) => {
@@ -43,7 +40,6 @@ const fresh = (count: number, seed: number): MusicalChairsGame => {
     return MusicalChairs.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
-// Steps The Host At 60 Ticks A Second
 const simulate = (game: MusicalChairsGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Stamped[] = [];
     for (let index = 0; from + index * frame < to; index++) {
@@ -60,7 +56,6 @@ const toward = (from: Point, to: Point, distance: number): Point => {
     return left <= distance ? { x: to.x, y: to.y } : { x: from.x + ((to.x - from.x) / left) * distance, y: from.y + ((to.y - from.y) / left) * distance };
 };
 
-// Bots Run For The Nearest Free Chair, Higher Slots Slower
 const play = (count: number, seed: number, watch: (game: MusicalChairsGame, now: number, positions: { [slot: number]: Point }) => void = () => {}) => {
     const game = fresh(count, seed);
     const positions: { [slot: number]: Point } = { ...game.starts };
@@ -82,7 +77,6 @@ const play = (count: number, seed: number, watch: (game: MusicalChairsGame, now:
 };
 
 const musicChecks = (check: Check) => {
-    // Music Stops After A Hidden 3 To 6 S
     const spans: number[] = [];
     let musicRight = true;
     let hidden = true;
@@ -108,7 +102,6 @@ const musicChecks = (check: Check) => {
     check("the stop and its chairs reach the view 150 ms ahead, never sooner", hidden);
     check("every page hears the stop together, music volume or not", heard);
 
-    // One Chair Fewer Than Players, Two Fewer From 6, Apart And Clear Of Pills
     let wrong = 0;
     const near: number[] = [];
     const baseline: number[] = [];
@@ -117,7 +110,6 @@ const musicChecks = (check: Check) => {
     for (let count = 2; count <= 10; count++) {
         for (let seed = 1; seed <= 23; seed++) {
             const game = fresh(count, seed * 10 + count);
-            // Everyone Huddled On The Left, So A Chair Can Land Near Them Or Far Across The Board
             const runners = Object.fromEntries(game.slots.map((slot) => [slot, { x: 300 + (slot % 4) * 60, y: 420 + Math.floor(slot / 4) * 80 }]));
             simulate(game, goAt, game.stopAt - stopLead + frame, () => runners);
             const chairs = game.chairs;
@@ -134,7 +126,6 @@ const musicChecks = (check: Check) => {
 };
 
 const seatChecks = (check: Check) => {
-    // The First Touch Sits, Snapped On And Frozen There
     const seating = fresh(3, 3);
     simulate(seating, goAt, seating.stopAt, () => idle(3));
     const [chair] = seating.chairs;
@@ -146,7 +137,6 @@ const seatChecks = (check: Check) => {
         chair.slot === 0 && snap?.slot === 0 && snap.x === chair.x && snap.y === chair.y && seated.some((effect) => effect.name === "seat" && effect.slot === 0) && MusicalChairs.control(seatView, 0, 0).frozen === true && !MusicalChairs.control(seatView, 1, 0).frozen,
     );
 
-    // Earliest By What Each Saw, Lag 100 Ms At Most
     const raced = (lags: Lags, firstAt: number, secondAt: number) => {
         const race = fresh(3, 4);
         simulate(race, goAt, race.stopAt, () => idle(3));
@@ -161,7 +151,6 @@ const seatChecks = (check: Check) => {
     check("a touch counts when that player saw it: the far friend who got there first sits", farFirst === 1 && farLate === 0, `${farFirst} then ${farLate}`);
     check("lag counts 150 ms at most", capped === 0);
 
-    // Every Chair Taken: Those Without One Are Out
     const full = fresh(3, 5);
     simulate(full, goAt, full.stopAt, () => idle(3));
     const [first, second] = full.chairs;
@@ -179,13 +168,11 @@ const seatChecks = (check: Check) => {
             .join() === "1,1,0" && MusicalChairs.scoreOf(MusicalChairs.view(full, full.stopAt + 400), 0) === "1",
     );
 
-    // Chairs Go, The Music Starts Again, Outs Stay Ghosts
     const judgedAt = full.judgedAt ?? 0;
     simulate(full, full.stopAt + 400, judgedAt + outFor + frame, () => idle(3, sat));
     const again = MusicalChairs.view(full, judgedAt + outFor + frame);
     check("then the chairs go and the music starts again, the out stay ghosts", full.chairs.length === 0 && again.music && full.out.join() === "2" && full.round === 1 && !MusicalChairs.control(again, 0, 0).frozen);
 
-    // One Left Wins The Round, Then Everyone Is Back
     simulate(full, judgedAt + outFor + frame, full.stopAt, () => idle(3, sat));
     simulate(full, full.stopAt, full.stopAt + frame, () => idle(3));
     const [only] = full.chairs;
@@ -197,7 +184,6 @@ const seatChecks = (check: Check) => {
     simulate(full, full.stopAt + 400, (full.nextAt ?? 0) + frame, () => idle(3));
     check("then everyone is back for another round, the points kept", full.round === 2 && full.out.length === 0 && JSON.stringify(full.points) === '{"0":2,"1":1,"2":0}' && MusicalChairs.view(full, (full.nextAt ?? full.musicAt) + frame).music, JSON.stringify(full.points));
 
-    // Seats Close 5 S After The Stop, Lag Counted
     const deadline = (lag: number, arrive: number) => {
         const late = fresh(3, 6);
         simulate(late, goAt, late.stopAt, () => idle(3));
@@ -207,7 +193,6 @@ const seatChecks = (check: Check) => {
     };
     check("5 s after the chairs appeared nobody else sits, a far touch at the deadline still counts", deadline(100, chairsFor + 80) === "2" && deadline(0, chairsFor + 20) === "1,2", `${deadline(100, chairsFor + 80)} then ${deadline(0, chairsFor + 20)}`);
 
-    // Away Players Get No Chair, Out At The Next Stop
     const sitting = fresh(4, 8);
     sitting.away = new Set([3]);
     simulate(sitting, goAt, sitting.stopAt, () => idle(3));
@@ -215,7 +200,6 @@ const seatChecks = (check: Check) => {
     simulate(sitting, sitting.stopAt, sitting.stopAt + 400, () => idle(3, { 0: left, 1: right }));
     check("away players get no chair and are out at the next stop", sitting.chairs.length === 2 && [...sitting.out].sort().join() === "2,3");
 
-    // Quick Sit: The Fastest Seat After The Chairs Appeared
     const quick = fresh(3, 9);
     simulate(quick, goAt, quick.stopAt, () => idle(3));
     const [seatA, seatB] = quick.chairs;
@@ -226,7 +210,6 @@ const seatChecks = (check: Check) => {
 };
 
 const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
-    // Two Players Get Several Rounds, It Ends Near 45 S
     const spans = new Map<number, number>();
     const pair = play(2, 11, (game) => spans.set(game.stopAt, game.stopAt - game.musicAt));
     const total = MusicalChairs.standings(pair).reduce((sum, standing) => sum + standing.score, 0);
@@ -236,7 +219,6 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
     const ending = ends.every((end) => end <= length && end > length - lastStopRoom - musicFor[0] - frame) && ends.some((end) => end < length);
     check("every stop comes after 3 s of music and 2 s before the end, which comes once no set fits", hidden && ending, `ends ${ends.join(", ")} ms after go`);
 
-    // A Quarter Still In Go Out A Set, Fewer Sit As Before
     let unfit = 0;
     const wins: number[] = [];
     for (let count = 2; count <= 10; count++) {
@@ -256,14 +238,12 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
     }
     check("a quarter of those still in go out a set, so 8 to 10 bots win a round inside the 45 s, and fewer sit as before", unfit === 0 && wins.every((win) => win <= length), `${unfit} sets wrong, 8 to 10 bots won at ${wins.map((win) => (win / 1000).toFixed(1)).join(", ")} s`);
 
-    // A Set Still Open At The End Is Judged Then
     const late = fresh(3, 31);
     late.stopAt = late.endsAt - lastStopRoom;
     late.musicAt = late.stopAt - musicFor[0];
     simulate(late, goAt, late.endsAt + frame, () => idle(3));
     check("a set still open at the end is judged then, no chair is out", late.judgedAt === late.endsAt && late.out.length === 3, `${late.judgedAt} ${JSON.stringify(late.out)}`);
 
-    // Views Survive JSON, Every Phase Draws, 2 And 10 Players
     for (const count of [2, 10]) {
         const faults: string[] = [];
         const phases = new Set<string>();

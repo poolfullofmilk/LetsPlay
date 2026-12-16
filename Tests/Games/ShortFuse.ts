@@ -1,8 +1,7 @@
-// Short Fuse, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { BotMove, Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ShortFuse, { type ShortFuseGame, type ShortFuseView, beside, bombRadius, planOf, blastOf, cellAt, cellSize, cellsOf, chainFor, columnsFor, droppingFor, fieldAt, flameFor, fuseFor, isPillar, judgeMost, length, middleOf, pillarRadius, reachAt, rows, safeFor, speed, startLives, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ShortFuse.ts";
+import ShortFuse, { type ShortFuseGame, type ShortFuseView, beside, bombRadius, planOf, blastOf, cellAt, cellSize, cellsOf, chainFor, columnsFor, droppingFor, fieldAt, flameFor, fuseFor, isPillar, judgeMost, length, middleOf, pillarRadius, reachAt, rows, safeFor, speed, startLives, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ShortFuse.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, dashMilliseconds, newRunner, runnerRadius, startDash, sweep, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
@@ -13,14 +12,12 @@ const goAt = 4000;
 const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gameOf = (count: number, seed = count): ShortFuseGame => ShortFuse.start([...Array(count).keys()], seeded(seed), goAt);
 
-// No Crates, So Only The Pillars Stop A Blast
 const openGame = (count: number): ShortFuseGame => {
     const game = gameOf(count);
     return { ...game, crates: ".".repeat(game.crates.length) };
 };
 const at = (game: ShortFuseGame, column: number, row: number): Point => middleOf(row * (game.crates.length / rows) + column, game.crates.length / rows);
 
-// Steps The Host At 60 Ticks A Second
 const play = (game: ShortFuseGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Effect[] = [];
     for (let now = from; now < to - 0.001; now += frame) ShortFuse.tick(game, now, positionsAt(now), lags, effects);
@@ -28,10 +25,8 @@ const play = (game: ShortFuseGame, from: number, to: number, positionsAt: (now: 
 };
 const sounds = (effects: readonly Effect[], name: string) => effects.filter((effect) => effect.kind === "sound" && effect.name === name).length;
 
-// What A Page Holds, As It Was Sent
 const viewOf = (game: ShortFuseGame): ShortFuseView => JSON.parse(JSON.stringify(ShortFuse.view(game)));
 
-// A Bomb Laid By Hand, So Its Moment Is Known
 const lay = (game: ShortFuseGame, slot: number, column: number, row: number, boomAt: number) => {
     const id = game.nextId++;
     game.bombs[id] = { id, slot, cell: row * (game.crates.length / rows) + column, at: boomAt, on: [] };
@@ -49,7 +44,6 @@ const gridChecks = (check: Check) => {
             if ([...crates].some((kind, cell) => kind === "#" && isPillar(cell, columns))) faults.push(`crate on a pillar, ${count} players, seed ${seed}`);
             shares.push([...crates].filter((kind) => kind === "#").length / (crates.length - Math.floor(columns / 2) * Math.floor(rows / 2)));
             for (const home of homes) {
-                // A First Bomb Must Leave Somewhere Near To Hide
                 const burnt = new Set(cellsOf(blastOf(crates, { id: 0, slot: 0, cell: home, at: 0, on: [] }, 2), columns));
                 const seen = new Set([home]);
                 let edge = [home];
@@ -73,7 +67,6 @@ const gridChecks = (check: Check) => {
     });
     check("13, 17 or 21 columns by the count, clear of both bars and the sides", [2, 3, 4, 6, 7, 10].map(columnsFor).join() === "13,13,17,17,21,21" && !outside.length);
 
-    // Pressed Against A Pillar From Every Side
     const pillar = [...planOf(13).pillars][0];
     const middle = middleOf(pillar, 13);
     const nooks = [...Array(720).keys()].filter((step) => {
@@ -97,7 +90,6 @@ const blastChecks = (check: Check) => {
 const dropChecks = (check: Check) => {
     const game = openGame(6);
     const spot = { x: at(game, 4, 2).x + 30, y: at(game, 4, 2).y - 25 };
-    // One Right Click Dashes For 18 Ticks
     play(game, goAt, goAt + dashMilliseconds, () => ({ 0: { ...spot, dashing: true }, 1: at(game, 8, 8) }));
     const [bomb, ...more] = Object.values(game.bombs);
     check("a right click lays one bomb on the cell's middle, off 2 s later", !more.length && bomb.slot === 0 && isDeepStrictEqual(middleOf(bomb.cell, 17), at(game, 4, 2)) && bomb.at === goAt + fuseFor);
@@ -114,7 +106,6 @@ const dropChecks = (check: Check) => {
     check("a right click only signals, sooner again the fewer play", controls.every((control) => control.dash.factor === 1 && control.speed === speed && control.dash.cooldown > dashMilliseconds) && controls.map((control) => control.dash.cooldown).join() === "700,1300,1800" && droppingFor(13).cooldown === 700);
 };
 
-// Off It Once, Never Through It Again
 const solidChecks = (check: Check) => {
     const game = openGame(2);
     const spot = at(game, 0, 0);
@@ -132,7 +123,6 @@ const solidChecks = (check: Check) => {
     const passing = sweep(beyond, { x: spot.x - 10, y: spot.y }, runnerRadius, ShortFuse.control(viewOf(game), 0, goAt + 600).walls);
     check("nobody squeezes past a bomb in a lane", passing.x > spot.x + bombRadius, passing.x.toFixed(0));
 
-    // Every Open Cell Of Every Hall Can Be Reached
     const cut = [13, 17, 21].filter((columns) => {
         const seen = new Set([0]);
         for (let edge = [0]; edge.length; ) edge = edge.flatMap((cell) => [0, 1, 2, 3].map((way) => beside(cell, way, columns)).filter((next) => next >= 0 && !seen.has(next) && seen.add(next)));
@@ -154,7 +144,6 @@ const chainChecks = (check: Check) => {
     check("a bomb a blast reaches goes off 150 ms later, one out of reach waits", caught && game.blasts[second]?.at === boomAt + chainFor && third in game.bombs);
     const booms = effects.flatMap((effect) => (effect.kind === "sound" && effect.name === "boom" ? [effect.at] : []));
     check("every blast is heard once, told ahead", booms.join() === `${boomAt},${boomAt + chainFor}`, booms.join());
-    // The View Before It Tells A Page The Same
     const told = fieldAt(early, boomAt + 390);
     check("a page works the whole chain out from the view before it", isDeepStrictEqual(told.blasts, game.blasts) && isDeepStrictEqual(told.bombs, game.bombs));
 
@@ -177,7 +166,6 @@ const burnChecks = (check: Check) => {
     const effects = play(game, boomAt - 100, boomAt + 100, () => others);
     const stunned = effects.filter((effect) => effect.kind === "stun");
     check("whoever's middle is in a burning cell loses a life and is stunned 0.4 s", [0, 1, 2].map((slot) => game.lives[slot]).join() === "3,2,3" && stunned.length === 1 && stunned[0].slot === 1 && Math.abs(stunned[0].until - boomAt - stunFor) < frame * 2 && ShortFuse.marks(game, boomAt + 200)[1]?.stunned === true && game.hits[1]?.by === 0 && game.blasted[0] === 1, JSON.stringify(game.lives));
-    // Safe For 2 S, Then Caught Again
     const hitAt = game.hits[1]!.at;
     lay(game, 0, 4, 2, hitAt + safeFor - 500);
     play(game, boomAt + 100, hitAt + safeFor - 100, () => others);
@@ -192,7 +180,6 @@ const burnChecks = (check: Check) => {
     play(walking, boomAt - 100, boomAt + 600, (now) => ({ 0: now >= boomAt + flameFor - 20 ? at(walking, 5, 2) : away, 1: now >= boomAt + flameFor + 2 ? at(walking, 3, 2) : away }));
     check("flames burn 0.35 s, and your own burn you too", walking.lives[0] === 2 && walking.backfires[0] === 1 && !walking.blasted[0] && walking.lives[1] === 3);
 
-    // Gone In Time On Their Own Screen, Seen Here Later
     const lagging = openGame(4);
     lay(lagging, 0, 4, 2, boomAt);
     play(lagging, boomAt - 200, boomAt + 600, (now) => ({ 0: away, 1: now < boomAt + 60 ? at(lagging, 4, 2) : away, 2: now < boomAt + 60 ? at(lagging, 4, 2) : away, 3: now < boomAt + judgeMost + 60 ? at(lagging, 4, 2) : away }), { 0: 50, 1: 130, 2: 50, 3: 900 });
@@ -205,7 +192,6 @@ const outChecks = (check: Check) => {
     Object.assign(game.lives, { 1: 1, 2: 1 });
     lay(game, 0, 4, 2, boomAt);
     const spots = { 0: at(game, 12, 10), 1: at(game, 4, 2), 2: at(game, 5, 2), 3: at(game, 10, 10) };
-    // Judged 80 Ms Apart, Out By The Same Blast
     const effects = play(game, boomAt - 100, boomAt + 300, () => spots, { 1: 80 });
     const view = viewOf(game);
     check("the last life lost puts a runner out, one blast giving one place", game.out[1] === boomAt && game.out[2] === boomAt && sounds(effects, "out") === 2 && ShortFuse.outs(view).join() === "1,2" && ShortFuse.scoreOf(view, 1) === "Out" && ShortFuse.scoreOf(view, 0) === "3 Lives");
@@ -234,7 +220,6 @@ const rankChecks = (check: Check) => {
     check("the most times caught by your own bomb make Backfire", award.title === "Backfire" && !award.lowest && award.entries.map((entry) => `${entry.slot} ${entry.text}`).join() === "1 2 Own Blasts,2 1 Own Blast");
 };
 
-// Every Seat Played By The Game's Bot Through Host Checks
 const simulate = (count: number, seed: number, seen?: (game: ShortFuseGame, view: ShortFuseView, positions: Positions, now: number) => void) => {
     const game = gameOf(count, seed);
     const sent: { [slot: number]: GameMessage | undefined } = {};
@@ -288,7 +273,6 @@ const drawnGame = (count: number, check: Check, fakeContext: () => FakeContext) 
     const players = names.slice(0, count).map((name, slot) => ({ slot, name }));
     const faults: string[] = [];
     let [largest, frames] = [0, 0];
-    // A Page 150 Ms Behind Must Expect The Host's Crates
     const told: ShortFuseView[] = [];
     const { game } = simulate(count, 3, (_, view, positions, now) => {
         told.push(JSON.parse(JSON.stringify(view)));
@@ -298,7 +282,6 @@ const drawnGame = (count: number, check: Check, fakeContext: () => FakeContext) 
         largest = Math.max(largest, JSON.stringify(view).length);
         if (!isDeepStrictEqual(view, told.at(-1))) faults.push(`view at ${now.toFixed(0)}`);
         try {
-            // Two Players And A Watcher
             for (const you of [0, count - 1, undefined]) ShortFuse.draw(fakeContext(), view, { now, positions, you, players });
         } catch (error) {
             faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));
@@ -310,7 +293,6 @@ const drawnGame = (count: number, check: Check, fakeContext: () => FakeContext) 
 const pageChecks = (check: Check, fakeContext: () => FakeContext) => {
     const game = openGame(2);
     const view = viewOf(game);
-    // A Bomb Takes 30 Calls Or More To Draw
     const callsWith = (shown: ShortFuseView, dashing: boolean, now: number) => {
         const context = fakeContext();
         ShortFuse.draw(context, shown, { now, positions: { 0: { ...at(game, 6, 5), dashing } }, you: 0, players: [{ slot: 0, name: "Sam" }] });
@@ -318,7 +300,6 @@ const pageChecks = (check: Check, fakeContext: () => FakeContext) => {
     };
     const none = callsWith(view, false, goAt + 500) + 20;
     const own = [callsWith(view, true, goAt + 500), callsWith(view, false, goAt + 700)];
-    // The Host Had You One Cell Further On
     lay(game, 0, 7, 5, goAt + 500 + fuseFor);
     const told = viewOf(game);
     const extra = callsWith(told, false, goAt + 800) - callsWith(told, false, goAt + 1000);

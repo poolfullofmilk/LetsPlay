@@ -1,4 +1,3 @@
-// Cup Shuffle, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
@@ -22,7 +21,7 @@ import CupShuffle, {
     showFor,
     shuffleOf,
     xOf,
-} from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CupShuffle.ts";
+} from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CupShuffle.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -35,7 +34,6 @@ const gameOf = (count: number, seed: number): CupShuffleGame => CupShuffle.start
 const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const cupOf = (shuffle: Shuffle, place: number): Point => ({ x: xOf(shuffle.cups, place), y: rowY });
 
-// The Ball Followed By Hand: Cups As Names, Swapped In A Row
 const followed = (shuffle: Shuffle) => {
     const row = slotsOf(shuffle.cups);
     const hidden = row[shuffle.ball];
@@ -49,7 +47,6 @@ const clickAt = (game: CupShuffleGame, slot: number, spot: Point, now: number, l
     return effects;
 };
 
-// Ticks The Host At 60 Hz, Players Acting First
 const simulate = (game: CupShuffleGame, from: number, to: number, act: (now: number) => void = () => {}, after: (now: number) => void = () => {}) => {
     const effects: Timed[] = [];
     let now = from;
@@ -64,7 +61,6 @@ const simulate = (game: CupShuffleGame, from: number, to: number, act: (now: num
     return { effects, now };
 };
 
-// Ticks Until The Next Round Is Announced
 const toRound = (game: CupShuffleGame, from: number) => {
     const round = game.round;
     for (let now = from; now < from + 30000; now += frame) {
@@ -74,7 +70,6 @@ const toRound = (game: CupShuffleGame, from: number) => {
     throw new Error("No Round Started");
 };
 
-// Bots Guess After Reacting, Right 70% Of The Time
 const botsOf = (game: CupShuffleGame, slots: number[], seed: number) => {
     const random = seeded(seed);
     return (now: number) => {
@@ -105,7 +100,6 @@ const shuffleChecks = (check: Check) => {
             const valid = shuffle.swaps.every(([over, under]) => over !== under && [over, under].every((place) => Number.isInteger(place) && place >= 0 && place < shuffle.cups));
             const timed = shuffle.shuffledAt === 1000 + showFor + liftFor + (shuffle.swaps.length - 1) * shuffle.stride + shuffle.swapFor;
             if (shuffle.cups !== cups[round - 1] || shuffle.swaps.length !== swaps[round - 1] || shuffle.swapFor !== speeds[round - 1] || shuffle.stride !== strides[round - 1] || !valid || !timed) faults.push(`round ${round} ${JSON.stringify(shuffle)}`);
-            // Overlapping Swaps Run Side By Side, Wholly Left Or Right
             const beside = shuffle.swaps.every((swap, index) => index === 0 || Math.max(...swap) < Math.min(...shuffle.swaps[index - 1]) || Math.min(...swap) > Math.max(...shuffle.swaps[index - 1]));
             if (round >= overlapFrom && !beside) faults.push(`round ${round} overlapping swaps cross`);
             if (round >= overlapFrom) crossing.add(JSON.stringify(shuffle.swaps.slice(0, 3)));
@@ -116,7 +110,6 @@ const shuffleChecks = (check: Check) => {
     check("the game's final cup is where the ball ends, followed swap by swap", !faults.some((fault) => fault.endsWith("ball")), faults.slice(0, 2).join("; "));
 };
 
-// No Two Cups Ever Overlap, And Every Lane Stays Clear Of Notice, Sides And Pills
 const overlapChecks = (check: Check) => {
     const faults: string[] = [];
     const noticeBottom = CupShuffle.noticeTop + pillHeight;
@@ -143,7 +136,6 @@ const overlapChecks = (check: Check) => {
 };
 
 const sameChecks = (check: Check) => {
-    // Two Hosts On One Seed, And A Page Drawing From A View Over The Wire
     const runOf = (seed: number) => {
         const game = gameOf(3, seed);
         const views: string[] = [];
@@ -182,7 +174,6 @@ const guessChecks = (check: Check) => {
     const end = shuffle.shuffledAt;
     const early = clickAt(game, 0, right, end - 10);
     const lagged = clickAt(game, 0, right, end + 100, 140);
-    // The Board Holds Lag To 150 Ms, However Far The Friend
     const capped = clickAt(game, 0, right, end + 100, 150);
     const off = clickAt(game, 0, { x: right.x, y: rowY + cupHeight }, end + 200);
     const counted = clickAt(game, 0, right, end + 300, 150);
@@ -194,7 +185,6 @@ const guessChecks = (check: Check) => {
 };
 
 const scoreChecks = (check: Check) => {
-    // Seen Times 300, 180, 100 (Wrong) And 500 Ms After The Shuffle
     const race = gameOf(4, 3);
     const shuffle = toRound(race, goAt);
     const answer = finalOf(shuffle);
@@ -210,7 +200,6 @@ const scoreChecks = (check: Check) => {
     check("a right guess scores 2, the first right by seen time 1 more, coin or miss at the reveal", points && isDeepStrictEqual(sounds, [["coin", 0], ["coin", 1], ["miss", 2], ["coin", 3]]), JSON.stringify(race.points));
     const atOnce = before === null && race.endedAt !== null && race.endedAt <= end + 500 + frame && race.nextAt === race.endedAt + revealFor;
 
-    // Everyone Present Guessed, The Away Player Never Waited For
     const away = gameOf(3, 13);
     away.away = new Set([2]);
     const awayShuffle = toRound(away, goAt);
@@ -222,7 +211,6 @@ const scoreChecks = (check: Check) => {
 };
 
 const timeoutChecks = (check: Check) => {
-    // Nobody Guesses, Then A Click In Flight Arrives Late
     const quiet = gameOf(3, 9);
     const shuffle = toRound(quiet, goAt);
     const until = shuffle.shuffledAt + guessFor;
@@ -250,7 +238,6 @@ const rankChecks = (check: Check) => {
     check("ranked by total, tracker goes to the fastest right guess, in ms", order[0] === 1 && standings[0].score === standings[2].score && tracker);
 };
 
-// A Whole Bot Game: Someone Away, Every Page Drawn In Every Phase
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 30 + count);
     const slots = slotsOf(count);

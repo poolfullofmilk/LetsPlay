@@ -1,5 +1,3 @@
-// A Host And Friends Through A Whole Party, Over DevTools
-// Start The Copies First: Tests\Start-Copies.ps1 -Friends 3
 import { connect } from "./cdp.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -20,7 +18,6 @@ const peek = (page) => page.evaluate("window.letsPlay?.peek?.() ?? null");
 const shot = (page, name) => folder && page.shot(path.join(folder, `${name}.png`));
 const rows = () => host.evaluate(`[...document.querySelectorAll(".player-row")].map((row) => row.innerText.replace(/\\s+/g, " ").trim())`);
 const centreOf = async (page, x, y) => {
-    // Board Pixels To Page Pixels
     const box = await page.evaluate(`(() => { const r = document.getElementById("board").getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
     return { x: box.left + (x / 1920) * box.width, y: box.top + (y / 1080) * box.height };
 };
@@ -29,21 +26,17 @@ const mouse = async (page, type, x, y) => {
     await page.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
 };
 
-// Every Copy's Window By Debug Port, Found Once: The Search Takes Seconds On A Laptop
 const found = execFileSync("powershell", ["-NoProfile", "-Command", `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | ForEach-Object { if ($_.CommandLine -match '--remote-debugging-port=([0-9]+)') { @{ port = [int]$Matches[1]; window = [long](Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue).MainWindowHandle } } })`], { windowsHide: true, encoding: "utf8" });
 const windows = new Map(JSON.parse(found).filter(({ window }) => window).map(({ port, window }) => [port, window]));
 
-// A Copy's Window: Minimise Or Restore, Never Activated
 const onWindow = (port, call) =>
     execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);'; $window = [System.IntPtr]${windows.get(port)}; [W.U]::${call} | Out-Null`], { windowsHide: true });
 
-// 1. The Host Opens A Party
 await host.until(`!!window.letsPlay && [...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Host Party")`, 30);
 await host.clickText("button", "Host Party");
 const code = await host.until(`document.querySelector(".code-row .tabular, .app-bar .tabular")?.textContent.trim()`, 30);
 check("Shows A Code", /^\d{3} \d{3} \d{3}$/.test(code), code);
 
-// 2. Friends Join At Once, Let In One By One
 await Promise.all(
     friends.map(async (friend) => {
         await friend.until(`!!document.querySelector('input[placeholder="482 913 275"]')`, 30);
@@ -59,14 +52,12 @@ const linked = await host.until(`(() => { const shown = [...document.querySelect
 check("Shows Each Route And Ping", linked, (await rows()).join(" | "));
 await shot(host, "Lobby");
 
-// 3. Everyone Ready, The Game Starts On Every Page
 await host.evaluate(`letsPlay.choose(${JSON.stringify(game)})`);
 await wait(300);
 for (const page of pages) await page.clickText("button", "Ready");
 const started = await Promise.all(pages.map((page) => page.until(`window.letsPlay.peek()?.board?.phase`, 30).catch(() => null)));
 check("Starts On Every Page", started.every(Boolean), started.join(", "));
 
-// 4. Dots Arrive About 60 Times A Second
 const dotsRate = async (page) => {
     const before = (await peek(page))?.board?.dots ?? 0;
     await wait(2000);
@@ -75,15 +66,12 @@ const dotsRate = async (page) => {
 const rates = await Promise.all(friends.map(dotsRate));
 check("Sends Dots 60 Times A Second", rates.every((rate) => rate >= 45), rates.map((rate) => rate.toFixed(0)).join(", "));
 
-// 5. Minimised, The Host Keeps Its Pace, Taking No Focus
 onWindow(9401, "ShowWindow($window, 7)");
 await wait(1500);
 const hidden = await dotsRate(friends[0]);
 onWindow(9401, "ShowWindow($window, 4)");
 check("Keeps Its Pace Minimised", hidden >= 45, `${hidden.toFixed(0)} a second`);
 
-// 6. Both Games: A Mini Game Starts, Friends Show
-// Each Board Clicked Once On The Ready Screen, Which Waits 15 s At Most
 if (await host.until(`window.letsPlay.peek()?.board?.phase === "ready"`, 20).catch(() => false)) {
     for (const page of pages) {
         await mouse(page, "mousePressed", 960, 540);
@@ -92,7 +80,6 @@ if (await host.until(`window.letsPlay.peek()?.board?.phase === "ready"`, 20).cat
 }
 const playing = await host.until(`window.letsPlay.peek()?.board?.phase === "play"`, 40).catch(() => false);
 check("Picks And Warms Up A Mini Game", Boolean(playing));
-// Moves Until Every Friend Shows, 10 S At Most
 let seen = 0;
 for (let move = 0; move < 100 && seen < friends.length; move++) {
     await Promise.all(friends.map((friend, index) => mouse(friend, "mouseMoved", 400 + index * 120 + (move % 10) * 40, 400 + (move % 10) * 30)));
@@ -103,18 +90,15 @@ check("Shows Every Friend On The Host", seen === friends.length, `${seen} of ${f
 await shot(friends[0], "Playing");
 await shot(host, "Hosting");
 
-// 7. A Friend Leaves, Their Seat Frees
 const leaver = friends.at(-1);
 await leaver.clickText("button", "Leave Party");
 
-// A Game Asks Before Anyone Leaves
 await leaver.until(`!!document.querySelector(".mud-dialog")`, 5);
 await shot(leaver, "Confirm");
 await leaver.clickText(".mud-dialog button", "Yes");
 const freed = await host.until(`window.letsPlay.peek()?.players === ${pages.length - 1}`, 10).catch(() => false);
 check("Frees A Seat When A Friend Leaves", Boolean(freed));
 
-// 8. The Host Ends It, Every Friend Goes Home
 await host.clickText("button", "End Party");
 await host.until(`!!document.querySelector(".mud-dialog")`, 5);
 await host.clickText(".mud-dialog button", "Yes");

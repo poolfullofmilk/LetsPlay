@@ -1,4 +1,3 @@
-// Slalom, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
@@ -29,7 +28,7 @@ import Slalom, {
     treeClear,
     trunk,
     widest,
-} from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Slalom.ts";
+} from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Slalom.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 
@@ -39,7 +38,6 @@ const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed = 1): SlalomGame => Slalom.start(slotsOf(count), seeded(seed), goAt);
 const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 
-// The Racing Line: Straight From Gate Centre To Gate Centre
 const lineOf = (course: Course, now: number) => {
     const gates = course.gates;
     const next = gates.findIndex((gate) => gate.at > now);
@@ -47,14 +45,12 @@ const lineOf = (course: Course, now: number) => {
     return lineAt(gates[next - 1], gates[next], now);
 };
 
-// Ticks The Host At 60 Hz, Keeping Effects
 const simulate = (game: SlalomGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Effect[] = [];
     for (let now = from; now < to; now += frame) Slalom.tick(game, now, positionsAt(now), lags, effects);
     return effects;
 };
 
-// One Gate At 6 S, One Tree At 8 S
 const plainOf = (count: number) => {
     const game = gameOf(count);
     game.course = { gates: [{ at: goAt + 6000, x: 960, gap: 300, swing: 0 }], trees: [{ at: goAt + 8000, x: 600 }] };
@@ -84,13 +80,11 @@ const courseChecks = (check: Check) => {
     }
     check("over 200 seeds every gate is reachable from the last, 220 px over at least, inside x 300 to 1620, gaps 220 to 100, every 1000 to 540 ms, the last 500 ms before the end", !faults.length, faults.slice(0, 3).join("; ") || `${courses[0].gates.length} gates`);
 
-    // A Swinging Gate Meets The Line At Its x
     const still = courses.every((course) => course.gates.every((gate, index) => Math.abs(gate.swing) === (index >= swingFrom && (index - swingFrom) % swingEvery === 0 ? swingWidth : 0)));
     const swinging = courses[0].gates[swingFrom];
     const turns = [0, 1 / 4, 1 / 2, 3 / 4].map((share) => Math.round(gateAt(swinging, swinging.at - swingFor * share) - swinging.x));
     check("every second gate from the 13th swings 150 px each way and stands at its own x as it reaches the line", still && isDeepStrictEqual(turns.map(Math.abs), [0, swingWidth, 0, swingWidth]) && turns[1] === -turns[3] && courses[0].gates.slice(0, swingFrom).every((gate) => gateAt(gate, gate.at - 700) === gate.x), turns.join());
 
-    // On The Racing Line: Every Gate, No Tree
     let trees = 0;
     let fastest = 0;
     const misses: string[] = [];
@@ -130,7 +124,6 @@ const wallChecks = (check: Check) => {
 };
 
 const judgeChecks = (check: Check) => {
-    // Through At The Gap's Edge, A Pixel Past Misses
     const edgeOf = (x: number) => {
         const game = plainOf(2);
         const effects = simulate(game, goAt, goAt + 6100, () => ({ 0: { x, y: lineY }, 1: { x: 400, y: lineY } }));
@@ -140,14 +133,12 @@ const judgeChecks = (check: Check) => {
     const outside = edgeOf(960 - 151);
     check("a centre within half the gap is through, a point and coin to them alone, a pixel past is a miss", inside.points === 1 && inside.runs === "1" && isDeepStrictEqual(inside.sounds, ["coin"]) && outside.points === 0 && outside.runs === "0" && isDeepStrictEqual(outside.sounds, ["miss"]), JSON.stringify([inside, outside]));
 
-    // A Far Friend Inside 100 Ms After The Gate's Time
     const far = plainOf(2);
     const lags = { 0: 16, 1: 140 };
     const gateAt = goAt + 6000;
     simulate(far, goAt, gateAt + 200, (now) => ({ 0: { x: now < gateAt + 1 ? 960 : 400, y: lineY }, 1: { x: now < gateAt + 100 ? 400 : 960, y: lineY } }), lags);
     check("a gate is judged at its time plus the runner's lag beyond the host's, 100 ms at most, the host at once", far.points[0] === 1 && far.points[1] === 1, JSON.stringify(far.points));
 
-    // Within 60 Px Of A Tree Stuns 700 Ms
     const tree = plainOf(3);
     const treeAt = goAt + 8000;
     const effects = simulate(tree, goAt + 7000, treeAt + 100, () => ({ 0: { x: 600 + trunk + runnerRadius - 1, y: lineY }, 1: { x: 600 - trunk - runnerRadius, y: lineY }, 2: { x: 600, y: lineY } }));
@@ -163,14 +154,12 @@ const judgeChecks = (check: Check) => {
 };
 
 const streakChecks = (check: Check) => {
-    // Through, Through, Missed, Then Three Through
     const game = gameOf(2);
     game.course = { gates: [1, 2, 3, 4, 5, 6].map((second) => ({ at: goAt + second * 1000, x: 960, gap: 300, swing: 0 })), trees: [] };
     simulate(game, goAt, goAt + 6500, (now) => ({ 0: { x: now > goAt + 2500 && now < goAt + 3500 ? 400 : 960, y: lineY } }));
     const award = Slalom.award(game);
     check("streaks grow through gates and end at a miss, the best kept", game.runs[0] === "110111" && game.best[0] === 3 && game.streak[0] === 3 && game.points[0] === 5 && game.runs[1] === "------" && award.entries.length === 1, game.runs[0]);
 
-    // Away Runners Score Nothing And Are Never Stunned
     const away = gameOf(3, 4);
     away.away = new Set([2]);
     const effects = simulate(away, goAt, goAt + length, (now) => Object.fromEntries(slotsOf(3).map((slot) => [slot, { x: lineOf(away.course, now), y: lineY }])));
@@ -197,10 +186,8 @@ const rankChecks = (check: Check) => {
     check("ranked by gates, ties shared, the pill the gates, Clean Run for 3 in a row or more", scores === "20,1,20,0" && texts === "20 Gates,1 Gate,20" && clean && Slalom.done(game, goAt + length) && !Slalom.done(game, goAt + length - 1), texts);
 };
 
-// The Same Luck For The Same Key, Like Bot.ts
 const luckOf = (seed: number) => (key: string | number) => seeded([...`${seed} ${key}`].reduce((hash, letter) => Math.imul(hash ^ letter.codePointAt(0)!, 16777619) >>> 0, 2166136261))();
 
-// The Game's Own Bots, No Faster Than A Runner
 const botsOf = (game: SlalomGame, seed: number) => {
     const lucks = game.slots.map((slot) => luckOf(seed * 100 + slot));
     const spots = Object.fromEntries(game.slots.map((slot) => [slot, { ...game.starts[slot] }]));
@@ -228,7 +215,6 @@ const botChecks = (check: Check) => {
     check("bots clear over half of the 55 gates, never all of them", middle >= 27 && middle <= 38 && gates[0] >= 15 && gates.at(-1)! <= 48, `${gates[0]} to ${gates.at(-1)} gates, ${middle} in the middle`);
 };
 
-// A Whole Bot Game, Every Page Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 50 + count);
     const bots = botsOf(game, count);

@@ -1,8 +1,7 @@
-// Lap Dash, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import LapDash, { type Item, type LapDashGame, behindFull, boxRest, gapAlong, lagMost, lapsText, length, nudge, padBehindFor, padFor, padSpeed, placeOf, placeText, roadHalf, shieldFor, slickBack, slickFor, slickLead, slickOwn, slipAfter, slipFor, slipReach, slipSpeed, speed, spinFor, spinRest, spinSpeed, spotAt, tracks, turboFor, turboSpeed } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/LapDash.ts";
+import LapDash, { type Item, type LapDashGame, behindFull, boxRest, bubbleAt, bubbleFor, bubbleRadius, bubbleSpeed, caughtFor, caughtSpeed, gapAlong, lagMost, lapsText, length, nudge, padBehindFor, padFor, padSpeed, placeOf, placeText, roadHalf, shieldFor, slickBack, slickFor, slickLead, slickOwn, slipAfter, slipFor, slipReach, slipSpeed, speed, spinFor, spinRest, spinSpeed, spotAt, tracks, turboFor, turn, turboSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LapDash.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, newRunner, pushMilliseconds, runnerRadius, shove, startDash, step, sweep, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
@@ -13,7 +12,6 @@ const goAt = 4000;
 const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gameOf = (count: number, seed = 1): LapDashGame => LapDash.start([...Array(count).keys()], seeded(seed), goAt);
 
-// The Harbour, Whose First 300 Px Are Straight And Empty
 const harbour = tracks.findIndex((track) => track.id === "harbour");
 const raceOf = (count: number) => {
     const game = gameOf(count);
@@ -33,7 +31,6 @@ const tickAt = (game: LapDashGame, now: number, positions: Positions, lags: Lags
 const sounds = (effects: readonly Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot}`] : [])).join();
 const paceOf = (game: LapDashGame, slot: number, now: number) => LapDash.control(LapDash.view(game), slot, now).speed;
 
-// Right Clicks Once At A Spot Holding An Item
 const use = (game: LapDashGame, slot: number, item: Item, now: number, spot: Point, others: Positions = {}, lags: Lags = {}) => {
     game.held[slot] = item;
     game.signalled[slot] = false;
@@ -46,14 +43,12 @@ const trackChecks = (check: Check) => {
         const { samples, lap, walls } = track;
         if (lap < 4200 || lap > 5400) faults.push(`${track.id} laps ${lap.toFixed(0)} px`);
         if (samples.some((sample) => sample.y - roadHalf < hudHeight || sample.y + roadHalf > boardHeight - hudHeight || sample.x - roadHalf < 0 || sample.x + roadHalf > boardWidth)) faults.push(`${track.id} leaves the board`);
-        // Stretches Never Touch, So Nearest Is Runner's Own
         for (const [index, sample] of samples.entries()) for (const [other, far] of samples.entries()) if (Math.abs(gapAlong(samples.length, index, other)) * 10 > 400 && Math.hypot(sample.x - far.x, sample.y - far.y) < roadHalf * 2 + 40) faults.push(`${track.id} meets itself at ${sample.x}, ${sample.y}`);
         for (const spot of [...track.boosters, ...track.boxes]) if (touchesAny(spot, runnerRadius, walls)) faults.push(`${track.id} pad or box at ${spot.x}, ${spot.y}`);
         for (const along of [7, 1234, 3999]) {
             const place = placeOf(track, spotAt(track, along, 40));
             if (Math.abs(gapAlong(lap, along, place.along)) > 4 || Math.abs(place.across - 40) > 4) faults.push(`${track.id} place ${along} read ${place.along.toFixed(0)}, ${place.across.toFixed(0)}`);
         }
-        // Driving Straight Off The Road Always Ends On It
         for (let along = 0; along < lap; along += 111) {
             for (let way = 0; way < 8; way++) {
                 const from = spotAt(track, along);
@@ -62,9 +57,8 @@ const trackChecks = (check: Check) => {
             }
         }
     }
-    check("three closed tracks between the bars, never meeting themselves, their barriers holding every way out", tracks.length === 3 && !faults.length, faults.length ? `${faults.length}: ${faults.slice(0, 3).join("; ")}` : tracks.map((track) => `${track.id} ${track.lap.toFixed(0)} px`).join(", "));
+    check("five closed tracks between the bars, never meeting themselves, their barriers holding every way out", tracks.length === 5 && !faults.length, faults.length ? `${faults.length}: ${faults.slice(0, 3).join("; ")}` : tracks.map((track) => `${track.id} ${track.lap.toFixed(0)} px`).join(", "));
 
-    // Chasing A Spot 35 Degrees Into Barrier Still Carries On
     const runner = newRunner(at(60, 60));
     const heading = tracks[harbour].samples[0].heading + 0.61;
     const before = placeOf(tracks[harbour], runner).along;
@@ -81,20 +75,18 @@ const trackChecks = (check: Check) => {
         const starts = Object.values(game.starts);
         if (starts.some((start, index) => touchesAny(start, runnerRadius, track.walls) || gapAlong(track.lap, placeOf(track, start).along, 0) < 30 || starts.slice(index + 1).some((other) => Math.hypot(start.x - other.x, start.y - other.y) < runnerRadius * 2))) badStarts.push(`seed ${seed}`);
     }
-    check("every track comes up, ten on the grid behind the line and apart", seen.size === 3 && !badStarts.length, badStarts.slice(0, 3).join());
+    check("every track comes up, ten on the grid behind the line and apart", seen.size === 5 && !badStarts.length, badStarts.slice(0, 3).join());
 };
 
 const lapChecks = (check: Check) => {
     const { lap } = tracks[harbour];
     const game = raceOf(2);
     let now = goAt;
-    // Once Round Mid Road From Grid, Then 400 Px Back
     const back = -game.progress[0];
     for (let along = -back; along <= lap; along += 9, now += frame) tickAt(game, now, { 0: at(along) });
     const round = game.laps[0];
     for (let along = lap; along >= lap - 400; along -= 9, now += frame) tickAt(game, now, { 0: at(along) });
     const reversed = game.laps[0];
-    // A Jump Right Across The Board, Then On
     tickAt(game, now, { 0: at(lap / 2) });
     const jumped = game.laps[0];
     check("a lap is the way round the centre line, driven back it unwinds, and a jump adds nothing", Math.abs(round - 1) < 0.01 && Math.abs(round - reversed - 400 / lap) < 0.01 && jumped === reversed && game.laps[1] === 0, `${round}, ${reversed}, ${jumped}`);
@@ -108,7 +100,6 @@ const lapChecks = (check: Check) => {
 };
 
 const paceChecks = (check: Check) => {
-    // A Pad Lasts Longer The Further Back
     const [pad] = tracks[harbour].boosters;
     const padded = (behind: number, lag = 0) => {
         const game = raceOf(2);
@@ -120,11 +111,10 @@ const paceChecks = (check: Check) => {
     tickAt(game, goAt, { 0: pad, 1: at(1500) });
     check("a pad gives 760 px/s, 0.6 s for the leader up to 1.7 s from 1600 px behind", paceOf(game, 0, goAt + 1) === padSpeed && paceOf(game, 1, goAt + 1) === speed && Math.abs(padded(0) - padFor) < 2 && Math.abs(padded(behindFull / 2) - padFor - padBehindFor / 2) < 12 && Math.abs(padded(9000) - padFor - padBehindFor) < 12, `${padded(0)}, ${padded(behindFull / 2)}, ${padded(9000)} ms`);
 
-    // The Turbo Outlasts A Pad Driven Over Meanwhile
     const turbo = raceOf(2);
     const played = use(turbo, 0, "turbo", goAt, at(100));
     tickAt(turbo, goAt + 200, { 0: pad, 1: at(1500) });
-    check("a turbo gives 860 px/s for 1.1 s, and no pad cuts it short", sounds(played) === "bank 0" && turbo.held[0] === undefined && paceOf(turbo, 0, goAt + turboFor - 1) === turboSpeed && paceOf(turbo, 0, goAt + turboFor) === speed);
+    check("a turbo gives 860 px/s for 1.1 s, and no pad cuts it short", sounds(played) === "turbo 0" && turbo.held[0] === undefined && paceOf(turbo, 0, goAt + turboFor - 1) === turboSpeed && paceOf(turbo, 0, goAt + turboFor) === speed);
 
     const late = [50, 400].map((lag) => {
         const lagged = raceOf(2);
@@ -133,7 +123,6 @@ const paceChecks = (check: Check) => {
     });
     check("a friend's boost lasts longer by what they learned late, 100 ms at most", late.join() === `50,${lagMost}`, late.join());
 
-    // Both Drive On, One Behind The Other
     const follow = (gap: number, across: number, milliseconds: number, way = 1) => {
         const driven = raceOf(2);
         for (let now = 0; now <= milliseconds; now += frame) tickAt(driven, goAt + now, { 0: at(1100 + (way * now * speed) / 1000), 1: at(1100 + gap + (way * now * speed) / 1000, across) });
@@ -159,10 +148,9 @@ const itemChecks = (check: Check) => {
     tickAt(game, goAt + boxRest + 40, { 0: at(200), 1: box });
     check("a box gives one item, is empty for 2 s, and gives nothing while you hold one", sounds(taken) === "coin 0" && item !== undefined && empty && full && game.held[1] !== undefined);
 
-    // What A Box Gives The Leader And The Last
     const given = (progress: { [slot: number]: number }) => {
         const rolled = raceOf(2);
-        const count = { oil: 0, turbo: 0, shield: 0 };
+        const count = { oil: 0, turbo: 0, shield: 0, bubble: 0 };
         for (let round = 0; round < 600; round++) {
             rolled.held = {};
             rolled.taken = {};
@@ -174,9 +162,8 @@ const itemChecks = (check: Check) => {
         return count;
     };
     const [first, last] = [given({ 0: 2000, 1: 0 }), given({ 0: 0, 1: 2000 })];
-    check("the last mostly gets a turbo, the leader mostly oil or a shield", last.turbo > 400 && first.turbo < 130 && first.oil > 200 && first.shield > 150, JSON.stringify([first, last]));
+    check("the last mostly gets a turbo, the leader mostly oil or a shield and never a bubble", last.turbo > 400 && last.bubble > 30 && first.turbo < 130 && first.oil > 200 && first.shield > 150 && !first.bubble, JSON.stringify([first, last]));
 
-    // One Held Button Is One Item
     const held = raceOf(2);
     use(held, 0, "shield", goAt, at(100));
     held.held[0] = "oil";
@@ -186,7 +173,6 @@ const itemChecks = (check: Check) => {
     const dropped = tickAt(held, goAt + 500, { 0: { ...at(300), dashing: true } });
     check("one right click uses one item, and an empty hand does nothing", kept && sounds(dropped) === "splash 0" && held.held[0] === undefined && !sounds(tickAt(raceOf(2), goAt, { 0: { ...at(100), dashing: true } })));
 
-    // Oil Slippery After 150 Ms, For Owner After 1 S
     const oiled = raceOf(3);
     use(oiled, 0, "oil", goAt, at(300), { 1: at(900) });
     const [slick] = Object.values(oiled.slicks);
@@ -203,7 +189,6 @@ const itemChecks = (check: Check) => {
     check("oil lands 50 px behind you and spins the first over it, not its owner for a second", Math.abs(behind - slickBack) < 3 && early && own && !Object.keys(oiled.slicks).length && sounds(hit) === "out 1" && mark?.knocked === true && oiled.tricks[0] === 1);
     check("a spin is 0.8 s at 280 px/s, barely steering, never a stop, and ends a boost", spinning.speed === spinSpeed && spinning.steer!.turn < 2 && paceOf(oiled, 1, hitAt + spinFor) === speed && !hit.some((effect) => effect.kind === "stun"));
 
-    // No Second Spin Until 1 S After The Last
     const again = (wait: number) => {
         oiled.slicks = { 9: { ...slick!, by: 0, at: goAt } };
         tickAt(oiled, hitAt + wait, { 1: slick });
@@ -223,6 +208,32 @@ const itemChecks = (check: Check) => {
     tickAt(worn, goAt + shieldFor, { 0: at(100) });
     check("a shield blocks one slick and lasts 8 s", sounds(blocked) === "miss 0" && saved && guarded.spins[0] !== undefined && guarded.tricks[1] === 1 && worn.shields[0] === undefined);
 
+    const blown = raceOf(3);
+    const { lap } = tracks[harbour];
+    const puffed = use(blown, 0, "bubble", goAt, at(300, 10), { 1: at(700, 10), 2: at(100, 10) });
+    const [bubble] = Object.values(blown.bubbles);
+    const meetAt = goAt + ((700 - bubble!.from - bubbleRadius - runnerRadius) * 1000) / bubbleSpeed;
+    blown.boosts[1] = { speed: padSpeed, until: goAt + 9000 };
+    tickAt(blown, meetAt - 20, { 0: bubbleAt(tracks[harbour], bubble!, meetAt - 20), 1: at(700, 10), 2: at(100, 10) });
+    const flying = Object.keys(blown.bubbles).length === 1 && blown.caught[1] === undefined;
+    const met = tickAt(blown, meetAt + 20, { 0: at(310, 10), 1: at(700, 10), 2: at(100, 10) });
+    check("a bubble rolls ahead along the road, passes its owner and holds the first rival it meets", sounds(puffed) === "balloon 0" && Math.abs(gapAlong(lap, placeOf(tracks[harbour], bubbleAt(tracks[harbour], bubble!, meetAt)).along, 700) - bubbleRadius - runnerRadius) < 3 && flying && sounds(met) === "slow 1" && !Object.keys(blown.bubbles).length && blown.spins[1] === undefined && blown.caught[2] === undefined);
+    check("held is 0.9 s at 380 px/s, still steering, never a stop, and a boost goes on after it", paceOf(blown, 1, meetAt + caughtFor) === caughtSpeed && LapDash.control(LapDash.view(blown), 1, meetAt + 100).steer!.turn === turn && paceOf(blown, 1, meetAt + 20 + caughtFor + 1) === padSpeed && !met.some((effect) => effect.kind !== "sound"));
+
+    const after = (wait: number) => {
+        const twice = raceOf(2);
+        twice.caught[1] = goAt;
+        twice.slicks = { 1: { ...at(700), by: 0, at: goAt - 5000 } };
+        twice.bubbles = { 2: { by: 0, at: goAt + wait, from: 690, across: 0 } };
+        tickAt(twice, goAt + wait, { 0: at(300), 1: at(700) });
+        return Object.keys(twice.slicks).length + Object.keys(twice.bubbles).length;
+    };
+    const popped = raceOf(2);
+    popped.shields[1] = goAt + 5000;
+    popped.bubbles = { 1: { by: 0, at: goAt, from: 690, across: 0 }, 2: { by: 0, at: goAt - bubbleFor, from: 3000, across: 0 } };
+    const spared = tickAt(popped, goAt, { 0: at(300), 1: at(700) });
+    check("a shield pops a bubble, one nobody meets is gone after 1.4 s, and nobody is slowed twice within a second", sounds(spared) === "miss 1" && popped.shields[1] === undefined && popped.caught[1] === undefined && !Object.keys(popped.bubbles).length && after(spinRest - 10) === 2 && after(spinRest) === 1);
+
     const dried = raceOf(2);
     use(dried, 0, "oil", goAt, at(300));
     tickAt(dried, goAt + slickLead + slickFor + 1, { 0: at(900) });
@@ -230,7 +241,6 @@ const itemChecks = (check: Check) => {
     use(wide, 0, "oil", goAt, at(300, 68));
     check("oil dries after 10 s and always lies on the road", !Object.keys(dried.slicks).length && Object.values(wide.slicks).every((spot) => Math.abs(placeOf(tracks[harbour], spot!).across) <= roadHalf - 33));
 
-    // Your Own Puddle Earns No Award
     const clumsy = raceOf(2);
     clumsy.slicks = { 1: { ...at(300), by: 0, at: goAt - 5000 } };
     tickAt(clumsy, goAt, { 0: at(300) });
@@ -244,7 +254,6 @@ const bumpChecks = (check: Check) => {
     const side = { 0: at(300, 0), 1: at(310, 24), 2: at(900) };
     const pushes = tickAt(game, goAt, side);
     const heading = tracks[harbour].samples[0].heading;
-    // How Far Across And Along The Road A Push Goes
     const across = (effect: Effect) => (effect.kind === "push" ? -effect.x * Math.sin(heading) + effect.y * Math.cos(heading) : 0);
     const along = (effect: Effect) => (effect.kind === "push" ? effect.x * Math.cos(heading) + effect.y * Math.sin(heading) : 0);
     check("a touch nudges both 60 px apart across the road, stunning and slowing nobody", (nudge * pushMilliseconds) / 2000 === 60 && pushes.length === 2 && across(pushes[0]) < 0 && across(pushes[1]) > 0 && pushes.every((effect) => Math.abs(along(effect)) < 1 && Math.abs(Math.abs(across(effect)) - nudge) < 1) && !Object.keys(LapDash.marks(game, goAt)).length && paceOf(game, 0, goAt) === speed);
@@ -252,7 +261,6 @@ const bumpChecks = (check: Check) => {
 };
 
 const seatChecks = (check: Check) => {
-    // Away On A Pad Beside Someone, With Oil Under Them
     const game = raceOf(3);
     game.away = new Set([1]);
     const [pad] = tracks[harbour].boosters;
@@ -266,19 +274,18 @@ const seatChecks = (check: Check) => {
     const view = LapDash.view(game);
     check("an away runner races nobody, and a leaver leaves the places, their oil still slippery", ignored && sounds(left) === "out 0" && view.laps[1] === undefined && LapDash.standings(game).length === 2 && LapDash.award(game).entries.every((entry) => entry.slot !== 1));
 
-    // All Holding, Guarded, Boosted Or Spinning, Road Full Of Oil
     const full = gameOf(10);
     for (const slot of full.slots) {
-        Object.assign(full, { held: { ...full.held, [slot]: "shield" }, boosts: { ...full.boosts, [slot]: { speed: turboSpeed, until: 1234567 } }, shields: { ...full.shields, [slot]: 1234567 }, spins: { ...full.spins, [slot]: 1234567 }, slips: { ...full.slips, [slot]: 1234567 } });
+        Object.assign(full, { held: { ...full.held, [slot]: "shield" }, boosts: { ...full.boosts, [slot]: { speed: turboSpeed, until: 1234567 } }, shields: { ...full.shields, [slot]: 1234567 }, spins: { ...full.spins, [slot]: 1234567 }, slips: { ...full.slips, [slot]: 1234567 }, caught: { ...full.caught, [slot]: 1234567 } });
+        full.bubbles[200 + slot] = { by: 9, at: 1234567, from: 4567, across: -60 };
         full.laps[slot] = 7.654;
     }
     for (let id = 100; id < 160; id++) full.slicks[id] = { x: 1234, y: 1012, by: 9, at: 1234567 };
     for (const box of tracks[full.track].boxes.keys()) full.taken[box] = 1234567;
     const bytes = JSON.stringify(LapDash.view(full)).length;
-    check("the view stays under 8,000 bytes with ten players and sixty slicks", bytes < 8000, `${bytes} bytes`);
+    check("the view stays under 8,000 bytes with ten players, sixty slicks and ten bubbles", bytes < 8000, `${bytes} bytes`);
 };
 
-// Every Seat Played By Game Bot Through Host Checks
 const wholeGame = (count: number, seed: number, check: Check, fakeContext: () => FakeContext) => {
     const game = gameOf(count, seed);
     const players = game.slots.map((slot) => ({ slot, name: names[slot] }));
@@ -339,7 +346,5 @@ export async function run({ check, fakeContext }: Harness) {
     itemChecks(check);
     bumpChecks(check);
     seatChecks(check);
-    wholeGame(2, 1, check, fakeContext);
-    wholeGame(6, 2, check, fakeContext);
-    wholeGame(10, 7, check, fakeContext);
+    for (const [count, id] of [[2, "summit"], [6, "candy"], [10, "harbour"]] as const) wholeGame(count, [...Array(99).keys()].find((seed) => tracks[gameOf(count, seed).track].id === id)!, check, fakeContext);
 }

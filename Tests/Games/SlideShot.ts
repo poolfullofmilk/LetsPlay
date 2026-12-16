@@ -1,4 +1,3 @@
-// Slide Shot, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
@@ -32,7 +31,7 @@ import SlideShot, {
     stopOf,
     targetReach,
     wallKept,
-} from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/SlideShot.ts";
+} from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SlideShot.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { belowRound } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -47,7 +46,6 @@ const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSO
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 const beside = (spot: Point, x: number, y = 0): Point => ({ x: spot.x + x, y: spot.y + y });
 
-// Ticks Until The Next End Is Announced
 const toEnd = (game: SlideShotGame, from: number): { end: End; now: number } => {
     const round = game.round;
     for (let now = from; now < from + 30000; now += frame) {
@@ -57,7 +55,6 @@ const toEnd = (game: SlideShotGame, from: number): { end: End; now: number } => 
     throw new Error("No End Started");
 };
 
-// Plays The Next End Out To The Result
 const playEnd = (game: SlideShotGame, from: number, aimsOf: (end: End) => Positions, lags: Lags = {}) => {
     const { end, now: announced } = toEnd(game, from);
     const positions = aimsOf(end);
@@ -71,7 +68,6 @@ const playEnd = (game: SlideShotGame, from: number, aimsOf: (end: End) => Positi
     return { end, effects, now };
 };
 
-// Every Bot Aims Near The Target, Sometimes Hard Through It
 const botAims = (seed: number) => {
     const random = seeded(seed);
     return (end: End): Positions =>
@@ -84,7 +80,6 @@ const botAims = (seed: number) => {
         );
 };
 
-// A Real End Starts With Random Shots, Some Wild
 const randomSlide = (seed: number) => {
     const random = seeded(seed);
     const game = gameOf(2 + Math.floor(random() * 9), seed);
@@ -117,7 +112,6 @@ const aimChecks = (check: Check) => {
     }
     check("alone on the rink a puck stops on its aim, near or far", worst < 2 && shot > 55, `${worst.toFixed(4)} px off at most over ${shot} shots`);
 
-    // The Launch Is The Speed That Slows To A Stop
     const from = { x: 600, y: 545 };
     const speeds = [100, 400, 900, 1300, 4000].map((distance) => Math.hypot(shotOf(from, beside(from, distance * 0.6, distance * 0.8))!.speedX, shotOf(from, beside(from, distance * 0.6, distance * 0.8))!.speedY));
     const expected = [100, 400, 900, 900, 900].map((distance) => Math.sqrt(2 * slowdown * distance));
@@ -142,7 +136,6 @@ const slideChecks = (check: Check) => {
             if (time <= 0 && !isDeepStrictEqual(places, end.starts)) faults.push(`seed ${seed} moved before the launch`);
             if (time >= after && !isDeepStrictEqual(places, rest)) faults.push(`seed ${seed} moved after standing`);
         }
-        // A Millisecond On, No Puck Is Far From Before
         let last = slide(end.starts, shots, 0);
         for (let time = 1; time <= after + 20; time++) {
             const next = slide(end.starts, shots, time);
@@ -175,18 +168,15 @@ const restChecks = (check: Check) => {
 };
 
 const bumpChecks = (check: Check) => {
-    // Straight At A Standing Puck: Shooter Stops, Other Runs On
     const starts = { 0: { x: 700, y: 545 }, 1: { x: 960, y: 545 } };
     const { rest } = restOf(starts, { 0: shotOf(starts[0], { x: 1100, y: 545 })! });
     const hitAt = starts[1].x - puckRadius * 2;
     const onward = puckKept ** 2 * (400 - (hitAt - starts[0].x));
     check("a head on shot at a standing puck stops where it hit and sends the other on with 92% of its speed", Math.abs(rest[0].x - hitAt) < 1.5 && Math.abs(rest[1].x - (starts[1].x + onward)) < 1.5 && rest[0].y === 545 && rest[1].y === 545 && puckKept === 0.92, `${rest[0].x.toFixed(1)} and ${rest[1].x.toFixed(1)}, wanted ${hitAt} and ${(starts[1].x + onward).toFixed(1)}`);
 
-    // A Glancing Hit Trades Only The Speed Along Their Line
     const glance = restOf({ 0: { x: 700, y: 545 }, 1: { x: 960, y: 580 } }, { 0: shotOf({ x: 700, y: 545 }, { x: 1100, y: 545 })! }).rest;
     const glanced = glance[0].x > hitAt + 5 && glance[0].y < 545 - 5 && glance[1].x > 965 && glance[1].y > 585;
 
-    // Into The Wall: Back Inside, The Way Out Turned Round
     const middle = { x: rink.x, y: rink.y };
     const wall = restOf({ 0: middle }, { 0: shotOf(middle, beside(middle, 540))! }).rest[0];
     const back = wallKept ** 2 * (540 - room);
@@ -240,7 +230,6 @@ const leadChecks = (check: Check) => {
             positions = aims(end);
             seen.push(end.at - now);
         }
-        // Nothing Of An End Before Its Moment
         if (view.shots && now < end.lockAt) faults.push(`shots at ${now.toFixed(0)}`);
         if (!view.shots && now >= end.lockAt + lockMost + frame) faults.push(`no shots at ${now.toFixed(0)}`);
         if ((view.rest || view.gains || view.restAt !== null) && (view.restAt === null || now < view.restAt)) faults.push(`rest at ${now.toFixed(0)}`);
@@ -252,7 +241,6 @@ const leadChecks = (check: Check) => {
 };
 
 const lockChecks = (check: Check) => {
-    // Every Pointer On One Aim Until The Lock, Then Another
     const game = gameOf(3, 4);
     const { end, now: announced } = toEnd(game, goAt);
     const early = beside(end.target, -30);
@@ -268,7 +256,6 @@ const lockChecks = (check: Check) => {
     const read = shotsAt !== null && shotsAt >= end.lockAt + lockMost && shotsAt < end.lockAt + lockMost + frame;
     check("the lock reads the host's pointer at once, a far friend's when their own moment arrives, 150 ms at most", isDeepStrictEqual(game.shots, wanted) && read && lockMost === 150, `${JSON.stringify(game.aims)} at ${shotsAt === null ? "never" : (shotsAt - end.lockAt).toFixed(0)} ms`);
 
-    // No Pointer, An Aim On The Puck, An Away Player
     const idle = gameOf(4, 8);
     idle.away = new Set([3]);
     const started = toEnd(idle, goAt);
@@ -287,12 +274,10 @@ const scoreChecks = (check: Check) => {
     const target = { x: 900, y: 500 };
     const gains = (distances: number[]) => Object.values(gainsOf(target, Object.fromEntries(distances.map((distance, slot) => [slot, beside(target, distance * (slot % 2 ? -1 : 1))])))).join();
     const placed = gains([30, 10, 40, 20, 60]) === "1,3,0,2,0";
-    // Whole Pixels: 19.8 And 20.3 Are As Close
     const tied = gains([10, 20.3, 19.8, 30]) === "3,2,2,0" && gains([12, 12, 12, 50]) === "3,3,3,0";
     const housed = gains([200, 201, 400]) === "3,0,0" && gains([200.6, 300]) === "0,0" && gains([]) === "";
     check("the three closest in the house score 3, 2 and 1, an equal distance shares a place, outside the house scores nothing", placed && tied && housed, `${gains([30, 10, 40, 20, 60])} | ${gains([10, 20.3, 19.8, 30])} | ${gains([200, 201, 400])}`);
 
-    // Slot 0 On Target, 1 In House, 2 Never Shoots
     const game = gameOf(3, 2);
     const { end, effects } = playEnd(game, goAt, (shown) => ({ 0: shown.target, 1: beside(shown.target, 0, rings[2] - 20) }));
     const sounds = effects.flatMap((effect) => (effect.kind === "sound" && effect.slot !== undefined ? [{ name: effect.name, slot: effect.slot, now: effect.now }] : []));
@@ -301,11 +286,10 @@ const scoreChecks = (check: Check) => {
     const stood = view.restAt !== null && view.restAt > end.launchAt && apart(view.rest![0], end.target) < 1 && farFrom(end.target, view.rest![1]) === rings[2] - 20 && isDeepStrictEqual(view.rest![2], end.starts[2]);
     const heard = isDeepStrictEqual(sounds.map((sound) => [sound.name, sound.slot]), [["coin", 0], ["coin", 1]]) && sounds.every((sound) => sound.now >= view.restAt! && sound.now < view.restAt! + frame);
     check("points go on as every puck stands, a puck within 50 px is a bullseye, a coin to each scorer", scored && stood && heard && [0, 1, 2].map((slot) => SlideShot.scoreOf(view, slot)).join() === "3,2,0", `${JSON.stringify(view.gains)} ${JSON.stringify(sounds)}`);
-    // Everyone Hears The Lock And Launch Together
     const fresh = gameOf(2, 3);
     const timed: Effect[] = [];
     for (let now = goAt; !fresh.end; now += frame) SlideShot.tick(fresh, now, {}, {}, timed);
-    const told = isDeepStrictEqual(timed.filter((effect) => effect.kind === "sound"), [{ kind: "sound", name: "tick", at: fresh.end!.lockAt }, { kind: "sound", name: "dash", at: fresh.end!.launchAt }]);
+    const told = isDeepStrictEqual(timed.filter((effect) => effect.kind === "sound"), [{ kind: "sound", name: "tick", at: fresh.end!.lockAt }, { kind: "sound", name: "glide", at: fresh.end!.launchAt }]);
     check("every page hears the lock and the launch at the same moment", told);
 };
 
@@ -320,7 +304,6 @@ const rankChecks = (check: Check) => {
     check("ranked by points, said as points, and bullseye goes to the most pucks stopped within 50 px", order[0] === 1 && order[3] === 3 && standings[0].score === standings[2].score && results === "4 Points,7 Points,1 Point" && bullseye && SlideShot.scoreOf(SlideShot.view(game), 1) === "7", `${results} ${JSON.stringify(award.entries)}`);
 };
 
-// One Game Through To Its End, Every Tick's View Kept
 const record = (count: number, seed: number) => {
     const game = gameOf(count, seed);
     const aims = botAims(seed + 1);
@@ -345,7 +328,6 @@ const replayChecks = (check: Check) => {
     check("eight ends, then done once the last result has shown", first.game.round === ends && ends === 8 && first.game.restAt !== null && first.seconds >= 50 && first.seconds <= 70 && !SlideShot.done(first.game, first.game.nextAt - 1) && SlideShot.done(first.game, first.game.nextAt), `${first.seconds.toFixed(1)} s`);
 };
 
-// A Whole Bot Game: Away, Gone, Every Phase Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 40 + count);
     const aims = botAims(count);
@@ -362,7 +344,6 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         const now = ended;
         if (now >= goAt) {
             game.away = new Set(count > 2 && now > goAt + 8000 && now < goAt + 20000 ? [count - 1] : []);
-            // A Player Leaves For Good, As Cursor Party Takes Them
             if (count > 2 && now > goAt + 15000) game.slots = game.slots.filter((slot) => slot !== count - 2);
             SlideShot.tick(game, now, positions, { 0: 66, 1: 110, 2: 216 }, effects);
         }
@@ -386,7 +367,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         }
     }
     const kinds = new Set(effects.map((effect) => (effect.kind === "sound" ? effect.name : effect.kind)));
-    if (!effects.every(survivesJson) || ![...kinds].every((name) => ["note", "tick", "dash", "coin", "miss"].includes(name))) faults.push(`effects ${[...kinds].join()}`);
+    if (!effects.every(survivesJson) || ![...kinds].every((name) => ["note", "tick", "glide", "coin", "miss"].includes(name))) faults.push(`effects ${[...kinds].join()}`);
     const seconds = (ended - goAt) / 1000;
     const standings = SlideShot.standings(game);
     const total = standings.reduce((sum, standing) => sum + standing.score, 0);

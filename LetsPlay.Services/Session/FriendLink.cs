@@ -9,11 +9,7 @@ namespace LetsPlay.Services.Session;
 public sealed class FriendLink(int id, SecureChannel channel, bool isHost, Uri server)
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
-
-    // A Waiting Link Expires After A Minute
     private static readonly TimeSpan s_firstLimit = TimeSpan.FromSeconds(75);
-
-    // Quick Tries While A Friend May Be Back, Slower After
     private static readonly TimeSpan s_quickTries = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_retrySoon = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan s_retryLater = TimeSpan.FromSeconds(10);
@@ -21,13 +17,18 @@ public sealed class FriendLink(int id, SecureChannel channel, bool isHost, Uri s
     private readonly CancellationTokenSource _stop = new();
     private Peer? _peer;
 
-    // The Page's Number For This Friend, 0 Is The Host
     public int Id { get; } = id;
 
-    // Each Pairing Brings Fresh TURN Credentials For The Page
     public required Func<FriendLink, IceServer[], Task> Linked { get; init; }
 
     public required Func<FriendLink, JsonElement, Task> Received { get; init; }
+
+    public static string? KindOf(JsonElement message) =>
+        message.ValueKind == JsonValueKind.Object
+        && message.TryGetProperty("kind", out var kind)
+        && kind.ValueKind == JsonValueKind.String
+            ? kind.GetString()
+            : null;
 
     public async Task<string> RunAsync()
     {
@@ -38,132 +39,87 @@ public sealed class FriendLink(int id, SecureChannel channel, bool isHost, Uri s
         {
             while (!stop.IsCancellationRequested)
             {
-                Peer peer;
-                IceServer[] ice;
                 try
                 {
-                    (peer, ice) = await Peer.LinkAsync(server, channel, isHost, stop);
-                }
-                // A Relay That Starts Refusing This Version Mid Party Is Tried Again Like A Lost Network: The Game Runs On WebRTC
-                catch (Exception exception)
-                    when ((Peer.IsNetworkFailure(exception) || exception is OutdatedException)
-                        && !stop.IsCancellationRequested
-                    )
-                {
-                    s_logger.Debug($"Failed To Link, {exception.GetType().Name}");
-                    var lost = Stopwatch.GetElapsedTime(lostAt);
-                    if (!everLinked && lost > s_firstLimit)
+                    var (peer, ice) = await Peer.LinkAsync(server, channel, isHost, stop);
+                    await using (_peer = peer)
                     {
-                        return "unlinked";
-                    }
-
-                    await PauseAsync(lost < s_quickTries ? s_retrySoon : s_retryLater, stop);
-                    continue;
-                }
-
-                if (!everLinked)
-                {
-                    s_logger.Info("Linked A Friend");
-                }
-
-                everLinked = true;
-                _peer = peer;
-                try
-                {
-                    // The Page Has Its Paths Before The First Signal Arrives
-                    await Linked(this, ice);
-                    while (true)
-                    {
-                        var message = await peer.ReceiveAsync(stop);
-                        if (KindOf(message) == "bye")
+                        if (!everLinked)
                         {
-                            return "bye";
+                            s_logger.Info("Linked A Friend");
                         }
 
-                        await Received(this, message);
+                        everLinked = true;
+                        await TalkAsync(peer, ice, stop);
+                        return "bye";
                     }
                 }
+                // Outdated too: a relay that starts refusing this version mid party is only a lost network, the game runs on WebRTC
                 catch (Exception exception)
-                    when (Peer.IsNetworkFailure(exception) || exception is CryptographicException)
+                    when (!stop.IsCancellationRequested
+                        && (
+                            Peer.IsNetworkFailure(exception)
+                            || exception is OutdatedException or CryptographicException
+                        )
+                    )
                 {
-                    // The Relay Restarting Or The Internet, Linked Again Below
                     s_logger.Debug($"Lost A Link, {exception.GetType().Name}");
                 }
-                finally
+
+                if (_peer is not null)
                 {
                     _peer = null;
-                    await peer.DisposeAsync();
+                    lostAt = Stopwatch.GetTimestamp();
                 }
 
-                lostAt = Stopwatch.GetTimestamp();
-                await PauseAsync(s_retrySoon, stop);
+                var lost = Stopwatch.GetElapsedTime(lostAt);
+                if (!everLinked && lost > s_firstLimit)
+                {
+                    return "unlinked";
+                }
+
+                await Task.Delay(lost < s_quickTries ? s_retrySoon : s_retryLater, stop);
             }
 
             return "stopped";
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        catch (Exception) when (stop.IsCancellationRequested)
         {
-            // Stopped Mid Wait, Which Is No Failure
             return "stopped";
         }
         finally
         {
+            _peer = null;
             channel.Dispose();
             _stop.Dispose();
         }
     }
 
-    public async Task SendAsync(object message)
+    public async Task SendAsync(object message, CancellationToken limit = default)
     {
-        // Between Links Nothing Goes, The Next Link Starts Afresh
-        if (_peer is not { } peer)
+        if (_peer is { } peer)
         {
-            return;
-        }
-
-        try
-        {
-            await peer.SendAsync(message);
-        }
-        catch (Exception exception)
-            when (Peer.IsNetworkFailure(exception)
-                || exception is ObjectDisposedException or InvalidOperationException
-            )
-        {
-            s_logger.Debug($"Failed To Send, {exception.GetType().Name}");
+            await peer.TrySendAsync(message, limit);
         }
     }
 
     public async Task StopAsync()
     {
-        // Goodbye Over The Link If It Is Up, Then Done
-        if (_peer is { } peer)
-        {
-            await peer.TellQuietlyAsync(new { kind = "bye" });
-        }
-
+        using var limit = new CancellationTokenSource(Peer.GoodbyeLimit);
+        await SendAsync(new { kind = "bye" }, limit.Token);
         try
         {
             await _stop.CancelAsync();
         }
-        catch (ObjectDisposedException)
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task TalkAsync(Peer peer, IceServer[] ice, CancellationToken stop)
+    {
+        await Linked(this, ice);
+        while (await peer.ReceiveAsync(stop) is var message && KindOf(message) != "bye")
         {
-            // Already Ended On Its Own
+            await Received(this, message);
         }
-    }
-
-    public static string? KindOf(JsonElement message)
-    {
-        return
-            message.ValueKind == JsonValueKind.Object
-            && message.TryGetProperty("kind", out var kind)
-            && kind.ValueKind == JsonValueKind.String
-            ? kind.GetString()
-            : null;
-    }
-
-    private static async Task PauseAsync(TimeSpan pause, CancellationToken stop)
-    {
-        await Task.Delay(pause, stop).ContinueWith(_ => { }, TaskScheduler.Default);
     }
 }

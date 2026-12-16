@@ -1,9 +1,9 @@
-// Fair Share, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import FairShare, { type Cake, type FairShareGame, aimLeast, cutFor, firstAfter, grace, halvingOf, lead, middle, missOf, outlineOf, pinOf, reach, revealFor, rounds, shareOf, slip, slipCosts, swingLeast, swingOf, treats } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/FairShare.ts";
+import FairShare, { type Cake, type FairShareGame, aimLeast, cutFor, firstAfter, grace, halvingOf, lead, middle, missOf, outlineOf, pinOf, reach, revealFor, rounds, shareOf, slip, slipCosts, swingLeast, swingOf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FairShare.ts";
+import { treats } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Treats.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const frame = 1000 / 60;
@@ -19,7 +19,6 @@ const clickAt = (game: FairShareGame, slot: number, spot: Point, now: number, la
     return effects.length > 0;
 };
 
-// Ticks Until The Next Treat Is Announced
 const toRound = (game: FairShareGame, from: number): Cake => {
     const round = game.round;
     for (let now = from; now < from + 30000; now += frame) {
@@ -29,7 +28,6 @@ const toRound = (game: FairShareGame, from: number): Cake => {
     throw new Error("No Round Started");
 };
 
-// A Spot Some Way Off The Cut That Halves It
 const spotAt = (cake: Cake, off: number): Point => {
     const angle = halvingOf(outlineOf(cake), cake.pin) + off;
     return { x: cake.pin.x + Math.cos(angle) * 300, y: cake.pin.y + Math.sin(angle) * 300 };
@@ -50,7 +48,6 @@ const treatChecks = (check: Check) => {
                 const far = Math.max(...outlineOf({ ...lies, turn, mirrored }).map((spot) => Math.hypot(spot.x - middle.x, spot.y - middle.y)));
                 if (Math.abs(far - reach) > 0.5) faults.push(`${lies.round} ${lies.treat} reaches ${far}`);
             }
-        // Every Share Counted Again, Dot By Dot
         const outline = outlineOf({ ...lies, turn: 70 });
         const pin = pinOf(seeded(lies.round * 10 + lies.treat), outline);
         for (const angle of [0.3, 1.4, 2.5]) {
@@ -64,7 +61,7 @@ const treatChecks = (check: Check) => {
             furthest = Math.max(furthest, Math.abs(side / all - shareOf(outline, pin, angle)));
         }
     }
-    check("eight rounds of two treats, each fitting the paper however it lies", rounds === 8 && treats.every((pair) => pair.length === 2) && !faults.length && middle.y - reach > 170 && middle.y + reach < 800, faults.slice(0, 3).join("; "));
+    check("eight rounds of four treats, each fitting the paper however it lies", rounds === 8 && treats.every((pair) => pair.length === 4) && !faults.length && middle.y - reach > 170 && middle.y + reach < 800, faults.slice(0, 3).join("; "));
     check("a share is the treat's area on one side of the cut", furthest < 0.012, `${(furthest * 100).toFixed(2)}% from a count at most`);
 };
 
@@ -115,7 +112,6 @@ const roundChecks = (check: Check) => {
     const shown = effects.find((effect) => effect.kind === "sound");
     check("a treat is announced 150 ms ahead, the first 0.6 s after Go", cake.at === goAt + firstAfter && now - frame < cake.at && now - frame >= cake.at - lead && shown?.kind === "sound" && shown.at === cake.at);
 
-    // Slot 2 And 3 Equally Far Off, 4 Never Cuts
     for (const [slot, off] of [[0, 0.5], [1, 0.02], [2, 0.2], [3, 0.2]]) clickAt(game, slot, spotAt(cake, off), cake.at + 2000);
     const view = FairShare.view(game);
     const told = JSON.stringify(view);
@@ -127,7 +123,6 @@ const roundChecks = (check: Check) => {
     const next = toRound(game, ended + frame);
     check("the next treat shows as the reveal ends, with nobody's cut", next.round === 2 && next.at === ended + revealFor && !Object.keys(game.cuts).length && FairShare.view(game).cuts === null);
 
-    // Away Nobody Waits, Whoever Left Takes Their Cut Along
     const quick = gameOf(4, 13);
     const second = toRound(quick, goAt);
     quick.away = new Set([3]);
@@ -141,7 +136,6 @@ const roundChecks = (check: Check) => {
     check("a game nobody plays still ends after eight rounds, within 90 s", idle.round === rounds && now - goAt < 90000 && idle.points[0] === 0 && !FairShare.award(idle).entries.length, `${((now - goAt) / 1000).toFixed(1)} s`);
 };
 
-// Texts And Dashes One Page Draws
 const drawnBy = (context: FakeContext, draw: (context: FakeContext) => void) => {
     const texts: string[] = [];
     let dashed = false;
@@ -187,10 +181,9 @@ const rankChecks = (check: Check) => {
         { slot: 1, value: 14, text: "1.4% Off" },
     ];
     check("ranked by points, Even Steven to the smallest miss", FairShare.standings(game).map((standing) => standing.score).join() === "6,11,6" && award.title === "Even Steven" && award.lowest && isDeepStrictEqual(award.entries, entries) && FairShare.resultOf(game, 1) === "11 Points" && FairShare.scoreOf(FairShare.view(game), 0) === "6");
-    check("the rule and the blurb fit", FairShare.rule.length <= 70 && FairShare.blurb.length <= 34);
+    check("the blurb fits", FairShare.blurb.length <= 34);
 };
 
-// A Whole Bot Game, Everyone's Misses And Thinking Times
 const playGame = (count: number, seed: number, each?: (game: FairShareGame, now: number, positions: Positions) => void) => {
     const game = gameOf(count, seed);
     const positions: Positions = {};

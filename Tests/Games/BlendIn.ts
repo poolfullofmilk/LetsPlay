@@ -1,8 +1,7 @@
-// Blend In, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, MiniGame, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import BlendIn, { type BlendInGame, type BlendInView, type Crowd, botAt, botCost, botsAt, catchPoints, caughtReveal, caughtStun, crowdOf, firstPause, immuneFor, length, levelMost, missReveal, missStun, pauses, pedestalCount, pedestalDrift, pedestalGap, pedestalInset, pedestalShare, relightAfter, room, spawnLead, starCount, starReach, startGap, tacklePause, tackleReach, walkSpeed } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/BlendIn.ts";
+import BlendIn, { type BlendInGame, type BlendInView, type Crowd, botAt, botCost, botsAt, catchPoints, caughtReveal, caughtStun, crowdOf, firstPause, immuneFor, length, levelMost, missReveal, missStun, pauses, pedestalCount, pedestalDrift, pedestalGap, pedestalInset, pedestalShare, relightAfter, room, spawnLead, starCount, starReach, startGap, tacklePause, tackleReach, walkSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlendIn.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, runnerRadius, startDash, step, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { hitFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -13,16 +12,13 @@ const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", 
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 const inRoom = (spot: Point) => spot.x >= room.left && spot.x <= room.right && spot.y >= room.top && spot.y <= room.bottom;
 
-// A Room Corner, Clear Of Every Pedestal
 const elsewhere: Point = { x: room.left, y: room.top };
 const corners: Point[] = [elsewhere, { x: room.right, y: room.top }, { x: room.left, y: room.bottom }, { x: room.right, y: room.bottom }];
 
-// The Corners Farthest From A Spot, Farthest First
 const awayFrom = (spot: Point) => [...corners].sort((first, second) => apart(second, spot) - apart(first, spot));
 
 const gameOf = (count: number, seed = 1): BlendInGame => BlendIn.start([...Array(count).keys()], seeded(seed), goAt);
 
-// Only What A Check Needs, This Many Bots
 const bare = (count: number, { crowd = 0, stars = false, seed = 1 } = {}) => {
     const game = gameOf(count, seed);
     game.crowd = { seed: game.crowd.seed, count: crowd };
@@ -40,7 +36,6 @@ const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind =
 const stuns = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "stun" ? [`${effect.slot} ${effect.until}`] : [])).join();
 const nearest = <Spot extends Point>(from: Point, spots: readonly Spot[]) => spots.reduce<Spot | undefined>((best, spot) => (!best || apart(spot, from) < apart(best, from) ? spot : best), undefined);
 
-// Fake Players: Everyone Chases Stars, Odd Hunt, Even Dash
 const play = (count: number, seed: number, lags: Lags = {}, watch?: (game: BlendInGame, now: number, positions: Positions, effects: Effect[]) => void) => {
     const game = gameOf(count, seed);
     const random = seeded(seed + 900);
@@ -50,7 +45,6 @@ const play = (count: number, seed: number, lags: Lags = {}, watch?: (game: Blend
     const prey = game.slots.map((): number | null => null);
     let effects: Effect[] = [];
     for (let now = goAt; now < game.endsAt; now += frame) {
-        // Last Tick's Stuns, As The Board Applies Them
         for (const effect of effects) if (effect.kind === "stun") runners[effect.slot].stunUntil = effect.until;
         const view = BlendIn.view(game, now);
         const stars = Object.entries(view.stars).flatMap(([key, lit]) => (now >= lit ? [view.pedestals[Number(key)]] : []));
@@ -82,7 +76,6 @@ const crowdChecks = (check: Check) => {
     const view = BlendIn.view(game, goAt);
     check("the crowd is 12 bots plus 3 a player, 36 at most, the view holding only its seed and count", crowdOf(2) === 18 && crowdOf(5) === 27 && crowdOf(8) === 36 && crowdOf(10) === 36 && gameOf(2).crowd.count === 18 && game.crowd.count === 36 && Object.keys(view.crowd).join() === "seed,count" && view.crowd.seed === game.crowd.seed);
 
-    // Standing Before Go, Off Within 2 S
     const bots = [...Array(game.crowd.count).keys()];
     const at = (index: number, now: number) => botAt(game.crowd, index, now, goAt, game.pedestals);
     const still = bots.every((index) => isDeepStrictEqual(at(index, goAt - 4000), at(index, goAt)) && isDeepStrictEqual(at(index, goAt - 1), at(index, goAt)) && inRoom(at(index, goAt)));
@@ -93,7 +86,6 @@ const crowdChecks = (check: Check) => {
     });
     check("a bot stands on its first spot until Go and walks off within 2 s", still && Math.max(...leaves) <= firstPause[1] + 1 && Math.max(...leaves) - Math.min(...leaves) > 1000 && firstPause.join() === "0,2000", `left ${Math.min(...leaves)} to ${Math.max(...leaves)} ms after Go`);
 
-    // The Whole Game And A Little Past Both Ends
     const times = [...Array(361).keys()].map((index) => goAt - 1000 + index * 170.3);
     const pathsOf = (crowd: Crowd, pedestals: readonly Point[], order: readonly number[]) => order.map((now) => bots.map((index) => botAt(crowd, index, now, goAt, pedestals)));
     const first = pathsOf(game.crowd, game.pedestals, times);
@@ -101,7 +93,6 @@ const crowdChecks = (check: Check) => {
     const walked = first[200].filter((spot, index) => apart(spot, first[0][index]) > 50).length;
     check("a bot's path is the same from a view that went through JSON", isDeepStrictEqual(copy, view) && isDeepStrictEqual(pathsOf(copy.crowd, copy.pedestals, times), first) && walked > 30, `${walked} of 36 bots well away from their first spot`);
 
-    // The Memo Emptied By 12 Other Crowds, Then Asked Backwards
     for (let other = 1; other <= 12; other++) botsAt({ seed: game.crowd.seed + other, count: 36 }, goAt + 1000, goAt, game.pedestals);
     const backwards = pathsOf(game.crowd, game.pedestals, [...times].reverse()).reverse();
     const moved = game.pedestals.map((pedestal) => ({ x: pedestal.x, y: pedestal.y + 1 }));
@@ -109,7 +100,6 @@ const crowdChecks = (check: Check) => {
 };
 
 const walkChecks = (check: Check) => {
-    // Frame By Frame Through Three Whole Games
     const faults: string[] = [];
     const rests: number[] = [];
     const stride = (walkSpeed * frame) / 1000;
@@ -130,7 +120,6 @@ const walkChecks = (check: Check) => {
                 const gone = apart(spot, last);
                 if (!inRoom(spot)) faults.push(`seed ${seed} bot ${index} left the room at ${now.toFixed(0)}`);
                 if (gone > stride + 1e-9) faults.push(`seed ${seed} bot ${index} went ${gone.toFixed(2)} px in a frame`);
-                // A Frame Landing On The Moment It Leaves Moves Nothing
                 if (gone > 1e-6) {
                     const way = { x: (spot.x - last.x) / gone, y: (spot.y - last.y) / gone };
                     if (heading && Math.abs(way.x * heading.y - way.y * heading.x) > 1e-6) faults.push(`seed ${seed} bot ${index} turned mid walk at ${now.toFixed(0)}`);
@@ -142,7 +131,6 @@ const walkChecks = (check: Check) => {
                     fastest = Math.max(fastest, gone);
                     if (gone > stride * 0.999) full++;
                 } else {
-                    // A Stop Counts Once, Where The Rest Begins
                     if (left && rested === 0) {
                         stops++;
                         if (game.pedestals.some((pedestal) => Math.abs(spot.x - pedestal.x) <= pedestalDrift && Math.abs(spot.y - pedestal.y) <= pedestalDrift)) onPedestal++;
@@ -184,7 +172,6 @@ const layoutChecks = (check: Check) => {
     }
     check("over 200 seeds 8 pedestals keep 120 px inside the room and 260 px from each other, fresh every game", !faults.length && layouts.size === 200 && pedestalCount === 8 && pedestalInset === 120 && pedestalGap === 260, faults.slice(0, 3).join("; "));
 
-    // The Ring Of Spots Handed In Is Never Used
     const contract: MiniGame<BlendInGame, BlendInView> = BlendIn;
     const ring = Object.fromEntries([0, 1, 2, 3].map((slot) => [slot, { x: 960 + slot * 40, y: 576 }]));
     const handed = contract.start([0, 1, 2, 3], seeded(9), goAt, ring);
@@ -202,7 +189,6 @@ const starChecks = (check: Check) => {
     const firsts = new Set([...Array(30).keys()].map((seed) => Object.keys(gameOf(2, seed + 1).stars).join()));
     check("three pedestals hold a star from Go, in the view only 150 ms ahead", lit.length === starCount && starCount === 3 && lit.every((index) => game.stars[index] === goAt) && !Object.keys(BlendIn.view(game, goAt - spawnLead - 1).stars).length && isDeepStrictEqual(BlendIn.view(game, goAt - spawnLead).stars, game.stars) && firsts.size > 10 && spawnLead === 150, `${firsts.size} first sets over 30 seeds`);
 
-    // Not Before It Lights, Not From Afar, Nearer Of Two
     const pedestal = game.pedestals[lit[0]];
     const beside = (distance: number): Point => ({ x: pedestal.x + distance, y: pedestal.y });
     const takenAt = goAt + 100;
@@ -218,7 +204,6 @@ const starChecks = (check: Check) => {
         sounds(taken),
     );
 
-    // Nobody Near: Next Star A Second Later, Another Pedestal
     let seenAt = -1;
     let fresh = -1;
     for (let now = takenAt + frame; now < takenAt + 1500 && seenAt < 0; now += frame) {
@@ -226,7 +211,6 @@ const starChecks = (check: Check) => {
         fresh = Object.keys(BlendIn.view(game, now).stars).map(Number).find((index) => !lit.slice(1).includes(index)) ?? -1;
         if (fresh >= 0) seenAt = now;
     }
-    // One Runner On Every Star As It Lights
     const chain = bare(1, { stars: true, seed: 6 });
     const relit: string[] = [];
     for (let now = goAt; now < goAt + 30000; now += frame) {
@@ -234,13 +218,11 @@ const starChecks = (check: Check) => {
         const due = [...chain.relights];
         const target = Object.entries(chain.stars).find(([, at]) => now >= at)?.[0];
         tickAt(chain, now, { 0: target === undefined ? elsewhere : chain.pedestals[Number(target)] });
-        // Each New Star Answers One Taken Before It Lights
         for (const index of Object.keys(chain.stars).map(Number).filter((key) => !(key in before))) {
             const cause = due.find((relight) => relight.at === chain.stars[index]);
             relit.push(cause && cause.from !== index ? "fine" : ` at ${now.toFixed(0)} pedestal ${index} after ${cause?.from}`);
         }
     }
-    // A Star Taken Just Before The End Lights No Other
     const late = bare(1, { stars: true, seed: 4 });
     tickAt(late, late.endsAt - 500, { 0: late.pedestals[lit[0]] });
     for (let now = late.endsAt - 500 + frame; now < late.endsAt + 1000; now += frame) tickAt(late, now, { 0: elsewhere });
@@ -256,7 +238,6 @@ const tackleChecks = (check: Check) => {
     const dasher: Position = { x: 500, y: 500, dashing: true, from: { x: 480, y: 500 } };
     const rival: Point = { x: 525, y: 500 };
 
-    // A Dash Touching A Rival
     const game = bare(3);
     const effects = tickAt(game, now, { 0: dasher, 1: rival, 2: elsewhere });
     const view = BlendIn.view(game, now);
@@ -266,7 +247,6 @@ const tackleChecks = (check: Check) => {
         JSON.stringify(effects),
     );
 
-    // Path Since Last Tick Counts, Snap Only At The End
     const pathed = (from: Point | undefined, dashing = true) => {
         const crossing = bare(2);
         const made = tickAt(crossing, now, { 0: { x: 470, y: 500, dashing, from }, 1: { x: 435, y: 520 } });
@@ -275,7 +255,6 @@ const tackleChecks = (check: Check) => {
     const touching = tickAt(bare(2), now, { 0: { x: 500, y: 500 }, 1: { x: 510, y: 500 } });
     check("a dash's whole path since the last tick counts, a path over 100 px only where it ends, and runners that only touch do nothing", pathed({ x: 400, y: 500 }) === "1!" && pathed({ x: 320, y: 500 }) === "0" && pathed(undefined) === "0" && pathed({ x: 400, y: 500 }, false) === "0" && !touching.length && tackleReach === 32, [pathed({ x: 400, y: 500 }), pathed({ x: 320, y: 500 }), pathed(undefined)].join(" "));
 
-    // Immune For A While: Dash Passes Through, Stays Live
     const again = tickAt(game, now + 3000, { 0: dasher, 1: rival, 2: elsewhere });
     const kept = !again.length && game.points[0] === 2 && game.tackledUntil[0] === now + tacklePause;
     const later = tickAt(game, now + immuneFor, { 0: dasher, 1: rival, 2: elsewhere });
@@ -286,7 +265,6 @@ const tackleChecks = (check: Check) => {
     tickAt(several, now + tacklePause, around);
     check("a second tackle inside 6 s does nothing, after it catches again; of several rivals the nearest is caught, an immune one passed over", kept && sounds(later) === "hit 0,bump 1" && game.points[0] === 4 && game.catches[0] === 2 && nearer && several.immune[1] === now + tacklePause + immuneFor && several.points[0] === 4, `${game.points[0]} and ${several.points[0]} points`);
 
-    // Two At Once, A Stunned Dasher, One Dash Judged Once
     const duel = bare(2);
     const both = tickAt(duel, now, { 0: { x: 500, y: 500, dashing: true }, 1: { x: 520, y: 500, dashing: true } });
     const level = sounds(both) === "hit 0,bump 1,hit 1,bump 0" && stuns(both) === `1 ${now + caughtStun},0 ${now + caughtStun}` && duel.points[0] === 2 && duel.points[1] === 2 && duel.immune[0] === now + immuneFor && duel.immune[1] === now + immuneFor;
@@ -305,7 +283,6 @@ const tackleChecks = (check: Check) => {
 const botChecks = (check: Check) => {
     const now = goAt + 5000;
 
-    // One Bot, And A Dash Into It With A Point
     const game = bare(2, { crowd: 1 });
     game.points[0] = 1;
     const bot = botAt(game.crowd, 0, now, goAt, game.pedestals);
@@ -313,7 +290,6 @@ const botChecks = (check: Check) => {
     const effects = tickAt(game, now, { 0: dasher, 1: awayFrom(bot)[0] });
     const view = BlendIn.view(game, now);
     const first = effects.length === 2 && stuns(effects) === `0 ${now + missStun}` && sounds(effects) === "miss 0" && game.points[0] === 0 && game.catches[0] === 0 && view.struck[0] === now && view.revealed[0] === now + missReveal && game.immune[0] === undefined && isDeepStrictEqual(view.pops, [{ slot: 0, x: Math.round(dasher.x), y: Math.round(dasher.y), at: now, points: -1 }]);
-    // Again With Nothing To Lose
     const there = botAt(game.crowd, 0, now + 2000, goAt, game.pedestals);
     const broke = tickAt(game, now + 2000, { 0: { x: there.x, y: there.y + 20, dashing: true }, 1: awayFrom(there)[0] });
     check(
@@ -322,7 +298,6 @@ const botChecks = (check: Check) => {
         JSON.stringify(effects),
     );
 
-    // A Rival In Reach Comes First, Open Floor Is Nothing
     const mixed = bare(2, { crowd: 1 });
     const caught = tickAt(mixed, now, { 0: dasher, 1: { x: bot.x + 40, y: bot.y } });
     const open = bare(2, { crowd: 1 });
@@ -330,7 +305,6 @@ const botChecks = (check: Check) => {
     const nothing = tickAt(open, now, { 0: { ...clear, dashing: true }, 1: other });
     check("a rival in reach is caught even beside a bot, and a dash into nothing does nothing and stays live", sounds(caught) === "hit 0,bump 1" && mixed.points[0] === 2 && !nothing.length && open.tackledUntil[0] === undefined && open.points[0] === 0);
 
-    // Walking Bot With Nobody Near Where It Was Or Is
     const crowd = bare(2, { crowd: 36 }).crowd;
     const pedestals = bare(2, { crowd: 36 }).pedestals;
     const spots = [...Array(crowd.count).keys()].flatMap((index) => {
@@ -360,7 +334,6 @@ const botChecks = (check: Check) => {
 const roundChecks = (check: Check) => {
     const now = goAt + 5000;
 
-    // Away Player In A Dash's Way: Nothing Happens
     const away = bare(3, { stars: true });
     const star = away.pedestals[Number(Object.keys(away.stars)[0])];
     const positions = { 0: { x: star.x + 45, y: star.y, dashing: true, from: { x: star.x + 85, y: star.y } }, 1: { x: star.x + 20, y: star.y }, 2: elsewhere };
@@ -372,7 +345,6 @@ const roundChecks = (check: Check) => {
     const back = tickAt(away, now + frame * 2, positions);
     check("an Away player takes no star, cannot be caught and catches nobody, back they do", !idle.length && !lunge.length && listed && sounds(back) === "coin 1,hit 0,bump 1" && away.points[1] === 1 && away.points[0] === 2 && !BlendIn.view(away, now + frame * 2).away.length, sounds(back));
 
-    // Hidden Before Go, In Play, Stunned And Revealed
     const marked = bare(4);
     const hidden = () => {
         const marks = BlendIn.marks(marked);
@@ -385,7 +357,6 @@ const roundChecks = (check: Check) => {
     const ended = BlendIn.view(marked, now + caughtReveal);
     check("every slot is hidden in marks all game, a stunned and revealed player too, and a reveal leaves the view as it ends", before && caught && hidden() && !(1 in ended.revealed) && !(1 in ended.struck));
 
-    // Ranked By Points, Sherlock To The Most Catches
     const ranked = gameOf(4, 5);
     Object.assign(ranked.points, { 0: 3, 1: 7, 2: 3, 3: 1 });
     Object.assign(ranked.catches, { 0: 1, 1: 3, 2: 0, 3: 0 });
@@ -393,7 +364,7 @@ const roundChecks = (check: Check) => {
     const scores = BlendIn.standings(ranked).map((standing) => standing.score).join();
     const texts = ranked.slots.map((slot) => BlendIn.resultOf(ranked, slot)).join();
     ranked.slots = [0, 2, 3];
-    const facts = BlendIn.id === "blendIn" && BlendIn.title === "Blend In" && BlendIn.rule === "Hide in the crowd, grab stars, dash to tackle a rival" && BlendIn.rule.length <= 70 && BlendIn.blurb === "Hide in the crowd, catch rivals" && BlendIn.track === "sneak" && BlendIn.mouse === "run" && BlendIn.level === true;
+    const facts = BlendIn.id === "blendIn" && BlendIn.title === "Blend In" && BlendIn.track === "sneak" && BlendIn.mouse === "run" && BlendIn.level === true;
     check(
         "ranked by points, Sherlock to the most catches, a leaver out of both; 60 s from Go on the sneak loop, levelled",
         scores === "3,7,3,1" && texts === "3 Points,7 Points,3 Points,1 Point" && BlendIn.scoreOf(BlendIn.view(ranked, goAt), 1) === "7" && award.title === "Sherlock" && !award.lowest && award.lines.join("|") === "Knew exactly who was who|Nobody fooled them" && award.entries.map((entry) => `${entry.slot} ${entry.value} ${entry.text}`).join() === "0 1 1 Catch,1 3 3 Catches" && BlendIn.standings(ranked).map((standing) => standing.slot).join() === "0,2,3" && BlendIn.award(ranked).entries.length === 1 && facts && ranked.endsAt === goAt + length && length === 60000 && !BlendIn.done(ranked, ranked.endsAt - 1) && BlendIn.done(ranked, ranked.endsAt),
@@ -425,7 +396,6 @@ const wholeChecks = (check: Check, fakeContext: () => FakeContext) => {
             for (const pop of view.pops) seen[pop.points === 1 ? "star" : pop.points > 0 ? "caught" : "missed"]++;
             if (Object.keys(view.revealed).length) seen.shown++;
             if (Object.values(view.struck).some((struck) => struck !== undefined && now < struck + hitFor)) seen.burst++;
-            // The Host, A Friend, The Last Seat And Someone Watching
             for (const you of [0, 1, count - 1, 11]) {
                 const context = fakeContext();
                 BlendIn.draw(context, view, { now: now - (you ? 40 : 0), positions, you, players });
@@ -451,7 +421,6 @@ const wholeChecks = (check: Check, fakeContext: () => FakeContext) => {
         }
         const again = play(count, 12, lags);
         const total = (bySlot: { [slot: number]: number }) => game.slots.reduce((sum, slot) => sum + bySlot[slot], 0);
-        // Stars Taken, Rivals Caught, Bots Hit, No Score Below 0
         const played = total(game.points) > 10 && total(game.catches) > 0 && seen.missed > 0 && lowest === 0 && changes < ticks / 4;
         check(
             `a whole game with ${count} fake players ticks, views and draws on four pages in every phase, the view surviving JSON under 8,000 bytes and changing on few ticks, ending at 60 s`,

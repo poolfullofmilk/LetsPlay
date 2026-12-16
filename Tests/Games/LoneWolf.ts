@@ -1,8 +1,7 @@
-// Lone Wolf, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import LoneWolf, { type LoneWolfGame, type Prizes, firstAfter, grace, lead, padAt, padCountOf, padRadius, padX, pickFor, prizesOf, reach, rounds, rowY, showFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/LoneWolf.ts";
+import LoneWolf, { type LoneWolfGame, type Prizes, firstAfter, grace, lead, padAt, padCountOf, padRadius, padX, pickFor, prizesOf, reach, rounds, rowY, showFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LoneWolf.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardWidth, edge } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -22,7 +21,6 @@ const clickAt = (game: LoneWolfGame, slot: number, spot: Point, now: number, lag
     return effects;
 };
 
-// Ticks The Host At 60 Hz, Players Acting First
 const simulate = (game: LoneWolfGame, from: number, to: number, act: (now: number) => void = () => {}, after: (now: number) => void = () => {}) => {
     const effects: Timed[] = [];
     let now = from;
@@ -37,7 +35,6 @@ const simulate = (game: LoneWolfGame, from: number, to: number, act: (now: numbe
     return { effects, now };
 };
 
-// Ticks Until The Next Round Is Announced
 const toRound = (game: LoneWolfGame, from: number) => {
     const round = game.round;
     for (let now = from; now < from + 30000; now += frame) {
@@ -47,7 +44,6 @@ const toRound = (game: LoneWolfGame, from: number) => {
     throw new Error("No Round Started");
 };
 
-// Bots Pick A Seeded Pad After A Seeded Delay
 const botsOf = (game: LoneWolfGame, slots: number[], seed: number) => {
     const random = seeded(seed);
     const plans = new Map<string, { at: number; pad: number }>();
@@ -72,7 +68,6 @@ const layoutChecks = (check: Check) => {
     const hits = padAt(4, { x: padX(4, 2) + padRadius + reach, y: rowY }) === 2 && padAt(4, { x: padX(4, 2), y: rowY + padRadius + reach + 1 }) === -1;
     check("pads sit 240 px apart inside the edges, a click counts within the radius plus 16 px", inside && hits);
 
-    // Every Round's Values Once Each, Fresh, Doubled In The Last
     const faults: string[] = [];
     const orders = new Set<string>();
     for (let seed = 1; seed <= 40; seed++) {
@@ -99,7 +94,6 @@ const leadChecks = (check: Check) => {
         const prizes = view.prizes;
         if (prizes && prizes.at - now > lead) early++;
         if (prizes && !starts.includes(prizes.at)) starts.push(prizes.at);
-        // Before The Reveal Only Who Picked, Never Which Pad
         if (view.endedAt === null && (view.picks !== null || /"pad"/.test(JSON.stringify(view)))) leaked++;
         for (const slot of game.slots) {
             const own = game.picks.find((pick) => pick.slot === slot);
@@ -111,7 +105,6 @@ const leadChecks = (check: Check) => {
     check("every pointer is hidden all game", game.slots.every((slot) => LoneWolf.marks(game)[slot]?.hidden === true));
 };
 
-// Midway Between Two Pads, On Neither
 const padSpacingHalf = () => (padX(3, 1) - padX(3, 0)) / 2;
 
 const clickChecks = (check: Check) => {
@@ -128,7 +121,6 @@ const clickChecks = (check: Check) => {
 };
 
 const payChecks = (check: Check) => {
-    // Slot 0 Alone, Slots 1 And 2 Share
     const game = gameOf(4, 8);
     const prizes = toRound(game, goAt);
     clickAt(game, 0, padOf(prizes, 0), prizes.at + 200);
@@ -141,7 +133,6 @@ const payChecks = (check: Check) => {
     const closed = game.endedAt !== null && game.endedAt >= prizes.until + grace && game.endedAt <= prizes.until + grace + frame + 1 && game.nextAt === game.endedAt + showFor;
     check("the round closes after the 5 s and the 150 ms wait, then 2 s of reveal", closed && pickFor === 5000);
 
-    // Everyone Present Picked, The Away Player Never Waited For
     const quick = gameOf(3, 13);
     quick.away = new Set([2]);
     const quickPrizes = toRound(quick, goAt);
@@ -150,7 +141,6 @@ const payChecks = (check: Check) => {
     simulate(quick, quickPrizes.at + 400, quickPrizes.at + 1000);
     check("the round closes at once when everyone present picked, never waiting for an away player", quick.endedAt !== null && quick.endedAt <= quickPrizes.at + 400 + frame);
 
-    // The Next Round After The Reveal, Fresh
     const revealed = quick.endedAt!;
     const next = toRound(quick, revealed + frame);
     check("the next round shows when the reveal ends, with no picks", next.round === 2 && next.at === revealed + showFor && !quick.picks.length && LoneWolf.view(quick).picks === null);
@@ -172,7 +162,6 @@ const rankChecks = (check: Check) => {
     check("ranked by points, Mind Reader to the most lone picks, 2 at least", standings.map((standing) => standing.score).join() === "7,12,7" && reader && texts);
 };
 
-// A Whole Bot Game, Someone Away, Every Page Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 30 + count);
     const slots = slotsOf(count);

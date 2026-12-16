@@ -1,8 +1,7 @@
-// Thin Ice, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ThinIce, { type ThinIceGame, banks, breakBetween, breakFor, crackPause, graceFor, holdFor, iceShove, leap, middle, nudge, openAt, roundFor, rounds, showFor, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ThinIce.ts";
+import ThinIce, { type ThinIceGame, banks, breakBetween, breakFor, crackPause, graceFor, holdFor, iceShove, leap, middle, nudge, openAt, roundFor, rounds, showFor, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ThinIce.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bumpSpeed, dashMilliseconds, newRunner, pushMilliseconds, runnerRadius, shove, startDash, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
@@ -13,7 +12,6 @@ const goAt = 4000;
 const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gameOf = (count: number): ThinIceGame => ThinIce.start([...Array(count).keys()], seeded(count), goAt);
 
-// Steps The Host At 60 Ticks A Second
 const play = (game: ThinIceGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Effect[] = [];
     for (let now = from; now < to; now += frame) ThinIce.tick(game, now, positionsAt(now), lags, effects);
@@ -21,11 +19,9 @@ const play = (game: ThinIceGame, from: number, to: number, positionsAt: (now: nu
 };
 const sounds = (effects: readonly Effect[], name: string) => effects.filter((effect) => effect.kind === "sound" && effect.name === name).length;
 
-// The Tile Under The Middle And One Far Off
 const centre = tiles[tileAt(middle)];
 const far = tiles[0];
 
-// A Tile Worn Through, Its Last Crack At That Moment
 const wearOut = (game: ThinIceGame, tile: number, at: number) => {
     game.cracks[tile] = Array.from({ length: game.strength }, (_, crack) => at - game.iceAt - (game.strength - 1 - crack) * crackPause);
 };
@@ -34,7 +30,6 @@ const lakeChecks = (check: Check) => {
     const wrong = tiles.filter((tile, index) => tileAt(tile) !== index || tileAt({ x: tile.x + 30, y: tile.y - 20 }) !== index);
     const clear = tiles.every((tile) => tile.y - 46 > hudHeight && tile.y + 46 < boardHeight - hudHeight);
     check("a lake of about 200 hexagons between the bars, each found from any point on it", tiles.length > 180 && tiles.length < 220 && !wrong.length && clear, `${tiles.length} tiles, ${wrong.length} not found`);
-    // Sweeps From Middle Every Way, Ends Against Banks On Ice
     const escaped = [...Array(720).keys()].filter((way) => {
         const end = sweep(middle, { x: middle.x + Math.cos((way * Math.PI) / 360) * 2000, y: middle.y + Math.sin((way * Math.PI) / 360) * 2000 }, runnerRadius, banks);
         return tileAt(end) < 0;
@@ -49,7 +44,6 @@ const lakeChecks = (check: Check) => {
 };
 
 const crackChecks = (check: Check) => {
-    // Standing Still: A Crack Every 0.8 S, Then Through
     const still = gameOf(2);
     const tile = tileAt(centre);
     play(still, goAt, goAt + holdFor - frame, () => ({ 0: centre, 1: far }));
@@ -59,7 +53,6 @@ const crackChecks = (check: Check) => {
     const most = holdFor + breakFor * (still.strength + 1) + graceFor + frame * 4;
     check("the ice holds 1 s after Go, then standing still cracks it through and sinks you", held && sankAfter > holdFor && sankAfter <= most, `sank ${sankAfter} ms after Go, ${most.toFixed(0)} at most`);
 
-    // Crossing Leaves One Crack, Return Another, Opens 0.8 S After
     const game = gameOf(2);
     const beside = tiles[tile + 1];
     const from = goAt + holdFor;
@@ -69,7 +62,6 @@ const crackChecks = (check: Check) => {
     play(game, from + 600, from + 700, () => ({ 0: centre, 1: far }));
     const opensAt = openAt(game, tile);
     check("a tile cracks each time a runner enters it and opens 0.8 s after its last crack", strengthOf(2) === 2 && once === 1 && game.cracks[tile]?.length === 2 && Math.abs(opensAt - (from + 600) - breakFor) <= frame + 1 && game.opened[0] === 1, `opens ${(opensAt - from).toFixed(0)} ms on`);
-    // Back And Forth Over A Seam Every Tick
     const wavering = gameOf(2);
     play(wavering, from, from + 300, (now) => ({ 0: Math.round((now - from) / frame) % 2 ? centre : beside, 1: far }));
     check("wavering on a seam cracks each tile once, not through", wavering.cracks[tile]?.length === 1 && wavering.cracks[tile + 1]?.length === 1);
@@ -77,7 +69,6 @@ const crackChecks = (check: Check) => {
 };
 
 const sinkChecks = (check: Check) => {
-    // Over Open Water For 80 Ms, No Sooner
     const game = gameOf(3);
     const tile = tileAt(centre);
     const from = goAt + 3000;
@@ -88,14 +79,12 @@ const sinkChecks = (check: Check) => {
     const view = ThinIce.view(game, from + 200);
     check("a centre over open water for 80 ms is out with a splash where it sank, everyone left scoring", forgiven && !sounds(early, "splash") && game.out[0] !== undefined && sounds(effects, "splash") === 1 && view.sank[0]?.x === Math.round(centre.x) && ThinIce.marks(game, from + 200)[0]?.ghost === true && game.points[0] === 0 && game.points[1] === 1 && game.points[2] === 1, JSON.stringify(game.points));
 
-    // The Same Crossing In The Air
     const leaping = gameOf(2);
     wearOut(leaping, tile, from - breakFor - 200);
     play(leaping, from, from + dashMilliseconds, () => ({ 0: { ...centre, dashing: true }, 1: far }));
     const carried = (speed * leap.factor * dashMilliseconds) / 1000;
     check("a leap sinks nobody and cracks nothing, and carries 200 px, over two open tiles", leaping.out[0] === undefined && Math.abs(carried - 200) < 5 && leaping.cracks[tile]?.length === leaping.strength, `${carried.toFixed(0)} px`);
 
-    // Judged As Old As Slowest Friend, Tiles Open Under Everyone
     const sunkAt = (lags: Lags) => {
         const lagged = gameOf(2);
         wearOut(lagged, tile, from - breakFor);
@@ -119,7 +108,6 @@ const roundChecks = (check: Check) => {
     const rim = thaw.filter((_, index) => banks.some((bank) => Math.hypot(bank.x - tiles[index].x, bank.y - tiles[index].y) < 81));
     check("the rim thaws first and the middle last, all of it before the round ends", Math.min(...thaw) >= thawFrom && thaw[tileAt(middle)] > thawTo - 1000 && Math.max(...rim) < thaw[tileAt(middle)] - 4000 && Math.max(...thaw) + breakFor + graceFor < roundFor, `rim by ${Math.max(...rim)}, middle ${thaw[tileAt(middle)]}`);
 
-    // Two Who Always Leap Outlast Everything But The Clock
     const game = gameOf(2);
     play(game, goAt, goAt + roundFor + frame * 2, () => ({ 0: { ...centre, dashing: true }, 1: { ...far, dashing: true } }));
     const endedAt = game.endedAt ?? 0;
@@ -141,7 +129,6 @@ const roundChecks = (check: Check) => {
     check("an away player is out at once and earns nobody anything, and a leaver ends a round of two", kept && away.endedAt !== null && away.winner === 0 && ThinIce.standings(away).length === 1);
 };
 
-// Every Seat Played By Game Bot Through Host Checks
 const wholeGame = (count: number, check: Check, fakeContext: () => FakeContext) => {
     const game = gameOf(count);
     const players = game.slots.map((slot) => ({ slot, name: names[slot] }));
@@ -193,7 +180,6 @@ const wholeGame = (count: number, check: Check, fakeContext: () => FakeContext) 
 };
 
 const viewChecks = (check: Check) => {
-    // All Tiles Cracked With Late Times, Most A View Holds
     const game = gameOf(10);
     for (const tile of tiles.keys()) game.cracks[tile] = [28000, 28400, 28800, 29200];
     for (const slot of game.slots) {

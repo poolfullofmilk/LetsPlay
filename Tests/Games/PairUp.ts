@@ -1,8 +1,7 @@
-// Pair Up, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import PairUp, { type PairUpGame, type PairUpView, cardAt, columnsOf, dealAfter, dealLeft, lead, length, missFor, pairFor, rows } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/PairUp.ts";
+import PairUp, { type PairUpGame, type PairUpView, cardAt, columnsOf, dealAfter, dealLeft, lead, length, missFor, pairFor, rows } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/PairUp.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -33,14 +32,12 @@ const tickAt = (game: PairUpGame, now: number) => {
     return effects;
 };
 
-// Two Cards Of One Face, And A Card Of Another
 const pairIn = (game: PairUpGame, face = game.deck[0]) => {
     const [first, second] = game.deck.flatMap((each, card) => (each === face ? [card] : []));
     const other = game.deck.findIndex((each) => each !== face);
     return { first, second, other };
 };
 
-// Bots Remember Faces, Take Known Pairs, Else Flip Unknowns
 const botsOf = (game: PairUpGame, slots: number[], seed: number) => {
     const random = seeded(seed);
     const known = new Map<number, number>();
@@ -97,27 +94,24 @@ const flipChecks = (check: Check) => {
     const { first, second, other } = pairIn(game);
     const turned = clickAt(game, 0, first, goAt + 100);
     const view = PairUp.view(game);
-    const shown = sounds(turned) === "tick 0" && view.up[first]?.face === game.deck[first] && view.up[first].by === 0 && view.up[first].downAt === null;
+    const shown = sounds(turned) === "flip 0" && view.up[first]?.face === game.deck[first] && view.up[first].by === 0 && view.up[first].downAt === null;
     const held = clickAt(game, 1, first, goAt + 120);
     check("a click turns a free card up for you, a card someone holds refuses", shown && !held.length && PairUp.view(game).up[first].by === 0);
 
-    // Before Go With The Lag Taken Off, Nothing
     const early = gameOf(2, 4);
     const before = clickAt(early, 0, 0, goAt + 50, 100);
     const after = clickAt(early, 0, 0, goAt + 50, 40);
-    check("lag comes off, a click seen before go is nothing", !before.length && sounds(after) === "tick 0");
+    check("lag comes off, a click seen before go is nothing", !before.length && sounds(after) === "flip 0");
 
-    // A Pair Scores, Stays 700 Ms And Goes
     const paired = clickAt(game, 0, second, goAt + 400);
     const third = clickAt(game, 0, other, goAt + 500);
     tickAt(game, goAt + 400 + pairFor - 1);
     const stayed = game.up[first]?.pair === true && game.up[second]?.pair === true;
     tickAt(game, goAt + 400 + pairFor);
     const goneTry = clickAt(game, 1, first, goAt + 1200);
-    check("a pair scores 1 with a coin to you alone, stays 700 ms and is gone", sounds(paired) === "tick 0,coin 0" && game.points[0] === 1 && stayed && !game.up[first] && game.gone.includes(first) && game.gone.includes(second) && !goneTry.length);
+    check("a pair scores 1 with a chime to you alone, stays 700 ms and is gone", sounds(paired) === "flip 0,match 0" && game.points[0] === 1 && stayed && !game.up[first] && game.gone.includes(first) && game.gone.includes(second) && !goneTry.length);
     check("two cards up at most, a third click waits", !third.length);
 
-    // A Miss Stays 900 Ms, Clicks Meanwhile Nothing
     const miss = gameOf(2, 6);
     const pair = pairIn(miss);
     clickAt(miss, 1, pair.first, goAt + 100);
@@ -127,7 +121,7 @@ const flipChecks = (check: Check) => {
     const stayed900 = !!miss.up[pair.first] && !!miss.up[pair.other];
     tickAt(miss, goAt + 200 + missFor);
     const back = !miss.up[pair.first] && !miss.up[pair.other] && !miss.gone.length;
-    check("a mismatch misses to you alone, stays 900 ms then turns back, your clicks meanwhile nothing", sounds(missed) === "tick 1,miss 1" && !meanwhile.length && stayed900 && back && miss.points[1] === 0);
+    check("a mismatch misses to you alone, stays 900 ms then turns back, your clicks meanwhile nothing", sounds(missed) === "flip 1,miss 1" && !meanwhile.length && stayed900 && back && miss.points[1] === 0);
 };
 
 const awayChecks = (check: Check) => {
@@ -144,7 +138,6 @@ const awayChecks = (check: Check) => {
     check("an away or gone player's cards turn back down at once and their clicks are nothing", turnedDown && !ignored.length && !game.up[3]);
 };
 
-// Clears The Deck By Hand, The Last Pair At now
 const clearAt = (game: PairUpGame, now: number) => {
     const faces = [...new Set(game.deck)];
     faces.forEach((face, index) => {
@@ -175,7 +168,6 @@ const clearChecks = (check: Check) => {
 };
 
 const rankChecks = (check: Check) => {
-    // Two Pairs, A Miss, Then One More Pair
     const game = gameOf(2, 14);
     const faces = [...new Set(game.deck)];
     const take = (face: number, at: number) => {
@@ -198,7 +190,6 @@ const rankChecks = (check: Check) => {
     check("ranked by pairs, Card Shark to the longest run of pairs with no miss between, 2 at least", PairUp.standings(game).map((standing) => standing.score).join() === "3,1" && shark && texts && game.run[0] === 1);
 };
 
-// A Whole Bot Game, No Face Down Face Ever Shown
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 40 + count);
     const slots = slotsOf(count);
@@ -217,7 +208,6 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         PairUp.tick(game, now, {}, {}, pushed);
         effects.push(...pushed.map((effect) => ({ ...effect, now })));
         const view: PairUpView = JSON.parse(JSON.stringify(PairUp.view(game)));
-        // Faces Only For Cards Up, Each The Deal's Own
         if (/deck/.test(JSON.stringify(view)) || Object.entries(view.up).some(([card, up]) => up.face !== game.deck[Number(card)])) leaks++;
         if (Object.values(view.up).some((up) => up.pair)) phases.add("pair");
         if (Object.values(view.up).some((up) => !up.pair && up.downAt !== null)) phases.add("miss");

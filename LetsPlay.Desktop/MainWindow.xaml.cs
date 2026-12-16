@@ -11,6 +11,7 @@ using LetsShared.Desktop.Interop;
 using Microsoft.AspNetCore.Components.WebView;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using NLog;
 using Drawing = System.Drawing;
 
@@ -18,10 +19,27 @@ namespace LetsPlay.Desktop;
 
 public partial class MainWindow : Window
 {
-    private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
+    private const string LeaveBoard =
+        "document.exitPointerLock();document.fullscreenElement&&document.exitFullscreen()";
 
-    // Tests On A PC In Use Never Take Its Focus
+    private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
+    private static readonly TimeSpan s_goodbyeLimit = TimeSpan.FromSeconds(2);
+    private static readonly Drawing.Color s_background = Drawing.Color.FromArgb(0x20, 0x20, 0x20);
+    private static readonly string? s_debugPort = AppInfo.TestSwitch("LETSPLAY_DEBUG_PORT");
     private static readonly bool s_quiet = AppInfo.TestSwitch("LETSPLAY_QUIET") is not null;
+
+    // Two versions open at once share the browser profile, which only works while these stay the same
+    // WebRtcHideLocalIpsWithMdns off: friends on one network then connect directly
+    private static readonly string s_browserArguments = string.Join(
+            ' ',
+            "--disable-features=WebRtcHideLocalIpsWithMdns,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion",
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+            "--autoplay-policy=no-user-gesture-required",
+            s_debugPort is null ? "" : $"--remote-debugging-port={s_debugPort}"
+        )
+        .TrimEnd();
 
     private readonly IServiceProvider _services;
     private readonly Party _party;
@@ -36,13 +54,11 @@ public partial class MainWindow : Window
         (_services, _party) = (services, party);
         ShowActivated = !s_quiet;
 
-        // Keys And Pointer Lock Work Without A Click First
-        Activated += (_, _) => (Content as BlazorWebView)?.WebView?.Focus();
+        // Pointer lock is refused to a page without native focus
+        Activated += (_, _) => WebView?.Focus();
         SourceInitialized += (_, _) =>
         {
             WindowCaptionTheme.Apply(this);
-
-            // Opens Where And How It Was Left
             if (UserSettings.Load().Window is { } bounds)
             {
                 WindowPlacement.Apply(this, bounds);
@@ -51,12 +67,13 @@ public partial class MainWindow : Window
         Content = CreatePage();
     }
 
+    private IWebView2? WebView => (Content as BlazorWebView)?.WebView;
+
     public void ShowInFront()
     {
         Show();
         if (WindowState == WindowState.Minimized)
         {
-            // Back To How It Was, Maximised Included
             SystemCommands.RestoreWindow(this);
         }
 
@@ -66,14 +83,69 @@ public partial class MainWindow : Window
         }
     }
 
+    public void EndNow()
+    {
+        _asking = true;
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs eventArgs)
+    {
+        if (!_ending && _party.State != PartyState.Off)
+        {
+            // Asked only once this close is called off: a closing window cannot show itself
+            eventArgs.Cancel = true;
+            _ = Dispatcher.InvokeAsync(AskThenCloseAsync);
+            return;
+        }
+
+        if (WindowStyle != WindowStyle.None && WindowPlacement.Read(this) is { } bounds)
+        {
+            UserSettings.Update(settings => settings with { Window = bounds });
+        }
+
+        base.OnClosing(eventArgs);
+    }
+
+    private static void SetUpBrowser(IWebView2 view, CoreWebView2 browser)
+    {
+        view.DefaultBackgroundColor = s_background;
+        view.AllowExternalDrop = false;
+        browser.IsMuted = s_quiet;
+        browser.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        browser.Settings.IsZoomControlEnabled = false;
+        browser.Settings.IsPinchZoomEnabled = false;
+        browser.Settings.AreDefaultContextMenusEnabled = false;
+        browser.Settings.IsStatusBarEnabled = false;
+        browser.Settings.IsGeneralAutofillEnabled = false;
+        browser.Settings.IsPasswordAutosaveEnabled = false;
+        browser.Settings.AreHostObjectsAllowed = false;
+        browser.Settings.AreDevToolsEnabled = s_debugPort is not null;
+        browser.NewWindowRequested += (_, requested) => requested.Handled = true;
+        browser.DownloadStarting += (_, starting) =>
+        {
+            starting.Cancel = true;
+            s_logger.Warn("Refused A Download");
+        };
+        browser.PermissionRequested += (_, requested) =>
+        {
+            requested.State = CoreWebView2PermissionState.Deny;
+            s_logger.Info($"Refused The Page {requested.PermissionKind}");
+        };
+        browser.ScreenCaptureStarting += (_, starting) =>
+        {
+            starting.Cancel = true;
+            s_logger.Warn("Refused A Screen Capture");
+        };
+    }
+
     private BlazorWebView CreatePage()
     {
         var page = new BlazorWebView
         {
             HostPage = @"wwwroot\index.html",
             Services = _services,
-
-            // The Plain Control, The Composition One Copies Every Frame
+            // The plain control, since the default composition one copies every frame
             Template = new ControlTemplate
             {
                 VisualTree = new FrameworkElementFactory(typeof(PageWebView), "WebView"),
@@ -85,183 +157,86 @@ public partial class MainWindow : Window
         page.BlazorWebViewInitializing += (_, initializing) =>
         {
             initializing.UserDataFolder = Path.Combine(AppInfo.LocalDirectory, "WebView2");
-            initializing.EnvironmentOptions = new CoreWebView2EnvironmentOptions(
-                BrowserArguments()
-            );
+            initializing.EnvironmentOptions = new(s_browserArguments);
         };
         page.BlazorWebViewInitialized += (_, initialized) =>
-            SetUpBrowser(page, initialized.WebView.CoreWebView2);
-
-        // No Link Leaves The App, Every Outside Page Is Refused
+        {
+            var browser = initialized.WebView.CoreWebView2;
+            SetUpBrowser(page.WebView, browser);
+            browser.ProcessFailed += (_, failed) => Recover(page, browser, failed);
+            browser.ContainsFullScreenElementChanged += (_, _) =>
+                ShowFullScreen(browser.ContainsFullScreenElement);
+        };
         page.UrlLoading += (_, loading) =>
         {
             if (loading.UrlLoadingStrategy != UrlLoadingStrategy.OpenInWebView)
             {
-                s_logger.Warn("Refused A Page Outside The App");
                 loading.UrlLoadingStrategy = UrlLoadingStrategy.CancelLoad;
+                s_logger.Warn("Refused A Page Outside The App");
             }
         };
         return page;
     }
 
-    private static string BrowserArguments()
+    private void Recover(
+        BlazorWebView page,
+        CoreWebView2 browser,
+        CoreWebView2ProcessFailedEventArgs failed
+    )
     {
-        // Real Addresses Let Friends On One Network Connect Directly
-        var features = "WebRtcHideLocalIpsWithMdns";
-
-        // A Minimised Host Keeps Running The Game At Full Speed
-        features += ",IntensiveWakeUpThrottling,CalculateNativeWinOcclusion";
-        var arguments =
-            $"--disable-features={features} --disable-background-timer-throttling"
-            + " --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
-
-        // Game Sounds Play Without A Click First
-        arguments += " --autoplay-policy=no-user-gesture-required";
-
-        // Sandboxed Tests Drive The Page Over The DevTools Protocol
-        if (AppInfo.TestSwitch("LETSPLAY_DEBUG_PORT") is { } port)
+        s_logger.Warn($"Failed In The Browser, {failed.ProcessFailedKind}");
+        switch (failed.ProcessFailedKind)
         {
-            arguments += $" --remote-debugging-port={port}";
-        }
-
-        return arguments;
-    }
-
-    private void SetUpBrowser(BlazorWebView page, CoreWebView2 browser)
-    {
-        // Page Background Before The First Paint, No White Flash
-        page.WebView.DefaultBackgroundColor = Drawing.Color.FromArgb(0x20, 0x20, 0x20);
-
-        // A Crashed Page Reloads, Its Party Ends For Friends
-        browser.ProcessFailed += (_, failed) =>
-        {
-            s_logger.Warn($"Failed In The Browser, {failed.ProcessFailedKind}");
-            if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
-            {
+            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
                 _ = ReplacePageAsync(page);
-            }
-            else if (
-                failed.ProcessFailedKind
-                is CoreWebView2ProcessFailedKind.RenderProcessExited
-                    or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
-            )
-            {
+                break;
+            case CoreWebView2ProcessFailedKind.RenderProcessExited:
+            case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
                 browser.Reload();
-            }
-        };
-
-        // Test Copies Make No Sound
-        browser.IsMuted = s_quiet;
-
-        // No Browser Keys, Zoom, Menus Or Popups
-        browser.Settings.AreBrowserAcceleratorKeysEnabled = false;
-        browser.Settings.IsZoomControlEnabled = false;
-        browser.Settings.IsPinchZoomEnabled = false;
-        browser.Settings.AreDefaultContextMenusEnabled = false;
-        browser.Settings.IsStatusBarEnabled = false;
-        browser.Settings.IsGeneralAutofillEnabled = false;
-        browser.Settings.IsPasswordAutosaveEnabled = false;
-        browser.Settings.AreHostObjectsAllowed = false;
-
-        // No DevTools, Except For Tests Driving A Sandbox
-        browser.Settings.AreDevToolsEnabled = AppInfo.TestSwitch("LETSPLAY_DEBUG_PORT") is not null;
-        browser.NewWindowRequested += (_, requested) => requested.Handled = true;
-
-        // No Downloads And Nothing Dropped In From Outside
-        browser.DownloadStarting += (_, starting) =>
-        {
-            starting.Cancel = true;
-            s_logger.Warn("Refused A Download");
-        };
-        page.WebView.AllowExternalDrop = false;
-
-        // No Camera, Microphone, Location Or Anything Else, Ever
-        browser.PermissionRequested += (_, requested) =>
-        {
-            s_logger.Info($"Refused The Page {requested.PermissionKind}");
-            requested.State = CoreWebView2PermissionState.Deny;
-        };
-        browser.ScreenCaptureStarting += (_, starting) =>
-        {
-            starting.Cancel = true;
-            s_logger.Warn("Refused A Screen Capture");
-        };
-        browser.ContainsFullScreenElementChanged += (_, _) =>
-            ShowFullScreen(browser.ContainsFullScreenElement);
+                break;
+        }
     }
 
     private async Task ReplacePageAsync(BlazorWebView dead)
     {
-        // The Whole Browser Gone, A New One Takes Its Place
         await dead.DisposeAsync();
         Content = CreatePage();
     }
 
     private void ShowFullScreen(bool isFullScreen)
     {
-        // The Board Takes The Whole Monitor
         if (isFullScreen)
         {
             _windowedState = WindowState;
             _windowedSize = new Size(Width, Height);
             WindowStyle = WindowStyle.None;
+
+            // Through Normal, or a maximised window keeps the taskbar in view
             WindowState = WindowState.Normal;
             WindowState = WindowState.Maximized;
             return;
         }
 
-        // The Size It Had, Full Screen Left It Screen Sized
         WindowStyle = WindowStyle.SingleBorderWindow;
         WindowState = _windowedState;
         (Width, Height) = (_windowedSize.Width, _windowedSize.Height);
     }
 
-    // An Update, A Newer Install Or The Uninstall Asked: Goodbye Without A Question
-    public void EndNow()
-    {
-        _asking = true;
-        Close();
-    }
-
-    protected override void OnClosing(CancelEventArgs eventArgs)
-    {
-        // Asked Like End Party, Then Goodbye First, So Friends Know At Once
-        if (!_ending && _party.State != PartyState.Off)
-        {
-            eventArgs.Cancel = true;
-
-            // Once This Close Is Called Off: A Closing Window Cannot Show Itself
-            _ = Dispatcher.InvokeAsync(AskThenCloseAsync);
-            return;
-        }
-
-        if (WindowStyle != WindowStyle.None && WindowPlacement.Read(this) is { } bounds)
-        {
-            (UserSettings.Load() with { Window = bounds }).Save();
-        }
-
-        base.OnClosing(eventArgs);
-    }
-
     private async Task AskThenCloseAsync()
     {
-        // A Second Close While Asking Ends Anyway, So A Stuck Page Never Keeps The Window
-        if (!_asking && MainLayout.AskToLeave is { } ask)
+        // A second close while it asks ends anyway, so a stuck page never keeps the window
+        if (!_asking && MainLayout.AskToLeave is { } askAsync)
         {
             _asking = true;
             ShowInFront();
-
-            // The Dialog Shows Outside The Board: Full Screen Would Hide It And A Captured Mouse Could Not Click It
-            if ((Content as BlazorWebView)?.WebView?.CoreWebView2 is { } browser)
+            if (WebView?.CoreWebView2 is { } browser)
             {
-                await browser.ExecuteScriptAsync(
-                    "document.exitPointerLock();document.fullscreenElement&&document.exitFullscreen()"
-                );
+                await browser.ExecuteScriptAsync(LeaveBoard);
             }
 
-            var leave = await ask();
+            var leaves = await askAsync();
             _asking = false;
-            if (!leave)
+            if (!leaves)
             {
                 return;
             }
@@ -270,11 +245,10 @@ public partial class MainWindow : Window
         _ending = true;
         try
         {
-            await _party.LeaveAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            await _party.LeaveAsync().WaitAsync(s_goodbyeLimit);
         }
         catch (Exception exception)
         {
-            // A Hung Or Failed Goodbye Never Keeps The Window
             s_logger.Warn($"Failed To Say Goodbye, {exception.GetType().Name}");
         }
 

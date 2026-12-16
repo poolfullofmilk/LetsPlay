@@ -7,33 +7,27 @@
     <DialogContent>
         <MudStack Spacing="4">
             <MudText Typo="Typo.body1">
-                Switched off games never come up, at least @Fewest stay on
+                At least @Fewest games stay on
             </MudText>
-            <MudStack Row
-                      Wrap="Wrap.Wrap"
-                      Spacing="2">
+            <MudGrid Spacing="0">
                 @foreach (var (id, title) in GuideDialog.MiniGames)
                 {
                     var isOn = !_skipped.Contains(id);
-                    @* Mini Game Button *@
-                    <MudButton @key="id"
-                               Variant="Variant.Text"
-                               Size="Size.Small"
-                               StartIcon="@(isOn ? Icons.Material.Rounded.Check : Icons.Material.Rounded.Close)"
-                               Disabled="@(isOn && Left <= Fewest)"
-                               aria-pressed="@(isOn ? "true" : "false")"
-                               OnClick="() => ToggleAsync(id)">
-                        @title
-                    </MudButton>
+                    <MudItem @key="id"
+                             xs="3">
+                        <FilterRow Text="@title"
+                                   Value="isOn"
+                                   ValueChanged="() => ToggleAsync(id)"
+                                   Disabled="@(isOn && Left <= Fewest)" />
+                    </MudItem>
                 }
-            </MudStack>
+            </MudGrid>
         </MudStack>
     </DialogContent>
     <DialogActions>
-        @* All On Button *@
         <MudButton Variant="Variant.Text"
                    Disabled="@(_skipped.Count == 0)"
-                   OnClick="AllOnAsync">
+                   OnClick="SwitchAllOnAsync">
             Switch All On
         </MudButton>
     </DialogActions>

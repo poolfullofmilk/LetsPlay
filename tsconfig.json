@@ -8,6 +8,7 @@
     "rootDir": "LetsPlay.Desktop/Scripts",
     "outDir": "LetsPlay.Desktop/wwwroot/JS",
     "strict": true,
+    "noUnusedLocals": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
     "erasableSyntaxOnly": true,

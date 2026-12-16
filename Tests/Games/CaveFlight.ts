@@ -1,4 +1,3 @@
-// Cave Flight, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
@@ -24,7 +23,7 @@ import CaveFlight, {
     togetherFor,
     touches,
     travelled,
-} from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CaveFlight.ts";
+} from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CaveFlight.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const frame = 1000 / 60;
@@ -34,7 +33,6 @@ const gameOf = (count: number, seed = 1): CaveFlightGame => CaveFlight.start(slo
 const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const clickAt = (game: CaveFlightGame, slot: number, now: number, lag = 0) => CaveFlight.click(game, slot, { kind: "click", x: 960, y: 540, lag }, now, []);
 
-// Ticks The Host At 60 Hz, Players Acting First
 const simulate = (game: CaveFlightGame, from: number, to: number, act: (now: number) => void = () => {}) => {
     const effects: (Effect & { now: number })[] = [];
     let now = from;
@@ -47,12 +45,10 @@ const simulate = (game: CaveFlightGame, from: number, to: number, act: (now: num
     return { effects, now };
 };
 
-// The Bot's Own Flying, Its Hand Steady At 0.5
 const steady = (game: CaveFlightGame, slot: number, now: number, lag = 0) => {
     if (CaveFlight.bot(CaveFlight.view(game, now), { slot, now, at: { x: 960, y: 540 }, positions: {}, luck: () => 0.5 })?.click) clickAt(game, slot, now + lag, lag);
 };
 
-// Every State A Flap Each 100 Ms Can Reach
 const waysThrough = (cave: Cave) => {
     let states = new Map([["start", { height: 540, speed: -lift }]]);
     for (let time = 0; time < roundFor && states.size; time += 25) {
@@ -102,7 +98,6 @@ const caveChecks = (check: Check) => {
             const game = gameOf(2, seed);
             Object.assign(game, { cave, round });
             game.away = new Set([1]);
-            // Alone In It, So Only Rock Ends The Round
             for (let now = goAt; game.out[0] === undefined && now < goAt + roundFor; now += frame) {
                 steady(game, 0, now);
                 game.out[1] = undefined;
@@ -132,7 +127,6 @@ const caveChecks = (check: Check) => {
 };
 
 const fairChecks = (check: Check) => {
-    // The Same Hands, One 150 Ms Behind
     const game = gameOf(2, 7);
     const late: number[] = [];
     simulate(game, goAt, goAt + 8000, (now) => {
@@ -144,7 +138,6 @@ const fairChecks = (check: Check) => {
     });
     check("the same clicks fly the same way whatever the lag, crashing in the same moment", isDeepStrictEqual(game.flaps[0], game.flaps[1]) && game.beats[1] > 8 && game.out[0] === game.out[1] && game.out[0]! > goAt + 6000 && game.winner === null, `${game.beats[1]} flaps, out ${game.out[0]! - goAt} and ${game.out[1]! - goAt}`);
 
-    // Nobody Flaps, So Both Fall To The Floor
     const falling = gameOf(2, 3);
     let hitAt = 0;
     for (let time = 0; !hitAt; time += 1) if (touches(falling.cave, travelled(time), heightAt([[0, 540]], time))) hitAt = time;
@@ -161,7 +154,6 @@ const fairChecks = (check: Check) => {
 };
 
 const roundChecks = (check: Check) => {
-    // 0 Flies, 1 And 2 Fall, 3 Is Away
     const game = gameOf(4, 5);
     game.away = new Set([3]);
     const { effects } = simulate(game, goAt, goAt + 2000, (now) => steady(game, 0, now));
@@ -172,7 +164,6 @@ const roundChecks = (check: Check) => {
         game.points[0] === 2 && !game.points[1] && !game.points[2] && !game.points[3] && game.winner === 0 && game.endedAt !== null && named("boom").map((effect) => effect.slot).join() === "1,2" && named("out").length === 1 && named("finish").length === 1,
         JSON.stringify(game.points),
     );
-    // Nobody Flaps, One Starting Lower, So One Lands First
     const closeCall = (height: number) => {
         const close = gameOf(2, 5);
         close.flaps[1] = [[0, height]];
@@ -189,7 +180,6 @@ const roundChecks = (check: Check) => {
     const view = CaveFlight.view(game, endedAt + showFor + frame * 2);
     check("the next round brings a fresh cave with everyone back in the middle", game.round === 2 && game.goAt === endedAt + breakFor && !isDeepStrictEqual(first, game.cave) && Object.keys(view.out).length === 0 && slotsOf(4).every((slot) => isDeepStrictEqual(view.flaps[slot], [[0, 540]])) && view.endsAt === game.goAt);
 
-    // Everyone Left But One
     const alone = gameOf(3, 6);
     alone.slots = [2];
     const { now } = simulate(alone, goAt, goAt + 60000);
@@ -202,7 +192,6 @@ const roundChecks = (check: Check) => {
     check("ranked by rivals outlasted, the most flaps feed Hummingbird", CaveFlight.standings(ranked).map((standing) => standing.score).join() === "4,1,0" && CaveFlight.resultOf(ranked, 0) === "4 Outlasted" && CaveFlight.scoreOf(CaveFlight.view(ranked, goAt), 0) === "4" && award.entries.map((entry) => `${entry.slot} ${entry.text}`).join() === "0 80 Flaps,1 1 Flap");
 };
 
-// Bots Play A Whole Game, Every Page Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 20 + count);
     const faults: string[] = [];

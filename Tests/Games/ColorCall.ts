@@ -1,8 +1,7 @@
-// Color Call, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ColorCall, { type ColorCallGame, type Task, callFor, notFrom, shownOf, stays, trickyFrom, trickyShare, callLead, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ColorCall.ts";
+import ColorCall, { type ColorCallGame, type Task, callFor, notFrom, shownOf, stays, trickyFrom, trickyShare, callLead, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ColorCall.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -15,16 +14,12 @@ const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", 
 const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 const near = (value: number | undefined, target: number) => value !== undefined && Math.abs(value - target) < 1;
 
-// A Quick Player's Reaction To A Call, In Ms
 const quick = 450;
 
-// Made On The First Tick At Or After A Time
 const onTick = (now: number, at: number) => now >= at && now - at < frame + 0.001;
 
-// Left Of The Grid, Over The Void
 const offGrid: Point = { x: gridLeft - 100, y: gridTop + 300 };
 
-// Start Spots On The Party's Wide Ring
 const spotsOf = (slots: number[]) =>
     Object.fromEntries(
         slots.map((slot, place) => {
@@ -38,7 +33,6 @@ const fresh = (count: number, seed: number): ColorCallGame => {
     return ColorCall.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
-// Steps The Host At 60 Ticks A Second
 const simulate = (game: ColorCallGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Stamped[] = [];
     for (let index = 0; from + index * frame < to; index++) {
@@ -52,14 +46,12 @@ const simulate = (game: ColorCallGame, from: number, to: number, positionsAt: (n
 
 const soundsOf = (effects: Stamped[], name: string) => effects.flatMap((effect) => (effect.kind === "sound" && effect.name === name ? [effect] : []));
 
-// The Middle Of The Nearest Called Tile, Or Nearest Other
 const nearest = (game: ColorCallGame, from: Point, called: boolean) =>
     [...game.layout]
         .map((kind, tile) => ({ kind: Number(kind), centre: centreOf(tile) }))
         .filter((tile) => stays(game, tile.kind) === called)
         .sort((first, second) => apart(first.centre, from) - apart(second.centre, from))[0]?.centre ?? from;
 
-// How Far A Point Is From Standing On A Tile
 const toTile = (point: Point, tile: number) => {
     const left = gridLeft + (tile % columns) * tileSize;
     const top = gridTop + Math.floor(tile / columns) * tileSize;
@@ -71,14 +63,12 @@ const toward = (from: Point, to: Point, distance: number): Point => {
     return left <= distance ? { x: to.x, y: to.y } : { x: from.x + ((to.x - from.x) / left) * distance, y: from.y + ((to.y - from.y) / left) * distance };
 };
 
-// Plays Until The First Call, Its Kind Known
 const called = (count: number, seed: number) => {
     const game = fresh(count, seed);
     simulate(game, goAt, game.callAt, () => ({}));
     return { game, safe: nearest(game, centreOf(0), true), wrong: nearest(game, centreOf(0), false), dropAt: game.dropAt };
 };
 
-// Bots Chase The Called Kind At Runner Speed After Their Reaction, Null Never Moves
 const play = (reactions: (number | null)[], seed: number, watch: (game: ColorCallGame, now: number, positions: { [slot: number]: Point }) => void = () => {}) => {
     const game = fresh(reactions.length, seed);
     const positions: { [slot: number]: Point } = { ...game.starts };
@@ -100,7 +90,6 @@ const layoutChecks = (check: Check) => {
     check("color call lays 8 tiles of each of the 4 kinds, all four in every 2 by 2 block", even);
     check("every layout is fresh", new Set(layouts).size === layouts.length, `${new Set(layouts).size} of ${layouts.length} different`);
 
-    // Every Kind Within One Diagonal Of Anywhere On The Grid
     let farthest = 0;
     for (const layout of layouts.slice(0, 10)) {
         for (let x = gridLeft; x < gridLeft + columns * tileSize; x += 40) {
@@ -117,7 +106,6 @@ const layoutChecks = (check: Check) => {
         gridTop >= hudHeight + pillHeight && gridTop + rows * tileSize <= boardHeight - hudHeight && gridLeft >= 0 && gridLeft + columns * tileSize <= boardWidth && tiles.every((tile) => tileAt(centreOf(tile)) === tile) && tileAt(offGrid) === -1,
     );
 
-    // Runners Start On The Grid For Every Party Size
     const grounded = [2, 3, 4, 5, 6, 7, 8].every((count) => {
         const game = fresh(count, count);
         const view = ColorCall.view(game);
@@ -129,7 +117,6 @@ const layoutChecks = (check: Check) => {
 const callChecks = (check: Check) => {
     check("each call is 0.25 s shorter than the last, 0.8 s at least", [...Array(12).keys()].map((index) => callFor(index + 1)).join() === "3000,2750,2500,2250,2000,1750,1500,1250,1000,800,800,800");
 
-    // The Kind Stays Hidden Until 150 Ms Before The Call
     const game = fresh(2, 3);
     const callAt = game.callAt;
     const dropAt = game.dropAt;
@@ -146,7 +133,6 @@ const callChecks = (check: Check) => {
     check("so is the drop", ahead(drop, dropAt) && !moreDrops.length, JSON.stringify(drop));
     check("standing on the called kind keeps everyone in", !Object.keys(game.out).length && !soundsOf(effects, "out").length);
 
-    // Bots Always On The Called Kind Last 45 S
     const calls: { number: number; callAt: number; dropAt: number; layout: string; last: string | undefined }[] = [];
     const lasting = fresh(3, 9);
     simulate(lasting, goAt, goAt + length + frame, () => {
@@ -164,7 +150,6 @@ const callChecks = (check: Check) => {
 };
 
 const judgeChecks = (check: Check) => {
-    // One Safe, One On Another Kind, One Over The Void
     const { game, safe, wrong, dropAt } = called(4, 5);
     const first = soundsOf(
         simulate(game, game.callAt, dropAt + 200, () => ({ 0: safe, 1: wrong, 2: offGrid, 3: safe })),
@@ -179,7 +164,6 @@ const judgeChecks = (check: Check) => {
     const view = ColorCall.view(game);
     check("the out are ghosts showing Out, the rest show In", marks[1]?.ghost === true && marks[2]?.ghost === true && !marks[0] && ColorCall.scoreOf(view, 1) === "Out" && ColorCall.scoreOf(view, 0) === "In");
 
-    // Next Call Slot 3 Misses, Leaving Slot 0 Alone
     const nextCall = dropAt + downFor + restFor;
     simulate(game, dropAt + 200, nextCall, () => ({ 0: safe, 3: safe }));
     const nextDrop = game.dropAt;
@@ -201,7 +185,6 @@ const judgeChecks = (check: Check) => {
             .join() === "3,1,1,2",
     );
 
-    // Arrives After The Drop, Seen Through Its Lag
     const lagged = (lag: number, arriveAfter: number) => {
         const late = called(3, 6);
         simulate(late.game, late.game.callAt, late.dropAt + 300, (now) => ({ 0: now < late.dropAt + arriveAfter ? late.wrong : late.safe, 1: late.safe, 2: late.safe }), { 0: lag, 1: 40 });
@@ -210,7 +193,6 @@ const judgeChecks = (check: Check) => {
     check("each runner is judged at the drop plus their own lag", lagged(100, 50) && !lagged(0, 50) && lagged(60, 40) && !lagged(60, 80));
     check("lag counts 150 ms at most", lagged(300, 140) && !lagged(300, 200));
 
-    // Away Players Out At The Drop, Never Waiting On Lag
     const sitting = called(3, 7);
     sitting.game.away = new Set([2]);
     const away = soundsOf(
@@ -221,7 +203,6 @@ const judgeChecks = (check: Check) => {
 };
 
 const awardChecks = (check: Check) => {
-    // Slot 0 Safe 300 Ms Ahead, Slot 1 450 Lagging
     const { game, safe, wrong, dropAt } = called(3, 8);
     simulate(game, game.callAt, dropAt + 200, (now) => ({ 0: now < dropAt - 308 ? wrong : safe, 1: now < dropAt - 408 ? wrong : safe, 2: safe }), { 1: 50 });
     const award = ColorCall.award(game);
@@ -232,7 +213,6 @@ const awardChecks = (check: Check) => {
         JSON.stringify(award),
     );
 
-    // A Safer Later Call Keeps The Closest One
     const nextCall = dropAt + downFor + restFor;
     simulate(game, dropAt + 200, nextCall, () => ({ 0: safe, 1: safe, 2: safe }));
     const nextDrop = game.dropAt;
@@ -242,7 +222,6 @@ const awardChecks = (check: Check) => {
     check("each player keeps their closest call, the out keep theirs", near(entry(0)?.value, 300) && near(ColorCall.award(game).entries.find((candidate) => candidate.slot === 0)?.value, 300) && game.out[1] === 2 && ColorCall.award(game).entries.length === 2);
 };
 
-// Bots Of Every Speed Over 40 Seeds, One Never Moving
 const rankChecks = (check: Check) => {
     const reactions = [quick, 600, 750, 900, null];
     const seeds = 40;
@@ -261,7 +240,6 @@ const rankChecks = (check: Check) => {
 };
 
 const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
-    // Views Survive JSON, Every Phase Draws, 2 And 10 Players
     for (const count of [2, 10]) {
         const faults: string[] = [];
         const phases = new Set<string>();
@@ -277,7 +255,6 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
             phases.add(view.kind === null ? "tiles" : now < view.dropAt ? "call" : "drop");
             if (Object.keys(view.out).length) phases.add("out");
             try {
-                // Now, A Lagging Page, The Countdown, Both Fades
                 for (const at of [now, now - 60, goAt - 2000, view.backAt + fadeFor / 2, view.dropAt + fadeFor / 2]) {
                     const context = fakeContext();
                     ColorCall.draw(context, view, { now: at, positions, you: 0, players });
@@ -303,13 +280,11 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
     }
 };
 
-// Tricky Calls: What Counts, Shows And Stays Up
 const trickyChecks = (check: Check) => {
     const calls: { number: number; task: Task | null; decoy: number | null; kind: number }[] = [];
     for (let seed = 1; calls.filter((call) => call.number >= trickyFrom).length < 400 && seed < 200; seed++) {
         const game = fresh(4, 500 + seed);
         let seen = -1;
-        // Everyone Stands Safe, So Every Call Comes
         for (let now = goAt; now < goAt + length; now += frame) {
             const spot = centreOf(Math.max(0, game.kind === null ? 0 : [...game.layout].findIndex((kind) => stays(game, Number(kind)))));
             ColorCall.tick(game, now, Object.fromEntries(game.slots.map((slot) => [slot, spot])), {}, []);
@@ -324,7 +299,6 @@ const trickyChecks = (check: Check) => {
     const decoyed = tricky.every((call) => (call.task === "not" ? call.decoy === null : call.decoy !== null && call.decoy !== call.kind && call.decoy >= 0 && call.decoy < kinds.length));
     check("the first two calls are plain, from the third about two in three are tricky, Anything But from the fifth, the decoy never the answer", calls.filter((call) => call.number < trickyFrom).every((call) => call.task === null && call.decoy === null) && later.length >= 400 && Math.abs(tricky.length / later.length - trickyShare) < 0.08 && tasksFrom(trickyFrom, notFrom) === "name,picture" && tasksFrom(notFrom, 99) === "name,not,picture" && decoyed, `${tricky.length} tricky of ${later.length}`);
 
-    // What Each Page Draws: The Task Word, Then The Picture And The Name The Table Says
     const texts: string[] = [];
     const recorder = new Proxy({ measureText: (text: unknown) => ({ width: String(text).length * 12 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) } as { [name: string | symbol]: unknown }, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string) => texts.push(text) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
     const game = fresh(2, 9);

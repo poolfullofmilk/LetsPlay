@@ -1,28 +1,48 @@
-// Scoreboard, Votes And Rounds, Over Every Phase
-import type { DrawPage } from "../Contract.ts";
+import type { DrawPage, ScorePill } from "../Contract.ts";
 import { drawIcon } from "../Icons.ts";
 import { drawMarkers } from "../Players.ts";
-import { alphas, boardWidth, colours, depths, drawBoxes, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, radii, scoresAt, shownFor, sizes, textWidth } from "../Theme.ts";
+import { alphas, boardWidth, colours, depths, drawBoxes, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, radii, scoresAt, shownFor, sizes, textWidth, noticeLog } from "../Theme.ts";
 import { ordinal } from "./Awards.ts";
 import type { CursorPartyPlayer, CursorPartyView } from "./CursorParty.ts";
-import { drawItem } from "./TreasureItems.ts";
-import { cardHeight, heartsMost, heartsOf } from "./TreasureTurn.ts";
+import { drawItem } from "../TreasureTrail/Items.ts";
+import { cardHeight, heartsMost, heartsOf } from "../TreasureTrail/Turn.ts";
+
+export type News = { slot: number; kind: "left" | "lost" | "back" | "joined"; at: number };
+
+export const statusOf = (player: CursorPartyPlayer): string | undefined => (player.gone ? "Left" : player.lost ? "Offline" : player.away ? "Away" : player.watching ? "Watching" : undefined);
+
+export const rankedBy = (players: readonly CursorPartyPlayer[], rankOf: (player: CursorPartyPlayer) => number): CursorPartyPlayer[] => [...players].sort((one, other) => Number(one.gone) - Number(other.gone) || rankOf(other) - rankOf(one) || one.slot - other.slot);
+
+export const scoresOf = (players: readonly CursorPartyPlayer[], valueOf: (player: CursorPartyPlayer) => string, active?: number | null): ScorePill[] => players.map((player) => ({ slot: player.slot, name: player.name, value: valueOf(player), note: statusOf(player), active: player.slot === active }));
+
+export const newsFor = 3500;
+const newsTexts: { [kind in News["kind"]]: { text: string; tint: string } } = {
+    left: { text: "left the party", tint: colours.dangerTonal },
+    lost: { text: "lost connection", tint: colours.warningTonal },
+    back: { text: "is back", tint: colours.goodTonal },
+    joined: { text: "joined the party", tint: colours.goodTonal },
+};
+
+export const drawNews = (context: CanvasRenderingContext2D, view: CursorPartyView, you: number | undefined, now: number): void => {
+    const top = Math.max(noticeLog.bottom, hudHeight + (view.phase === "board" ? cardHeight + gap : 0)) + gap / 2;
+    view.news
+        .filter(({ slot }) => slot !== you)
+        .forEach(({ slot, kind, at }, place) => {
+            const { text, tint } = newsTexts[kind];
+            const said = `${fitText(context, view.players.find((player) => player.slot === slot)?.name ?? "", 360, sizes.title, 700)} ${text}`;
+            const width = padding * 3 + markers.card * 2 + textWidth(context, said, sizes.title, 700);
+            const box = { x: (boardWidth - width) / 2, y: top + place * (rowHeight + gap), width, height: rowHeight, radius: radii.pill, tint };
+            context.globalAlpha = ease(Math.min(1, (now - at) / fadeFor, (newsFor - now + at) / fadeFor));
+            drawBoxes(context, [box], { fill: colours.popover, depth: depths.panel });
+            drawMarkers(context, [{ slot, x: box.x + padding + markers.card, y: box.y + rowHeight / 2, size: markers.card }]);
+            drawText(context, said, box.x + padding * 2 + markers.card * 2, box.y + rowHeight / 2 + 1, { size: sizes.title, weight: 700 });
+            context.globalAlpha = 1;
+        });
+};
 
 const rowHeight = 60;
 const inside = 32;
-const barHeight = 5;
 
-// A Cell A Round Along The Top, This One Brightest
-export const drawRounds = (context: CanvasRenderingContext2D, view: CursorPartyView): void => {
-    const space = view.total > 24 ? 2 : 5;
-    const width = (boardWidth - space * (view.total - 1)) / view.total;
-    for (let round = 0; round < view.total; round++) {
-        context.fillStyle = round < view.played.length ? colours.accent : round === view.number - 1 ? colours.text : colours.lineStrong;
-        context.fillRect(round * (width + space), 0, width, barHeight);
-    }
-};
-
-// Rows Best First, Tied Ranks Sharing A Place
 const drawTable = (context: CanvasRenderingContext2D, view: CursorPartyView, ranked: readonly CursorPartyPlayer[], rankOf: (player: CursorPartyPlayer) => number, you: number | undefined, strength: number) => {
     const { treasure } = view;
     const columns = treasure ? ["Treasures", "Hearts", "Items", "Stars", "Wins"] : ["Stars", "Wins"];
@@ -41,15 +61,19 @@ const drawTable = (context: CanvasRenderingContext2D, view: CursorPartyView, ran
     ranked.forEach((player, row) => {
         const y = top + inside + 92 + row * rowHeight + rowHeight / 2;
         if (player.slot === you) drawBoxes(context, [{ x: left + gap, y: y - rowHeight / 2 + 3, width: width - gap * 2, height: rowHeight - 6, radius: radii.inner }], { fill: colours.tonal, depth: null });
-        const place = 1 + ranked.filter((other) => rankOf(other) > rankOf(player)).length;
-        drawText(context, ordinal(place), left + inside, y, { size: sizes.body, weight: 700, colour: place === 1 ? colours.warning : colours.textSoft });
+        const place = 1 + ranked.filter((other) => !other.gone && rankOf(other) > rankOf(player)).length;
+        const status = statusOf(player);
+        if (status) context.globalAlpha = strength * alphas.soft;
+        drawText(context, player.gone ? "" : ordinal(place), left + inside, y, { size: sizes.body, weight: 700, colour: place === 1 ? colours.text : colours.textSoft });
         drawMarkers(context, [{ slot: player.slot, x: left + inside + 90, y, size: markers.card }]);
-        drawText(context, `${fitText(context, player.name, player.away ? 200 : 290, sizes.body, 700)}${player.away ? ", Away" : ""}`, left + inside + 120, y, { size: sizes.body, weight: 700 });
+        drawText(context, `${fitText(context, player.name, status ? 170 : 290, sizes.body, 700)}${status ? ` · ${status}` : ""}`, left + inside + 120, y, { size: sizes.body, weight: 700 });
         const number = (column: number, value: number) => drawText(context, String(value), middleOf(column), y, { size: sizes.body, weight: 700, align: "center" });
         const wins = view.wins[player.slot] ?? 0;
         if (!treasure) {
             number(0, player.score);
-            return number(1, wins);
+            number(1, wins);
+            context.globalAlpha = strength;
+            return;
         }
         number(0, treasure.held[player.slot] ?? 0);
         const hearts = heartsOf(treasure, player.slot);
@@ -57,34 +81,31 @@ const drawTable = (context: CanvasRenderingContext2D, view: CursorPartyView, ran
         (treasure.bags[player.slot] ?? []).forEach((item, index, bag) => drawItem(context, item, middleOf(2) + (index - (bag.length - 1) / 2) * 42, y, 17));
         number(3, player.score);
         number(4, wins);
+        context.globalAlpha = strength;
     });
     context.restore();
 };
 
-// The Scoreboard, Open While Hovered Or Tab Is Held
 export const drawScoreboard = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, rankOf: (player: CursorPartyPlayer) => number): void => {
     const you = page.you ?? page.slot;
     const { x, y, reach } = scoresAt;
-    // In A Mini Game Only Tab Opens It
     const busy = view.phase === "play" || view.phase === "warmUp" || view.phase === "ready";
     const over = !busy && page.pointer !== undefined && Math.abs(page.pointer.x - x) <= reach * 2 && page.pointer.y <= hudHeight;
     const open = Boolean(page.scores) || over;
     drawIcon(context, "scores", x - 22, y, 17, open ? colours.accent : colours.text);
     drawBoxes(context, [{ x: x, y: y - 15, width: 50, height: 30, radius: radii.small }], { fill: colours.lineStrong, depth: null });
-    drawText(context, "Tab", x + 25, y + 1, { size: 20, weight: 700, colour: open ? colours.accent : colours.textSoft, align: "center" });
+    drawText(context, "Tab", x + 25, y + 1, { size: 20, weight: 700, colour: open ? colours.text : colours.textSoft, align: "center" });
     const age = shownFor("scoreboard", open ? 1 : null, page.now);
     scoresAt.open = open;
     if (!open) return;
-    const ranked = view.players.filter((player) => !player.gone && !player.watching).sort((one, other) => rankOf(other) - rankOf(one) || one.slot - other.slot);
-    drawTable(context, view, ranked, rankOf, you, ease((age + 16) / fadeFor));
+    drawTable(context, view, rankedBy(view.players, rankOf), rankOf, you, ease((age + 16) / fadeFor));
 };
 
-// Who Wants To Pause Or End, Below The Cards
 export const drawVotes = (context: CanvasRenderingContext2D, view: CursorPartyView): void => {
     const here = view.voters;
     const lines = [
-        view.ending ? "The game ends after this round" : view.votes.end.length ? `End Game, ${view.votes.end.length} of ${here} agree` : null,
-        view.pausing && view.phase !== "paused" ? "The game pauses after this round" : view.votes.pause.length && view.phase !== "paused" ? `Pause, ${view.votes.pause.length} of ${here} agree` : null,
+        view.ending ? "The game ends after this round" : view.votes.end.length ? `End Game · ${view.votes.end.length} of ${here}` : null,
+        view.pausing && view.phase !== "paused" ? "The game pauses after this round" : view.votes.pause.length && view.phase !== "paused" ? `Pause · ${view.votes.pause.length} of ${here}` : null,
     ].filter((line) => line !== null);
     lines.forEach((line, place) => {
         const width = textWidth(context, line, sizes.label, 700) + padding * 2;
@@ -92,6 +113,6 @@ export const drawVotes = (context: CanvasRenderingContext2D, view: CursorPartyVi
         context.globalAlpha = alphas.others;
         drawBoxes(context, [box], { fill: colours.popover });
         context.globalAlpha = 1;
-        drawText(context, line, box.x + padding, box.y + 23, { size: sizes.label, weight: 700, colour: colours.accent });
+        drawText(context, line, box.x + padding, box.y + 23, { size: sizes.label, weight: 700 });
     });
 };

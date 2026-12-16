@@ -1,8 +1,7 @@
-// Jaywalk, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions, Wall } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import Jaywalk, { type CarBody, type JaywalkGame, type JaywalkView, type Kerb, carHeight, carLengths, carsAt, gaps, kerbY, kerbs, laneCount, laneHeight, lanesOf, length, loop, pacedAt, quicken, reached, rewindMost, road, safeFor, speedGap, speeds, startSpan, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Jaywalk.ts";
+import Jaywalk, { type CarBody, type JaywalkGame, type JaywalkView, type Kerb, carHeight, carLengths, carsAt, gaps, kerbY, kerbs, laneCount, laneHeight, lanesOf, length, loop, pacedAt, quicken, reached, rewindMost, road, safeFor, speedGap, speeds, startSpan, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Jaywalk.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { type Runner, newRunner, runnerRadius, step, sweep, touches } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardWidth, popFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -22,16 +21,13 @@ const tickAt = (game: JaywalkGame, now: number, positions: Positions, lags: Lags
 
 const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot}`] : [])).join();
 
-// A Car Whole On Board In A Lane, And Middle
 const carIn = (game: JaywalkGame, lane: number, now: number) => carsAt(game.lanes, goAt, now).find((car) => car.lane === lane && car.x > 100 && car.x + car.width < boardWidth - 100)!;
 const middleOf = (car: CarBody): Point => ({ x: car.x + car.width / 2, y: car.y + car.height / 2 });
 
-// Two Places On The Loop, However They Wrapped
 const sameAlong = (first: number, second: number) => Math.min(Math.abs(first - second), loop - Math.abs(first - second)) < 1e-6;
 
 const delayOf = (lags: Lags, slot: number) => Math.min(Math.max((lags[slot] ?? 0) - (lags[0] ?? 0), 0), rewindMost);
 
-// A Straight Run From Here, Stepped Ahead Like The Board
 const clearRun = (game: JaywalkGame, runner: Runner, aim: Point, goal: Kerb, now: number, delay: number, walls?: Wall[]) => {
     const ghost = { ...runner };
     for (let time = now; time < now + 2000; time += frame) {
@@ -42,7 +38,6 @@ const clearRun = (game: JaywalkGame, runner: Runner, aim: Point, goal: Kerb, now
     return false;
 };
 
-// Even Slots Wait For A Clear Run, Odd Just Go
 const play = (count: number, seed: number, lags: Lags = {}, watch?: (game: JaywalkGame, now: number, positions: Positions, effects: Effect[]) => void) => {
     const game = gameOf(count, seed);
     const random = seeded(seed + 500);
@@ -53,7 +48,6 @@ const play = (count: number, seed: number, lags: Lags = {}, watch?: (game: Jaywa
     const waits = game.slots.map(() => goAt + between(random, 0, 600));
     let effects: Effect[] = [];
     for (let now = goAt; now < game.endsAt; now += frame) {
-        // Last Tick's Knocks And Crossings, As The Board Applies Them
         for (const effect of effects) {
             if (effect.kind === "stun") runners[effect.slot].stunUntil = effect.until;
             if (effect.kind === "snap") Object.assign(runners[effect.slot], { x: effect.x, y: effect.y });
@@ -70,7 +64,6 @@ const play = (count: number, seed: number, lags: Lags = {}, watch?: (game: Jaywa
                 running[slot] = true;
                 aims[slot] = straight;
             }
-            // Waiting, They Walk Their Kerb For Another Look
             if (!running[slot] && Math.hypot(aims[slot].x - runner.x, aims[slot].y - runner.y) < 1) aims[slot] = { x: between(random, 200, boardWidth - 200), y: kerbY[goal === "top" ? "bottom" : "top"] };
             step(runner, aims[slot], frame, now, { walls });
         }
@@ -94,7 +87,6 @@ const laneChecks = (check: Check) => {
             const before = lanes[index - 1];
             if (!Number.isInteger(lane.speed) || lane.speed < speeds[0] || lane.speed > speeds[1]) laneFaults.push(`seed ${seed} lane ${index} drives ${lane.speed}`);
             if (before && (Math.abs(lane.speed - before.speed) < speedGap || lane.direction !== -before.direction)) laneFaults.push(`seed ${seed} lane ${index} against its neighbour`);
-            // Gaps Read Off The Loop, Each Nose To Next Tail
             const cars = [...lane.cars].sort((first, second) => first.offset - second.offset);
             const spaces = cars.map((car, place) => (cars[(place + 1) % cars.length].offset - car.offset - car.length + loop) % loop);
             if (cars.some((car) => !Number.isInteger(car.offset) || car.offset < 0 || car.offset >= loop || car.length < carLengths[0] || car.length > carLengths[1])) carFaults.push(`seed ${seed} lane ${index} cars ${JSON.stringify(cars)}`);
@@ -112,7 +104,6 @@ const carChecks = (check: Check) => {
     const lanes = game.lanes;
     const laneAt = (index: number, time: number) => carsAt(lanes, goAt, time).filter((car) => car.lane === index);
 
-    // A Lane Is Back Where It Was After Its Loop
     let periodic = true;
     for (const [index, lane] of lanes.entries()) {
         const lap = loop / lane.speed;
@@ -125,7 +116,6 @@ const carChecks = (check: Check) => {
     }
     check("carsAt is periodic: a lane is back where it was once it has driven its 2880 px, before Go and after", periodic);
 
-    // Each Frame A Car Moves Its Speed, Wrapping Off Board
     const jumps: string[] = [];
     let wraps = 0;
     let fastest = 0;
@@ -150,7 +140,6 @@ const carChecks = (check: Check) => {
     const times = [goAt - 2500, goAt, goAt + 777.7, goAt + 30000, goAt + length];
     check("the cars are the same from a view that went through JSON", isDeepStrictEqual(copy, view) && times.every((time) => isDeepStrictEqual(carsAt(copy.lanes, copy.goAt, time), carsAt(lanes, goAt, time))));
 
-    // Plain Before Go, A Third Faster By The End
     const paceAt = (time: number) => (pacedAt(goAt, time + 1) - pacedAt(goAt, time)) * 1000;
     const bodies = [goAt - 1000, goAt + 9000, goAt + 40000].flatMap((time) => carsAt(lanes, goAt, time));
     const ways = lanes.every((lane, index) => Math.sign(laneAt(index, goAt + 5001)[0].x - laneAt(index, goAt + 5000)[0].x) === lane.direction);
@@ -177,7 +166,6 @@ const startChecks = (check: Check) => {
 };
 
 const hitChecks = (check: Check) => {
-    // On A Car Going Up: Knocked Back To Bottom Kerb
     const now = goAt + 5000;
     const up = gameOf(2);
     const spot = middleOf(carIn(up, 5, now));
@@ -187,7 +175,6 @@ const hitChecks = (check: Check) => {
     const starred = Jaywalk.marks(up, now + stunFor - 1)[0]?.stunned === true && Jaywalk.marks(up, now + stunFor)[0] === undefined && Jaywalk.marks(up, now)[1] === undefined;
     check("a runner on a car is knocked: one hit, stunned 600 ms under stars, snapped to the kerb they left at the same x, a boom on their page alone", up.hits[0] === 1 && up.hits[1] === 0 && effects.length === 3 && stunned && snapped && sounds(effects) === "boom 0" && starred && up.crossings[0] === 0 && up.goal[0] === "top" && stunFor === 600, JSON.stringify(effects));
 
-    // Way Back: Kerb Left Is The Top One, Circle Counts
     const down = gameOf(1);
     down.goal[0] = "bottom";
     const back = tickAt(down, now, { 0: middleOf(carIn(down, 0, now)) });
@@ -202,7 +189,6 @@ const hitChecks = (check: Check) => {
     };
     check("on the way back a knock snaps to the top kerb, and a runner's circle clear of a car by a pixel is not hit, beside it or on the kerb", back.some((effect) => effect.kind === "snap" && effect.y === kerbY.top) && kerbY.top === 170 && kerbY.bottom === 930 && edge(runnerRadius + 1) === 0 && edge(runnerRadius - 1) === 2, `${edge(runnerRadius + 1)} and ${edge(runnerRadius - 1)} hits`);
 
-    // Safe For A Second From The Knock, Wherever They Stand
     const safe = gameOf(1);
     tickAt(safe, now, { 0: middleOf(carIn(safe, 3, now)) });
     const during = tickAt(safe, now + safeFor - 1, { 0: middleOf(carIn(safe, 3, now + safeFor - 1)) });
@@ -210,7 +196,6 @@ const hitChecks = (check: Check) => {
     const after = tickAt(safe, now + safeFor, { 0: middleOf(carIn(safe, 3, now + safeFor)) });
     check("a knocked runner cannot be hit again for 1 s, then can", !during.length && first === now && safe.knocked[0] === now + safeFor && safe.hits[0] === 2 && sounds(after) === "boom 0" && safeFor === 1000, `knocked at ${first} and ${safe.knocked[0]}, ${safe.hits[0]} hits`);
 
-    // Tail Was There 100 Ms Ago, Nose Only Now
     const lagged = (lags: Lags, side: "tail" | "nose" | "deep") => {
         const game = gameOf(2);
         const car = carIn(game, 4, now);
@@ -230,7 +215,6 @@ const hitChecks = (check: Check) => {
 };
 
 const crossChecks = (check: Check) => {
-    // Up To Top Kerb, Back To Bottom, Standing In Between
     const game = gameOf(2);
     const from = goAt + 1000;
     const at = (y: number, tick: number) => tickAt(game, from + tick * frame, { 0: { x: 700, y }, 1: game.starts[1] });
@@ -246,7 +230,6 @@ const crossChecks = (check: Check) => {
     for (let tick = 64; tick < 124; tick++) standing += at(kerbY.bottom, tick).length;
     check("reaching the top kerb at y 234 scores 1 with a coin to them alone and turns them round, y 866 on the way back scores again, standing on a kerb scores nothing more", first && !standing && popped && !almost.length && sounds(home) === "coin 0" && game.crossings[0] === 2 && game.goal[0] === "top" && game.crossings[1] === 0 && reached.top === 234 && reached.bottom === 866, `${game.crossings[0]} crossings, ${standing} effects while standing`);
 
-    // Away: Not Hit By A Car, Not Scored
     const now = goAt + 5000;
     const away = gameOf(2);
     away.away = new Set([1]);
@@ -259,7 +242,6 @@ const crossChecks = (check: Check) => {
 };
 
 const roundChecks = (check: Check) => {
-    // Ranked By Crossings, Speed Bump To Most Hits, Leaver Dropped
     const ranked = gameOf(4, 5);
     Object.assign(ranked.crossings, { 0: 3, 1: 5, 2: 3, 3: 1 });
     Object.assign(ranked.hits, { 0: 2, 1: 0, 2: 1, 3: 0 });
@@ -271,14 +253,14 @@ const roundChecks = (check: Check) => {
     const left = tickAt(ranked, goAt + 5000, { 1: middleOf(carIn(ranked, 2, goAt + 5000)) });
     check(
         "ranked by crossings, ties sharing, Speed Bump to the most hits, a leaver out of both",
-        scores === "3,5,3,1" && texts === "3 Crossings,5 Crossings,3 Crossings,1 Crossing" && Jaywalk.scoreOf(view, 1) === "5" && award.title === "Speed Bump" && !award.lowest && award.lines.join("|") === "The traffic barely noticed|Looked the wrong way, every time" && award.entries.map((entry) => `${entry.slot} ${entry.value} ${entry.text}`).join() === "0 2 2 Hits,2 1 1 Hit" && !left.length && Jaywalk.standings(ranked).map((standing) => standing.slot).join() === "0,2,3",
+        scores === "3,5,3,1" && texts === "3 Crossings,5 Crossings,3 Crossings,1 Crossing" && Jaywalk.scoreOf(view, 1) === "5" && award.title === "Speed Bump" && !award.lowest && award.lines.join("|") === "The traffic barely noticed|Looked the wrong way every time" && award.entries.map((entry) => `${entry.slot} ${entry.value} ${entry.text}`).join() === "0 2 2 Hits,2 1 1 Hit" && !left.length && Jaywalk.standings(ranked).map((standing) => standing.slot).join() === "0,2,3",
         `${scores}; ${texts}`,
     );
 
     const timed = gameOf(2);
     check(
         "jaywalk runs 45 s from Go on the arcade loop, a runner game with its rule in 70 letters",
-        timed.endsAt === goAt + length && length === 45000 && !Jaywalk.done(timed, timed.endsAt - 1) && Jaywalk.done(timed, timed.endsAt) && Jaywalk.id === "jaywalk" && Jaywalk.title === "Jaywalk" && Jaywalk.rule === "Cross the road and back, a car knocks you back to the kerb" && Jaywalk.rule.length <= 70 && Jaywalk.blurb === "Dash across the traffic" && Jaywalk.track === "arcade" && Jaywalk.mouse === "run" && !("level" in Jaywalk),
+        timed.endsAt === goAt + length && length === 45000 && !Jaywalk.done(timed, timed.endsAt - 1) && Jaywalk.done(timed, timed.endsAt) && Jaywalk.id === "jaywalk" && Jaywalk.title === "Jaywalk" && Jaywalk.blurb === "Dash across the traffic" && Jaywalk.track === "arcade" && Jaywalk.mouse === "run" && !("level" in Jaywalk),
     );
 };
 
@@ -304,7 +286,6 @@ const wholeChecks = (check: Check, fakeContext: () => FakeContext) => {
             if (Object.values(view.knocked).some((knocked) => knocked !== undefined && now < knocked + safeFor)) seen.shields++;
             if (Object.keys(marks).length) seen.stunned++;
             if (Object.values(view.goal).includes("bottom")) seen.down++;
-            // The Host, A Friend, The Last Seat And Someone Watching
             for (const you of [0, 1, count - 1, 11]) {
                 const context = fakeContext();
                 Jaywalk.draw(context, view, { now: now - (you ? 40 : 0), positions, you, players });

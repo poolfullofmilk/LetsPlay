@@ -7,7 +7,6 @@
     <DialogContent>
         <MudElement HtmlTag="div"
                     Class="guide">
-            @* Game List *@
             <MudList T="string"
                      @bind-SelectedValue="_picked"
                      SelectionMode="SelectionMode.SingleSelection"
@@ -22,7 +21,6 @@
                 }
             </MudList>
 
-            @* The Picked Game, Fading In *@
             <MudStack @key="Picked.Id"
                       Spacing="4"
                       Class="guide-page fade-in">
@@ -48,8 +46,7 @@
                     }
                     @if (Picked.Mini && Party.State == PartyState.Off)
                     {
-                        @* Practice Button *@
-                        <MudButton Variant="Variant.Filled"
+                        <MudButton Variant="Variant.Text"
                                    Color="Color.Info"
                                    StartIcon="@Icons.Material.Rounded.PlayArrow"
                                    OnClick="PracticeAsync">
@@ -57,12 +54,13 @@
                         </MudButton>
                     }
                 </MudStack>
-                <MudStack Spacing="2">
+                <MudElement HtmlTag="ul"
+                            Class="guide-lines">
                     @foreach (var line in Picked.Lines)
                     {
-                        <MudText Typo="Typo.body1">@line</MudText>
+                        <MudText HtmlTag="li">@line</MudText>
                     }
-                </MudStack>
+                </MudElement>
             </MudStack>
         </MudElement>
     </DialogContent>

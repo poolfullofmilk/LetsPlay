@@ -94,7 +94,7 @@ public partial class SetupWindow : Window
         Heading.Text = $"Install {App.Name}";
         Subheading.Text = $"Version {Shown(App.Version)}";
         Detail.Text =
-            $"This puts {App.Name} on your PC, and you open it from Start from then on{(App.RunsInTray ? ", it starts with Windows too" : "")}";
+            $"You open {App.Name} from Start{(App.RunsInTray ? " and it starts with Windows too" : "")}";
         FolderText.Text = Shown(App.InstallDirectory);
         MainButton.Content = "Install";
         _main = () => _ = InstallAsync(update: false);
@@ -105,7 +105,7 @@ public partial class SetupWindow : Window
     {
         Heading.Text = $"{App.Name} is Installed";
         Subheading.Text = $"Version {Shown(_installed!)}";
-        Detail.Text = $"In {Shown(App.InstallDirectory)}, open it from Start from now on";
+        Detail.Text = $"You find it in Start and in {Shown(App.InstallDirectory)}";
         MainButton.Content = $"Open {App.Name}";
         _main = () => _ = OpenAsync();
         Question(folder: false, uninstall: true, cancel: false);
@@ -115,8 +115,7 @@ public partial class SetupWindow : Window
     {
         Heading.Text = $"Update {App.Name}";
         Subheading.Text = $"From {Shown(_installed!)} to {Shown(App.Version)}";
-        Detail.Text =
-            $"In {Shown(App.InstallDirectory)}, this download is removed once the update runs";
+        Detail.Text = $"It stays in {Shown(App.InstallDirectory)} and this download goes away";
         MainButton.Content = "Update";
         _main = () => _ = InstallAsync(update: true);
         Question(folder: false, uninstall: true, cancel: true);
@@ -140,7 +139,7 @@ public partial class SetupWindow : Window
         // Working, Only What Happens And The Sliding Bar
         Heading.Text = heading;
         Subheading.Text = subheading;
-        Detail.Text = $"{App.Name} opens by itself in a moment, later you find it in Start";
+        Detail.Text = $"{App.Name} opens by itself in a moment";
         Detail.Visibility = Shown(opens);
         foreach (var part in new UIElement[] { FolderRow, DesktopBox, Problem, Buttons })
         {
@@ -159,7 +158,7 @@ public partial class SetupWindow : Window
             )
         )
         {
-            Problem.Text = $"Windows refused to start {App.Name}, try again";
+            Problem.Text = $"Windows did not start {App.Name} this time";
             AskOpen();
         }
     }
@@ -190,8 +189,8 @@ public partial class SetupWindow : Window
         if (!done)
         {
             Problem.Text = update
-                ? $"Windows refused the update, close {App.Name} and try again"
-                : "Windows refused the install, pick another folder";
+                ? $"Close {App.Name} and try the update again"
+                : "Windows needs another folder for the install";
             if (update)
             {
                 AskUpdate();
@@ -395,7 +394,7 @@ public partial class SetupWindow : Window
                     )
             )
             {
-                return "This folder holds other files, pick another";
+                return "Pick an empty folder because this one holds other files";
             }
 
             // Written Once Now, Or The Copy Would Fail Midway
@@ -407,7 +406,7 @@ public partial class SetupWindow : Window
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return $"{App.Name} cannot write to this folder, pick another";
+            return $"{App.Name} cannot write to this folder so pick another";
         }
     }
 

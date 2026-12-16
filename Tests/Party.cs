@@ -5,12 +5,14 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Threading.Channels;
 using LetsPlay.Data.Enums;
+using LetsPlay.Data.Helpers;
 using LetsPlay.Data.ViewModels.Party;
 using LetsPlay.Services.Session;
+using LetsPlay.Services.Storage;
 
-// A Host, Three Friends And A Wrong Code, Local Relay
 var testFolder = AppContext.GetData("EntryPointFileDirectoryPath") as string ?? "Tests";
 var relayFolder = Path.GetFullPath(
     Path.Combine(testFolder, "..", "..", "LetsRelay", "LetsRelay", "bin", "Debug", "net11.0")
@@ -28,13 +30,10 @@ var hostChannels = new ConcurrentDictionary<string, SecureChannel>();
 var said = new ConcurrentQueue<string>();
 var sides = new List<(Side Host, Side Friend)>();
 
-SecureChannel.SelfTest();
+CheckHelpers();
+await CheckSecureChannelAsync();
 var relay = await StartRelayAsync();
-var hosting = new Hosting(channel =>
-{
-    hostChannels[channel.LinkId] = channel;
-    return Task.CompletedTask;
-});
+var hosting = new Hosting(channel => hostChannels[channel.LinkId] = channel);
 hosting.Said += (text, _) => said.Enqueue(text);
 var hostingRun = hosting.RunAsync(server, stop.Token);
 try
@@ -47,7 +46,6 @@ try
     Check("Lets Friend One In", await JoinAsync(firstCode));
     Check("Talks Both Ways", await TalksAsync(sides[0], "hello"));
 
-    // One Wrong Digit Burns The Code, Friend One Stays
     var wrongCode = firstCode[..^1] + (char)('0' + (firstCode[^1] - '0' + 1) % 10);
     Check("Refuses A Wrong Code", await RefusedAsync<WrongCodeException>(wrongCode));
     Check(
@@ -57,10 +55,9 @@ try
             10
         )
     );
-    Check("Says Why", said.Contains("Someone entered a wrong code, here is a new one"));
+    Check("Says Why", said.Contains("Here is a new code because someone entered a wrong one"));
     Check("Keeps Friend One", await TalksAsync(sides[0], "still here"));
 
-    // Two Friends At Once Take Turns On The New Code
     var secondCode = hosting.Code ?? "";
     var joins = await Task.WhenAll(JoinAsync(secondCode), JoinAsync(secondCode));
     Check("Lets Friends Two And Three In Together", joins.All(joined => joined));
@@ -70,7 +67,6 @@ try
     );
     Check("Refuses The Burned Code", await RefusedAsync<Exception>(firstCode));
 
-    // The Relay Restarting Mid Party, Every Link Comes Back
     relay.Kill(entireProcessTree: true);
     await relay.WaitForExitAsync();
     Check("Notices The Relay Gone", await UntilAsync(() => hosting.State == RoomState.Offline, 10));
@@ -88,12 +84,10 @@ try
         (await Task.WhenAll(sides.Select(side => TalksAsync(side, "back")))).All(talks => talks)
     );
 
-    // A Friend Leaving Says Goodbye Over Their Link
     await sides[2].Friend.Link.StopAsync();
     Check("Hears A Goodbye", await EndedAsync(sides[2].Host) == "bye");
     Check("Leaves Quietly", await EndedAsync(sides[2].Friend) == "stopped");
 
-    // Locked And Full Keep The Code And Say So, A New Code Is Fresh
     var openCode = hosting.Code ?? "";
     hosting.Lock(true);
     Check(
@@ -145,6 +139,145 @@ void Check(string name, bool passed)
     Console.WriteLine($"{(passed ? "PASS" : "FAIL")} {name}");
 }
 
+void CheckHelpers()
+{
+    var code = PartyCode.Create("482");
+    Check(
+        "Makes And Reads A Code",
+        code.Length == 9
+            && code.StartsWith("482", StringComparison.Ordinal)
+            && PartyCode.Format("482913275") == "482 913 275"
+            && PartyCode.RoomOf("482 913 275") == "482"
+            && PartyCode.RoomOf("482-913-275") == "482"
+            && PartyCode.RoomOf("4829 132 755") == "4829"
+            && PartyCode.RoomOf("48291327") is null
+            && PartyCode.RoomOf(null) is null
+    );
+    Check(
+        "Cleans Names",
+        PlayerName.Clean("  sam   the\tman ") == "Sam the man"
+            && PlayerName.Clean("\u202Eevil\u0007") == "Evil"
+            && PlayerName.Clean("   ") is null
+            && PlayerName.Clean(new string('a', 40))?.Length == PlayerName.MostLetters
+            && PlayerName.Clean("a" + string.Concat(Enumerable.Repeat("😀", 20)))?.Length == 31
+    );
+    var first = new CountedView("hoops", [new("Sam", true, "20 Points", 20)]);
+    var counted = new Stats([]).With(first);
+    Check(
+        "Tells Who Beat Their Own Best, Never The First Time",
+        new Stats([]).BeatenBy(first).Length == 0
+            && counted.BeatenBy(first).Length == 0
+            && counted
+                .BeatenBy(
+                    new(
+                        "hoops",
+                        [new("Sam", false, "21 Points", 21), new("Alex", true, "30 Points", 30)]
+                    )
+                )
+                .SequenceEqual(["Sam"])
+            && counted.BeatenBy(new("", [new("Sam", true, "", null)])).Length == 0
+    );
+    var ice = IceList.For(
+        [
+            new(["turn:turn.cloudflare.com:80?transport=tcp"], "", "secret"),
+            new(
+                [
+                    "turn:turn.cloudflare.com:3478?transport=udp",
+                    "turns:turn.cloudflare.com:443?transport=tcp",
+                    "turn:evil.example.com:3478",
+                    "turn:turn.cloudflare.com:53?transport=udp",
+                    "turn:turn.cloudflare.com.evil.com:443",
+                ],
+                "user",
+                "secret"
+            ),
+        ],
+        relayOnly: false
+    );
+    Check(
+        "Keeps Only Cloudflare's Own TURN",
+        ice.Contains("stun:stun.l.google.com:19302", StringComparison.Ordinal)
+            && ice.Contains("turn:turn.cloudflare.com:3478?transport=udp", StringComparison.Ordinal)
+            && ice.Contains("turns:turn.cloudflare.com:443?transport=tcp", StringComparison.Ordinal)
+            && !ice.Contains("evil", StringComparison.Ordinal)
+            && !ice.Contains(":53?", StringComparison.Ordinal)
+            && !ice.Contains(":80", StringComparison.Ordinal)
+            && ice.Contains("\"all\"", StringComparison.Ordinal)
+            && IceList.For([], relayOnly: true).Contains("\"relay\"", StringComparison.Ordinal)
+    );
+}
+
+async Task CheckSecureChannelAsync()
+{
+    var (host, friend) = await AgreeAsync("482913275", "482913275");
+    Check("Agrees On The Same Code", host?.LinkId is { } id && id == friend?.LinkId);
+    if (host is null || friend is null)
+    {
+        return;
+    }
+
+    Check("Seals Both Ways", Opens(host, friend) && Opens(friend, host));
+    var message = host.Seal("hello"u8);
+    friend.Open(message);
+    var refused = false;
+    try
+    {
+        friend.Open(message);
+    }
+    catch (AuthenticationTagMismatchException)
+    {
+        refused = true;
+    }
+
+    Check("Refuses A Replay", refused);
+    var nonces = RandomNumberGenerator.GetBytes(64);
+    var (there, back) = (host.Linked(nonces), friend.Linked(nonces));
+    Check("Links Under New Keys", Opens(there, back) && Opens(back, there));
+    Check(
+        "Fails Both Sides On A Wrong Code",
+        await AgreeAsync("482913275", "482913276") == (null, null)
+    );
+}
+
+static bool Opens(SecureChannel from, SecureChannel to)
+{
+    return to.Open(from.Seal("hello"u8)).AsSpan().SequenceEqual("hello"u8);
+}
+
+static async Task<(SecureChannel? Host, SecureChannel? Friend)> AgreeAsync(
+    string hostCode,
+    string friendCode
+)
+{
+    var toFriend = Channel.CreateUnbounded<byte[]>();
+    var toHost = Channel.CreateUnbounded<byte[]>();
+    var host = TryAsync(hostCode, true, toFriend.Writer, toHost.Reader);
+    var friend = TryAsync(friendCode, false, toHost.Writer, toFriend.Reader);
+    return (await host, await friend);
+
+    static async Task<SecureChannel?> TryAsync(
+        string code,
+        bool isHost,
+        ChannelWriter<byte[]> writer,
+        ChannelReader<byte[]> reader
+    )
+    {
+        try
+        {
+            return await SecureChannel.AgreeAsync(
+                code,
+                isHost,
+                message => writer.WriteAsync(message).AsTask(),
+                () => reader.ReadAsync().AsTask()
+            );
+        }
+        catch (WrongCodeException)
+        {
+            return null;
+        }
+    }
+}
+
 async Task<Process> StartRelayAsync()
 {
     // Version 0.1 Lets The Test In, Whatever Its Own Version
@@ -182,10 +315,7 @@ async Task<Process> StartRelayAsync()
                 return process;
             }
         }
-        catch (HttpRequestException)
-        {
-            // Not Listening Yet
-        }
+        catch (HttpRequestException) { }
 
         await Task.Delay(100);
     }
@@ -195,7 +325,6 @@ async Task<Process> StartRelayAsync()
 
 async Task<bool> JoinAsync(string code)
 {
-    // Each Friend's Two Halves Pair Up By Link Id
     var friendChannel = await Joining.ProveAsync(server, code, stop.Token);
     SecureChannel? hostChannel = null;
     if (

@@ -7,7 +7,7 @@ namespace LetsPlay.Desktop.Components.Shared.Dialogs;
 
 public partial class GamesDialog
 {
-    // As fewestGames In CursorParty.ts
+    // The same number as fewestGames in CursorParty.ts
     private const int Fewest = 5;
 
     private readonly HashSet<string> _skipped = [.. UserSettings.Load().SkippedGames ?? []];
@@ -30,7 +30,7 @@ public partial class GamesDialog
         return KeepAsync();
     }
 
-    private Task AllOnAsync()
+    private Task SwitchAllOnAsync()
     {
         _skipped.Clear();
         return KeepAsync();
@@ -38,8 +38,7 @@ public partial class GamesDialog
 
     private Task KeepAsync()
     {
-        // Kept For The Next Party Too
-        (UserSettings.Load() with { SkippedGames = [.. _skipped] }).Save();
+        UserSettings.Update(settings => settings with { SkippedGames = [.. _skipped] });
         return Party.SkipGamesAsync(_skipped);
     }
 }

@@ -1,8 +1,7 @@
-// Coin Rush, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../games.ts";
 import type { Effect, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import CoinRush, { type Coin, type CoinKind, type CoinRushGame, coinAt, dropMost, fadeOutFor, flyFor, goldShare, kinds, length, most, rateOf, scatter, spawnLead } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CoinRush.ts";
+import CoinRush, { type Coin, type CoinKind, type CoinRushGame, coinAt, dropMost, fadeOutFor, flyFor, goldShare, kinds, length, most, rateOf, scatter, spawnLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CoinRush.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { bumpSpeed, newRunner, shove, shoveSpeed, shoveStun, startDash, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -13,7 +12,6 @@ const average = (values: number[]) => values.reduce((sum, value) => sum + value,
 const near = (value: number, wanted: number, share: number) => Math.abs(value - wanted) <= wanted * share;
 const inBand = (coin: Coin) => coin.x - kinds[coin.kind].radius >= 0 && coin.x + kinds[coin.kind].radius <= boardWidth && coin.y - kinds[coin.kind].radius >= hudHeight && coin.y + kinds[coin.kind].radius <= boardHeight - hudHeight;
 
-// Start Spots On A Ring, As Cursor Party Gives Them
 const spotsOf = (slots: number[]) =>
     Object.fromEntries(
         slots.map((slot, place) => {
@@ -27,7 +25,6 @@ const gameOf = (count: number, seed = 1): CoinRushGame => {
     return CoinRush.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
-// Only The Coins A Check Places Show
 const quietGame = (count: number) => {
     const game = gameOf(count);
     game.nextAt = Infinity;
@@ -40,7 +37,6 @@ const place = (game: CoinRushGame, kind: CoinKind, x: number, y: number, born: n
     return coin;
 };
 
-// Steps The Module 60 Times A Second, Keeping Effects
 const simulate = (game: CoinRushGame, from: number, to: number, positionsAt: (now: number) => Positions) => {
     const effects: Effect[] = [];
     for (let now = from; now < to; now += frame) CoinRush.tick(game, now, positionsAt(now), {}, effects);
@@ -49,15 +45,12 @@ const simulate = (game: CoinRushGame, from: number, to: number, positionsAt: (no
 
 const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot}`] : [])).join();
 
-// The Point Nearest A Runner, If Any
 const nearest = (runner: Point, points: Point[]) => points.reduce<Point | undefined>((best, point) => (!best || Math.hypot(point.x - runner.x, point.y - runner.y) < Math.hypot(best.x - runner.x, best.y - runner.y) ? point : best), undefined);
 
-// Runners Chase The Nearest Coin, Sometimes Dashing Into Rivals
 const greedy = (game: CoinRushGame, seed: number) => {
     const random = seeded(seed);
     const runners = game.slots.map((slot) => newRunner(game.starts[slot]));
     return (now: number, effects: Effect[]): Positions => {
-        // Last Tick's Shoves And Stuns, As The Board Applies Them
         for (const effect of effects) {
             if (effect.kind === "push") shove(runners[effect.slot], effect.x, effect.y, now);
             if (effect.kind === "stun") runners[effect.slot].stunUntil = effect.until;
@@ -74,7 +67,6 @@ const greedy = (game: CoinRushGame, seed: number) => {
 };
 
 const takeChecks = (check: Check) => {
-    // The Nearer Of Two Runners Takes A Coin
     const taking = quietGame(3);
     const silver = place(taking, "silver", 600, 500, 5000);
     const gold = place(taking, "gold", 1200, 500, 5000);
@@ -83,7 +75,6 @@ const takeChecks = (check: Check) => {
     simulate(taking, 5800, 5800 + frame, () => ({}));
     check("a runner touching a coin takes it, the nearer of two, silver 1 and gold 3, a coin sound on their page", taking.held[0] === 1 && taking.held[1] === 0 && taking.held[2] === 3 && silver.takenBy === 0 && gold.takenBy === 2 && sounds(effects) === "coin 0,coin 2" && popping && !taking.coins.length, sounds(effects));
 
-    // Only While It Shows: Not Before, Not Once Gone
     const timing = quietGame(1);
     const later = place(timing, "silver", 600, 500, 6000);
     const brief = place(timing, "gold", 1200, 500, 5000);
@@ -93,13 +84,11 @@ const takeChecks = (check: Check) => {
     simulate(timing, brief.ends, brief.ends + frame, () => ({ 0: { x: 1200, y: 500 } }));
     check("a coin is taken only while it shows, gold for 4 s and silver for 12 s", notYet && later.takenBy === 0 && brief.takenAt === undefined && kinds.gold.life === 4000 && kinds.silver.life === 12000 && timing.held[0] === 1);
 
-    // Fading In Over 150 Ms, Out Over The Last Second
     const shown = (time: number) => coinAt(later, time).alpha;
     check("coins fade in as they show and fade out over their last second", shown(later.born) === 0 && shown(later.born + fadeFor) === 1 && shown(later.ends - fadeOutFor - 1) === 1 && near(shown(later.ends - fadeOutFor / 2), 0.5, 1e-9) && shown(later.ends) === 0 && fadeOutFor === 1000);
 };
 
 const spawnChecks = (check: Check) => {
-    // Announced 150 Ms Ahead, Friends See Coins With The Host
     const watched = gameOf(4, 21);
     const announced = new Map<string, number>();
     for (let now = goAt; now < watched.endsAt; now += frame) {
@@ -108,7 +97,6 @@ const spawnChecks = (check: Check) => {
     }
     check("every coin reaches the view 150 ms before it shows", announced.size > 60 && [...announced.values()].every((ahead) => ahead > spawnLead - frame * 2), `${announced.size} coins, least ${Math.min(...announced.values()).toFixed(0)} ms ahead`);
 
-    // Coins Cleared Each Tick, So The Cap Never Binds
     const rateFor = (count: number, away: number[] = []) => {
         let spawned = 0;
         for (let seed = 1; seed <= 6; seed++) {
@@ -126,7 +114,6 @@ const spawnChecks = (check: Check) => {
     const sitting = rateFor(8, [2, 3, 4, 5, 6, 7]);
     check("about 2 coins a second plus 0.5 for each player over 2, away players adding none", rates.every((rate, index) => near(rate, rateOf([2, 6, 8][index]), 0.08)) && near(sitting, rateOf(2), 0.08) && rateOf(8) === 5, `${rates.map((rate) => rate.toFixed(2)).join(", ")} a second, ${sitting.toFixed(2)} with 6 of 8 away`);
 
-    // Nobody Collecting, 8 Players: The Board Fills To 30
     const crowded = gameOf(8, 3);
     let fullest = 0;
     const seen: Coin[] = [];
@@ -137,7 +124,6 @@ const spawnChecks = (check: Check) => {
     });
     check("at most 30 coins on the board", fullest === most, `${fullest} at most`);
 
-    // About 10% Gold, Every Coin Above The Score Pills
     const kindsSeen: CoinKind[] = [];
     for (let seed = 1; seed <= 6; seed++) {
         const game = gameOf(8, seed);
@@ -150,7 +136,6 @@ const spawnChecks = (check: Check) => {
     const goldSeen = kindsSeen.filter((kind) => kind === "gold").length / kindsSeen.length;
     check("about 10% of coins are gold, every coin between the top bar and the score pills", near(goldSeen, goldShare, 0.3) && seen.every(inBand), `${(goldSeen * 100).toFixed(1)}% gold of ${kindsSeen.length}`);
 
-    // The Best Of 8 Spots, Away From Runners And Coins
     const standing = { 0: { x: 480, y: 400 }, 1: { x: 1440, y: 400 }, 2: { x: 480, y: 800 }, 3: { x: 1440, y: 800 } };
     const random = seeded(99);
     const spread: number[] = [];
@@ -172,7 +157,6 @@ const spawnChecks = (check: Check) => {
 };
 
 const shoveChecks = (check: Check) => {
-    // A Dash Knocks A Fifth Loose, 1 To 5 Coins
     const shove = (held: number) => {
         const game = quietGame(2);
         game.held[1] = held;
@@ -185,7 +169,6 @@ const shoveChecks = (check: Check) => {
     const heard = shoves.every((result) => result.sounds === (result.lost ? "hit 0,bump 1,drop 1" : "hit 0,bump 1"));
     check("a dash shoves and stuns, knocking a fifth of the victim's coins loose, 1 to 5", fair && heard && dropMost === 5, JSON.stringify(shoves));
 
-    // Loose Coins Scatter, Fly Out, Then Anyone Takes Them
     const scattered = quietGame(2);
     scattered.held[1] = 40;
     simulate(scattered, 5000, 5000 + frame, () => ({ 0: { x: 940, y: 540, dashing: true }, 1: { x: 960, y: 540 } }));
@@ -198,7 +181,6 @@ const shoveChecks = (check: Check) => {
     simulate(scattered, first.born + flyFor, first.born + flyFor + frame, () => ({ 1: { x: first.x, y: first.y } }));
     check("loose coins scatter 80 to 140 px, fly out for 0.4 s, then anyone takes them, the victim too", spread.every((distance) => distance >= scatter[0] - 1 && distance <= scatter[1] + 1) && flying && early && first.takenBy === 1 && scattered.held[1] === 36, spread.map((distance) => distance.toFixed(0)).join(", "));
 
-    // A Plain Bump Pushes Apart, Nothing Falls Out
     const bumped = quietGame(2);
     bumped.held[1] = 10;
     const effects = simulate(bumped, 5000, 5000 + frame, () => ({ 0: { x: 940, y: 540 }, 1: { x: 960, y: 540 } }));
@@ -206,7 +188,6 @@ const shoveChecks = (check: Check) => {
 };
 
 const roundChecks = (check: Check) => {
-    // Ranked By Coins, Pickpocket To The Most Knocked Loose
     const ranked = gameOf(4, 5);
     Object.assign(ranked.held, { 0: 12, 1: 30, 2: 12, 3: 0 });
     Object.assign(ranked.loosened, { 0: 5, 1: 1, 2: 0, 3: 0 });
@@ -214,7 +195,6 @@ const roundChecks = (check: Check) => {
     const view = CoinRush.view(ranked);
     check("ranked by coins, Pickpocket to the most coins knocked loose", CoinRush.standings(ranked).map((standing) => standing.score).join() === "12,30,12,0" && award.title === "Pickpocket" && !award.lowest && award.entries.map((entry) => `${entry.slot} ${entry.value} ${entry.text}`).join() === "0 5 5 Coins,1 1 1 Coin" && CoinRush.scoreOf(view, 1) === "30");
 
-    // Done At 45 S, No Coin Shows After The End
     const timed = gameOf(2, 6);
     let first = Infinity;
     let last = -Infinity;
@@ -229,7 +209,6 @@ const roundChecks = (check: Check) => {
 };
 
 const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
-    // 8 Greedy Runners, A Full Game Drawn Every 20 Ticks
     const game = gameOf(8, 12);
     const positionsAt = greedy(game, 13);
     const faults: string[] = [];

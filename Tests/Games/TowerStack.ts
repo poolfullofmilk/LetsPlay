@@ -1,4 +1,3 @@
-// Tower Stack, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
@@ -17,7 +16,7 @@ import TowerStack, {
     narrowest,
     nextAfter,
     sweepFor,
-} from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TowerStack.ts";
+} from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/TowerStack.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardWidth, edge } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -34,7 +33,6 @@ const clickAt = (game: TowerStackGame, slot: number, now: number, lag = 0) => {
     return effects;
 };
 
-// When The Sliding Block's Centre Reaches target
 const timeFor = (game: TowerStackGame, slot: number, target: number) => {
     const slide = game.towers[slot].slide!;
     const lane = laneFor(game, slot);
@@ -78,7 +76,6 @@ const blockChecks = (check: Check) => {
     check("a block slides wholly inside its lane, smoothly, a sweep of 900 ms less 24 a block, 420 at least, from alternating sides", !faults.length && sweeps === "900,660,420,420,420", faults.slice(0, 3).join("; ") || sweeps);
 };
 
-// Lane 0 Of 2 From 652, Base 135 At 802
 const arithmeticChecks = (check: Check) => {
     const perfect = gameOf(2);
     const perfectAt = timeFor(perfect, 0, 805);
@@ -86,7 +83,7 @@ const arithmeticChecks = (check: Check) => {
     const landed = perfect.towers[0];
     check(
         "a centre within 5 px of the one under it is perfect: full width on top of it, coin to you alone",
-        isDeepStrictEqual(baseOf(laneFor(perfect, 0)), [802, 135]) && isDeepStrictEqual(landed.blocks, [[802, 135]]) && landed.drop?.kind === "perfect" && perfect.perfects[0] === 1 && isDeepStrictEqual(perfectSound, [{ kind: "sound", name: "coin", slot: 0 }]),
+        isDeepStrictEqual(baseOf(laneFor(perfect, 0)), [802, 135]) && isDeepStrictEqual(landed.blocks, [[802, 135]]) && landed.drop?.kind === "perfect" && perfect.perfects[0] === 1 && isDeepStrictEqual(perfectSound, [{ kind: "sound", name: "perfect", slot: 0 }]),
         JSON.stringify(landed),
     );
 
@@ -95,13 +92,12 @@ const arithmeticChecks = (check: Check) => {
     const drop = cut.towers[0].drop;
     check(
         "otherwise the overhang is cut off: 28 px over leaves 107 at 816, the 28 px piece at 883.5 falls, tick to you alone",
-        isDeepStrictEqual(cut.towers[0].blocks, [[816, 107]]) && drop?.kind === "cut" && isDeepStrictEqual(drop.cut, { centre: 883.5, width: 28 }) && cut.towers[0].height === 1 && cut.perfects[0] === 0 && isDeepStrictEqual(cutSound, [{ kind: "sound", name: "tick", slot: 0 }]),
+        isDeepStrictEqual(cut.towers[0].blocks, [[816, 107]]) && drop?.kind === "cut" && isDeepStrictEqual(drop.cut, { centre: 883.5, width: 28 }) && cut.towers[0].height === 1 && cut.perfects[0] === 0 && isDeepStrictEqual(cutSound, [{ kind: "sound", name: "stack", slot: 0 }]),
         JSON.stringify(drop),
     );
     const respawn = cut.towers[0].slide!;
     check("after a landing the next block spawns 250 ms later, as wide as the new top", respawn.spawnAt === Math.round(drop!.at) + nextAfter && respawn.width === 107 && respawn.height === 1 && nextAfter === 250);
 
-    // A 20 Px Top At 802, Sliding From The Right
     const narrowOf = () => {
         const game = gameOf(2);
         Object.assign(game.towers[0], { blocks: [[802, 20]], height: 1, slide: { spawnAt: goAt, width: 20, height: 1 } });
@@ -110,13 +106,11 @@ const arithmeticChecks = (check: Check) => {
     const missed = narrowOf();
     const missAt = timeFor(missed, 0, 760);
     const missSound = clickAt(missed, 0, missAt);
-    // That Tower Takes No More Clicks
     const ignored = clickAt(missed, 0, missAt + 900);
     check(
         "no overlap is a miss: the tower keeps its height and is over, miss to you, later clicks nothing",
         missed.towers[0].drop?.kind === "miss" && missed.towers[0].drop.centre === 760 && missed.towers[0].slide === null && !ignored.length && missed.towers[0].height === 1 && isDeepStrictEqual(missSound, [{ kind: "sound", name: "miss", slot: 0 }]),
     );
-    // Over Once Everyone Fell, Or Last Standing Is Tallest
     const fellOf = (heights: (number | null)[]) => {
         const game = gameOf(heights.length);
         heights.forEach((height, slot) => Object.assign(game.towers[slot], height === null ? { height: 3, blocks: [[802, 20]] } : { height, slide: null, drop: { kind: "miss", centre: 760, width: 20, at: goAt + 5000 } }));
@@ -132,7 +126,6 @@ const arithmeticChecks = (check: Check) => {
 };
 
 const timingChecks = (check: Check) => {
-    // Seen At Its Arrival Less 120 Ms Of Lag
     const far = gameOf(2);
     const at = timeFor(far, 0, 830);
     clickAt(far, 0, at + 120, 120);
@@ -163,7 +156,6 @@ const timingChecks = (check: Check) => {
     check("a click seen before the end counts, one seen after does nothing, done 150 ms after the 40 s", inFlight.length === 1 && after.length === 0 && isDeepStrictEqual(doneAt, [false, true]));
 };
 
-// Drops At The Centre Every Time, Until Past 16
 const keptChecks = (check: Check) => {
     const game = gameOf(2);
     for (let block = 0; block < 25; block++) {
@@ -191,7 +183,6 @@ const rankChecks = (check: Check) => {
     check("ranked by height, ties shared, the score pill the height, Architect to the most perfects", standings === "12,1,12" && texts === "12 Blocks,1 Block,12" && architect, texts);
 };
 
-// Bots Click At The Centre, Off By A Seeded Error
 const botsOf = (game: TowerStackGame, seed: number) => {
     const random = seeded(seed);
     const errors = new Map<string, number>();
@@ -213,7 +204,6 @@ const botsOf = (game: TowerStackGame, seed: number) => {
     };
 };
 
-// A Whole Bot Game, Every Page Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count);
     const bots = botsOf(game, count);

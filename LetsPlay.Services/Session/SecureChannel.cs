@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Agreement.JPake;
@@ -9,11 +9,11 @@ using BigInteger = Org.BouncyCastle.Math.BigInteger;
 
 namespace LetsPlay.Services.Session;
 
-public sealed class WrongCodeException(Exception inner) : Exception("Wrong Code", inner);
-
 public sealed class SecureChannel : IDisposable
 {
     private const int TagSize = 16;
+    private const int KeySize = 32;
+    private const int AgreedSize = 384;
 
     private readonly AesGcm _sender;
     private readonly AesGcm _receiver;
@@ -22,24 +22,16 @@ public sealed class SecureChannel : IDisposable
     private ulong _sent;
     private ulong _received;
 
-    private SecureChannel(ReadOnlySpan<byte> keys, byte[] linkSecret, bool isHost)
+    private SecureChannel(byte[] keys, byte[] linkSecret, bool isHost)
     {
-        // First 32 Bytes Seal Host To Friend, Next 32 Back
-        _sender = new AesGcm(isHost ? keys[..32] : keys[32..64], TagSize);
-        _receiver = new AesGcm(isHost ? keys[32..64] : keys[..32], TagSize);
+        var hostToFriend = keys.AsSpan(0, KeySize);
+        var friendToHost = keys.AsSpan(KeySize, KeySize);
+        _sender = new AesGcm(isHost ? hostToFriend : friendToHost, TagSize);
+        _receiver = new AesGcm(isHost ? friendToHost : hostToFriend, TagSize);
         (_linkSecret, _isHost) = (linkSecret, isHost);
-        LinkId = Convert.ToHexStringLower(
-            HKDF.DeriveKey(
-                HashAlgorithmName.SHA256,
-                linkSecret,
-                32,
-                [],
-                "LetsPlay v1 Link Id"u8.ToArray()
-            )
-        );
+        LinkId = Convert.ToHexStringLower(Derive(linkSecret, KeySize, [], "LetsPlay v1 Link Id"));
     }
 
-    // Where Both Meet On The Relay, Unknown To Anyone Else
     public string LinkId { get; }
 
     public static async Task<SecureChannel> AgreeAsync(
@@ -49,7 +41,6 @@ public sealed class SecureChannel : IDisposable
         Func<Task<byte[]>> receive
     )
     {
-        // J-PAKE Gives The Relay One Live Guess, Never Offline
         var participant = new JPakeParticipant(
             isHost ? "host" : "friend",
             code.ToCharArray(),
@@ -87,7 +78,7 @@ public sealed class SecureChannel : IDisposable
                 new JPakeRound2Payload(secondId, secondValues[0], secondValues[1..3])
             );
 
-            // Only This Round Tells A Wrong Code Apart
+            // Never skip round 3: only here does a wrong code show
             var keyingMaterial = participant.CalculateKeyingMaterial();
             var third = participant.CreateRound3PayloadToSend(keyingMaterial);
             await send(Encode(third.ParticipantId, [third.MacTag]));
@@ -97,15 +88,9 @@ public sealed class SecureChannel : IDisposable
                 keyingMaterial
             );
 
-            // One Key Each Way, Then Each Link's Starting Secret
-            var keys = HKDF.DeriveKey(
-                HashAlgorithmName.SHA256,
-                BigIntegers.AsUnsignedByteArray(384, keyingMaterial),
-                96,
-                [],
-                "LetsPlay v1"u8.ToArray()
-            );
-            return new SecureChannel(keys.AsSpan(0, 64), keys[64..], isHost);
+            var agreed = BigIntegers.AsUnsignedByteArray(AgreedSize, keyingMaterial);
+            var keys = Derive(agreed, 3 * KeySize, [], "LetsPlay v1");
+            return new SecureChannel(keys, keys[(2 * KeySize)..], isHost);
         }
         catch (Exception exception)
             when (exception
@@ -121,22 +106,11 @@ public sealed class SecureChannel : IDisposable
         }
     }
 
-    public SecureChannel Linked(byte[] nonces)
-    {
-        // Both Random Halves Salt Fresh Keys, Counters Start Again
-        var keys = HKDF.DeriveKey(
-            HashAlgorithmName.SHA256,
-            _linkSecret,
-            64,
-            nonces,
-            "LetsPlay v1 Link"u8.ToArray()
-        );
-        return new SecureChannel(keys, _linkSecret, _isHost);
-    }
+    public SecureChannel Linked(byte[] nonces) =>
+        new(Derive(_linkSecret, 2 * KeySize, nonces, "LetsPlay v1 Link"), _linkSecret, _isHost);
 
     public byte[] Seal(ReadOnlySpan<byte> plain)
     {
-        // Counted Nonces, The Callers Send In The Order They Seal
         var sealedBytes = new byte[plain.Length + TagSize];
         _sender.Encrypt(
             NonceOf(_sent++),
@@ -149,7 +123,6 @@ public sealed class SecureChannel : IDisposable
 
     public byte[] Open(ReadOnlySpan<byte> sealedBytes)
     {
-        // A Replayed, Dropped Or Changed Message Fails Here
         if (sealedBytes.Length < TagSize)
         {
             throw new AuthenticationTagMismatchException();
@@ -172,6 +145,15 @@ public sealed class SecureChannel : IDisposable
         _receiver.Dispose();
     }
 
+    private static byte[] Derive(byte[] secret, int size, byte[] salt, string purpose) =>
+        HKDF.DeriveKey(
+            HashAlgorithmName.SHA256,
+            secret,
+            size,
+            salt,
+            Encoding.UTF8.GetBytes(purpose)
+        );
+
     private static byte[] NonceOf(ulong counter)
     {
         var nonce = new byte[12];
@@ -179,111 +161,20 @@ public sealed class SecureChannel : IDisposable
         return nonce;
     }
 
-    private static byte[] Encode(string participant, BigInteger[] values)
-    {
-        // Signed Bytes Both Ways, A Mac Tag Can Be Negative
-        return JsonSerializer.SerializeToUtf8Bytes(
-            new[] { participant }.Concat(
-                values.Select(value => Convert.ToBase64String(value.ToByteArray()))
-            )
-        );
-    }
+    private static byte[] Encode(string participant, BigInteger[] values) =>
+        JsonSerializer.SerializeToUtf8Bytes<string[]>([
+            participant,
+            .. values.Select(value => Convert.ToBase64String(value.ToByteArray())),
+        ]);
 
     private static (string Participant, BigInteger[] Values) Decode(byte[] message, int count)
     {
         var parts = JsonSerializer.Deserialize<string[]>(message) ?? [];
-        if (parts.Length != count + 1)
-        {
-            throw new FormatException("Unexpected Handshake Message");
-        }
-
-        return (
-            parts[0],
-            [.. parts[1..].Select(part => new BigInteger(Convert.FromBase64String(part)))]
-        );
-    }
-
-    [Conditional("DEBUG")]
-    public static void SelfTest()
-    {
-        // Never From A Static Constructor, Its Two Sides Would Deadlock
-        Debug.Assert(SelfTestPasses(), "SecureChannel Self Test Failed");
-    }
-
-    private static bool SelfTestPasses()
-    {
-        // The Same Code Talks, A Wrong One Fails Both Sides
-        var (host, friend) = Pair("482913275", "482913275").GetAwaiter().GetResult();
-        var hello = "hello"u8.ToArray();
-        var talks =
-            host is not null
-            && friend is not null
-            && friend.Open(host.Seal(hello)).AsSpan().SequenceEqual(hello)
-            && host.Open(friend.Seal(hello)).AsSpan().SequenceEqual(hello);
-        var replayRefused = false;
-        if (host is not null && friend is not null)
-        {
-            var message = host.Seal(hello);
-            friend.Open(message);
-            try
-            {
-                friend.Open(message);
-            }
-            catch (AuthenticationTagMismatchException)
-            {
-                replayRefused = true;
-            }
-        }
-
-        // Each Link Meets Under One Id, Talking Under New Keys
-        var nonces = RandomNumberGenerator.GetBytes(64);
-        var linked =
-            host is not null
-            && friend is not null
-            && host.LinkId == friend.LinkId
-            && host.Linked(nonces) is var back
-            && friend.Linked(nonces) is var forth
-            && forth.Open(back.Seal(hello)).AsSpan().SequenceEqual(hello)
-            && back.Open(forth.Seal(hello)).AsSpan().SequenceEqual(hello);
-        var (wrongHost, wrongFriend) = Pair("482913275", "482913276").GetAwaiter().GetResult();
-        return talks && replayRefused && linked && wrongHost is null && wrongFriend is null;
-    }
-
-    private static async Task<(SecureChannel? Host, SecureChannel? Friend)> Pair(
-        string hostCode,
-        string friendCode
-    )
-    {
-        var toFriend = System.Threading.Channels.Channel.CreateUnbounded<byte[]>();
-        var toHost = System.Threading.Channels.Channel.CreateUnbounded<byte[]>();
-        var host = Try(
-            AgreeAsync(
-                hostCode,
-                true,
-                message => toFriend.Writer.WriteAsync(message).AsTask(),
-                () => toHost.Reader.ReadAsync().AsTask()
+        return parts.Length == count + 1
+            ? (
+                parts[0],
+                [.. parts[1..].Select(part => new BigInteger(Convert.FromBase64String(part)))]
             )
-        );
-        var friend = Try(
-            AgreeAsync(
-                friendCode,
-                false,
-                message => toHost.Writer.WriteAsync(message).AsTask(),
-                () => toFriend.Reader.ReadAsync().AsTask()
-            )
-        );
-        return (await host, await friend);
-
-        static async Task<SecureChannel?> Try(Task<SecureChannel> agreeing)
-        {
-            try
-            {
-                return await agreeing;
-            }
-            catch (WrongCodeException)
-            {
-                return null;
-            }
-        }
+            : throw new FormatException("Unexpected Handshake Message");
     }
 }

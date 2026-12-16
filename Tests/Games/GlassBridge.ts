@@ -1,8 +1,7 @@
-// Glass Bridge, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { BotPage, Effect, GameMessage, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import GlassBridge, { type GlassBridgeGame, type GlassBridgeView, boxOf, breakBetween, bridgeShove, closeFor, deck, fallFor, landings, nudge, paneAt, rails, roundFor, rounds, rowsFor, showFor, speed, steps, weighFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/GlassBridge.ts";
+import GlassBridge, { type GlassBridgeGame, type GlassBridgeView, boxOf, breakBetween, bridgeShove, closeFor, deck, fallFor, landings, nudge, paneAt, rails, roundFor, rounds, rowsFor, showFor, speed, steps, weighFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GlassBridge.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bumpSpeed, newRunner, pushMilliseconds, runnerRadius, shove, startDash, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
@@ -14,7 +13,6 @@ const cliff: Point = { x: 100, y: 550 };
 const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gameOf = (count: number, seed = count): GlassBridgeGame => GlassBridge.start([...Array(count).keys()], seeded(seed), goAt);
 
-// Steps The Host At 60 Ticks A Second
 const play = (game: GlassBridgeGame, from: number, to: number, positionsAt: (now: number) => Positions) => {
     const effects: Effect[] = [];
     for (let now = from; now < to - 0.001; now += frame) GlassBridge.tick(game, now, positionsAt(now), {}, effects);
@@ -23,7 +21,6 @@ const play = (game: GlassBridgeGame, from: number, to: number, positionsAt: (now
 const sounds = (effects: readonly Effect[], name: string) => effects.filter((effect) => effect.kind === "sound" && effect.name === name).length;
 const snapsOf = (effects: readonly Effect[], slot: number) => effects.filter((effect) => effect.kind === "snap" && effect.slot === slot).length;
 
-// The Pane That Holds, And One That Breaks
 const goodOf = (game: GlassBridgeGame, step: number) => step * game.rows + game.ways[game.round - 1][step];
 const badOf = (game: GlassBridgeGame, step: number) => step * game.rows + ((game.ways[game.round - 1][step] + 1) % game.rows);
 const onPane = (game: GlassBridgeGame, pane: number): Point => {
@@ -38,7 +35,6 @@ const deckChecks = (check: Check) => {
         for (let pane = 0; pane < steps * rows; pane++) {
             const { x, y, width, height } = boxOf(pane, rows);
             if ([[1, 1], [width - 1, height - 1], [width / 2, height / 2]].some(([along, down]) => paneAt({ x: x + along, y: y + down }, rows) !== pane)) faults.push(`pane ${pane} of ${rows} rows`);
-            // Steel Or Rock On Both Sides Of Every Pane
             if (paneAt({ x: x - 1, y: y + 5 }, rows) !== -1 || paneAt({ x: x + width + 1, y: y + 5 }, rows) !== -1) faults.push(`beside pane ${pane} of ${rows} rows`);
         }
     }
@@ -62,7 +58,6 @@ const wayChecks = (check: Check) => {
     const game = gameOf(6);
     const held = new Set([...Array(20).keys()].flatMap((seed) => gameOf(6, seed + 1).ways.flat()));
     check("one pane a step holds, from the seed, each row as likely", game.ways.length === rounds && game.ways.every((way) => way.length === steps) && isDeepStrictEqual(game.ways, gameOf(6).ways) && held.size === 4);
-    // The Same View Whatever The Way, Until Someone Finds It
     const other = { ...gameOf(6), ways: game.ways.map((way) => way.map((row) => (row + 1) % game.rows)) };
     check("no view tells the way before it is found", JSON.stringify(GlassBridge.view(game, goAt)) === JSON.stringify(GlassBridge.view(other, goAt)) && !("secret" in GlassBridge));
 };
@@ -94,7 +89,6 @@ const weighChecks = (check: Check) => {
 const fallChecks = (check: Check) => {
     const game = gameOf(2);
     const hole = onPane(game, badOf(game, 3));
-    // Its Old Spot Still Arrives For A While
     const effects = play(game, goAt, goAt + fallFor, (now) => ({ 0: now < goAt + settled + 120 ? hole : game.starts[0], 1: cliff }));
     const fellAt = game.falls[0]!.at;
     const view = GlassBridge.view(game, fellAt + 10);
@@ -112,7 +106,6 @@ const bumpChecks = (check: Check) => {
     check("a plain touch only nudges both apart", touched.length === 2 && touched.every((effect) => Math.abs(Math.hypot(effect.x, effect.y) - bumpSpeed * nudge) < 1e-6));
     const shoved = play(game, goAt + 400, goAt + 400 + frame, () => ({ 0: { ...beam, dashing: true }, ...pair }));
     check("a dash shoves a rival 250 px toward the glass ahead and stuns them under stars", (bridgeShove * pushMilliseconds) / 2000 === 250 && shoved.some((effect) => effect.kind === "push" && effect.slot === 1 && Math.abs(effect.x - bridgeShove) < 1e-6) && shoved.some((effect) => effect.kind === "stun" && effect.slot === 1) && GlassBridge.marks(game, goAt + 500)[1]?.knocked === true);
-    // Carried Over Untried Glass, The Victim Weighs On It
     const pane = badOf(game, 1);
     play(game, goAt + 450, goAt + 450 + settled, () => ({ 0: beam, 1: onPane(game, pane), 2: cliff }));
     check("whoever is shoved onto untried glass settles it", game.tried[pane]?.slot === 1 && game.falls[1] !== undefined && !game.falls[0]);
@@ -121,7 +114,6 @@ const bumpChecks = (check: Check) => {
 const acrossChecks = (check: Check) => {
     const game = gameOf(5);
     const there = (past: number): Point => ({ x: deck.right + past, y: 550 });
-    // Two In One Tick, The Further Along First
     play(game, goAt, goAt + frame, () => ({ 0: there(2), 1: there(6), 2: cliff, 3: cliff, 4: cliff }));
     play(game, goAt + 500, goAt + 500 + frame, () => ({ 0: landings[1], 1: landings[0], 2: there(1), 3: cliff, 4: cliff }));
     const closes = game.closesAt;
@@ -142,7 +134,6 @@ const acrossChecks = (check: Check) => {
     play(nobody, goAt, goAt + roundFor + frame * 2, () => ({ 0: cliff, 1: cliff }));
     check("with nobody across it closes at 25 s", Math.abs((nobody.endedAt ?? 0) - goAt - roundFor) <= frame && !nobody.across.length);
 
-    // The Last Bridge Is Gone, Everyone Back On The Cliff
     const ended = nobody.endedAt!;
     nobody.tried[0] = { at: ended, slot: 0, holds: true };
     const effects = play(nobody, ended + frame, ended + showFor + frame * 2, () => ({}));
@@ -159,7 +150,6 @@ const presenceChecks = (check: Check) => {
     play(game, goAt, goAt + 300, () => ({ 0: cliff, 1: bad }));
     const spared = !game.falls[1] && !Object.keys(game.tried).length;
     play(game, goAt + 300, goAt + 300 + settled, () => ({ 0: cliff, 2: bad }));
-    // Gone While Falling
     game.slots = [0, 1];
     const effects = play(game, goAt + 500, goAt + 500 + fallFor, () => ({ 0: cliff }));
     check("an Away player is never judged, and one who left falls out of the game", spared && game.fallen[2] === 1 && !snapsOf(effects, 2) && GlassBridge.standings(game).length === 2 && !game.falls[2]);
@@ -173,7 +163,6 @@ const rankChecks = (check: Check) => {
     check("the most falls make the Guinea Pig, 2 at least", award.title === "Guinea Pig" && !award.lowest && award.entries.map((entry) => `${entry.slot} ${entry.text}`).join() === "1 7 Falls,2 3 Falls");
 };
 
-// Every Seat Played By The Game's Bot Through Host Checks
 const simulate = (count: number, seed: number, seen?: (game: GlassBridgeGame, view: GlassBridgeView, positions: Positions, now: number) => void) => {
     const game = gameOf(count, seed);
     const sent: { [slot: number]: GameMessage | undefined } = {};
@@ -242,7 +231,6 @@ const drawnGame = (count: number, check: Check, fakeContext: () => FakeContext) 
         largest = Math.max(largest, JSON.stringify(view).length);
         if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${at.toFixed(0)}`);
         try {
-            // Two Players And A Watcher
             for (const you of [0, count - 1, undefined]) GlassBridge.draw(fakeContext(), view, { now: at, positions, you, players });
         } catch (error) {
             faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));

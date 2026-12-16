@@ -1,9 +1,8 @@
-// Order Up, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import OrderUp, { type OrderUpGame, changeEvery, fillings, grace, length, openAfter, runOf, slideFor, stationOn, stopFor, trayAt, trayCentre } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/OrderUp.ts";
+import OrderUp, { type OrderUpGame, changeEvery, fillings, grace, length, openAfter, runOf, slideFor, stationOn, stopFor, trayAt, trayCentre } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/OrderUp.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -21,14 +20,12 @@ const clickAt = (game: OrderUpGame, slot: number, spot: Point, now: number, lag 
     return sounds(effects);
 };
 
-// The Tray Holding What The Ticket Wants, Or Any Other
 const rightTray = (game: OrderUpGame, slot: number) => {
     const { tickets, trays, stack } = game.stations[slot];
     return trays[1].indexOf(tickets[1][stack]);
 };
 const wrongTray = (game: OrderUpGame, slot: number) => (rightTray(game, slot) + 1) % fillings.length;
 
-// Burgers Served One After Another, A Click Every 100 Ms
 const serve = (game: OrderUpGame, slot: number, burgers: number, from: number) => {
     const until = game.stations[slot].served + burgers;
     let now = from;
@@ -75,9 +72,8 @@ const clickChecks = (check: Check) => {
     check("a wrong tray lands nothing and stops your hands for 0.8 s from when you clicked", wrong === "miss 0" && stopped === "" && again === "pad1 0" && game.stations[0].stack === 2 && game.points[0] === 2);
     const last = clickAt(game, 0, trayCentre(rightTray(game, 0)), openAt + 1400);
     const { served, stack, tickets } = game.stations[0];
-    check("the last filling serves the burger and the next ticket is up at once", last === "finish 0" && served === 1 && stack === 0 && tickets[0] === ticket && tickets[1] === game.run.tickets[1] && tickets[2] === game.run.tickets[2] && game.points[0] === 3 && clickAt(game, 0, trayCentre(rightTray(game, 0)), openAt + 1500) === "pad0 0");
+    check("the last filling serves the burger and the next ticket is up at once", last === "ding 0" && served === 1 && stack === 0 && tickets[0] === ticket && tickets[1] === game.run.tickets[1] && tickets[2] === game.run.tickets[2] && game.points[0] === 3 && clickAt(game, 0, trayCentre(rightTray(game, 0)), openAt + 1500) === "pad0 0");
 
-    // Trays Slide After Every Third Burger
     const before = game.stations[1].trays[1];
     const servedAt = serve(game, 1, changeEvery, openAt + 500);
     const { trays } = game.stations[1];
@@ -103,7 +99,6 @@ const pageChecks = (check: Check) => {
     const { tickets, trays } = game.stations[0];
     check("only your own page gets your orders, the view no ticket at all", isDeepStrictEqual(mine, game.stations[0]) && OrderUp.secret(game, 9) === null && !JSON.stringify(view).includes(tickets[1]) && !JSON.stringify(view).includes(trays[1]));
 
-    // Your Page Stacks At The Click, And Only Once
     const trayOf = (place: number) => ({ 0: trayCentre(trays[1].indexOf(tickets[1][place])) });
     const page = { now: openAt + 533, you: 0, clickedAt: openAt + 500, secret: mine, positions: trayOf(0) };
     const one = stationOn(view, page);
@@ -132,10 +127,9 @@ const rankChecks = (check: Check) => {
     clickAt(streak, 0, trayCentre(wrongTray(streak, 0)), end + 1000);
     clickAt(streak, 0, trayCentre(rightTray(streak, 0)), end + 3000);
     check("a wrong tray breaks the streak, the best one kept", streak.longest[0] === 10 && streak.streaks[0] === 1);
-    check("the rule and the blurb fit, every pointer hidden", OrderUp.rule.length <= 70 && OrderUp.blurb.length <= 34 && game.slots.every((slot) => OrderUp.marks(game)[slot]?.hidden === true));
+    check("the blurb fits, every pointer hidden", OrderUp.blurb.length <= 34 && game.slots.every((slot) => OrderUp.marks(game)[slot]?.hidden === true));
 };
 
-// Bots In Every Seat, The Pages Drawn When Asked
 const playOut = (count: number, seed: number, each: (game: OrderUpGame, now: number, positions: Positions) => void = () => {}) => {
     const game = gameOf(count, seed);
     const positions: Positions = {};
@@ -160,7 +154,6 @@ const botChecks = (check: Check) => {
     check("a bot makes 40 to 100 points a game, tips included, some quick, some slow", Math.min(...points) >= 36 && Math.max(...points) <= 100 && mean > 55 && mean < 80 && Math.max(...points) - Math.min(...points) > 20, `${Math.min(...points)} to ${Math.max(...points)}, ${mean.toFixed(0)} on average`);
 };
 
-// A Whole Bot Game, Someone Away, Someone Gone
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const faults: string[] = [];
     let [largest, calls, index] = [0, 0, 0];
@@ -171,7 +164,6 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         const view = OrderUp.view(state);
         largest = Math.max(largest, JSON.stringify(view).length);
         if (!survivesJson(view) || !survivesJson(OrderUp.secret(state, 0))) faults.push("view");
-        // Drawn Before Go Too, When Nobody Has Orders Yet
         for (const [you, secret] of [[0, true], [count - 1, true], [0, false], [11, false]] as const) {
             const context = fakeContext();
             OrderUp.draw(context, view, { now: secret ? now : goAt - 1000, positions, you, secret: secret ? OrderUp.secret(state, you) : null, players: slotsOf(count).map((slot) => ({ slot, name: `Bot ${slot}` })) });

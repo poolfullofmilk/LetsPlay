@@ -1,9 +1,8 @@
-// Sheepdog, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../games.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { BotPage, Effect, GameMessage, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import Sheepdog, { along, apart, bark, blackAfter, blackFirst, flockEvery, flockFor, kinds, length, nextAfter, onceWithin, outBy, paddock, penRadius, pensAt, type Sheep, type SheepdogGame, type SheepdogView, type SheepKind, strollSpeed } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Sheepdog.ts";
+import Sheepdog, { along, elbowRoom, bark, blackAfter, blackFirst, flockEvery, flockFor, kinds, length, nextAfter, onceWithin, outBy, paddock, penRadius, pensAt, type Sheep, type SheepdogGame, type SheepdogView, type SheepKind, strollSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Sheepdog.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const frame = 1000 / 60;
@@ -13,13 +12,11 @@ const far = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - ot
 const speedOf = (sheep: Sheep) => Math.hypot(sheep.velocityX, sheep.velocityY);
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
-
 const gameOf = (count: number, seed = 1): SheepdogGame => {
     const slots = [...Array(count).keys()];
     return Sheepdog.start(slots, seeded(seed), goAt);
 };
 
-// Only The Sheep A Check Places, No Black One Coming
 const quietGame = (count = 2) => {
     const game = gameOf(count);
     game.flock = [];
@@ -33,7 +30,6 @@ const place = (game: SheepdogGame, { x, y }: Point, kind: SheepKind = "white") =
     return sheep;
 };
 
-// Steps The Module 60 Times A Second, Keeping Effects
 const simulate = (game: SheepdogGame, from: number, to: number, positionsAt: (now: number) => Positions) => {
     const effects: Effect[] = [];
     for (let now = from; now < to - 1; now += frame) Sheepdog.tick(game, now, positionsAt(now), {}, effects);
@@ -43,7 +39,6 @@ const simulate = (game: SheepdogGame, from: number, to: number, positionsAt: (no
 const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? "all"}`] : [])).join();
 
 const fleeChecks = (check: Check) => {
-    // Nobody About: They Graze And Stroll, Never Home By Themselves
     const calm = [2, 10].map((count) => {
         const game = gameOf(count, 3);
         game.blackAt = Infinity;
@@ -58,7 +53,6 @@ const fleeChecks = (check: Check) => {
     });
     check("sheep nobody minds stroll at about 30 px/s and never go home by themselves", calm.every(({ quickest, home }) => Math.abs(quickest - strollSpeed) < 10 && !home) && calm.map(({ flock }) => flock).join() === `${flockFor(2)},${flockFor(10)}`, calm.map(({ quickest }) => quickest.toFixed(1)).join(", "));
 
-    // Where A Sheep Got To After This Long
     const fled = (dogs: Point[], kind: SheepKind = "white", milliseconds = 300) => {
         const game = quietGame(4);
         const sheep = place(game, middle, kind);
@@ -69,11 +63,9 @@ const fleeChecks = (check: Check) => {
     const [inReach, outOfReach, blackInReach, blackOutOfReach] = [fled([dogAt(149)]), fled([dogAt(151)]), fled([dogAt(199)], "black"), fled([dogAt(201)], "black")];
     check("a dog within 150 px sends a sheep straight away from it, a black one within 200", inReach.x > 5 && Math.abs(inReach.y) < 0.01 && !outOfReach.x && blackInReach.x > 5 && !blackOutOfReach.x && kinds.white.notices === 150 && kinds.black.notices === 200, `${inReach.x.toFixed(0)} px in 0.3 s`);
 
-    // Two Dogs Add Up, The Nearer Counting More
     const [even, uneven] = [fled([dogAt(90), dogAt(90, -Math.PI / 2)]), fled([dogAt(50), dogAt(120, -Math.PI / 2)])];
     check("several dogs add up, the nearer counting more", Math.abs(Math.atan2(even.y, even.x) - Math.PI / 4) < 0.01 && uneven.x > uneven.y * 2 && uneven.y > 0, `${((Math.atan2(uneven.y, uneven.x) * 180) / Math.PI).toFixed(0)} degrees`);
 
-    // A Dog Right Behind It All The Way
     const chased = (kind: SheepKind) => {
         const game = quietGame();
         const sheep = place(game, { x: 400, y: 540 }, kind);
@@ -87,14 +79,12 @@ const fleeChecks = (check: Check) => {
     const [white, black] = [chased("white"), chased("black")];
     check("flight eases in and tops out below 430 px/s, 520 for a black sheep", white[1] < 60 && Math.max(...white) > 350 && Math.max(...white) <= 430 && Math.max(...black) > 430 && Math.max(...black) <= 520, `${white[1].toFixed(0)} px/s after a tick, ${Math.max(...white).toFixed(0)} and ${Math.max(...black).toFixed(0)} flat out`);
 
-    // Driven Into One Bunch, Nobody Stands On Another
     const bunch = quietGame();
     for (let sheep = 0; sheep < 9; sheep++) place(bunch, { x: 880 + (sheep % 3) * 22, y: 500 + Math.floor(sheep / 3) * 22 });
     simulate(bunch, 5000, 6500, (now) => ({ 0: { x: 700 + (now - 5000) * 0.1, y: 520 } }));
     const gaps = bunch.flock.flatMap((sheep) => bunch.flock.filter((other) => other !== sheep).map((other) => far(sheep, other)));
-    check("a driven bunch runs together about 40 px apart", Math.min(...gaps) > apart * 0.6 && Math.max(...gaps) < 320 && bunch.flock.every((sheep) => sheep.x > 960), `${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)} px`);
+    check("a driven bunch runs together about 40 px apart", Math.min(...gaps) > elbowRoom * 0.6 && Math.max(...gaps) < 320 && bunch.flock.every((sheep) => sheep.x > 960), `${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)} px`);
 
-    // Held Against Every Stretch Of Rail From Every Side
     let held = 0;
     let caught = Infinity;
     for (let spot = 0; spot < 32; spot++) {
@@ -121,7 +111,6 @@ const barkChecks = (check: Check) => {
     const dog = { x: 480, y: 540 };
     const [near, beyond] = [place(game, { x: dog.x + bark.reach - 1, y: dog.y }), place(game, { x: dog.x, y: dog.y - bark.reach - 1 })];
     const speeds: number[] = [];
-    // A Right Click Shows For 300 Ms
     const effects = simulate(game, 5000, 5000 + bark.lasts, (now) => {
         speeds.push(speedOf(near));
         return { 0: { ...dog, dashing: now < 5300 || undefined } };
@@ -137,23 +126,20 @@ const barkChecks = (check: Check) => {
 };
 
 const homeChecks = (check: Check) => {
-    // Its Middle Decides, To The Pixel
     const game = quietGame();
     const pen = game.starts[0];
     const [inside, outside] = [place(game, { x: pen.x + penRadius - 1, y: pen.y }), place(game, { x: pen.x, y: pen.y - penRadius - 1 })];
     const effects = simulate(game, 5000, 5000 + frame, () => ({}));
-    check("a sheep is home once its middle enters a pen, for 1 point", game.pens[0] === "w" && !game.flock.includes(inside) && game.flock.includes(outside) && sounds(effects) === "coin 0" && Sheepdog.scoreOf(Sheepdog.view(game), 0) === "1");
+    check("a sheep is home once its middle enters a pen, for 1 point", game.pens[0] === "w" && !game.flock.includes(inside) && game.flock.includes(outside) && sounds(effects) === "bleat 0" && Sheepdog.scoreOf(Sheepdog.view(game), 0) === "1");
 
     simulate(game, 5000 + frame, 5000 + nextAfter - 1, () => ({}));
     const waiting = game.flock.length;
     simulate(game, 5000 + nextAfter, 5000 + nextAfter + frame * 2, () => ({}));
     const newcomer = game.flock.at(-1)!;
     const from = { x: newcomer.x, y: newcomer.y };
-    // Dogs At The Rail Never Keep One Out
     simulate(game, 5000 + nextAfter + frame * 2, 9500, () => ({ 0: from }));
     check("another trots in over the rail 1.2 s later, whatever dog stands there", waiting === 1 && game.flock.length === 2 && outBy(from) > paddock.reach && outBy(newcomer) <= paddock.reach, `${outBy(from).toFixed(0)} px out, then ${outBy(newcomer).toFixed(0)}`);
 
-    // Every Newcomer Comes Between Two Neighbours, Each Pair In Turn
     const uneven = [2, 3, 6, 10].map((count) => {
         const started = [...Array(20).keys()].map((seed) => gameOf(count, seed));
         const pens = Object.values(started[0].starts);
@@ -165,7 +151,6 @@ const homeChecks = (check: Check) => {
         const pens = Object.values(gameOf(count).starts);
         return pens.every((spot, index) => spot.y - penRadius >= 88 && spot.y + penRadius <= 1000 && spot.x - penRadius >= 48 && spot.x + penRadius <= 1872 && pens.every((other, place) => place === index || far(spot, other) > penRadius * 2 + 100));
     });
-    /// The Pens' Ring Walked In Small Steps
     const ring = Array.from({ length: 3600 }, (_, step) => {
         const angle = Math.PI * (1 + step / 1800);
         const out = (reach: number) => ({ x: middle.x + Math.cos(angle) * reach, y: middle.y + Math.sin(angle) * reach });
@@ -180,7 +165,6 @@ const homeChecks = (check: Check) => {
     check("pens stand evenly round the rail in the order of their seats, a late joiner's too", Math.max(...offs) < 4, `${Math.max(...offs).toFixed(1)} px off at most`);
     check("each gap between two pens gets sheep in turn, as far to both, and every pen has room", uneven.every((difference) => difference < 30) && everyPen, `${uneven.map((difference) => difference.toFixed(0)).join(", ")} px nearer to one on average`);
 
-    // One Black Sheep At A Time, Worth 3
     const blackGame = quietGame();
     blackGame.blackAt = goAt + blackFirst;
     const announced = simulate(blackGame, goAt, goAt + blackFirst + frame * 2, () => ({}));
@@ -195,7 +179,6 @@ const homeChecks = (check: Check) => {
 };
 
 const leaveChecks = (check: Check) => {
-    // Slot 0 Drives A Sheep At Slot 1's Pen
     const drive = (gone: Partial<SheepdogGame>) => {
         const game = Object.assign(quietGame(3), gone);
         const pen = game.starts[1];
@@ -215,7 +198,6 @@ const roundChecks = (check: Check) => {
     Object.assign(ranked.pens, { 0: "wwb", 1: "wwwww", 2: "w" });
     check("ranked by points, a black sheep counting 3, ties shared", Sheepdog.standings(ranked).map((standing) => standing.score).join() === "5,5,1,0" && Sheepdog.resultOf(ranked, 0) === "5 Points" && Sheepdog.resultOf(ranked, 2) === "1 Point");
 
-    // Three Home Within 2 S, A Fourth Just Too Late
     const game = quietGame(3);
     for (const [slot, time] of [[0, 5000], [0, 6000], [0, 5000 + onceWithin], [0, 8500], [1, 5000], [2, 5000], [2, 5000 + onceWithin + 100]]) place(game, { x: 960, y: 540 }).bolt = { x: 0, y: 0, until: slot * 100000 + time };
     const planned = game.flock.map((sheep) => ({ sheep, slot: Math.floor(sheep.bolt!.until / 100000), time: sheep.bolt!.until % 100000 })).sort((one, other) => one.time - other.time);
@@ -243,7 +225,6 @@ const viewChecks = (check: Check) => {
         before = text;
         for (const [id, path] of Object.entries(view.flock)) {
             if (!path.every(Number.isInteger)) broken++;
-            // Each Step Starts Where The Last One Ended
             const earlier = last?.flock[id];
             if (earlier && view.flockAt !== last!.flockAt) furthest = Math.max(furthest, far(along(earlier, view.flockAt - last!.flockAt), along(path, 0)));
         }
@@ -253,7 +234,6 @@ const viewChecks = (check: Check) => {
     check("the flock is sent 15 times a second in whole pixels, each step from where the last ended", sends <= 152 && sends > 130 && !broken && furthest < 4 && Math.abs(flockEvery - 1000 / 15) < 1e-9, `${sends} in 10 s, ${furthest.toFixed(1)} px apart at most`);
 };
 
-// A Whole Game Of Bots, Seat 0 By A Person
 const playOut = (count: number, seed: number, each?: (game: SheepdogGame, now: number, positions: Positions) => void, person = false) => {
     const game = gameOf(count, seed);
     const sent: { [slot: number]: GameMessage } = {};

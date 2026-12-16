@@ -1,6 +1,5 @@
 using System.Windows;
 using LetsPlay.Data.Enums;
-using LetsPlay.Desktop.Components.Shared.Dialogs;
 using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
 using LetsShared.Desktop.Components;
@@ -14,18 +13,10 @@ namespace LetsPlay.Desktop.Components.Layout;
 
 public partial class MainLayout : IDisposable
 {
-    // The Guide, Big For Its Pictures, Short Of Full Screen
-    private static readonly DialogOptions s_guideOptions = new()
-    {
-        MaxWidth = MaxWidth.Large,
-        FullWidth = true,
-    };
+    private static bool s_started;
+    private static ReleaseInfo? s_availableUpdate;
 
-    private static readonly DialogOptions s_statsOptions = new()
-    {
-        MaxWidth = MaxWidth.Medium,
-        FullWidth = true,
-    };
+    internal static Func<Task<bool>>? AskToLeave { get; private set; }
 
     [Inject]
     public required Party Party { get; set; }
@@ -39,24 +30,28 @@ public partial class MainLayout : IDisposable
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
 
-    // Once A Run, Not Again When The Page Reloads
-    private static bool s_started;
+    private bool InGame => Party.Lobby is { InGame: true };
 
-    // Found Once A Run, Kept Through A Reload
-    private static ReleaseInfo? s_availableUpdate;
+    private bool CanVote => InGame && !Party.Practising && Party.Lobby?.Me is { Watching: false };
 
-    private bool InGame => Party.Lobby?.Phase == "game";
+    private bool IsAlone => Party.Practising || Party.Lobby is not { Players.Length: > 1 };
 
-    // Watchers Have No Vote
-    private bool Plays =>
-        InGame
-        && !Party.Practising
-        && Party.Lobby!.Players.Any(player => player.Slot == Party.Lobby.You && !player.Watching);
+    public void Dispose()
+    {
+        Party.Changed -= OnChanged;
+        Party.Said -= OnSaid;
+        AskToLeave = null;
+        GC.SuppressFinalize(this);
+    }
 
-    private bool Alone => Party.Practising || (Party.Lobby?.Players.Length ?? 0) <= 1;
-
-    // Closing The Window Asks Too, Here Where Dialogs Show
-    internal static Func<Task<bool>>? AskToLeave { get; private set; }
+    internal static Task OfferUpdateAsync(
+        IDialogService dialogs,
+        Party party,
+        ReleaseInfo release
+    ) =>
+        UpdateDialog.OfferAsync(dialogs, release, (latest, progress) =>
+            InstallAsync(dialogs, party, latest, progress)
+        );
 
     protected override void OnInitialized()
     {
@@ -64,13 +59,12 @@ public partial class MainLayout : IDisposable
         Party.Said += OnSaid;
         AskToLeave = AskLeaveAsync;
 
-        // Only A Reloaded Page Starts With A Party On
+        // A layout only starts with a party on after the page reloaded, which lost every link
         _ = Party.EndAfterReloadAsync();
     }
 
     protected override void OnAfterRender(bool firstRender)
     {
-        // The Page Showed: What Changed And The Update Check, And The Exe A Failed Update Would Hand Back To Can Go
         if (!firstRender || s_started)
         {
             return;
@@ -81,51 +75,6 @@ public partial class MainLayout : IDisposable
         _ = Task.Run(Updater.DeleteOtherVersions);
     }
 
-    private async Task StartUpdatesAsync()
-    {
-        // What Changed Shows First And Once, The Offer Of A Newer Release After It Closes
-        var changes = await Updater.FindChangesAsync(UserSettings.Load().SeenCommit);
-        if (changes is not null)
-        {
-            (UserSettings.Load() with { SeenCommit = Updater.App.Commit }).Save();
-        }
-
-        if (changes is { Count: > 0 })
-        {
-            await ChangesDialog.ShowAsync(DialogService, changes);
-        }
-        else if (Updater.IsAfterUpdate)
-        {
-            // GitHub Unreadable Now: The Update Still Says So
-            Party.Say($"Updated to {Updater.App.VersionText}", NoticeLevel.Info);
-        }
-
-        // Offered At Start, Never Over A Party
-        if (await Updater.CheckAsync() is { } latest && latest.Version > Updater.App.Version)
-        {
-            s_availableUpdate = latest;
-            await InvokeAsync(StateHasChanged);
-            if (Party.State == PartyState.Off)
-            {
-                await InvokeAsync(() => OfferUpdateAsync(DialogService, Party, latest));
-            }
-        }
-    }
-
-    private async Task OfferByHandAsync(ReleaseInfo release)
-    {
-        // Asked From The Menu, So Offered During A Party Too
-        s_availableUpdate = release;
-        await OfferUpdateAsync(DialogService, Party, release);
-    }
-
-    internal static Task OfferUpdateAsync(IDialogService dialogs, Party party, ReleaseInfo release)
-    {
-        return UpdateDialog.OfferAsync(dialogs, release, (latest, progress) =>
-            InstallAsync(dialogs, party, latest, progress)
-        );
-    }
-
     private static async Task<bool> InstallAsync(
         IDialogService dialogs,
         Party party,
@@ -133,7 +82,6 @@ public partial class MainLayout : IDisposable
         IProgress<(long Received, long Total)> progress
     )
     {
-        // Updating Ends The Party, So It Asks First
         if (
             party.State != PartyState.Off
             && !await ConfirmDialog.AskAsync(
@@ -147,52 +95,68 @@ public partial class MainLayout : IDisposable
             return false;
         }
 
-        // The Dialog Says Starting Until The New Version Runs
-        var path = await Updater.DownloadNewestAsync(release, progress);
-        await Updater.LaunchAsync(path);
+        await Updater.LaunchAsync(await Updater.DownloadNewestAsync(release, progress));
         (Application.Current.MainWindow as MainWindow)?.EndNow();
         return true;
     }
 
-    private void OnChanged()
+    private async Task StartUpdatesAsync()
     {
-        _ = InvokeAsync(StateHasChanged);
-    }
-
-    private void OnSaid(string text, NoticeLevel level)
-    {
-        var severity = level switch
+        var changes = await Updater.FindChangesAsync(UserSettings.Load().SeenCommit);
+        if (changes is not null)
         {
-            NoticeLevel.Warning => Severity.Warning,
-            NoticeLevel.Error => Severity.Error,
-            _ => Severity.Info,
-        };
-        _ = InvokeAsync(() => Snackbar.Add(text, severity));
-    }
-
-    private async Task<bool> AskLeaveAsync()
-    {
-        // A Host Alone Sends Nobody Home, So Ends Without Asking
-        if (Party.IsHost)
-        {
-            return Alone
-                || await ConfirmDialog.AskAsync(
-                    DialogService,
-                    "End the Party",
-                    "Every friend goes home",
-                    removes: true
-                );
+            UserSettings.Update(settings => settings with { SeenCommit = Updater.App.Commit });
         }
 
-        // A Friend Between Games Leaves Without Asking
-        return !InGame
-            || await ConfirmDialog.AskAsync(
-                DialogService,
-                "Leave the Party",
-                "You can rejoin and play on with your score",
-                removes: true
-            );
+        if (changes is { Count: > 0 })
+        {
+            await ChangesDialog.ShowAsync(DialogService, changes);
+        }
+        else if (Updater.IsAfterUpdate)
+        {
+            Party.Say($"Updated to {Updater.App.VersionText}", NoticeLevel.Info);
+        }
+
+        if (await Updater.CheckAsync() is { } latest && latest.Version > Updater.App.Version)
+        {
+            s_availableUpdate = latest;
+            await InvokeAsync(StateHasChanged);
+            if (Party.State == PartyState.Off)
+            {
+                await InvokeAsync(() => OfferUpdateAsync(DialogService, Party, latest));
+            }
+        }
     }
+
+    private Task OfferByHandAsync(ReleaseInfo release)
+    {
+        s_availableUpdate = release;
+        return OfferUpdateAsync(DialogService, Party, release);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnSaid(string text, NoticeLevel level) =>
+        _ = InvokeAsync(() =>
+            Snackbar.Add(
+                text,
+                level switch
+                {
+                    NoticeLevel.Warning => Severity.Warning,
+                    NoticeLevel.Error => Severity.Error,
+                    _ => Severity.Info,
+                }
+            )
+        );
+
+    private async Task<bool> AskLeaveAsync() =>
+        (Party.IsHost ? IsAlone : !InGame)
+        || await ConfirmDialog.AskAsync(
+            DialogService,
+            Party.IsHost ? "End the Party" : "Leave the Party",
+            Party.IsHost ? "Every friend goes home" : "You can rejoin and play on with your score",
+            removes: true
+        );
 
     private async Task LeaveAsync()
     {
@@ -214,48 +178,5 @@ public partial class MainLayout : IDisposable
         {
             await Party.BackToLobbyAsync();
         }
-    }
-
-    private Task PauseAsync()
-    {
-        return Party.VoteAsync("pause");
-    }
-
-    private Task EndGameAsync()
-    {
-        return Party.VoteAsync("end");
-    }
-
-    private Task PauseNowAsync()
-    {
-        return Party.ForceAsync("pause");
-    }
-
-    private Task EndGameNowAsync()
-    {
-        return Party.ForceAsync("end");
-    }
-
-    private Task FullScreenAsync()
-    {
-        return JavaScript.CallAsync("letsPlay.fullScreen");
-    }
-
-    private async Task ShowGuideAsync()
-    {
-        await DialogService.ShowAsync<GuideDialog>((string?)null, s_guideOptions);
-    }
-
-    private async Task ShowStatsAsync()
-    {
-        await DialogService.ShowAsync<StatsDialog>((string?)null, s_statsOptions);
-    }
-
-    public void Dispose()
-    {
-        Party.Changed -= OnChanged;
-        Party.Said -= OnSaid;
-        AskToLeave = null;
-        GC.SuppressFinalize(this);
     }
 }

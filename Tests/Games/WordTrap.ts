@@ -1,9 +1,8 @@
-// Word Trap, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { Shape } from "../../LetsPlay.Desktop/Scripts/Games/Players.ts";
-import WordTrap, { type Field, type WordTrapGame, answerOf, claimWindow, fieldOf, firstAfter, lead, padBoxes, revealFor, roundFor, rounds, seeFirst, shapes } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/WordTrap.ts";
+import WordTrap, { type Field, type WordTrapGame, answerOf, claimWindow, fieldOf, firstAfter, lead, padBoxes, revealFor, roundFor, rounds, seeFirst, shapes } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/WordTrap.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 type Timed = Effect & { now: number };
@@ -26,7 +25,6 @@ const clickAt = (game: WordTrapGame, slot: number, spot: Point, now: number, lag
     return effects;
 };
 
-// Ticks The Host At 60 Hz, Players Acting First
 const simulate = (game: WordTrapGame, from: number, to: number, act: (now: number) => void = () => {}, after: (now: number) => void = () => {}) => {
     const effects: Timed[] = [];
     let now = from;
@@ -41,7 +39,6 @@ const simulate = (game: WordTrapGame, from: number, to: number, act: (now: numbe
     return { effects, now };
 };
 
-// Ticks Until The Next Field Shows
 const toField = (game: WordTrapGame, from: number) => {
     const round = game.round;
     for (let now = from; now < from + 30000; now += frame) {
@@ -51,7 +48,6 @@ const toField = (game: WordTrapGame, from: number) => {
     throw new Error("No Field Showed");
 };
 
-// Bots Read Slower When It Asks What It Says, Some Fall For The Word
 const botsOf = (game: WordTrapGame, slots: number[], missEvery = 0) => (now: number) => {
     const field = game.field;
     if (!field || game.endedAt !== null) return;
@@ -64,7 +60,6 @@ const botsOf = (game: WordTrapGame, slots: number[], missEvery = 0) => (now: num
 };
 
 const fieldChecks = (check: Check) => {
-    // 400 Seeds Of 10 Rounds
     let early = 0;
     let says = 0;
     let later = 0;
@@ -90,7 +85,6 @@ const fieldChecks = (check: Check) => {
     check("the pads are the four shapes, shuffled each round", badPads === 0 && orders.size === 24, `${orders.size} orders`);
 };
 
-// Two Same Seeds Play Alike, Another Seed Differs
 const sameChecks = (check: Check) => {
     const play = (seed: number) => {
         const game = gameOf(4, seed);
@@ -131,7 +125,6 @@ const raceChecks = (check: Check) => {
     const hits = sounds.every((effects, slot) => isDeepStrictEqual(effects, [{ kind: "sound", name: "hit", slot }]));
     check("the first three right by seen time get 3, 2 and 1, each place sure after 150 ms", firstOnly && placed && hits && race.points[3] === 0 && race.fastest[1] === 180, JSON.stringify(race.points));
     const ended = race.endedAt !== null && race.endedAt >= field.at + 330 + claimWindow && race.endedAt <= field.at + 330 + claimWindow + frame + 1;
-    // The Reveal Keeps The Field And Finds Until The Next Is Announced
     let kept = true;
     simulate(race, field.at + 700, race.nextAt - lead - 1, () => {}, () => (kept &&= WordTrap.view(race).field === field && WordTrap.view(race).finds.length === 3));
     check("three right answers end the round, the reveal shows 1.5 s", ended && kept && race.nextAt === race.endedAt! + revealFor && race.found.includes(3), `ended ${race.endedAt! - field.at} ms in`);
@@ -159,7 +152,6 @@ const lockChecks = (check: Check) => {
 };
 
 const endChecks = (check: Check) => {
-    // Nobody Answers, Then A Click In Flight Arrives Late
     const quiet = gameOf(3, 9);
     const field = toField(quiet, goAt);
     simulate(quiet, field.at, field.until + 100);
@@ -174,7 +166,6 @@ const endChecks = (check: Check) => {
         ended && inFlight.length === 1 && tooLate.length === 0 && quiet.points[0] === 3 && field.until - field.at === roundFor && next.round === 2 && next.at === revealed + revealFor,
     );
 
-    // Everyone Answered, A Wrong One Included, Or Everyone Present Did
     const pair = gameOf(2, 11);
     const paired = toField(pair, goAt);
     clickAt(pair, 0, rightOf(paired), paired.at + 300);
@@ -208,7 +199,6 @@ const rankChecks = (check: Check) => {
     );
 };
 
-// Every Phase Drawn For A Finder, A Locked Out Player, One Still Thinking And A Watcher
 const phaseChecks = (check: Check, fakeContext: () => FakeContext) => {
     const game = gameOf(3, 21);
     const positions = { 0: { x: 500, y: 800 }, 1: { x: 900, y: 800 }, 2: { x: 1300, y: 600 } };
@@ -238,7 +228,6 @@ const phaseChecks = (check: Check, fakeContext: () => FakeContext) => {
     check("every phase draws for a finder, a locked out player, one still thinking and a watcher", !faults.length && WordTrap.done(game, goAt + 120000), faults.slice(0, 3).join("; "));
 };
 
-// A Whole Bot Game: Misses, Someone Away, Every Page Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 30 + count);
     const slots = slotsOf(count);

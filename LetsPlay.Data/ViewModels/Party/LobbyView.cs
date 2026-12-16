@@ -11,6 +11,17 @@ public sealed record LobbyView(
     double? StartsIn,
     string[] Shapes,
     string[] Colours,
-    string[] Hats,
-    string[] Trails
-);
+    string[] Hats
+)
+{
+    public bool InGame => Phase == "game";
+
+    public PlayerView? Me => Players.FirstOrDefault(player => player.Slot == You);
+
+    public PlayerView? Host => Players.FirstOrDefault(player => player.Slot == 0);
+
+    public string NameColor(PlayerView? player) =>
+        player is null ? "" : $"color:color-mix(in srgb, {Colours[player.Colour]} 80%, white)";
+
+    public GameView? Picked => Games.FirstOrDefault(game => game.Id == Game);
+}

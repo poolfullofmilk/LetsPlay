@@ -1,4 +1,3 @@
-// Spin Jump, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { BotPage, Effect, Lags } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
@@ -38,7 +37,7 @@ import SpinJump, {
     turnEvery,
     turnedAt,
     warnFor,
-} from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/SpinJump.ts";
+} from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SpinJump.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const frame = 1000 / 60;
@@ -48,7 +47,6 @@ const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed = 1): SpinJumpGame => SpinJump.start(slotsOf(count), seeded(seed), goAt);
 const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 
-// Passes Of Our Own For Slot 0, Everyone Else Away
 const passAt = goAt + 2000;
 const soloOf = (passes: Pass[], count = 2) => {
     const game = gameOf(count);
@@ -62,7 +60,6 @@ const blue = (at = passAt, overlap = 10): Pass => ({ low: false, at, overlap });
 
 const clickAt = (game: SpinJumpGame, slot: number, now: number, lag = 0) => SpinJump.click(game, slot, { kind: "click", x: 960, y: 540, lag }, now);
 
-// Ticks The Host At 60 Hz, Players Acting First
 const simulate = (game: SpinJumpGame, from: number, to: number, act: (now: number) => void = () => {}, lags: Lags = {}) => {
     const effects: (Effect & { now: number })[] = [];
     let now = from;
@@ -93,7 +90,6 @@ const turnChecks = (check: Check) => {
                 for (const place of slotsOf(count)) if (Math.cos(bar.offset + turnedAt(motion, turn / 1000) - angleOf(count, place)) > Math.cos(stopClear) + 1e-9) faults.push(`seed ${seed} stops on a player`);
             }
         }
-        // No Jump In Angle Or Speed Anywhere
         for (let seconds = 0.01; seconds < length / 1000; seconds += 0.01) {
             if (Math.abs(turnedAt(motion, seconds) - turnedAt(motion, seconds - 0.01)) > 0.05 || Math.abs(speedAt(motion, seconds) - speedAt(motion, seconds - 0.01)) > 0.07) faults.push(`seed ${seed} jumps at ${seconds.toFixed(2)}`);
         }
@@ -101,7 +97,6 @@ const turnChecks = (check: Check) => {
     const plain = motionOf([]);
     check("the bars turn 2.2 rad/s plus 0.05 a second, and turn back smoothly near 6 s and then every 4.5 to 9.5 s, never stopping on a player", !faults.length && speedAt(plain, 0) === firstPace && Math.abs(speedAt(plain, 50) - firstPace - 50 * paceGain) < 1e-9, faults.slice(0, 3).join("; "));
 
-    // Each Turn In The View 150 Ms Before Its Warning
     const game = gameOf(4, 2);
     const warned = game.goAt + game.turns[0] - slowFor - warnFor;
     const seen = [warned - showLead - 1, warned - showLead].map((now) => SpinJump.view(game, now).turns.length);
@@ -118,7 +113,6 @@ const barChecks = (check: Check) => {
         const game = gameOf(count, seed);
         blues.add(game.bars.findIndex((bar) => !bar.low));
         if (!game.bars[0].low || game.bars.filter((bar) => !bar.low).length !== 1 || game.bars.map((bar) => bar.showAt - goAt).join() !== "1000,5000,10000,15000" || barTimes.length !== 4) faults.push("bars");
-        // Once Shown, 0.6 Rad At Least Before The Next Player
         const first = game.bars[0];
         const angle = first.offset + turnedAt(motionOf([]), (first.showAt + fadeInFor - goAt) / 1000);
         const gaps = slotsOf(count).map((place) => (((angleOf(count, place) - angle) % lap) + lap) % lap);
@@ -131,7 +125,6 @@ const barChecks = (check: Check) => {
 };
 
 const passChecks = (check: Check) => {
-    // Each Crossing Seen Against The Pass Found, Both Ways Round
     const faults: string[] = [];
     let passes = 0;
     let back = 0;
@@ -157,7 +150,6 @@ const passChecks = (check: Check) => {
     }
     check("the passes the host finds are the true crossings, whichever way the bars turn", !faults.length && passes > 3500 && back > 1000, faults.slice(0, 2).join("; ") || `${passes} passes, ${back} of them turning back`);
 
-    // A Page Finds The Same Moments As The Host
     const game = gameOf(6, 9);
     const at = goAt + 21000;
     const view = SpinJump.view(game, at);
@@ -173,7 +165,6 @@ const jumpChecks = (check: Check) => {
         simulate(game, goAt, passAt + 200);
         return `${game.lives[0]}${game.clean[0]}`;
     };
-    // In The Air At Any Moment Of The Touch Clears
     const lows = [lowFrom - 9, lowFrom + 1, 250, jumpFor - lowFrom + 9].map((before) => livesWith(red(), Math.round(before)));
     const lowHits = [null, lowFrom - 12, jumpFor - lowFrom + 12, -20].map((before) => livesWith(red(), before === null ? null : Math.round(before)));
     check("a red bar spares whoever is drawn over it at any moment of its touch, counts the jump clean, and hits anyone it meets low all along", lows.join() === "31,31,31,31" && lowHits.join() === "20,20,20,20" && lowFrom > 15 && lowFrom < 30, `${lows} then ${lowHits}, clear from ${lowFrom.toFixed(0)} ms`);
@@ -181,7 +172,6 @@ const jumpChecks = (check: Check) => {
     const highHits = [highFrom + 12, 250, jumpFor - highFrom - 12].map((before) => livesWith(blue(), Math.round(before)));
     check("a blue bar spares a player on the floor or barely off it, and hits one high enough to touch it", highs.join() === "30,30,30,30" && highHits.join() === "20,20,20", `${highs} then ${highHits}, touched from ${highFrom.toFixed(0)} ms`);
 
-    // Host Hit Is Instant, Friend's Comes After Lag
     const judgedAfter = (lag: number) => {
         const game = soloOf([red()]);
         const { effects } = simulate(game, goAt, passAt + 400, () => {}, { 0: lag });
@@ -194,7 +184,6 @@ const jumpChecks = (check: Check) => {
     const [host, friend] = judgedAfter(100);
     check("the host's own hit comes within 45 ms of the pass, a friend's only their lag and 50 ms later", host >= 10 && host <= 45 && friend >= 160 && friend <= 195, `${host} ms, ${friend} ms`);
 
-    // A Far Friend's Click Arrives After The Pass, Still Counting
     const far = soloOf([]);
     far.passes = { 0: [], 1: [red()] };
     far.away = new Set([0]);
@@ -215,7 +204,6 @@ const jumpChecks = (check: Check) => {
     check("no jump before landing and resting, the last two kept", isDeepStrictEqual(rest.jumps[0], [goAt + 1600, goAt + 3000]), JSON.stringify(rest.jumps[0]));
 };
 
-// Someone Who Sees The Whole Course, In 10 Ms Steps
 const perfectRun = (passes: readonly Pass[]): number[] | null => {
     const step = 10;
     const steps = length / step;
@@ -224,15 +212,12 @@ const perfectRun = (passes: readonly Pass[]): number[] | null => {
     for (let index = 0; index < steps; index++) {
         if (from[index] === undefined) continue;
         const now = goAt + index * step;
-        // Standing Still, Unless A Red Bar Comes
         if (!passes.some((pass) => pass.at > now - step && pass.at <= now + step && pass.low)) from[index + 1] ??= null;
-        // Every Pass Met Must Miss, 30 Ms Off Either Way
         const free = jumpFor + restFor + 30;
         const met = passes.filter((pass) => pass.at > now - step && pass.at <= now + free + step);
         const after = index + free / step;
         if (from[after] === undefined && met.some((pass) => pass.low) && [-30, 0, 30].every((off) => met.every((pass) => !strikes(pass, [now + off])))) from[after] = index;
     }
-    // Back From The End, Jump By Jump
     const starts: number[] = [];
     let at = from.findLastIndex((jumped) => jumped !== undefined);
     if (at < steps) return null;
@@ -269,7 +254,6 @@ const perfectChecks = (check: Check) => {
 };
 
 const hitChecks = (check: Check) => {
-    // Five Passes, The Second Too Soon To Hit
     const game = soloOf([red(), red(passAt + 300), red(passAt + 800), red(passAt + 1600), red(passAt + 2400)]);
     const { effects } = simulate(game, goAt, passAt + 4000);
     const booms = heard(effects, "boom");
@@ -309,11 +293,9 @@ const heartChecks = (check: Check) => {
         back.lives === 2 && back.takenAt === Math.round(passAt + 500 + heartFrom) && heartFrom > 150 && back.gems.length === 1 && back.gems[0].slot === 0 && full.lives === 3 && full.clean === 1 && early.lives === 1 && late.lives === 1 && late.takenAt === undefined,
         JSON.stringify([back, full, early, late].map(({ lives, takenAt }) => [lives, takenAt && takenAt - passAt])),
     );
-    // The Last Life Lost On The Way Up Comes First
     const struck = heartOf(1, 500, [blue(passAt + 500 + 120)]);
     check("a bar met on the way up is judged before the heart", struck.lives === 0 && struck.takenAt === undefined);
 
-    // Over Many Games: Fewest Lives First, Never Twice Running
     const faults: string[] = [];
     let hearts = 0;
     for (let seed = 1; seed <= 60; seed++) {
@@ -342,7 +324,6 @@ const heartChecks = (check: Check) => {
     check("a heart comes about every 8 s, 150 ms ahead, to whoever has the fewest lives, level players in turn and nobody twice running", !faults.length && hearts > 75 && given.length >= 5 && new Set(given.slice(0, 5)).size === 5, faults.slice(0, 3).join("; ") || `${hearts} hearts, ${given}`);
 };
 
-// A Friend 60 Ms Away, Views Late, Clicks Unsteady
 const ownHitChecks = (check: Check) => {
     const faults: string[] = [];
     let shown = 0;
@@ -393,7 +374,6 @@ const ownHitChecks = (check: Check) => {
 };
 
 const endChecks = (check: Check) => {
-    // Slot 1 Never Jumps, Slot 0 Is Away And Left
     const game = gameOf(3, 5);
     game.away = new Set([0, 2]);
     game.lives[2] = 0;
@@ -418,7 +398,6 @@ const endChecks = (check: Check) => {
     check("ranked by lives in, then by when out, later better, with texts and Spring Heels", scores === "1000002,23400,9000,1000001" && texts === "2 Lives Left,Out After 23.4s,1 Life Left" && pills === "2 Lives,Out,1 Life" && heels, `${texts} ${pills}`);
 };
 
-// The Same Luck For The Same Key, Like Bot.ts
 const luckOf = (seed: number) => (key: string | number) => seeded([...`${seed} ${key}`].reduce((hash, letter) => Math.imul(hash ^ letter.codePointAt(0)!, 16777619) >>> 0, 2166136261))();
 const botsOf = (game: SpinJumpGame, seed: number) => {
     const lucks = game.slots.map((slot) => luckOf(seed * 100 + slot));
@@ -431,7 +410,6 @@ const botsOf = (game: SpinJumpGame, seed: number) => {
     };
 };
 
-// A Whole Bot Game, Every Page Drawn In Every Phase
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 40 + count);
     const bots = botsOf(game, count);
@@ -473,7 +451,6 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
     );
 };
 
-// Bots Last A Good While, But Not For Ever
 const botChecks = (check: Check) => {
     const lasted: number[] = [];
     for (let seed = 1; seed <= 20; seed++) {

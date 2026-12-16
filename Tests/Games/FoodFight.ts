@@ -1,9 +1,8 @@
-// Food Fight, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../games.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { BotMove, BotPage, Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import FoodFight, { burstReach, cakeEvery, cakeFirst, cakeLead, cakeReach, farThrow, flight, type FoodFightGame, type FoodFightView, gapBetween, hitReach, judgeWindow, kitchen, length, pieAt, pieRadius, room, runSpeed, safeFor, splatsKept, stunFor, throwEvery, throwFrom, walls } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/FoodFight.ts";
+import FoodFight, { burstReach, cakeEvery, cakeFirst, cakeLead, cakeReach, farThrow, flight, type FoodFightGame, type FoodFightView, gapBetween, hitReach, judgeWindow, kitchen, length, pieAt, pieRadius, room, runSpeed, safeFor, splatsKept, stunFor, throwEvery, throwFrom, walls } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FoodFight.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, touches, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -14,7 +13,6 @@ const far = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - ot
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const twenty = [...Array(20).keys()];
 
-// Start Spots On A Ring, As Cursor Party Gives Them
 const spotsOf = (slots: number[]) =>
     Object.fromEntries(
         slots.map((slot, place) => {
@@ -28,10 +26,8 @@ const gameOf = (count: number, seed = 1): FoodFightGame => {
     return FoodFight.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
-// Bare Floor, No Cake
 const quietGame = (count = 3): FoodFightGame => Object.assign(gameOf(count), { tables: [], cakeAt: Infinity });
 
-// Steps The Module 60 Times A Second, Keeping Effects
 const simulate = (game: FoodFightGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Effect[] = [];
     for (let now = from; now < to - 1; now += frame) FoodFight.tick(game, now, positionsAt(now), lags, effects);
@@ -40,7 +36,6 @@ const simulate = (game: FoodFightGame, from: number, to: number, positionsAt: (n
 
 const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? "all"}`] : [])).join();
 
-// Seat 0 Runs East And Throws At 5000
 const thrower = { x: 400, y: 600 };
 const throwing = (now: number, spot = thrower) => ({ x: spot.x - Math.max(0, 5000 - now) * 0.56, y: spot.y, dashing: (now >= 5000 && now < 5300) || undefined });
 const passes = (distance: number) => 5000 + ((distance - runnerRadius) / flight.speed) * 1000;
@@ -59,7 +54,6 @@ const roomChecks = (check: Check) => {
 };
 
 const throwChecks = (check: Check) => {
-    // Held For 300 Ms, One Click Is One Pie
     const game = quietGame();
     simulate(game, 4500, 5000, (now) => ({ 0: throwing(now) }));
     const before = game.pies.length;
@@ -74,7 +68,6 @@ const throwChecks = (check: Check) => {
     const aside = Math.abs((start.toX - start.x) * (540 - start.y) - (start.toY - start.y) * (960 - start.x)) / flight.most;
     check("before the first step it flies toward the middle", start.toX > start.x && aside < 20, `${aside.toFixed(0)} px aside`);
 
-    // A Table In The Way
     const table = { x: 700, y: 520, width: 80, height: 250 };
     const blocked = throwFrom(0, thrower, { wayX: 1, wayY: 0 }, [table], 5000);
     const skimmed = throwFrom(0, { x: 400, y: table.y - runnerRadius - 1 }, { wayX: 1, wayY: 0 }, [table], 5000);
@@ -85,7 +78,6 @@ const throwChecks = (check: Check) => {
 };
 
 const hitChecks = (check: Check) => {
-    // A Rival Standing This Far Along And Aside
     const thrown = (distance: number, aside: number, lags: Lags = {}) => {
         const game = quietGame();
         const effects = simulate(game, 4500, 6200, (now) => ({ 0: throwing(now), 1: { x: thrower.x + distance, y: thrower.y + aside } }), lags);
@@ -93,16 +85,14 @@ const hitChecks = (check: Check) => {
     };
     const [inside, outside] = [thrown(300, hitReach - 1), thrown(300, hitReach + 1)];
     const stunned = inside.effects.some((effect) => effect.kind === "stun" && effect.slot === 1 && Math.abs(effect.until - inside.game.struck[1]! - stunFor) < 1);
-    check("a pie hits a rival whose middle comes within 34 px, for 1 point and a stun of 0.7 s", inside.points === 1 && inside.taken === 1 && stunned && sounds(inside.effects) === "splash 1,hit 0" && !outside.points && !outside.effects.length && hitReach === 34 && stunFor === 700, sounds(inside.effects));
+    check("a pie hits a rival whose middle comes within 34 px, for 1 point and a stun of 0.7 s", inside.points === 1 && inside.taken === 1 && stunned && sounds(inside.effects) === "splat 1,hit 0" && !outside.points && !outside.effects.length && hitReach === 34 && stunFor === 700, sounds(inside.effects));
     const [near, long] = [thrown(farThrow + runnerRadius + hitReach - 20, 0), thrown(farThrow + runnerRadius + hitReach + 2, 0)];
     check("2 points once the pie flew 450 px", near.points === 1 && long.points === 2 && farThrow === 450, `${near.points} and ${long.points}`);
 
-    // Two In Line, The First Shields The Second
     const line = quietGame();
     simulate(line, 4500, 6200, (now) => ({ 0: throwing(now), 1: { x: 700, y: 600 }, 2: { x: 800, y: 600 } }));
     check("only the first rival in line is hit, never the thrower", line.taken[0] === 0 && line.taken[1] === 1 && line.taken[2] === 0 && !line.pies.length);
 
-    // Pie After Pie At One Who Never Moves
     const game = quietGame();
     const hits: number[] = [];
     simulate(game, 4500, 12000, (now) => {
@@ -121,21 +111,18 @@ const lagChecks = (check: Check) => {
     };
     check("a throw counts from when its thrower clicked, 100 ms earlier at most", when(66) === 0 && when(126) === 60 && when(200) === judgeWindow && when(20) === 0);
 
-    // Steps Aside Just Before The Pie Comes On Their Screen
     const dodge = (lag: number, spare: number) => {
         const game = quietGame();
         const steps = passes(400) - hitReach - spare + lag;
         simulate(game, 4500, 6200, (now) => ({ 0: throwing(now), 1: { x: 800, y: now < steps ? 600 : 660 } }), { 0: 66, 1: 66 + lag });
         return game.taken[1];
     };
-    // The Same Steps Seen By The Host, Without Any Lag
     const late = quietGame();
     simulate(late, 4500, 6200, (now) => ({ 0: throwing(now), 1: { x: 800, y: now < passes(400) - hitReach - 20 + 80 ? 600 : 660 } }));
     check("a rival is judged where they saw the pie: who dodged on their screen is safe, whatever their lag", !dodge(0, 20) && !dodge(80, 20) && !dodge(100, 20) && late.taken[1] === 1 && dodge(0, -40) === 1 && dodge(80, -40) === 1);
 };
 
 const cakeChecks = (check: Check) => {
-    // Taken Away Half A Second After It Shows
     const game = gameOf(4, 5);
     Object.assign(game.points, { 2: 5 });
     const served: { at: number; born: number; ahead: number; room: number; free: boolean }[] = [];
@@ -150,7 +137,6 @@ const cakeChecks = (check: Check) => {
     const rings = effects.flatMap((effect) => (effect.kind === "sound" && effect.name === "signal" ? [effect.at] : []));
     check("a cake is served after 6 s and every 9 s, on free floor far from the leader, 150 ms ahead with its sound", served.map(({ at }) => Math.round(at / 1000)).join() === "6,15,24,33,42" && served.every(({ ahead, room: space, free }) => ahead > cakeLead - frame * 2 && space > 600 && free) && isDeepStrictEqual(rings, served.map(({ born }) => born)) && cakeFirst === 6000 && cakeEvery === 9000, served.map(({ at, room: space }) => `${(at / 1000).toFixed(1)}s ${space.toFixed(0)} px`).join(", "));
 
-    // Both Touch It, The Friend Earlier By Their Own Clock
     const race = (touchedAt: [number, number]) => {
         const raced = quietGame();
         raced.cake = { x: 900, y: 600, born: 4000 };
@@ -159,7 +145,6 @@ const cakeChecks = (check: Check) => {
     };
     check("whoever touched the cake first on their own screen carries it", isDeepStrictEqual(race([5100, 5150]), { 1: true }) && isDeepStrictEqual(race([5100, 5250]), { 0: true }));
 
-    // The Next Throw Is The Cake, It Ends At 1096
     const burst = (offsets: { [slot: number]: Point }, change: Partial<FoodFightGame> = {}) => {
         const thrown = Object.assign(quietGame(4), { holding: { 0: true as const } }, change);
         const heard = simulate(thrown, 4500, 6200, (now) => ({ 0: throwing(now), ...Object.fromEntries(Object.entries(offsets).map(([slot, { x, y }]) => [slot, { x: thrower.x + runnerRadius + flight.most + x, y: thrower.y + y }])) }));
@@ -195,7 +180,6 @@ const roundChecks = (check: Check) => {
     check("the game lasts 45 s", length === 45000 && !FoodFight.done(game, game.endsAt - 1) && FoodFight.done(game, game.endsAt));
 };
 
-// A Whole Game Of Bots, Seat 0 By Another Hand
 const playOut = (count: number, seed: number, each?: (game: FoodFightGame, now: number, positions: Positions) => void, hand?: (view: FoodFightView, page: BotPage) => BotMove) => {
     const game = gameOf(count, seed);
     const sent: { [slot: number]: GameMessage } = {};
@@ -224,7 +208,6 @@ const botChecks = (check: Check) => {
     const points = twenty.flatMap((seed) => FoodFight.standings(playOut(2, seed)).map(({ score }) => score));
     check("bots land 1 to 12 points over 20 games of two, hardly ever none", Math.max(...points) <= 14 && average(points) > 3 && average(points) < 8 && points.filter((score) => !score).length <= 4, `${Math.min(...points)} to ${Math.max(...points)}, ${average(points).toFixed(1)} on average`);
 
-    // Never Waits, Aims Dead Straight And Sidesteps Most Pies
     const steady = (view: FoodFightView, page: BotPage) => FoodFight.bot(view, { ...page, luck: (key) => (String(key).startsWith("aim") ? 0.5 : String(key).startsWith("corner") ? page.luck(key) : 0.1) });
     const wins = twenty.filter((seed) => {
         const { points: score } = playOut(2, seed, undefined, steady);
@@ -234,13 +217,11 @@ const botChecks = (check: Check) => {
 };
 
 const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
-    // Thrown Again While The Last One's Splat Is Still Fresh
     const quick = quietGame();
     const pages = [5000, 5900].map((at) => {
         const shows = { hand: false };
         for (let now = at - 100; now < at + 60; now += frame) {
             const context = fakeContext();
-            // A Flying Pie Is Wider Than Its Aim Dots
             const ellipse = (x: number, y: number, reach: number) => (shows.hand ||= now > at + 30 && reach === pieRadius && Math.abs(y - thrower.y) < 10 && x > thrower.x + runnerRadius + 25 && x < thrower.x + runnerRadius + 90);
             Object.assign(context, { ellipse });
             FoodFight.draw(context, FoodFight.view(quick), { now, you: 0, positions: { 0: { ...thrower, x: thrower.x + now / 1e4, dashing: now >= at || undefined } } });
@@ -266,7 +247,6 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         try {
             drawAt(gameOf(count, 12), goAt - 2000, {});
             playOut(count, 12, (game, now, positions) => {
-                // A Pie Never Changes While It Flies
                 for (const [id, pie] of Object.entries(FoodFight.view(game).pies)) {
                     const said = JSON.stringify(pie);
                     if ((thrown.get(id) ?? said) !== said) faults.push(`pie ${id} changed`);

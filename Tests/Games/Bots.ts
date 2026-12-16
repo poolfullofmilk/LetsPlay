@@ -1,11 +1,10 @@
-// Run: node Tests/Games/Bots.ts <id> <players> <seeds>, Prints Bot Play
 import { pathToFileURL } from "node:url";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import cursorParty, { miniGames } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import type { CursorPartyState } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
-import { boards } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TreasureMap.ts";
-import treasureTrail from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/TreasureTrail.ts";
+import { boards } from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/Map.ts";
+import treasureTrail from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/TreasureTrail.ts";
 import type { Harness } from "../games.ts";
 
 const frame = 1000 / 60;
@@ -13,8 +12,6 @@ const longest = 200000;
 
 interface Played {
     seconds: number;
-
-    // Pixels Each Seat Moved, And What It Clicked
     moved: number[];
     clicked: number[];
     faults: string[];
@@ -22,7 +19,6 @@ interface Played {
 
 const seats = (count: number) => Array.from({ length: count }, (_, slot) => ({ slot, name: `Bot ${slot}` }));
 
-// Small Host Without Lag, Applying The Real Host's Rules
 const host = (module: typeof cursorParty, started: CursorPartyState, count: number, seed: number, over: (state: CursorPartyState) => boolean, most: number): Played => {
     let state = started;
     const moved = Array.from({ length: count }, () => 0);
@@ -38,7 +34,6 @@ const host = (module: typeof cursorParty, started: CursorPartyState, count: numb
                 const spot = { x: Number(message.x), y: Number(message.y) };
                 if (!Number.isFinite(spot.x) || !Number.isFinite(spot.y)) faults.push(`seat ${slot} went to ${message.x}, ${message.y}`);
                 const before = last[slot];
-                // A Dash Lasts 300 Ms, As Runner.ts Has It
                 if (message.dash === true) dashed[slot] = now + 300;
                 reported[slot] = { ...spot, dashing: now < (dashed[slot] ?? 0) || undefined, from: before && { x: before.x, y: before.y } };
                 if (before) moved[slot] += Math.hypot(spot.x - before.x, spot.y - before.y);
@@ -67,7 +62,6 @@ const host = (module: typeof cursorParty, started: CursorPartyState, count: numb
     return { seconds: now / 1000, moved, clicked, faults };
 };
 
-// Straight To The Mini Game Asked For, Everyone Ready
 const play = (id: string, count: number, seed: number) => {
     const state = cursorParty.start(seats(count), { seed, now: 0 });
     state.offer = [id];
@@ -77,7 +71,6 @@ const play = (id: string, count: number, seed: number) => {
     return { ...played, rows: state.results?.rows ?? [] };
 };
 
-// Whole Party From First Choice To Last Award
 const party = (module: typeof cursorParty, count: number, seed: number, length: string, map?: string) => {
     const state = module.start(seats(count), { seed, now: 0, length, map });
     return { ...host(module, state, count, seed, (current) => current.over, 2 * 3600 * 1000), state };

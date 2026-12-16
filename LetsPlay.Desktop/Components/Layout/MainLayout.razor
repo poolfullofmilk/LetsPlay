@@ -4,16 +4,14 @@
           HomeText="Back Home"
           ShowsNavigation="false">
     <BarStart>
-        @* More Menu *@
         <MoreMenu Dot="@(s_availableUpdate is not null)"
                   LogsFolder="@AppInfo.LogsDirectory"
-                  PrivacyNote="It shows how your parties ran, so read it first"
+                  PrivacyNote="Read it first because it shows how your parties ran"
                   PrivateLogger="@Party.PageLogger"
-                  Description="Party games for friends far away, played together on one board"
+                  Description="Party games to play with friends who are far away"
                   UpdateFound="OfferByHandAsync" />
     </BarStart>
     <BarCenter>
-        @* Party Code Row *@
         @if (InGame && Party.IsHost && Party.Code is { } code)
         {
             <MudStack @key="code"
@@ -25,16 +23,14 @@
                          Class="tabular mud-typography-nowrap">
                     @PartyCode.Format(code)
                 </MudText>
-                @* Copy Code Button *@
                 <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
                             Text="Copy Code"
                             Placement="Placement.Bottom"
-                            OnClick="() => Party.CopyCodeAsync(JavaScript)" />
+                            OnClick="Party.CopyCodeAsync" />
             </MudStack>
         }
     </BarCenter>
     <BarEnd>
-        @* Cancel Button *@
         @if (Party.State == PartyState.Joining)
         {
             <MudButton Variant="Variant.Text"
@@ -47,39 +43,40 @@
 
         @if (Party.State == PartyState.Live)
         {
-            @* Full Screen Button *@
             @if (InGame)
             {
+                <IconButton Icon="@Icons.Material.Rounded.PhotoCamera"
+                            Text="Copy Picture"
+                            Placement="Placement.Bottom"
+                            OnClick="Party.CopyPictureAsync" />
                 <IconButton Icon="@Icons.Material.Rounded.Fullscreen"
                             Text="Full Screen"
                             Placement="Placement.Bottom"
-                            OnClick="FullScreenAsync" />
+                            OnClick="@(() => JavaScript.CallAsync("letsPlay.fullScreen"))" />
             }
 
-            @* Vote Buttons *@
-            @if (Plays)
+            @if (CanVote)
             {
-                <Tooltip Text="Everyone votes, pauses after this round"
+                <Tooltip Text="Pauses after this round once everyone agrees"
                          Placement="Placement.Bottom">
                     <MudButton Variant="Variant.Text"
                                Size="Size.Small"
-                               OnClick="PauseAsync"
-                               @oncontextmenu="PauseNowAsync">
+                               OnClick="@(() => Party.VoteAsync("pause"))"
+                               @oncontextmenu="@(() => Party.ForceAsync("pause"))">
                         Pause
                     </MudButton>
                 </Tooltip>
-                <Tooltip Text="Everyone votes, ends after this round"
+                <Tooltip Text="Ends after this round once everyone agrees"
                          Placement="Placement.Bottom">
                     <MudButton Variant="Variant.Text"
                                Size="Size.Small"
-                               OnClick="EndGameAsync"
-                               @oncontextmenu="EndGameNowAsync">
+                               OnClick="@(() => Party.VoteAsync("end"))"
+                               @oncontextmenu="@(() => Party.ForceAsync("end"))">
                         End Game
                     </MudButton>
                 </Tooltip>
             }
 
-            @* Back To Lobby Button *@
             @if (InGame && Party.IsHost && !Party.Practising)
             {
                 <MudButton Variant="Variant.Text"
@@ -89,7 +86,6 @@
                 </MudButton>
             }
 
-            @* Leave Button *@
             <MudButton Variant="Variant.Text"
                        Color="Color.Error"
                        Size="Size.Small"
@@ -98,19 +94,16 @@
             </MudButton>
         }
 
-        @* Stats Button *@
         <IconButton Icon="@Icons.Material.Rounded.EmojiEvents"
                     Text="Stats"
                     Placement="Placement.Bottom"
-                    OnClick="ShowStatsAsync" />
+                    OnClick="() => DialogService.OpenAsync<StatsDialog>(MaxWidth.Medium)" />
 
-        @* Games Guide Button *@
         <IconButton Icon="@Icons.Material.Rounded.MenuBook"
                     Text="Games Guide"
                     Placement="Placement.Bottom"
-                    OnClick="ShowGuideAsync" />
+                    OnClick="() => DialogService.OpenAsync<GuideDialog>(MaxWidth.Large)" />
 
-        @* Volume Button *@
         <VolumeButton />
     </BarEnd>
     <ChildContent>

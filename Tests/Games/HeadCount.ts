@@ -1,8 +1,7 @@
-// Head Count, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, Harness } from "../games.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import HeadCount, { type HeadCountGame, animals, answerFor, apart, countOf, exactPays, firstAfter, grace, lead, numbers, padBoxes, paradeFor, paradeOf, placeOf, readFor, revealFor, rounds, settleFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/HeadCount.ts";
+import HeadCount, { type HeadCountGame, animals, answerFor, apart, countOf, exactPays, firstAfter, grace, lead, numbers, padBoxes, paradeFor, paradeOf, placeOf, readFor, revealFor, rounds, settleFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/HeadCount.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const frame = 1000 / 60;

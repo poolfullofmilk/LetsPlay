@@ -7,7 +7,6 @@ public sealed record PlayerView(
     int Shape,
     int Colour,
     int Hat,
-    int Trail,
     bool Ready,
     bool Away,
     bool Watching,

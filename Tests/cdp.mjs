@@ -1,8 +1,6 @@
-// Drives A LetsPlay Page Over The DevTools Protocol
 import fs from "node:fs";
 
 export async function connect(address, url = "") {
-    // A Port Here, Or Another PC's Host And Port
     const port = String(address).includes(":") ? address : `localhost:${address}`;
     const targets = await (await fetch(`http://${port}/json`)).json();
     const page = targets.find((target) => target.type === "page" && target.url.includes(url));
@@ -44,10 +42,10 @@ export async function connect(address, url = "") {
         }
         throw new Error(`${port}: timed out on ${expression}`);
     };
-    // A Real Mouse Move Onto It First: Clicks From Script Are No Input, So Players Would Go Away After 60 S
     const find = (selector, text) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find((each) => each.textContent.trim() === ${JSON.stringify(text)})`;
     const clickText = async (selector, text) => {
         const at = await evaluate(`(() => { const box = ${find(selector, text)}?.getBoundingClientRect(); return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+        // A real mouse move first: clicks from script are no input, so players would go Away after 60 s
         if (at) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x + Math.random() * 2, y: at.y, button: "none" });
         return evaluate(`(() => { const hit = ${find(selector, text)}; if (!hit) return false; hit.click(); return true; })()`);
     };

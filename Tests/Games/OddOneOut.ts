@@ -1,8 +1,7 @@
-// Odd One Out, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import OddOneOut, { type Field, type OddOneOutGame, claimWindow, fieldOf, firstAfter, lead, lockFor, reach, revealFor, roundFor, rounds } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/OddOneOut.ts";
+import OddOneOut, { type Field, type OddOneOutGame, claimWindow, fieldOf, firstAfter, lead, lockFor, reach, revealFor, roundFor, rounds } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/OddOneOut.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -22,7 +21,6 @@ const clickAt = (game: OddOneOutGame, slot: number, spot: Point, now: number, la
     return effects;
 };
 
-// Ticks The Host At 60 Hz, Players Acting First
 const simulate = (game: OddOneOutGame, from: number, to: number, act: (now: number) => void = () => {}, after: (now: number) => void = () => {}) => {
     const effects: Timed[] = [];
     let now = from;
@@ -37,7 +35,6 @@ const simulate = (game: OddOneOutGame, from: number, to: number, act: (now: numb
     return { effects, now };
 };
 
-// Ticks Until The Next Field Shows
 const toField = (game: OddOneOutGame, from: number) => {
     const round = game.round;
     for (let now = from; now < from + 30000; now += frame) {
@@ -47,7 +44,6 @@ const toField = (game: OddOneOutGame, from: number) => {
     throw new Error("No Field Showed");
 };
 
-// Bots Click The Odd One After Reacting, Some Miss First
 const botsOf = (game: OddOneOutGame, slots: number[], missEvery = 0) => (now: number) => {
     const field = game.field;
     if (!field || game.endedAt !== null) return;
@@ -61,7 +57,6 @@ const botsOf = (game: OddOneOutGame, slots: number[], missEvery = 0) => (now: nu
 };
 
 const fieldChecks = (check: Check) => {
-    // Every Round Of 40 Seeds: Count, Kind, Room, Plain Difference
     const counts = [16, 19, 22, 25, 27, 30, 33, 36];
     const kinds = ["shape", "shape", "shape", "shade", "shade", "shade", "turn", "turn"];
     const symmetry: { [shape: string]: number } = { square: 90, diamond: 90, plus: 90, hexagon: 60, star: 72, triangle: 120 };
@@ -145,7 +140,6 @@ const lockChecks = (check: Check) => {
 };
 
 const endChecks = (check: Check) => {
-    // Nobody Finds It, Then A Click In Flight Arrives Late
     const quiet = gameOf(3, 9);
     const field = toField(quiet, goAt);
     simulate(quiet, field.at, field.until + 100);
@@ -158,7 +152,6 @@ const endChecks = (check: Check) => {
     const next = toField(quiet, revealed + frame);
     check("the next field shows when the 1.5 s reveal ends, fresh", next.round === 2 && next.at === revealed + revealFor && !isDeepStrictEqual(next.spots, field.spots));
 
-    // Two Players Both Found It, Or Everyone Present Did
     const pair = gameOf(2, 11);
     const paired = toField(pair, goAt);
     clickAt(pair, 0, oddOf(paired), paired.at + 300);
@@ -187,7 +180,6 @@ const rankChecks = (check: Check) => {
     ]));
 };
 
-// A Whole Bot Game: Misses, Someone Away, Every Page Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 30 + count);
     const slots = slotsOf(count);

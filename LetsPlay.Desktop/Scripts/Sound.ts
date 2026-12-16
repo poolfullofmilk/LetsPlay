@@ -1,11 +1,8 @@
-// Short Tones And Quiet Music Loops, No Sound Files
 import { shakeFor } from "./Games/Toon.ts";
 import { pitchOf, songs } from "./Songs.ts";
 
-// Pitch, Seconds, Then An Optional Slide And Wave
 type Tone = [frequency: number, seconds: number, slide?: number, wave?: OscillatorType];
 
-// A Sound Is One Tone Or A Run Of Them, Each Booked After The One Before
 const tones: { [name: string]: Tone | Tone[] | undefined } = {
     hit: [660, 0.08],
     miss: [180, 0.12],
@@ -33,6 +30,7 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
     drop: [400, 0.3, 100],
     tick: [1200, 0.03],
     dash: [900, 0.12, 300],
+    bounce: [360, 0.1, 620, "triangle"],
     bump: [150, 0.18, 70, "triangle"],
     ready: [784, 0.08],
     award: [
@@ -50,7 +48,6 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
         [1318.5, 0.08],
         [1975.5, 0.2],
     ],
-    // A Reaction Popping Up
     emote: [520, 0.09, 1040, "triangle"],
     cheer: [
         [523.25, 0.1],
@@ -59,7 +56,16 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
         [1046.5, 0.3],
     ],
 
-    // Treasure Trail's Own
+    leave: [
+        [523.25, 0.1],
+        [392, 0.1],
+        [311.13, 0.22],
+    ],
+    join: [
+        [392, 0.09],
+        [523.25, 0.09],
+        [783.99, 0.2],
+    ],
     turn: [
         [659.25, 0.09],
         [880, 0.16],
@@ -139,6 +145,118 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
         [420, 0.35, 620],
         [620, 0.45, 300],
     ],
+    star: [
+        [1174.7, 0.07],
+        [1480, 0.07],
+        [1760, 0.07],
+        [2349.3, 0.22],
+    ],
+    turbo: [
+        [220, 0.22, 880, "sawtooth"],
+        [880, 0.16, 1320],
+    ],
+    splat: [
+        [240, 0.06, 90, "triangle"],
+        [500, 0.08, 140],
+    ],
+    ding: [
+        [1568, 0.06],
+        [2093, 0.28],
+    ],
+    flip: [700, 0.05, 1000, "triangle"],
+    match: [
+        [880, 0.07],
+        [1174.7, 0.16],
+    ],
+    perfect: [
+        [1046.5, 0.06],
+        [1568, 0.2],
+    ],
+    stack: [200, 0.09, 120, "triangle"],
+    glide: [300, 0.4, 900],
+    shot: [1400, 0.1, 160, "triangle"],
+    cut: [
+        [1800, 0.05, 900],
+        [900, 0.1, 500],
+    ],
+    dig: [260, 0.07, 140, "triangle"],
+    goal: [
+        [392, 0.1],
+        [523.25, 0.1],
+        [659.25, 0.1],
+        [783.99, 0.36],
+    ],
+    whistle: [
+        [2093, 0.12, 2217],
+        [2217, 0.22, 2093],
+    ],
+    bleat: [
+        [520, 0.08, 480, "triangle"],
+        [500, 0.16, 420, "triangle"],
+    ],
+    swish: [
+        [2400, 0.08, 1200, "triangle"],
+        [1174.7, 0.14],
+    ],
+    cash: [
+        [1318.5, 0.05],
+        [1760, 0.16],
+    ],
+    twice: [
+        [420, 0.06],
+        [560, 0.06],
+        [420, 0.06],
+        [700, 0.12],
+    ],
+    triple: [
+        [420, 0.05],
+        [560, 0.05],
+        [420, 0.05],
+        [560, 0.05],
+        [840, 0.14],
+    ],
+    boots: [
+        [300, 0.05, 420, "triangle"],
+        [380, 0.05, 520, "triangle"],
+        [460, 0.05, 640, "triangle"],
+        [560, 0.1, 900, "triangle"],
+    ],
+    stars: [
+        [1318.5, 0.06],
+        [1760, 0.06],
+        [1568, 0.06],
+        [2093, 0.06],
+        [2637, 0.2],
+    ],
+    gold: [
+        [784, 0.08, 1568],
+        [1568, 0.1],
+        [2093, 0.24],
+    ],
+    magnet: [
+        [110, 0.3, 330, "triangle"],
+        [330, 0.18, 660],
+    ],
+    map: [
+        [900, 0.04, 1300, "triangle"],
+        [1100, 0.04, 1500, "triangle"],
+        [1568, 0.08],
+        [2093, 0.18],
+    ],
+    balloon: [
+        [260, 0.45, 900],
+        [900, 0.12, 1100],
+    ],
+    mirror: [
+        [2093, 0.05],
+        [2637, 0.05],
+        [3136, 0.2],
+    ],
+    mine: [
+        [180, 0.08, 120, "triangle"],
+        [1400, 0.04],
+        [1400, 0.04],
+    ],
     pad0: [261.63, 0.35],
     pad1: [293.66, 0.35],
     pad2: [329.63, 0.35],
@@ -156,12 +274,10 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
 
 const isRun = (sound: Tone | Tone[]): sound is Tone[] => Array.isArray(sound[0]);
 
-// A Sound Later Than This Is Dropped, Not Played Late
 const latest = 250;
 
 let audio: AudioContext | undefined;
 
-// The App Bar's Volumes, 0 To 1
 const volumes = () => window.letsPlaySound ?? { effects: 0.6, music: 0.3 };
 
 const note = (context: AudioContext, output: AudioNode, frequency: number, startAt: number, seconds: number, level: number, wave: OscillatorType = "sine", slide?: number) => {
@@ -177,7 +293,19 @@ const note = (context: AudioContext, output: AudioNode, frequency: number, start
     oscillator.stop(startAt + seconds);
 };
 
-// Plays After delay Milliseconds, So Every Page Plays Together
+const climbing = new Set(["coin", "hit", "gem", "bank", "finish", "tag", "lucky", "match", "perfect", "swish", "bleat", "ding"]);
+const climbWithin = 1600;
+const climbSteps = [0, 2, 4, 7, 9, 12, 14, 16];
+const climbs = new Map<string, { at: number; step: number }>();
+
+const climbOf = (name: string, at: number): number => {
+    if (!climbing.has(name)) return 1;
+    const last = climbs.get(name);
+    const step = last && at - last.at < climbWithin ? Math.min(last.step + 1, climbSteps.length - 1) : 0;
+    climbs.set(name, { at, step });
+    return 2 ** (climbSteps[step] / 12);
+};
+
 export const play = (name: string, delay = 0): void => {
     shakeFor(name, delay);
     const sound = tones[name];
@@ -185,13 +313,13 @@ export const play = (name: string, delay = 0): void => {
     if (!sound || level <= 0 || delay < -latest) return;
     audio ??= new AudioContext();
     let startAt = audio.currentTime + Math.max(0, delay) / 1000;
+    const climb = climbOf(name, startAt * 1000);
     for (const [frequency, seconds, slide, wave] of isRun(sound) ? sound : [sound]) {
-        note(audio, audio.destination, frequency, startAt, seconds, level, wave, slide);
+        note(audio, audio.destination, frequency * climb, startAt, seconds, level, wave, slide && slide * climb);
         startAt += seconds;
     }
 };
 
-// A Song With Its Notes Read Once
 interface Track {
     step: number;
     wave: OscillatorType;
@@ -218,10 +346,8 @@ const trackOf = (name: string): Track | undefined => {
     };
 };
 
-// A Square Wave Sounds Far Louder Than The Others
 const loudness: { [wave in OscillatorType]?: number } = { square: 0.3 };
 
-// Every Loop A Game May Name
 export const trackNames = Object.keys(songs);
 
 let bus: GainNode | null = null;
@@ -236,7 +362,6 @@ const schedule = () => {
     const level = volumes().music * 0.1;
     const { chords, pattern, bass, wave, tune, kick, hat } = track;
     const lead = level * (loudness[wave] ?? 1);
-    // Notes Booked 0.3 S Ahead, So Timers Never Gap
     while (nextAt < audio.currentTime + 0.3) {
         const chord = chords[Math.floor(step / pattern.length) % chords.length];
         const beat = step % pattern.length;
@@ -244,9 +369,7 @@ const schedule = () => {
         if (level > 0) {
             const sung = tune[step % tune.length];
             if (sung) note(audio, bus, sung.pitch, nextAt, track.step * (sung.steps + 0.4), lead, wave);
-            // Chords Stay Soft Under A Tune, Else Lead
             if (tone >= 0) note(audio, bus, chord[tone] * (tune.length ? 1 : 2), nextAt, track.step * 0.9, tune.length ? level * 0.45 : lead, tune.length ? "triangle" : wave);
-            // Each Bass Note Lasts Until The Next
             const bassAt = bass.indexOf(beat);
             if (bassAt >= 0) note(audio, bus, chord[0] / 2, nextAt, track.step * ((bass[bassAt + 1] ?? pattern.length) - beat), level * 0.8);
             if (kick.includes(beat)) note(audio, bus, 130, nextAt, 0.14, level * 1.1, "sine", 45);
@@ -257,7 +380,6 @@ const schedule = () => {
     }
 };
 
-// Plays The Loop A Game Names, Another Name Fades The Old One Out First, Null Stops At Once
 export const music = (name: string | null): void => {
     const wanted = name && songs[name] ? name : null;
     if (wanted === playing) return;
@@ -276,6 +398,7 @@ export const music = (name: string | null): void => {
     bus.connect(audio.destination);
     nextAt = audio.currentTime + 0.05;
     step = 0;
+    // Notes are booked ahead, so a late timer never leaves a gap
     timer = setInterval(schedule, 100);
     schedule();
 };

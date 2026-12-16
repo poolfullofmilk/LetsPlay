@@ -1,9 +1,9 @@
-// Sketch It, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import SketchIt, { type Sketch, type SketchItGame, drawFor, drawings, extend, firstAfter, grace, holdLeast, lead, lineOf, mostInk, mostShown, paper, penOf, percentOf, revealFor, rounds, showFor, spacing, thinned, vanishFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/SketchIt.ts";
+import SketchIt, { type Sketch, type SketchItGame, drawFor, drawings, firstAfter, grace, holdLeast, lead, lineOf, mostShown, paper, penOf, percentOf, revealFor, rounds, showFor, thinned, vanishFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SketchIt.ts";
+import { extend, mostInk, spacing } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Drawings.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const frame = 1000 / 60;
@@ -18,7 +18,6 @@ const clickAt = (game: SketchItGame, slot: number, spot: Point, now: number, lag
     return effects.length > 0;
 };
 
-// Ticks Until The Next Drawing Is Announced
 const toRound = (game: SketchItGame, from: number): Sketch => {
     const round = game.round;
     for (let now = from; now < from + 30000; now += frame) {
@@ -28,7 +27,6 @@ const toRound = (game: SketchItGame, from: number): Sketch => {
     throw new Error("No Round Started");
 };
 
-// One Pointer Along A Line, A Click Each End
 const trace = (game: SketchItGame, slot: number, line: readonly Point[], from: number, milliseconds: number, lags: Lags = {}) => {
     clickAt(game, slot, line[0], from, lags[slot] ?? 0);
     for (let now = from + frame; now < from + milliseconds; now += frame) SketchIt.tick(game, now, { [slot]: line[Math.floor((line.length * (now - from)) / milliseconds)] }, lags, []);
@@ -72,7 +70,6 @@ const percentChecks = (check: Check) => {
     const off = all.map((line) => percentOf(line, evenly(moved(line, 40, 40))));
     check("a perfect line is 100%, either way round, and less the further off it lies", perfect.every((percent) => percent >= 99) && backwards.every((percent) => percent >= 99) && near.every((percent, index) => percent < 97 && percent > off[index] + 10), `20 px off ${Math.min(...near)} to ${Math.max(...near)}%, 57 px off ${Math.min(...off)} to ${Math.max(...off)}%`);
 
-    // Half A Drawing Misses Cover, A Scribble Misses Aim
     const half = all.map((line) => percentOf(line, evenly(line.slice(0, line.length / 2))));
     const random = seeded(5);
     const scribbles = all.map((line) => percentOf(line, evenly(Array.from({ length: 60 }, () => ({ x: between(random, 660, 1260), y: between(random, 283, 883) })))));
@@ -101,7 +98,6 @@ const penChecks = (check: Check) => {
     const caught = clickAt(game, 1, spot, sketch.until + 100, 120);
     check("a click counts until that player saw the time out", !late && caught);
 
-    // The Page Shows Its Own Click Before The Host Answers
     const none = { from: null, to: null };
     const mine = { from: sketch.drawAt + 50, to: null };
     const answers = [penOf(sketch, { secret: none }), penOf(sketch, { secret: none, clickedAt: sketch.drawAt - 5 }), penOf(sketch, { secret: none, clickedAt: sketch.drawAt + 33 }), penOf(sketch, { secret: mine, clickedAt: sketch.drawAt + 33 }), penOf(sketch, { secret: mine, clickedAt: sketch.drawAt + 900 })];
@@ -109,7 +105,6 @@ const penChecks = (check: Check) => {
 };
 
 const inkChecks = (check: Check) => {
-    // The Same Line Fast And Slow, And With Lag
     const percents = [2500, 7000].map((milliseconds) => {
         const game = gameOf(1, 9);
         const sketch = toRound(game, goAt);
@@ -119,7 +114,6 @@ const inkChecks = (check: Check) => {
     });
     check("a traced line scores the same fast or slow, the round ending as everyone is done", percents.every((percent) => percent >= 90) && Math.abs(percents[0] - percents[1]) <= 5, percents.join(" and "));
 
-    // A Friend's Last Moves Arrive After The End
     const lagged = gameOf(2, 9);
     const sketch = toRound(lagged, goAt);
     for (const slot of [0, 1]) clickAt(lagged, slot, { x: 700, y: 500 }, sketch.drawAt + 100, slot * 100);
@@ -131,7 +125,6 @@ const inkChecks = (check: Check) => {
     SketchIt.tick(lagged, sketch.until + grace, {}, {}, []);
     check("ink stops when each player saw the time out, their lag past the host's later", Math.abs(reached[0]) <= spacing * 2 && Math.abs(reached[1] - 100) <= spacing * 2 && lagged.endedAt !== null, reached.join(", "));
 
-    // Endless Ink Runs Out
     const spender = gameOf(2, 9);
     const other = toRound(spender, goAt);
     clickAt(spender, 0, { x: 700, y: 500 }, other.drawAt);
@@ -149,7 +142,6 @@ const secretChecks = (check: Check) => {
     check("a drawing shows 150 ms ahead for 2.4 s, then 8 s to draw", early);
     check("before the reveal the view says only who is done, and the secret holds your own pen alone", hidden && game.slots.every((slot) => SketchIt.marks(game)[slot]?.hidden === true));
 
-    // Away Players Are Left Out, No Ink Is 0%
     game.away = new Set([2]);
     for (let now = sketch.drawAt + 3200; now < sketch.until + grace + frame * 2; now += frame) SketchIt.tick(game, now, {}, {}, []);
     const sheets = SketchIt.view(game, sketch.until + 300).sheets ?? {};
@@ -159,7 +151,6 @@ const secretChecks = (check: Check) => {
     const next = toRound(game, ended + frame);
     check("the next drawing shows when the reveal ends, with no ink", next.round === 2 && next.at === ended + revealFor && !Object.keys(game.inks).length && game.sheets === null);
 
-    // Nobody Waits For Away Or Gone Players
     const quick = gameOf(3, 13);
     const second = toRound(quick, goAt);
     quick.away = new Set([2]);
@@ -178,10 +169,9 @@ const rankChecks = (check: Check) => {
         { slot: 1, value: 81, text: "81% Alike" },
     ];
     check("ranked by points, Old Master to the best single drawing", SketchIt.standings(game).map((standing) => standing.score).join() === "210,355,210" && award.title === "Old Master" && !award.lowest && isDeepStrictEqual(award.entries, entries) && SketchIt.resultOf(game, 1) === "355 Points" && SketchIt.scoreOf(SketchIt.view(game, 0), 0) === "210");
-    check("the rule and the blurb fit", SketchIt.rule.length <= 70 && SketchIt.blurb.length <= 34);
+    check("the blurb fits", SketchIt.blurb.length <= 34);
 };
 
-// A Whole Bot Game, Someone Away, Someone Gone
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 30 + count);
     const positions: Positions = {};

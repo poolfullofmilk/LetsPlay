@@ -1,6 +1,5 @@
 using LetsPlay.Data.Enums;
 using LetsPlay.Data.Helpers;
-using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -9,10 +8,10 @@ using MudBlazor;
 
 namespace LetsPlay.Desktop.Components.Pages;
 
-public partial class Home : IDisposable
+public partial class Home
 {
-    [Inject]
-    public required Party Party { get; set; }
+    private string? _name;
+    private string? _typed;
 
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
@@ -20,74 +19,43 @@ public partial class Home : IDisposable
     [Inject]
     public required IDialogService DialogService { get; set; }
 
-    private string? _name;
-    private string? _typed;
-
-    private bool InGame => Party.Lobby?.Phase == "game";
-
-    // The Code Of The Party They Were In
     private bool CanRejoin => _typed is not null && _typed == Party.RejoinCode;
 
     private bool Joining => Party.State == PartyState.Joining;
 
     protected override void OnInitialized()
     {
+        base.OnInitialized();
         _name = UserSettings.Load().Name;
         _typed = Party.RejoinCode;
-        Party.Changed += OnChanged;
     }
 
-    private void OnChanged()
+    protected override void OnChanged()
     {
-        _ = InvokeAsync(() =>
+        _typed = Party.State switch
         {
-            // Cleared Once In, Back When They Can Rejoin
-            _typed = Party.State switch
-            {
-                PartyState.Live => null,
-                PartyState.Off => _typed ?? Party.RejoinCode,
-                _ => _typed,
-            };
-            StateHasChanged();
-        });
-    }
-
-    private void TypeName(string? typed)
-    {
-        _name = typed;
+            PartyState.Live => null,
+            PartyState.Off => _typed ?? Party.RejoinCode,
+            _ => _typed,
+        };
+        base.OnChanged();
     }
 
     private void SaveName()
     {
-        // Saved Cleaned, Empty Means Your Windows Name
         _name = PlayerName.Clean(_name);
-        (UserSettings.Load() with { Name = _name }).Save();
-    }
-
-    private Task HostAsync()
-    {
-        return Party.HostAsync(JavaScript);
+        UserSettings.Update(settings => settings with { Name = _name });
     }
 
     private async Task JoinAsync()
     {
         await Party.JoinAsync(JavaScript, _typed ?? "");
-
-        // A Burned Code Is Done
         if (Party.CodeBurned)
         {
             _typed = null;
         }
     }
 
-    private Task JoinOnEnterAsync(KeyboardEventArgs key)
-    {
-        return key.Key == "Enter" ? JoinAsync() : Task.CompletedTask;
-    }
-
-    public void Dispose()
-    {
-        Party.Changed -= OnChanged;
-        GC.SuppressFinalize(this);
-    }
+    private Task JoinOnEnterAsync(KeyboardEventArgs key) =>
+        key.Key == "Enter" ? JoinAsync() : Task.CompletedTask;
 }

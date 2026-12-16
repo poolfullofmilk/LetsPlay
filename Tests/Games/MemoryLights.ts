@@ -1,8 +1,7 @@
-// Memory Lights, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MemoryLights, { type Light, type MemoryLightsGame, briskFor, grace, lead, length, middle, padRadius, padSpots, restFor, showFor, spareFor, stepFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MemoryLights.ts";
+import MemoryLights, { type Light, type MemoryLightsGame, briskFor, grace, lead, length, middle, padRadius, padSpots, restFor, showFor, spareFor, stepFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MemoryLights.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -23,7 +22,6 @@ const clickAt = (game: MemoryLightsGame, slot: number, spot: Point, now: number,
 
 const press = (game: MemoryLightsGame, slot: number, pad: number, now: number, lag = 0) => clickAt(game, slot, padSpots[pad], now, lag);
 
-// Ticks The Host At 60 Hz, Players Acting First
 const simulate = (game: MemoryLightsGame, from: number, to: number, act: (now: number) => void = () => {}, after: (now: number) => void = () => {}) => {
     const effects: Timed[] = [];
     let now = from;
@@ -38,7 +36,6 @@ const simulate = (game: MemoryLightsGame, from: number, to: number, act: (now: n
     return { effects, now };
 };
 
-// Ticks Until The First Round's Playback Opens
 const openOf = (game: MemoryLightsGame) => {
     for (let now = goAt; now < goAt + 20000; now += frame) {
         MemoryLights.tick(game, now, {}, {}, []);
@@ -47,7 +44,6 @@ const openOf = (game: MemoryLightsGame) => {
     return Infinity;
 };
 
-// Bots Play Back At Their Pace, Failing In One Round
 const botsOf = (game: MemoryLightsGame, slots: number[], pace: number, failIn: { [slot: number]: number } = {}) => (now: number) => {
     if (!game.round || game.endedAt !== null || now < game.playFrom) return;
     for (const slot of slots) {
@@ -67,7 +63,6 @@ const layoutChecks = (check: Check) => {
 };
 
 const sequenceChecks = (check: Check) => {
-    // Quick Bots That Never Fail Play Every Round There Is
     const game = gameOf(2, 3);
     const rounds: { pads: number[]; litFor: number; playFrom: number }[] = [];
     const { now: ended } = simulate(game, goAt, goAt + length + 2000, botsOf(game, [0, 1], 350), () => {
@@ -79,7 +74,6 @@ const sequenceChecks = (check: Check) => {
     check("each light shows 600 ms, 25 ms less a round down to 450", rounds.every((round, index) => round.litFor === Math.max(450, 600 - 25 * index)) && rounds.at(-1)!.litFor === 450, rounds.map((round) => round.litFor).join(", "));
     const fits = rounds.every((round) => round.playFrom + round.pads.length * briskFor <= goAt + length) && ended + showFor(rounds.length + 1) + (rounds.length + 3) * briskFor > goAt + length;
     check("quick players reach 9 lights, a round starts only with 0.5 s a light left to play", rounds.length === 7 && fits && ended < goAt + length && game.longest[0] === 9, `${rounds.length} rounds, ended ${((ended - goAt) / 1000).toFixed(1)} s in`);
-    // A Slow Table Gets No Round It Cannot Play Back
     const slow = gameOf(2, 3);
     const { now: slowEnd } = simulate(slow, goAt, goAt + length + 2000, botsOf(slow, [0, 1], 600));
     check("a slow table ends early rather than start a round it cannot play", slow.round === 6 && slow.endedAt !== null && slowEnd < goAt + length - 5000, `${slow.round} rounds, ended ${((slowEnd - goAt) / 1000).toFixed(1)} s in`);
@@ -122,7 +116,6 @@ const playbackChecks = (check: Check) => {
     check("a wrong pad puts you out with the out sound to you alone", game.out[1] === 1 && isDeepStrictEqual(wrong, [{ kind: "sound", name: "out", slot: 1 }]) && after.length === 0 && game.steps[1] === 0);
     pads.slice(1).forEach((pad, index) => press(game, 0, pad, game.playFrom + 300 + index * 200));
     const finished = game.rounds[0] === 1 && game.longest[0] === 3 && game.taken[0] === 300 + (pads.length - 2) * 200;
-    // Slot 2 Never Plays, The Round Waits For The Deadline
     const { effects } = simulate(game, open, game.playUntil + grace + frame * 2);
     const outs = soundsOf(effects).filter((sound) => sound.name === "out");
     const waited = game.endedAt !== null && game.endedAt >= game.playUntil + grace && game.endedAt <= game.playUntil + grace + frame + 1;
@@ -134,7 +127,6 @@ const lagChecks = (check: Check) => {
     openOf(game);
     const pads = game.lights.map((light) => light.pad);
     pads.slice(0, -1).forEach((pad, index) => press(game, 0, pad, game.playFrom + 300 * (index + 1)));
-    // The Board Holds Lag To 150 Ms, However Far The Friend
     const gun = press(game, 1, pads[0], game.playFrom + 100, 150);
     const late = press(game, 0, pads.at(-1)!, game.playUntil + 100, 120);
     const tooLate = press(game, 1, pads[0], game.playUntil + 200, 150);
@@ -150,7 +142,6 @@ const awayChecks = (check: Check) => {
     simulate(game, game.playFrom, game.playFrom + 1000);
     check("an away player never holds a round up and is not put out", game.endedAt !== null && game.endedAt < game.playFrom + frame && game.out[2] === undefined && game.rounds[2] === 0);
 
-    // Everyone Present Out Ends It After The Rest
     const ending = gameOf(3, 13);
     ending.away = new Set([2]);
     openOf(ending);
@@ -194,7 +185,6 @@ const rankChecks = (check: Check) => {
     check("score pills show rounds completed, or Out", MemoryLights.scoreOf(view, 0) === "3" && MemoryLights.scoreOf(view, 2) === "Out" && MemoryLights.scoreOf(view, 3) === "0");
 };
 
-// A Whole Bot Game: Outs, Someone Away, Every Page Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 20 + count);
     const slots = slotsOf(count);

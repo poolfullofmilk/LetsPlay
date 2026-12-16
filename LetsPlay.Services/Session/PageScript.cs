@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using Microsoft.JSInterop.Infrastructure;
 using NLog;
 
 namespace LetsPlay.Services.Session;
@@ -7,30 +8,32 @@ public static class PageScript
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
 
-    public static async Task CallAsync(
-        this IJSRuntime javaScript,
+    public static Task CallAsync(this IJSRuntime page, string function, params object?[] arguments)
+    {
+        return page.AskAsync<IJSVoidResult>(function, arguments);
+    }
+
+    public static async Task<TResult?> AskAsync<TResult>(
+        this IJSRuntime page,
         string function,
         params object?[] arguments
     )
     {
         try
         {
-            await javaScript.InvokeVoidAsync(function, arguments);
-        }
-        catch (JSDisconnectedException)
-        {
-            // The Window Is Closing, Its Page Goes With It
+            return await page.InvokeAsync<TResult>(function, arguments);
         }
         catch (Exception exception)
             when (exception
                     is JSException
+                        or JSDisconnectedException
                         or TaskCanceledException
                         or InvalidOperationException
                         or ObjectDisposedException
             )
         {
-            // A Failing Page Never Stops A Party From Ending
             s_logger.Warn($"Failed To Call {function}, {exception.GetType().Name}");
+            return default;
         }
     }
 }

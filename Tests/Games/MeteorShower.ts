@@ -1,8 +1,7 @@
-// Meteor Shower, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MeteorShower, { type Meteor, type MeteorShowerGame, aimShare, bigShare, blockFor, judgeWindow, kinds, length, perPlayer, rateAt, rates, safeFor, shortest, spawnLead, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MeteorShower.ts";
+import MeteorShower, { type Meteor, type MeteorShowerGame, aimShare, bigShare, blockFor, judgeWindow, kinds, length, perPlayer, rateAt, rates, safeFor, shortest, spawnLead, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MeteorShower.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -13,7 +12,6 @@ const reach = kinds.normal.radius + runnerRadius;
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const near = (value: number, wanted: number, share: number) => Math.abs(value - wanted) <= wanted * share;
 
-// Start Spots On A Ring, As Cursor Party Gives Them
 const spotsOf = (slots: number[]) =>
     Object.fromEntries(
         slots.map((slot, place) => {
@@ -27,7 +25,6 @@ const gameOf = (count: number, seed = 1): MeteorShowerGame => {
     return MeteorShower.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
-// Only The Meteors A Check Places Fall
 const quietGame = (count: number) => {
     const game = gameOf(count);
     game.nextAt = Infinity;
@@ -39,14 +36,12 @@ const place = (game: MeteorShowerGame, x: number, y: number, lands: number) => {
     game.meteors.push(meteor);
 };
 
-// Steps The Module 60 Times A Second, Keeping Effects
 const simulate = (game: MeteorShowerGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Effect[] = [];
     for (let now = from; now < to; now += frame) MeteorShower.tick(game, now, positionsAt(now), lags, effects);
     return effects;
 };
 
-// Runners Heading For Random Spots At Full Speed, Never Dodging
 const wanderers = (count: number, seed: number) => {
     const random = seeded(seed);
     const spotIn = () => ({ x: between(random, 40, boardWidth - 40), y: between(random, hudHeight + 40, boardHeight - hudHeight - 40) });
@@ -62,7 +57,6 @@ const wanderers = (count: number, seed: number) => {
     };
 };
 
-// Plays A Whole Game, Noting Falling Meteors And Close Calls
 const play = (game: MeteorShowerGame, positionsAt: (now: number) => Positions) => {
     const spawned: { meteor: Meteor; at: number; falling: Meteor[] }[] = [];
     let close = 0;
@@ -80,7 +74,6 @@ const play = (game: MeteorShowerGame, positionsAt: (now: number) => Positions) =
     return { spawned, close };
 };
 
-// A Star Shields Its First Finder From One Hit
 const starChecks = (check: Check) => {
     const game = quietGame(3);
     game.nextStar = 5000;
@@ -112,13 +105,11 @@ const hitChecks = (check: Check) => {
     const starred = hitAt !== undefined && MeteorShower.marks(struck, hitAt + 100)[0]?.stunned === true && MeteorShower.marks(struck, hitAt + stunFor)[0] === undefined;
     check("an impact hits every runner in reach: stunned 0.8 s under stars, one hit, a boom on their page alone", struck.hits[0] === 1 && struck.hits[1] === 0 && struck.hits[2] === 0 && stunned && boomed && starred, JSON.stringify(effects));
 
-    // Stunned 0.8 S, Then Safe 1.5 S More
     const safe = quietGame(1);
     for (const lands of [6000, 6000 + stunFor + safeFor - 100, 6000 + stunFor + safeFor + 100]) place(safe, 600, 500, lands);
     simulate(safe, 5900, 9000, () => ({ 0: { x: 600, y: 500 } }));
     check("a hit runner cannot be hit again for 1.5 s after the stun", safe.hits[0] === 2 && safe.struck[0]! >= 6000 + stunFor + safeFor + 100, `${safe.hits[0]} hits`);
 
-    // Judged By Their Own Report From Impact, Not The Host's
     const judged = (lags: Lags, switchAt: number, entering = false) => {
         const game = quietGame(2);
         place(game, 600, 500, 6000);
@@ -131,7 +122,6 @@ const hitChecks = (check: Check) => {
 };
 
 const spawnChecks = (check: Check) => {
-    // Announced 150 Ms Ahead, Friends See Shadows With The Host
     const watched = gameOf(4, 21);
     const announced = new Map<string, number>();
     const standing = { 0: { x: 500, y: 400 }, 1: { x: 1400, y: 400 }, 2: { x: 500, y: 700 }, 3: { x: 1400, y: 700 } };
@@ -141,7 +131,6 @@ const spawnChecks = (check: Check) => {
     }
     check("every meteor reaches the view 150 ms before its shadow shows", announced.size > 80 && [...announced.values()].every((ahead) => ahead > spawnLead - frame * 2), `${announced.size} meteors, least ${Math.min(...announced.values()).toFixed(0)} ms ahead`);
 
-    // Standing Runners: Aimed Meteors Land Exactly On One
     const runs = [1, 2, 3, 4].map((seed) => play(gameOf(4, seed), () => standing).spawned);
     const meteors = runs.flat().map((entry) => entry.meteor);
     const big = meteors.filter((meteor) => meteor.radius === kinds.big.radius);
@@ -151,7 +140,6 @@ const spawnChecks = (check: Check) => {
     check("about 20% big meteors, radius 150 with 1.3 s of warning, the rest 90 with 0.95 s, down to 72% by the end", shaped && kinds.big.warning === 1300 && kinds.normal.warning === 950 && bigShare === 0.2 && near(big.length / meteors.length, bigShare, 0.3), `${((big.length / meteors.length) * 100).toFixed(1)}% big of ${meteors.length}`);
     const onRunner = (meteor: Meteor) => Object.values(standing).some((spot) => spot.x === meteor.x && spot.y === meteor.y);
     const aimed = meteors.filter(onRunner).length / meteors.length;
-    // Open Spots Against A Plain Random Spot, Same Falling Meteors
     const random = seeded(77);
     const room = (spot: Point, falling: Meteor[]) => Math.min(...falling.map((meteor) => Math.hypot(meteor.x - spot.x, meteor.y - spot.y)));
     const open = runs.flat().filter((entry) => !onRunner(entry.meteor) && entry.falling.length);
@@ -159,7 +147,6 @@ const spawnChecks = (check: Check) => {
     const plain = average(open.map((entry) => room({ x: between(random, entry.meteor.radius, boardWidth - entry.meteor.radius), y: between(random, hudHeight + entry.meteor.radius, boardHeight - hudHeight - entry.meteor.radius) }, entry.falling)));
     check("60% of the meteors aim at a runner, the rest at open spots away from falling ones", aimShare === 0.6 && near(aimed, aimShare, 0.15) && spread > plain * 1.2, `${(aimed * 100).toFixed(0)}% aimed, open spots ${spread.toFixed(0)} px from falling ones against ${plain.toFixed(0)} px at random`);
 
-    // 1.5 To 3.8 A Second, Half Again With 8
     const counted = (count: number, from: number, to: number) => {
         let total = 0;
         for (let seed = 1; seed <= 10; seed++) {
@@ -179,13 +166,11 @@ const spawnChecks = (check: Check) => {
     const ramp = near(rateAt({ goAt }, goAt, 2), rates[0], 1e-9) && near(rateAt({ goAt }, goAt + length, 2), rates[1], 1e-9) && near(rateAt({ goAt }, goAt + length, 8), rates[1] * (1 + 6 * perPlayer), 1e-9);
     check("the rate ramps from 2.6 to 7 a second with 2 players, half again with 8", rates.join() === "2.6,7" && ramp && near(early, expected(0, 10000), 0.15) && near(late, expected(30000, 40000), 0.15) && near(crowded, 1 + 6 * perPlayer, 0.1), `${early.toFixed(2)} then ${late.toFixed(2)} a second, ${crowded.toFixed(2)} times with 8`);
 
-    // Wandering Runners Meet Meteors Near Them, 2 Or 8 Playing
     const closeCalls = (count: number) => average([1, 2, 3, 4, 5, 6].map((seed) => play(gameOf(count, seed), wanderers(count, seed + 40)).close / count / (length / 1000)));
     const pair = closeCalls(2);
     const crowd = closeCalls(8);
     check("2 and 8 players both stay busy: close calls per runner within 1 to 2 times", pair > 0.15 && crowd >= pair && crowd <= pair * 2, `${pair.toFixed(2)} a second with 2, ${crowd.toFixed(2)} with 8`);
 
-    // Corners Are Reachable, Circles Stay Between The Bars
     const corners = [
         { x: runnerRadius, y: hudHeight + runnerRadius },
         { x: boardWidth - runnerRadius, y: hudHeight + runnerRadius },
@@ -201,7 +186,6 @@ const spawnChecks = (check: Check) => {
 };
 
 const roundChecks = (check: Check) => {
-    // Away Players Add No Meteors, Are Never Aimed Or Hit
     const spots = { 0: { x: 500, y: 400 }, 1: { x: 1400, y: 700 } };
     const counts = [1, 2, 3].map((seed) => {
         const sitting = gameOf(8, seed);
@@ -216,7 +200,6 @@ const roundChecks = (check: Check) => {
     const fewer = counts.every((count) => near(count.sitting, count.pair, 0.15) && count.sitting < count.everyone * 0.8);
     check("away players add no meteors, are never aimed at or hit, and win no Untouchable", fewer && counts.every((count) => !count.hit && count.untouchable === "0,1" && near(count.aimedAway, 1 - aimShare, 0.2)), JSON.stringify(counts));
 
-    // Ranked By Fewest Hits, Untouchable Never Goes To Someone Away
     const ranked = gameOf(4, 5);
     Object.assign(ranked.hits, { 0: 3, 1: 1, 2: 1, 3: 0 });
     ranked.wasAway[3] = true;
@@ -225,7 +208,6 @@ const roundChecks = (check: Check) => {
     const view = MeteorShower.view(ranked);
     check("ranked by fewest hits, Untouchable to the fewest, never to someone who was Away", standings.join() === "-3,-1,-1,0" && award.title === "Untouchable" && award.lowest && award.entries.map((entry) => `${entry.slot} ${entry.value} ${entry.text}`).join() === "0 3 3 Hits,1 1 1 Hit,2 1 1 Hit" && MeteorShower.scoreOf(view, 0) === "3 Hits" && MeteorShower.scoreOf(view, 1) === "1 Hit");
 
-    // Nothing Before Go, Everything Lands Before The End
     const timed = gameOf(2, 6);
     MeteorShower.tick(timed, goAt - 500, spots, {}, []);
     const before = timed.meteors.length;
@@ -234,7 +216,6 @@ const roundChecks = (check: Check) => {
 };
 
 const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
-    // A Full Game With 8, Drawn Every 20 Ticks
     const game = gameOf(8, 12);
     const positionsAt = wanderers(8, 13);
     const faults: string[] = [];

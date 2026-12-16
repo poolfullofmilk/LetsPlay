@@ -1,10 +1,8 @@
-// Party Place Between Mini Games: A Garden In The Sun
 import { beam, block, bulbs, disc, house, lamp, line, oak, pool, shadow, shape, tuft, vignette, wash } from "../Scenery.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { seeded } from "../Random.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, terrain } from "../Theme.ts";
 
-// Lawn And Hedge Meeting Point, Wooden Floor Middle
 const lawnTop = 560;
 const stage = { x: boardWidth / 2, y: 960, radiusX: 900, radiusY: 250 };
 
@@ -13,13 +11,11 @@ const hill = { far: "#3f6c78", near: "#42704f" };
 const lawn = ["#47763f", "#305f35"];
 const wood = { floor: "#86623d", edge: "#5d3f24", seam: "rgba(0, 0, 0, 0.18)", lit: "rgba(255, 255, 255, 0.04)" };
 
-// Bright, Only Faces Read As Players
 const cloths = ["#f0476b", "#f5a524", "#2fbf71", "#2f9bea", "#9b5de5"];
 
 const posts = [70, 660, 1260, 1850];
 const postTop = 250;
 
-// Long Cloth Table, Its Contents Painted After
 const table = (context: Paint, x: number, y: number, width: number) => {
     shadow(context, x + width / 2, y + 74, width * 0.55);
     block(context, terrain.plaster, x, y, width, 18, 4);
@@ -48,7 +44,6 @@ const cake = (context: Paint, x: number, y: number) => {
     for (const side of [-10, 0, 10]) block(context, terrain.plaster, x + side - 1.5, y - 94, 3, 16, 1);
 };
 
-// Little Flags On A Sagging Cord
 const bunting = (context: Paint, from: Spot, to: Spot, sag: number, count: number) => {
     const at = (share: number): Spot => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share + Math.sin(share * Math.PI) * sag];
     line(context, colours.chrome, 2, [0, 0.25, 0.5, 0.75, 1].map(at));
@@ -64,7 +59,6 @@ const bunting = (context: Paint, from: Spot, to: Spot, sag: number, count: numbe
 
 const paintSky = (context: Paint) => wash(context, sky, 0, 0, boardWidth, lawnTop + 40);
 
-// The Sun's Rays Turn, The Clouds Cross The Whole Sky
 const drawSky = (context: Paint, now: number) => {
     drawGlow(context, 1560, 190, 420, "#fff3b0");
     context.save();
@@ -90,7 +84,6 @@ const drawSky = (context: Paint, now: number) => {
 };
 
 const paintStill = (context: Paint) => {
-    // Hills, A Village Asleep, Then The Hedge
     pool(context, hill.far, [[-200, 640], [60, 430], [420, 500], [760, 400], [1180, 510], [1540, 410], [2120, 480], [2120, 760], [-200, 760]]);
     pool(context, hill.near, [[-200, 680], [200, 520], [640, 560], [1000, 500], [1420, 560], [1800, 490], [2120, 560], [2120, 800], [-200, 800]]);
     for (const [x, y, size] of [[300, 526, 0.62], [352, 530, 0.5], [1480, 532, 0.62], [1540, 528, 0.5], [1004, 512, 0.46]]) house(context, x, y, size, terrain.slate, terrain.shade, true);
@@ -103,7 +96,6 @@ const paintStill = (context: Paint) => {
         tuft(context, alpha(terrain.tuft, 0.4), random() * boardWidth, y, 0.5 + (y - lawnTop) / 800);
     }
 
-    // A Round Wooden Floor In The Grass
     disc(context, terrain.shadow, stage.x, stage.y + 22, stage.radiusX + 16, stage.radiusY + 12);
     disc(context, wood.edge, stage.x, stage.y + 12, stage.radiusX, stage.radiusY);
     disc(context, wood.floor, stage.x, stage.y, stage.radiusX, stage.radiusY);
@@ -142,7 +134,6 @@ const paintStill = (context: Paint) => {
     vignette(context, 0.12);
 };
 
-// A Balloon On Its String, Tied At knot
 const balloon = (context: Paint, x: number, y: number, size: number, colour: string, knot: Spot) => {
     line(context, terrain.wave, 1.5, [
         [x, y + size],
@@ -160,7 +151,6 @@ const balloon = (context: Paint, x: number, y: number, size: number, colour: str
     disc(context, "rgba(255, 255, 255, 0.28)", x - size * 0.36, y - size * 0.46, size * 0.2, size * 0.3, 0.5);
 };
 
-// Bunches That Sway In The Wind
 const bunches = [
     { x: 470, y: 690, tones: [0, 3, 1] },
     { x: 1452, y: 690, tones: [4, 2, 3] },
@@ -185,7 +175,6 @@ export const drawParty = (context: Paint, now: number): void => {
     drawBunches(context, now);
 };
 
-// Two Beams Crossing Over The Winner, Paper Falling All Round
 export const drawCelebration = (context: Paint, now: number): void => {
     for (const side of [-1, 1]) {
         const sweep = side * 120 + Math.sin(now / 1500 + side) * 60;
@@ -195,16 +184,15 @@ export const drawCelebration = (context: Paint, now: number): void => {
     for (let paper = 0; paper < 90; paper++) {
         const [home, pace, turn] = [random() * boardWidth, 0.07 + random() * 0.07, random() * 6];
         const y = ((now * pace + random() * 1200) % 1200) - 60;
-        context.fillStyle = [...cloths, colours.warning, terrain.cap][paper % 7];
         context.save();
         context.translate(home + Math.sin(now / 700 + turn) * 24, y);
         context.rotate(now / 600 + turn);
-        context.fillRect(-7, -4 * Math.cos(now / 260 + turn), 14, 8 * Math.cos(now / 260 + turn));
+        const flat = Math.abs(Math.cos(now / 260 + turn));
+        block(context, [...cloths, colours.warning, terrain.cap][paper % 7], -7, -4 * flat, 14, 8 * flat);
         context.restore();
     }
 };
 
-// Gold, Silver And Bronze Over A Dark Front
 const medals = [colours.warning, terrain.capShade, "#a8714c"];
 
 export const drawStep = (context: Paint, x: number, top: number, width: number, height: number, place: number): void => {

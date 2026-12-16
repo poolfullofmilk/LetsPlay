@@ -1,5 +1,3 @@
-// Draws The Guide's Pictures With The Real Board In Headless Edge: node Tests/guide.mjs [--count 6] [--only cashOut] [--out folder] [--wait 3000] [--seed 7] [--map frostPeak] [--time]
-// Builds Scripts, Writes Guide Pictures, Or Times With --time
 import { connect } from "./cdp.mjs";
 import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -19,12 +17,10 @@ const count = Number(option("count", 6));
 const only = option("only", null);
 const out = path.resolve(option("out", path.join(webRoot, "Guide")));
 const time = process.argv.includes("--time");
-// Milliseconds Into Play And The Seed For Every Game Shot, To Try Another Moment Or Layout
 const wait = option("wait", null);
 const seed = option("seed", null);
 const map = option("map", null);
 
-// Moments Worth Showing, Each Game's Own Wait Into Its Play
 const shots = {
     cursorParty: { phase: "choosing", waitMs: 1500 },
     treasureTrail: { phase: "board", waitMs: 11200 },
@@ -76,13 +72,15 @@ const shots = {
     chainReaction: { waitMs: 4200, seed: 21 },
     glassBridge: { waitMs: 7600, seed: 11 },
     orderUp: { waitMs: 36960, seed: 11 },
+    drawAndGuess: { waitMs: 7500, seed: 8 },
+    tugOfWar: { waitMs: 10150, seed: 7 },
+    bossBattle: { waitMs: 12000, seed: 7 },
 };
 
 execSync("npx tsc -p tsconfig.json", { cwd: root, stdio: "inherit" });
 const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".woff2": "font/woff2" };
 const server = http.createServer((request, response) => {
     const url = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    // Nunito From The Shared Look, At The App's Path
     const file = url === "/guide.html" ? path.join(import.meta.dirname, "guide.html") : url.startsWith(lookPath) ? path.join(lookRoot, url.slice(lookPath.length)) : path.join(webRoot, url);
     if (!file.startsWith(webRoot) && !file.startsWith(lookRoot) && !file.endsWith("guide.html")) return response.writeHead(403).end();
     fs.readFile(file, (error, data) => (error ? response.writeHead(404).end() : response.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" }).end(data)));
@@ -90,7 +88,6 @@ const server = http.createServer((request, response) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const port = server.address().port;
 
-// Clear Of The Copies' Ports, 9401 And Up
 const debugPort = 9500 + Math.floor(Math.random() * 90);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "letsplay-guide-"));
 const edge = spawn(path.join(process.env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"), ["--headless=new", `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, "--window-size=1920,1080", "--force-device-scale-factor=1", "--hide-scrollbars", "--mute-audio", `http://127.0.0.1:${port}/guide.html`], { stdio: "ignore" });
@@ -102,9 +99,8 @@ try {
     }
     await page.until(`document.title === "Ready"`, 30);
     fs.mkdirSync(out, { recursive: true });
-    const games = ["cursorParty", ...(await page.evaluate("games()")).map((game) => game.id), "treasureTrail"].filter((id) => !only || only.split(",").includes(id));
+    const games = [...(await page.evaluate("games()")).map((game) => game.id), "treasureTrail", "cursorParty"].filter((id) => !only || only.split(",").includes(id));
     for (const game of games) {
-        // A Fresh Page, So A Moment Never Hangs On The Games Before It
         await page.evaluate(`document.title = "Old"`);
         await page.send("Page.reload");
         await page.until(`document.title === "Ready"`, 30);
@@ -120,14 +116,12 @@ try {
         fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
         console.log(`${game}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB in ${((Date.now() - started) / 1000).toFixed(1)} s`);
     }
-    // Each Board Alone, The Lobby's Preview
     for (const map of time ? [] : (await page.evaluate("maps()")).filter((id) => !only || only.split(",").includes(id))) {
         const url = await page.evaluate(`preview(${JSON.stringify(map)})`);
         const file = path.join(out, `${map}.webp`);
         fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
         console.log(`${map}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
     }
-    // Edge May Hand Over To Another Process, Only This Closes
     page.send("Browser.close");
     await new Promise((resolve) => setTimeout(resolve, 500));
     page.close();

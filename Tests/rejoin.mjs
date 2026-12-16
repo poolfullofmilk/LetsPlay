@@ -1,5 +1,3 @@
-// A Friend Killed And Back, Then A Late Joiner
-// Needs Four Copies: Tests\Start-Copies.ps1 -Friends 3, Then 1 If -ForceTurn
 import { connect } from "./cdp.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -39,14 +37,12 @@ const jiggle = async (friends, rounds = 3) => {
 
 const [host, amy, ben, cleo] = await Promise.all([9401, 9402, 9403, 9404].map((port) => connect(port)));
 
-// 1. Host, Amy And Ben Start Cursor Party
 await host.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Host Party")`, 30);
 await host.clickText("button", "Host Party");
 const code = await host.until(`document.querySelector(".code-row .tabular, .app-bar .tabular")?.textContent.trim()`, 30);
 const joined = await Promise.all([amy, ben].map((friend) => join(friend, code)));
 check("Amy And Ben Join", joined.every(Boolean));
 
-// Ready Only Once The Host's Lobby Shows Both Linked: A Slow PC Draws It Late, And A Ready Before That Missed
 await host.until(`(() => { const shown = [...document.querySelectorAll(".player-row")]; return shown.length === 3 && shown.slice(1).every((row) => /[0-9]ms/.test(row.innerText)); })()`, 40).catch(() => false);
 await host.evaluate(`letsPlay.choose("cursorParty")`);
 await wait(300);
@@ -55,7 +51,6 @@ const playing = await host.until(`window.letsPlay.peek()?.board?.phase === "play
 check("Plays A Mini Game", Boolean(playing));
 await jiggle([amy, ben]);
 
-// 2. Ben's App Dies, Comes Back And Rejoins
 const slot = (await peek(ben)).you;
 execFileSync("powershell", ["-NoProfile", "-Command", `$browser = Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match '--remote-debugging-port=9403' } | Select-Object -First 1; Stop-Process -Id $browser.ParentProcessId -Force`], { windowsHide: true });
 const killedAt = Date.now();
@@ -69,11 +64,9 @@ for (let tries = 0; tries < 120 && !back; tries++) {
         const targets = await (await fetch("http://127.0.0.1:9403/json")).json();
         if (targets.some((target) => target.type === "page" && target.url.startsWith("https://"))) back = await connect(9403, "https://");
     } catch {
-        // Not Up Yet
     }
 }
 
-// A Restarted App Still Knows The Code
 await back?.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Rejoin")`, 40).catch(() => false);
 await back?.clickText("button", "Rejoin");
 const rejoined = back && (await back.until(`window.letsPlay?.peek?.()?.you != null`, 60).catch(() => false));
@@ -87,7 +80,6 @@ check("Counts No Duplicate", Boolean(counted), `${(await peek(host)).players} pl
 const steering = await back?.until(`window.letsPlay.peek()?.board?.phase != null`, 20).catch(() => false);
 check("Shows The Running Game Again", Boolean(steering), (await peek(back))?.board?.phase ?? "-");
 
-// Amy Leaves, Then Rejoins With One Press, The Code Still There
 const amySlot = (await peek(amy)).you;
 await amy.clickText("button", "Leave Party");
 await amy.until(`!!document.querySelector(".mud-dialog")`, 5);
@@ -98,7 +90,6 @@ await amy.clickText("button", "Rejoin");
 await amy.until(`window.letsPlay.peek()?.board?.phase != null`, 30).catch(() => false);
 check("Rejoins With One Press", Boolean(offered) && (await peek(amy))?.you === amySlot, `slot ${amySlot} then ${(await peek(amy))?.you}`);
 
-// 3. Cleo Joins Late, Watches Until The Next Mini Game
 const late = await join(cleo, code);
 const watching = late && (await cleo.until(`(() => { const look = window.letsPlay.peek()?.board; return look?.phase != null && look.mode === "none"; })()`, 20).catch(() => false));
 check("Late Joiner Watches", Boolean(watching), JSON.stringify((await peek(cleo))?.board ?? null).slice(0, 80));
@@ -114,7 +105,6 @@ for (let tries = 0; tries < 240 && !next; tries++) {
 check("Late Joiner Plays The Next Mini Game", next, JSON.stringify((await peek(cleo))?.board ?? null).slice(0, 80));
 check("Counts Four Players", (await peek(host)).players === 4);
 
-// 4. The Host Ends It
 await host.clickText("button", "End Party");
 await host.until(`!!document.querySelector(".mud-dialog")`, 5);
 await host.clickText(".mud-dialog button", "Yes");

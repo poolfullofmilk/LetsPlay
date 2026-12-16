@@ -1,10 +1,9 @@
-// Beat Drop, Every Rule On A Simulated Host Clock
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
-import BeatDrop, { type BeatDropGame, barSteps, bars, beatFrom, beatTo, doubleFrom, goodWithin, grace, noteAt, perfectWithin, songOf, soundLead } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/BeatDrop.ts";
+import BeatDrop, { type BeatDropGame, barSteps, bars, beatFrom, beatTo, doubleFrom, goodWithin, grace, noteAt, perfectWithin, songOf, soundLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BeatDrop.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const frame = 1000 / 60;
@@ -19,7 +18,6 @@ const clickAt = (game: BeatDropGame, slot: number, now: number, lag = 0) => {
     return effects;
 };
 
-// Ticks The Host At 60 Hz, Players Acting First
 const simulate = (game: BeatDropGame, from: number, to: number, act: (now: number) => void = () => {}) => {
     const effects: (Effect & { now: number })[] = [];
     let now = from;
@@ -42,7 +40,6 @@ const songChecks = (check: Check) => {
         if (beat < beatFrom || beat > beatTo || notes.some(([, pad]) => pad < 0 || pad > 4)) faults.push(`seed ${seed} beat or pad`);
         if (steps.some((step, index) => index > 0 && step <= steps[index - 1]) || steps[0] < barSteps || steps.at(-1)! >= bars * barSteps) faults.push(`seed ${seed} order`);
         if (notes.some(([step, pad], index) => index > 0 && pad === notes[index - 1][1] && Math.floor(step / barSteps) === Math.floor(notes[index - 1][0] / barSteps))) faults.push(`seed ${seed} one pad twice running`);
-        // Each Part's First Bar Four Times, Notes Growing
         const barOf = (bar: number) => notes.filter(([step]) => Math.floor(step / barSteps) === bar).map(([step, pad]) => `${step % barSteps} ${pad}`).join();
         const parts = [1, 9, 17].map((first) => slotsOf(8).map((bar) => barOf(first + bar)));
         if (parts.some((part) => new Set([0, 2, 4, 6].map((bar) => part[bar])).size !== 1 || part[1] !== part[5])) faults.push(`seed ${seed} no tune`);
@@ -86,7 +83,6 @@ const hitChecks = (check: Check) => {
     check("the tenth hit in a row and every one after pays double", gains.join() === "2,1,2,1,2,1,2,1,2,2,4", gains.join());
     check("a click far from any note costs a point and the combo, never below 0", wild && empty.points[0] === 0 && empty.last[0]!.at === goAt + 500);
 
-    // One Hit A Note
     const twice = gameOf(2);
     clickAt(twice, 0, noteAt(twice, 0) - 20);
     clickAt(twice, 0, noteAt(twice, 0) + 20);
@@ -94,7 +90,6 @@ const hitChecks = (check: Check) => {
 };
 
 const lagChecks = (check: Check) => {
-    // The Same Click, One 150 Ms On Its Way
     const game = gameOf(2);
     const seen = noteAt(game, 0) + 40;
     clickAt(game, 0, seen, 0);
@@ -110,7 +105,6 @@ const lagChecks = (check: Check) => {
     simulate(missing, over + 1, over + 2);
     check("a note let go is a miss once no click for it can come, and costs no point", early && missing.last[0]?.verdict === "miss" && missing.last[0].note === 0 && missing.points[0] === 0);
 
-    // Miss The Fourth, Hit The Fifth At Once
     const order = gameOf(2);
     for (const note of [0, 1, 2]) clickAt(order, 0, noteAt(order, note));
     const fifth = noteAt(order, 4);
@@ -151,7 +145,6 @@ const awayChecks = (check: Check) => {
     check("an Away player misses nothing and scores nothing, then plays on, and a leaver is gone from the view", still && noteAt(game, next) > goAt + 11900 && game.points[1] === 6 && Object.keys(view.points).join() === "0,1" && BeatDrop.standings(game).length === 2, `${game.points[1]} points`);
 };
 
-// One Seat Its Bot, Another Clicking All The Time
 const spamChecks = (check: Check) => {
     const results = [125, 160, 240].map((every) => {
         const scores = slotsOf(6).map((seed) => {
@@ -183,7 +176,6 @@ const rankChecks = (check: Check) => {
     check("ranked by points, the longest run of 5 or more feeds Metronome", BeatDrop.standings(game).map((standing) => standing.score).join() === "120,1,0" && BeatDrop.resultOf(game, 0) === "120 Points" && BeatDrop.resultOf(game, 1) === "1 Point" && BeatDrop.scoreOf(BeatDrop.view(game), 0) === "120" && award.entries.map((entry) => `${entry.slot} ${entry.text}`).join() === "0 31 in a Row,2 5 in a Row");
 };
 
-// Bots Play A Whole Game, Every Page Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 10 + count);
     const faults: string[] = [];
@@ -206,7 +198,6 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         }
     });
     const points = slotsOf(count).map((slot) => game.points[slot]);
-    // Every Note Perfect
     const most = game.notes.length * 4 - (doubleFrom - 1) * 2;
     check(`a whole game of bots with ${count} players runs, views and draws on every page, good yet far from perfect`, !faults.length && BeatDrop.done(game, now) && largest < 8000 && points.every((score) => score > most * 0.25 && score < most * 0.85), faults.length ? [...new Set(faults)].join("; ") : `${Math.min(...points)} to ${Math.max(...points)} of ${most} points, view ${largest} bytes`);
 };

@@ -1,8 +1,7 @@
-// Statues, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import Statues, { type StatuesGame, caughtFor, finishX, lead, length, playFor, reaction, rewindCap, speed, startX, still, stopFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Statues.ts";
+import Statues, { type StatuesGame, caughtFor, finishX, lead, length, playFor, reaction, rewindCap, speed, startX, still, stopFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Statues.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { type Runner, newRunner, runnerRadius, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -18,7 +17,6 @@ const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", 
 
 const fresh = (count: number, seed: number): StatuesGame => Statues.start([...Array(count).keys()], seeded(seed), goAt);
 
-// A Known Stop: Music To 2 S After Go, Still Until 4.5 S
 const stopAt = goAt + 2000;
 const restartAt = goAt + 4500;
 const scripted = (count: number) => Object.assign(fresh(count, 1), { stopAt, restartAt });
@@ -26,7 +24,6 @@ const scripted = (count: number) => Object.assign(fresh(count, 1), { stopAt, res
 const right: Mover = (_slot, _now, at) => ({ x: at.x + stride, y: at.y });
 const idle: Mover = (_slot, _now, at) => at;
 
-// Steps The Host At 60 Ticks A Second, Snaps Move The Runner, Frozen Runners Stay
 const drive = (game: StatuesGame, from: number, to: number, move: Mover, lags: Lags = {}, positions: { [slot: number]: Point } = { ...game.starts }) => {
     const effects: Stamped[] = [];
     for (let index = 0; from + index * frame < to; index++) {
@@ -42,7 +39,6 @@ const drive = (game: StatuesGame, from: number, to: number, move: Mover, lags: L
     return { effects, positions };
 };
 
-// Bots Run Right, Stop 200 To 300 Ms After Each Stop, Odd Slots Sloppy Up To 450 Ms
 const play = (count: number, seed: number, watch: (game: StatuesGame, now: number, positions: Positions) => void = () => {}) => {
     const game = fresh(count, seed);
     const random = seeded(seed + 1000);
@@ -107,14 +103,12 @@ const musicChecks = (check: Check) => {
                 current = { stopAt: game.stopAt, restartAt: game.restartAt };
                 cycles.push(current);
             }
-            // The Stop And Restart Stay Hidden Until 150 Ms Before, Music Off Between
             const view = Statues.view(game, now);
             const cycle = cycles.find((entry) => now < entry.restartAt) ?? current;
             if (view.stopAt !== (now >= cycle.stopAt - lead ? cycle.stopAt : null)) hidden = false;
             if (view.restartAt !== (now >= cycle.restartAt - lead ? cycle.restartAt : null)) hidden = false;
             if (view.music !== !(now >= cycle.stopAt && now < cycle.restartAt)) hidden = false;
         }
-        // One Signal Per Stop And One Go Per Restart, For Everyone, Sent 150 Ms Ahead
         const due = (at: number) => at - lead <= last;
         const signals = sounds.filter((sound) => sound.name === "signal");
         const goes = sounds.filter((sound) => sound.name === "go");
@@ -132,7 +126,6 @@ const musicChecks = (check: Check) => {
 };
 
 const startChecks = (check: Check) => {
-    // Same Seed, Same Game; Another Seed, Another
     const record = (seed: number) => {
         const effects: Effect[] = [];
         const { game } = play(4, seed, (game) => effects.push({ kind: "note", text: `${game.stopAt} ${game.restartAt} ${JSON.stringify(game.caught)} ${JSON.stringify(game.finished)}` }));
@@ -153,7 +146,6 @@ const startChecks = (check: Check) => {
 };
 
 const judgeChecks = (check: Check) => {
-    // Still Inside The Reaction, And Wobbles Under 12 Px, Are Fine
     const calm = scripted(3);
     const calmRun = drive(calm, goAt, restartAt + 500, (slot, now, at) => {
         const resting = now >= stopAt + reaction - 50 && now < restartAt;
@@ -167,7 +159,6 @@ const judgeChecks = (check: Check) => {
         JSON.stringify(calm.caught),
     );
 
-    // Moving Through A Stop Is Caught Once, Sent Home, Held Until The Music
     const mover = scripted(2);
     const moved = drive(mover, goAt, stopAt + 1000, (slot, now, at) => (slot === 0 ? right(slot, now, at) : at));
     const snaps = moved.effects.filter((effect) => effect.kind === "snap");
@@ -192,7 +183,6 @@ const judgeChecks = (check: Check) => {
         `${Math.round(later.positions[0].x - mover.starts[0].x)} px run after the restart`,
     );
 
-    // Lag Beyond The Host's Widens The Grace, 150 Ms At Most
     const lagged = scripted(4);
     const stopsAfter = [reaction + 80, reaction + 80, reaction + rewindCap - 10, reaction + rewindCap + 70];
     drive(lagged, goAt, restartAt, (slot, now, at) => (now < stopAt + stopsAfter[slot] ? right(slot, now, at) : at), { 0: 20, 1: 120, 2: 400, 3: 400 });
@@ -200,7 +190,6 @@ const judgeChecks = (check: Check) => {
 };
 
 const finishChecks = (check: Check) => {
-    // Near The Line, Two Cross In Order, Two Fall Short
     const race = scripted(4);
     const near = { 0: { x: finishX - 40, y: race.starts[0].y }, 1: { x: finishX - 100, y: race.starts[1].y }, 2: { x: 600, y: race.starts[2].y }, 3: { x: 300, y: race.starts[3].y } };
     const run = drive(race, goAt, restartAt + 300, (slot, now, at) => (now < stopAt ? right(slot, now, at) : at), {}, near);
@@ -227,14 +216,12 @@ const finishChecks = (check: Check) => {
         `${order}, ${Statues.scoreOf(view, 2)} and ${Statues.scoreOf(view, 3)}`,
     );
 
-    // Done Once Everyone Present Finished, Or At 60 S
     const notYet = Statues.done(race, restartAt);
     race.away = new Set([2, 3]);
     const idleGame = fresh(2, 5);
     drive(idleGame, goAt, goAt + length - frame, idle);
     check("the game ends once everyone present finished, or at 60 s", !notYet && Statues.done(race, restartAt) && !Statues.done(idleGame, goAt + length - frame) && Statues.done(idleGame, goAt + length) && Object.keys(idleGame.finished).length === 0);
 
-    // Away Runners Are Never Judged And Never Finish, Back They Count Again
     const gone = scripted(2);
     gone.away = new Set([1]);
     const start = { 0: gone.starts[0], 1: { x: finishX - 60, y: gone.starts[1].y } };
@@ -245,7 +232,6 @@ const finishChecks = (check: Check) => {
     const award = Statues.award(gone);
     check("away runners are never judged and never finish, back they finish but win no award", stillAway && gone.finished[1] !== undefined && award.entries.map((entry) => entry.slot).join() === "0", JSON.stringify(gone.finished));
 
-    // Stone Cold: Fewest Catches, Lowest Wins, Furthest Run Breaks Ties
     const cold = fresh(4, 9);
     Object.assign(cold, { caught: { 0: 0, 1: 1, 2: 2, 3: 0 }, progress: { 0: 0.5, 1: 1, 2: 0.2, 3: 0 }, wasAway: { 3: true } });
     const entries = Statues.award(cold).entries;
@@ -281,7 +267,6 @@ const botChecks = (check: Check) => {
 };
 
 const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
-    // Views Survive JSON, Every Phase Draws
     const faults: string[] = [];
     const phases = new Set<string>();
     let drawn = 0;

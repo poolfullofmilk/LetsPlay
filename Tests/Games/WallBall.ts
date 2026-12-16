@@ -1,4 +1,3 @@
-// Wall Ball, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
@@ -33,7 +32,7 @@ import WallBall, {
     shareAt,
     sidesOf,
     startLives,
-} from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/WallBall.ts";
+} from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/WallBall.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardWidth } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -46,31 +45,25 @@ const gameOf = (count: number, seed = 1): WallBallGame => WallBall.start(slotsOf
 const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const speedOf = (leg: Leg) => Math.hypot(leg.speedX, leg.speedY);
 
-// Each Sound As Its Name, Whose Page And When
 const soundsOf = (effects: readonly Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [[effect.name, effect.slot, effect.at]] : []));
 
-// Only Balls A Check Serves Fly, And After A Goal
 const quietGame = (count: number, seed = 1) => {
     const game = gameOf(count, seed);
     game.launched = launchAfter.length;
     return game;
 };
 
-// A Spot Along A Side From Its First Corner, Inward
 const spotBy = (side: Side, along: number, inward = 0): Point => ({ x: side.x + side.alongX * along + side.inX * inward, y: side.y + side.alongY * along + side.inY * inward });
 const alongOf = (side: Side, spot: Point) => (spot.x - side.x) * side.alongX + (spot.y - side.y) * side.alongY;
 const depthOf = (side: Side, spot: Point) => (spot.x - side.x) * side.inX + (spot.y - side.y) * side.inY;
 
-// A Leg's Way As An Angle, Positive Clockwise
 const wayOf = (side: Side, leg: Leg, sign: 1 | -1) => Math.atan2(leg.speedX * side.alongX + leg.speedY * side.alongY, sign * (leg.speedX * side.inX + leg.speedY * side.inY));
 
-// A Ball From The Middle To A Side Spot
 const serveAt = (game: WallBallGame, side: number, along: number, at: number): Ball => {
     const aim = spotBy(game.sides[side], along);
     return serve(game, game.centre, Math.atan2(aim.y - game.centre.y, aim.x - game.centre.x), at);
 };
 
-// Ticks The Host At 60 Hz, Keeping Every Effect
 const simulate = (game: WallBallGame, from: number, to: number, positionsAt: (now: number) => Positions = () => ({}), lags: Lags = {}) => {
     const effects: Timed[] = [];
     let now = from;
@@ -82,7 +75,6 @@ const simulate = (game: WallBallGame, from: number, to: number, positionsAt: (no
     return { effects, now };
 };
 
-// Each Defender's Pointer Goes Under The Next Ball, Or Clear
 const botsOf = (game: WallBallGame, seed: number, missShare: number) => {
     const random = seeded(seed);
     const plans = new Map<string, number>();
@@ -98,7 +90,6 @@ const botsOf = (game: WallBallGame, seed: number, missShare: number) => {
                 const key = `${slot} ${ball.id} ${ball.until}`;
                 const { half } = paddleOf(side, undefined);
                 const small = paddleOf(side, undefined, shareAt(game.goAt, ball.until)).half;
-                // A Miss Stands Clear, A Save Within The Paddle
                 if (!plans.has(key)) plans.set(key, random() < missShare ? (hit < side.length / 2 ? 1 : -1) * (half + ballRadius + 30) : between(random, -0.7, 0.7) * small);
                 return [slot, spotBy(side, hit + plans.get(key)!)];
             }),
@@ -117,7 +108,6 @@ const arenaChecks = (check: Check) => {
         const flatTop = arena[0].y === 105 && arena[1].y === 105 && arena[0].x < arena[1].x && Math.abs(arena[0].x + arena[1].x - boardWidth) < 0.02;
         const lowest = arena.filter((corner) => corner.y === 985).length;
         const inside = arena.every((corner) => corner.y >= 105 && corner.y <= 985 && corner.x >= 0 && corner.x <= boardWidth);
-        // Clockwise And Regular: Every Side Alike, Way In Toward Middle
         const regular = Math.max(...lengths) - Math.min(...lengths) < 0.05 && Math.max(...depths) - Math.min(...depths) < 0.05 && Math.min(...depths) > 0;
         const sized = count % 2 ? Math.abs(depths[0] - 880 / (1 + 1 / Math.cos(Math.PI / count))) < 0.02 : Math.abs(depths[0] - 440) < 0.02 && Math.abs(middle.y - 545) < 0.02;
         if (arena.length !== count || !flatTop || lowest !== (count % 2 ? 1 : 2) || !inside || !regular || !sized) faults.push(`${players} players: ${JSON.stringify(arena)}`);
@@ -162,7 +152,6 @@ const launchChecks = (check: Check) => {
             }
             const ahead = leg.at - seenAt;
             const way = Math.atan2(leg.speedY, leg.speedX);
-            // The Narrowest Angle Between The Launch And Any Corner
             const clear = Math.min(...game.arena.map((corner) => Math.abs(Math.atan2(Math.sin(way - Math.atan2(corner.y - game.centre.y, corner.x - game.centre.x)), Math.cos(way - Math.atan2(corner.y - game.centre.y, corner.x - game.centre.x))))));
             narrowest = Math.min(narrowest, clear);
             const side = game.balls[0].side;
@@ -174,7 +163,6 @@ const launchChecks = (check: Check) => {
     const clear = narrowest >= cornerClear - 1e-3 && cornerClear === 0.3;
     check("the first ball reaches the view 150 ms before it leaves the middle 1 s after go, at 430 px/s toward a guarded side, 0.3 rad clear of every corner", !faults.length && clear && launchSpeed === 430 && lead === 150 && aimed.size > 12, faults.length ? faults[0] : `${narrowest.toFixed(4)} rad clear at least`);
 
-    // The Scheduled Launches Made In Time, Goal Ball Left Out
     const launchedBy = (players: number, change: (game: WallBallGame, now: number) => void = () => {}) => {
         const game = gameOf(players, players + 3);
         const bots = botsOf(game, 1, 0);
@@ -188,13 +176,11 @@ const launchChecks = (check: Check) => {
     };
     const whole = [2, 3, 4, 6, 7, 10].map((players) => launchedBy(players));
     const scheduled = isDeepStrictEqual(whole, ["1000,10000", "1000,10000", "1000,10000,20000", "1000,10000,20000", "1000,10000,20000,30000", "1000,10000,20000,30000"]);
-    // One Of Four Out Early, One Of Seven Away Later
     const fewer = launchedBy(4, (game) => Object.assign(game.out, { 3: goAt + 5000 }));
     const absent = launchedBy(7, (game, now) => (game.away = new Set(now > goAt + 25000 ? [6] : [])));
     check("a second ball comes at 10 s, a third at 20 s with 4 still in, a fourth at 30 s with 7", scheduled && fewer === "1000,10000" && absent === "1000,10000,20000" && isDeepStrictEqual(launchNeeds, [0, 0, 4, 7]), `${whole.join(" | ")} | ${fewer} | ${absent}`);
 };
 
-// Everyone Away Makes Every Side A Plain Wall
 const plainChecks = (check: Check) => {
     const faults: string[] = [];
     let bounces = 0;
@@ -221,7 +207,6 @@ const plainChecks = (check: Check) => {
                         if (known.has(key)) return;
                         known.add(key);
                         if (Math.abs(speedOf(leg) - launchSpeed) > 0.02 || (index > 0 && leg.at < ball.legs[index - 1].at)) faults.push(`speed or order at ${now.toFixed(0)}`);
-                        // A Mirror Off A Wall: Way Along Kept, In Turned
                         const walls = game.sides.filter((side) => Math.abs(depthOf(side, leg) - ballRadius) < 1);
                         const from = ball.legs[index - 1];
                         if (!from || !walls.length) return;
@@ -236,10 +221,8 @@ const plainChecks = (check: Check) => {
     check("a ball chained off plain walls for 60 s mirrors at each, keeps its speed and never leaves the arena, 8 legs ahead at most", !faults.length && bounces > 400 && longest === mostLegs && mostLegs === 8, faults.length ? [...new Set(faults)].slice(0, 2).join("; ") : `${bounces} bounces`);
 };
 
-// How Far From A Paddle's Middle A Ball Is Saved
 const reach = paddleOf(sidesOf(arenaOf(4))[2], undefined).half + ballRadius;
 
-// A Ball Served At A Side's Middle, Hit Along It
 const served = (off: number | null, lags: Lags = {}, pointerAt: ((now: number, under: Point, clear: Point) => Point) | null = null, slot = 2) => {
     const game = quietGame(4, 3);
     const side = game.sides[slot];
@@ -258,7 +241,6 @@ const served = (off: number | null, lags: Lags = {}, pointerAt: ((now: number, u
 
 const holdChecks = (check: Check) => {
     const { game, side, ball, hitAt, hit, before, incoming, after } = served(0);
-    // Straight In From Middle: The Way To The Wall
     const expected = goAt + 100 + ((depthOf(side, game.centre) - ballRadius) / launchSpeed) * 1000;
     const onSide = depthOf(side, hit) - ballRadius;
     const waits = [hitAt, hitAt + 60, hitAt + 5000].every((time) => isDeepStrictEqual(ballAt(before, time), hit));
@@ -269,7 +251,6 @@ const holdChecks = (check: Check) => {
     check("a saved ball leaves the moment it touched, from where it hit, its way in kept", after.legs.length >= 2 && isDeepStrictEqual(after.legs[0], incoming) && next.at === hitAt && Math.abs(leaves - (speedOf(next) * 100) / 1000) < 0.05 && ball.goneAt === null, `${leaves.toFixed(2)} px after 100 ms`);
 };
 
-// What A Page Draws Before And After The Host's Word
 const sightChecks = (check: Check) => {
     const seenWith = (off: number) => {
         const { game, side, hitAt, before, after } = served(off);
@@ -294,7 +275,6 @@ const saveChecks = (check: Check) => {
     const heard = isDeepStrictEqual(soundsOf(effects), [["hit", 2, hitAt]]);
     check("a paddle under the hit saves: the ball leaves inward 5% faster, its defender hears it and the save counts", game.saves[2] === 1 && game.lives[2] === startLives && Math.abs(speedOf(next) - launchSpeed * quicken) < 0.02 && quicken === 1.05 && rise > leastRise && Math.abs(wayOf(side, next, 1) - wayOf(side, incoming, -1)) < 0.001 && heard, `${speedOf(next).toFixed(2)} px/s, ${rise.toFixed(2)} rad off the side`);
 
-    // The Hit Half Way And All The Way Along
     const shares = [0.5, -0.5, 0.99, -0.99];
     const turns = shares.map((share) => {
         const turned = served(share * reach);
@@ -303,7 +283,6 @@ const saveChecks = (check: Check) => {
     const turned = turns.every((turn, index) => Math.abs(turn - mostTurn * shares[index]) < 0.002);
     check("a save turns the ball up to 0.6 rad toward the end of the paddle it hit, in proportion", turned && mostTurn === 0.6, turns.map((turn) => turn.toFixed(3)).join(", "));
 
-    // A Shallow Ball Along Side 2, Its Defender Under It
     const shallow = quietGame(4, 3);
     const wall = shallow.sides[2];
     const from = spotBy(wall, 80, 60);
@@ -317,7 +296,6 @@ const saveChecks = (check: Check) => {
 };
 
 const goalChecks = (check: Check) => {
-    // The Paddle's End A Pixel Short Of The Ball
     const missed = served(reach + 1);
     const edged = served(reach - 1);
     const { game, ball, hitAt, hit, effects } = missed;
@@ -328,7 +306,6 @@ const goalChecks = (check: Check) => {
     const sinks = ball.goneAt === hitAt && ball.holdAt === hitAt && isDeepStrictEqual(ballAt(ball, hitAt + 150), hit) && view.goals[2] === hitAt;
     check("a paddle away from the hit concedes: a life gone as the ball crosses the line, a boom to its defender", game.lives[2] === startLives - 1 && game.saves[2] === 0 && edged.game.saves[2] === 1 && edged.game.lives[2] === startLives && heard && sinks && shown && Math.abs(reach - 163.6) < 0.01, JSON.stringify(sounds));
 
-    // A New Ball After The Old One Sank
     const sides = new Set<number>();
     const faults: string[] = [];
     for (let seed = 1; seed <= 30; seed++) {
@@ -357,12 +334,10 @@ const goalChecks = (check: Check) => {
 };
 
 const lagChecks = (check: Check) => {
-    // Every Pointer Clear Of The Ball Until The Hit
     const late = (now: number, under: Point, clear: Point, hitAt: number) => (now < hitAt + 100 ? clear : under);
     const judged = (lags: Lags, slot: number) => {
         let hitAt = Infinity;
         const run = served(null, lags, (now, under, clear) => late(now, under, clear, hitAt), slot);
-        // The Hit Moment Is Only Known Once Served
         hitAt = run.hitAt;
         const again = served(null, lags, (now, under, clear) => late(now, under, clear, hitAt), slot);
         return { saves: again.game.saves[slot], lives: again.game.lives[slot] };
@@ -372,21 +347,18 @@ const lagChecks = (check: Check) => {
     const friend = judged(lags, 1);
     const near = judged(lags, 2);
     const far = judged(lags, 3);
-    // A Pointer Gone 100 Ms Before Is Late
     const flungAt = served(0).hitAt - 10;
     let leftAt = Infinity;
     const leaving = (now: number, under: Point, clear: Point) => (now < leftAt ? under : clear);
     leftAt = served(null, lags, leaving, 1).hitAt;
     const stayed = served(null, lags, leaving, 1).game;
     const waited = isDeepStrictEqual([host, near], [{ saves: 0, lives: 2 }, { saves: 0, lives: 2 }]) && isDeepStrictEqual([friend, far], [{ saves: 1, lives: 3 }, { saves: 1, lives: 3 }]);
-    // Flung Past The Ball, Never On It
     const flung = served(null, {}, (now, under, clear) => (now < flungAt ? { x: under.x * 2 - clear.x, y: under.y * 2 - clear.y } : clear), 2);
     check("a paddle flung past the ball in between two frames saves it", flung.game.saves[2] === 1, JSON.stringify(flung.game.saves));
     check("the host is judged at once, a far friend when their own moment arrives, 150 ms at most", waited && stayed.lives[1] === 2 && judgeMost === 150, JSON.stringify({ host, friend, near, far, stayed: stayed.lives[1] }));
 };
 
 const outChecks = (check: Check) => {
-    // Slot 2 Never Guards: Three Balls At Its Side
     const game = quietGame(3, 5);
     const side = game.sides[2];
     const bots = botsOf(game, 2, 0);
@@ -400,7 +372,6 @@ const outChecks = (check: Check) => {
     const shown = WallBall.scoreOf(view, 2, outAt - 1) === "1 Life" && WallBall.scoreOf(view, 2, outAt) === "Out" && view.out[2] === outAt;
     check("three goals put a player out, heard on every page as the third ball sinks", game.lives[2] === 0 && game.out[2] === outAt && outAt > 0 && told && shown && startLives === 3, JSON.stringify(sounds));
 
-    // Their Side Is A Plain Wall From Then On
     const lives = { ...game.lives };
     const through = serveAt(game, 2, side.length / 2, goAt + 2700);
     simulate(game, goAt + 2600, goAt + 2600 + frame, lazy);
@@ -417,7 +388,6 @@ const awayChecks = (check: Check) => {
     const through = serveAt(game, 2, 120, goAt + 100);
     simulate(game, goAt, goAt + frame);
     const passed = through.legs.length >= 2 && through.side !== 2 && isDeepStrictEqual(WallBall.view(game).away, [2]);
-    // A Ball Already Coming When They Go Away Passes Too
     const coming = quietGame(3, 7);
     const caught = serveAt(coming, 2, 120, goAt + 100);
     simulate(coming, goAt, goAt + 300);
@@ -427,7 +397,6 @@ const awayChecks = (check: Check) => {
     const freed = caught.goneAt === null && coming.lives[2] === startLives && coming.saves[2] === 0;
     simulate(game, goAt + frame, goAt + 3000, botsOf(game, 1, 0));
     const wall = game.lives[2] === startLives && game.saves[2] === 0 && through.goneAt === null;
-    // Back Again They Guard It Again, No Pointer Leaves
     game.away = new Set();
     const back = serveAt(game, 2, 120, goAt + 3100);
     const others = botsOf(game, 1, 0);
@@ -436,7 +405,6 @@ const awayChecks = (check: Check) => {
     check("an Away player's side is a plain wall: no goals, no saves, and guarded again once they are back", passed && held && freed && wall && guarded, `${through.legs.length} legs, lives ${JSON.stringify(game.lives)}`);
 };
 
-// Paddles Hold Their Size, Then Shrink Evenly To A Minimum
 const shrinkChecks = (check: Check) => {
     const shares = [0, 15000, 32500, 50000, 60000].map((after) => shareAt(goAt, goAt + after));
     const game = gameOf(2, 6);
@@ -444,11 +412,9 @@ const shrinkChecks = (check: Check) => {
     const spot = spotBy(side, side.length / 2);
     const early = paddleOf(side, spot, shareAt(goAt, goAt + 1000)).half;
     const late = paddleOf(side, spot, shareAt(goAt, goAt + 55000)).half;
-    // A Ball A Late Paddle Misses Is A Goal
     const judged = (at: number) => {
         const each = gameOf(2, 6);
         const ownSide = each.owners.indexOf(0);
-        // Only This Ball Flies, At The Middle Of Their Side
         each.launched = launchAfter.length;
         const ball = serveAt(each, ownSide, each.sides[ownSide].length / 2, at);
         const hit = alongOf(each.sides[ownSide], ballAt(ball, ball.until));
@@ -459,7 +425,6 @@ const shrinkChecks = (check: Check) => {
 };
 
 const endChecks = (check: Check) => {
-    // Nobody Misses, So The Clock Ends It
     const whole = gameOf(3, 2);
     const bots = botsOf(whole, 1, 0);
     let ended = null;
@@ -470,7 +435,6 @@ const endChecks = (check: Check) => {
     const full = ended !== null && ended >= goAt + length + judgeMost && ended < goAt + length + judgeMost + frame && whole.endsAt === goAt + length && WallBall.view(whole).endsAt === goAt + length && Object.keys(whole.out).length === 0;
     check("it ends 60 s after go, and 150 ms on for the last moments still on their way", full && length === 60000 && Object.values(whole.saves).every((saves) => saves > 20), `ended ${ended === null ? "never" : ((ended - goAt) / 1000).toFixed(2)} s, saves ${JSON.stringify(whole.saves)}`);
 
-    // Slots 1 And 2 Never Guard, Slot 0 Last In
     const last = quietGame(3, 4);
     const keeper = botsOf(last, 1, 0);
     const lazy = (): Positions => ({ 0: keeper()[0], 1: spotBy(last.sides[1], 1), 2: spotBy(last.sides[2], 1) });
@@ -483,7 +447,6 @@ const endChecks = (check: Check) => {
         if (WallBall.done(last, now)) over = now;
     }
     const early = leftAt !== null && over !== null && last.endsAt === Math.round(leftAt) + endRest && over >= last.endsAt + judgeMost && over < last.endsAt + judgeMost + frame && last.endsAt < goAt + 5000;
-    // Away Players Hold Nothing Up
     const alone = gameOf(2, 6);
     alone.away = new Set([1]);
     simulate(alone, goAt, goAt + frame);
@@ -505,7 +468,6 @@ const rankChecks = (check: Check) => {
     check("the pill shows lives or Out, the result lives left or how long they lasted, and brick wall goes to the most saves", pills === "2 Lives,3 Lives,Out,1 Life" && results === "2 Lives Left,3 Lives Left,Out After 34s,Out After 12s,1 Life Left" && brick, `${pills} | ${results} | ${JSON.stringify(award.entries)}`);
 };
 
-// One Game Through To Its End, Every View Kept
 const record = (count: number, seed: number) => {
     const game = gameOf(count, seed);
     const bots = botsOf(game, seed + 1, 0.3);
@@ -528,7 +490,6 @@ const replayChecks = (check: Check) => {
     check("one seed replays the same game, the view only changes when a ball does, and every pointer stays hidden", isDeepStrictEqual(first.views, again.views) && isDeepStrictEqual(first.effects, again.effects) && !isDeepStrictEqual(first.views, other.views) && changes < first.views.length / 15 && hidden, `${changes} changes in ${first.views.length} ticks`);
 };
 
-// A Whole Bot Game: Away, Gone, Every Phase Drawn
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number, missShare: number) => {
     const game = gameOf(count, 20 + count);
     const bots = botsOf(game, count, missShare);
@@ -545,7 +506,6 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number, 
         const positions = bots();
         if (now >= goAt) {
             game.away = new Set(count > 2 && now > goAt + 6000 && now < goAt + 14000 ? [count - 1] : []);
-            // A Player Leaves For Good, As Cursor Party Takes Them
             if (count > 2 && now > goAt + 20000) game.slots = game.slots.filter((slot) => slot !== count - 2);
             const pushed: Effect[] = [];
             WallBall.tick(game, now, positions, { 0: 66, 1: 110, 2: 216 }, pushed);
@@ -585,7 +545,6 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number, 
     const left = game.slots.filter((slot) => game.out[slot] === undefined);
     const standings = WallBall.standings(game);
     const finished = WallBall.done(game, ended) && ended >= game.endsAt + judgeMost && ended < game.endsAt + judgeMost + frame && standings.length === game.slots.length && WallBall.award(game).entries.length > 0;
-    // Two Play Until One Is Out, Ten Play A Minute
     const timed = count === 2 ? left.length === 1 && seconds > 3 && seconds < 59 : left.length > 1 && game.endsAt === goAt + length;
     const wanted = ["before", "announced", "flying", "bounced", "sinking", "flash", ...(count > 2 ? ["out", "away", "gone"] : ["out"])];
     check(

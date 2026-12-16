@@ -1,27 +1,25 @@
 @page "/"
+@inherits PartyComponent
 
 @if (!InGame)
 {
-    @* Garden Canvas *@
-    <MudElement HtmlTag="canvas"
-                id="garden"
-                Class="garden" />
+    <MudElement HtmlTag="div"
+                Class="backdrop"
+                Style="@($"background-image:url({PartyPanel.PictureOf(Party.Lobby)})")" />
 }
 
-@* Update Panel *@
 @if (Peer.Outdated)
 {
     <MudContainer MaxWidth="MaxWidth.Large"
                   Gutters="false"
                   Class="mb-6">
-        <UpdatePanel Text="This version is out of date, update to keep playing"
+        <UpdatePanel Text="Update to keep playing with your friends"
                      UpdateFound="release => MainLayout.OfferUpdateAsync(DialogService, Party, release)" />
     </MudContainer>
 }
 
 @if (Party.State == PartyState.Live)
 {
-    @* Board Canvas *@
     <MudElement HtmlTag="canvas"
                 id="board"
                 Class="@(InGame ? "board" : "board board-hidden")" />
@@ -37,10 +35,8 @@ else
                   Gutters="false">
         <Panel Title="Play with Friends">
             <SettingRow Title="Your Name">
-                @* Name Field *@
                 <MudTextField T="string"
-                              Value="_name"
-                              ValueChanged="TypeName"
+                              @bind-Value="_name"
                               OnBlur="SaveName"
                               Immediate
                               Placeholder="@PlayerName.Default"
@@ -52,13 +48,12 @@ else
             </SettingRow>
             <MudDivider />
             <SettingRow Title="Host a Party">
-                @* Host Button *@
-                <MudButton Variant="Variant.Filled"
+                <MudButton Variant="Variant.Text"
                            Color="Color.Info"
                            StartIcon="@Icons.Material.Rounded.Celebration"
                            Disabled="@(Party.State != PartyState.Off)"
                            Class="field-button"
-                           OnClick="HostAsync">
+                           OnClick="() => Party.HostAsync(JavaScript)">
                     Host Party
                 </MudButton>
             </SettingRow>
@@ -68,7 +63,6 @@ else
                           AlignItems="AlignItems.Center"
                           Spacing="2"
                           Class="home-control">
-                    @* Code Field *@
                     <MudTextField T="string"
                                   @bind-Value="_typed"
                                   Immediate
@@ -78,8 +72,7 @@ else
                                   Margin="Margin.Dense"
                                   Class="tabular flex-grow-1"
                                   OnKeyUp="JoinOnEnterAsync" />
-                    @* Join Button *@
-                    <MudButton Variant="Variant.Filled"
+                    <MudButton Variant="Variant.Text"
                                Color="Color.Info"
                                StartIcon="@(Joining ? null : Icons.Material.Rounded.Login)"
                                Class="field-button flex-shrink-0"

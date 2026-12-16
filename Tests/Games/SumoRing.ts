@@ -1,8 +1,7 @@
-// Sumo Ring, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { Effect, Point, Positions, PushEffect, SnapEffect, SoundEffect, StunEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import SumoRing, { type SumoRingGame, breakFor, creditFor, largest, middle, radiusAt, roundFor, rounds, showFor, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/SumoRing.ts";
+import SumoRing, { type SumoRingGame, breakFor, creditFor, largest, middle, radiusAt, roundFor, rounds, showFor, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SumoRing.ts";
 import { bumpSpeed, pushMilliseconds, shoveStun } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { fadeFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -16,7 +15,6 @@ const shrinkRate = (largest - smallest) / roundFor;
 
 const gameOf = (count: number): SumoRingGame => SumoRing.start([...Array(count).keys()], seeded(count), goAt);
 
-// Steps The Host At 60 Ticks A Second
 const play = (game: SumoRingGame, from: number, to: number, positionsAt: (now: number) => Positions) => {
     const effects: Timed[] = [];
     for (let tick = 0; from + tick * frame < to; tick++) {
@@ -30,7 +28,6 @@ const play = (game: SumoRingGame, from: number, to: number, positionsAt: (now: n
 
 const distanceOf = (point: Point) => Math.hypot(point.x - middle.x, point.y - middle.y);
 
-// Straight Away From The Middle Through A Spot
 const outward =
     (spot: Point, start: number, speed: number) =>
     (now: number): Point => {
@@ -63,7 +60,6 @@ const ringChecks = (check: Check) => {
 };
 
 const outChecks = (check: Check) => {
-    // Slot 0 Walks Out, Then Slot 1
     const game = gameOf(3);
     const starts = game.starts;
     const leaving = outward(starts[0], goAt, 900);
@@ -86,7 +82,6 @@ const outChecks = (check: Check) => {
 };
 
 const bumpChecks = (check: Check) => {
-    // Overlapping Runners, Then A Dash Once The Pair's Pause Ends
     const game = gameOf(3);
     const far = game.starts[2];
     const bumped = play(game, goAt, goAt + frame, () => ({ 0: { x: 900, y: 540 }, 1: { x: 920, y: 540 }, 2: far }));
@@ -109,7 +104,6 @@ const bumpChecks = (check: Check) => {
             SumoRing.marks(game, shoveAt + shoveStun)[1] === undefined,
     );
 
-    // Touched Early, Then Out 700 Ms Or 1300 Ms Later
     const creditAfter = (late: number) => {
         const game = gameOf(2);
         play(game, goAt, goAt + late + 200, (now) => ({ 0: now < goAt + late ? { x: 700, y: 540 } : { x: 100, y: 540 }, 1: now < goAt + 50 ? { x: 720, y: 540 } : { x: 1000, y: 540 } }));
@@ -136,7 +130,6 @@ const awayChecks = (check: Check) => {
 };
 
 const roundChecks = (check: Check) => {
-    // Two Holding Near The Middle, So Rounds Run Out
     const game = gameOf(2);
     const holding: Positions = { 0: { x: 900, y: 540 }, 1: { x: 1020, y: 540 } };
     const first = play(game, goAt, goAt + roundFor + frame * 2, () => holding);
@@ -165,7 +158,6 @@ const roundChecks = (check: Check) => {
     check("three rounds, then the game is done after the last result", game.round === rounds && game.endedAt !== null && !SumoRing.done(game, game.endedAt + showFor - 1) && SumoRing.done(game, game.endedAt + showFor));
 };
 
-// Each Walks Straight Out, Slower The Higher The Slot
 const botAt = (spot: Point, slot: number, roundGo: number, now: number) => outward(spot, roundGo, 20 + (7 - slot) * 15)(now);
 
 const wholeGame = (count: number, check: Check, fakeContext: () => FakeContext) => {

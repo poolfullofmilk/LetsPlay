@@ -1,21 +1,9 @@
-// The Music Loops As Written Notes, Sound.ts Plays Them
-
-// Eight Steps A Bar Unless The Pattern Says Six
-export interface Song {
-    // Seconds A Step
+interface Song {
     step: number;
     wave: OscillatorType;
-
-    // One A Bar, Its Root First
     chords: string[];
-
-    // Which Chord Note Each Step Plays, -1 Rests
     pattern: number[];
-
-    // The Steps That Sound The Root An Octave Down
     bass: number[];
-
-    // A Note A Step, - Holds And . Rests
     tune?: string[];
     kick?: number[];
     hat?: number[];
@@ -32,7 +20,6 @@ export const songs: { [name: string]: Song | undefined } = {
     dance: { step: 0.2, wave: "triangle", chords: [C, Am, F, G], pattern: [0, 1, 2, 1, 2, 1, 0, 1], bass: [0, 2, 4, 6] },
     podium: { step: 0.25, wave: "triangle", chords: [C, F, G, C], pattern: [0, 1, 2, 2, 1, 2, 0, 2], bass: [0, 4] },
 
-    // A Rolling Jig For The Sea
     shanty: {
         step: 0.2,
         wave: "triangle",
@@ -43,7 +30,6 @@ export const songs: { [name: string]: Song | undefined } = {
         kick: [0],
         hat: [2, 3, 5],
     },
-    // A Music Box Waltz Over The Snow
     frost: {
         step: 0.21,
         wave: "sine",
@@ -52,7 +38,6 @@ export const songs: { [name: string]: Song | undefined } = {
         bass: [0],
         tune: ["D6 - B5 - G5 -", "B5 - - G5 E5 -", "E5 G5 C6 - G5 -", "A5 - - F#5 D5 -", "G5 - B5 - D6 -", "D6 - B5 - F#5 -", "E5 - G5 - C6 B5", "A5 - F#5 - D5 -"],
     },
-    // Wooden Drums And A Marimba
     jungle: {
         step: 0.18,
         wave: "triangle",
@@ -63,7 +48,6 @@ export const songs: { [name: string]: Song | undefined } = {
         kick: [0, 3, 6],
         hat: [2, 4, 7],
     },
-    // A Cheeky March For The Big Top
     circus: {
         step: 0.16,
         wave: "triangle",
@@ -74,7 +58,6 @@ export const songs: { [name: string]: Song | undefined } = {
         kick: [0, 4],
         hat: [2, 6],
     },
-    // Engines Running, Always Forward
     race: {
         step: 0.14,
         wave: "triangle",
@@ -85,7 +68,6 @@ export const songs: { [name: string]: Song | undefined } = {
         kick: [0, 4],
         hat: [2, 6, 7],
     },
-    // Square Waves From An Old Machine
     arcade: {
         step: 0.14,
         wave: "square",
@@ -96,7 +78,6 @@ export const songs: { [name: string]: Song | undefined } = {
         kick: [0, 4],
         hat: [2, 6],
     },
-    // Four To The Floor
     club: {
         step: 0.125,
         wave: "triangle",
@@ -107,7 +88,6 @@ export const songs: { [name: string]: Song | undefined } = {
         kick: [0, 4],
         hat: [2, 6],
     },
-    // On Tiptoe, Plucked And Short
     sneak: {
         step: 0.22,
         wave: "triangle",
@@ -117,7 +97,6 @@ export const songs: { [name: string]: Song | undefined } = {
         tune: ["D5 . F5 . A5 . G#5 .", "A5 . . . F5 . D5 .", "G5 . Bb5 . A5 . G5 .", "E5 . C#5 . A4 . . .", "D5 . F5 . A5 . D6 .", "Bb5 . A5 . G5 . D5 .", "E5 . G5 . F5 E5 C#5 .", "D5 . . A4 D5 . . ."],
         hat: [4],
     },
-    // Wide And Floating, Among The Stars
     space: {
         step: 0.2,
         wave: "sine",
@@ -127,11 +106,87 @@ export const songs: { [name: string]: Song | undefined } = {
         tune: ["F#5 - - A5 - - D6 -", "C#6 - - A5 - - E5 -", "D5 - - F#5 - - B5 -", "G5 - - B5 - - D5 -", "F#5 - A5 - D6 - F#6 -", "E6 - - C#6 - - A5 -", "B5 - D6 - B5 - G5 -", "A5 - - - E5 - C#5 -"],
         kick: [0],
     },
+    ember: {
+        step: 0.19,
+        wave: "triangle",
+        chords: [Em, Em, D, Em, G, D, C, Bm],
+        pattern: [0, -1, 2, 0, -1, 2, 1, -1],
+        bass: [0, 3, 5],
+        tune: ["E5 - . E5 G5 - A5 .", "B5 - A5 G5 . E5 . .", "D5 - . D5 F#5 - A5 .", "G5 - E5 . . . E5 .", "B5 - . B5 D6 - B5 .", "A5 - F#5 D5 . F#5 . .", "G5 - E5 . C5 - E5 .", "F#5 - D5 . B4 - . ."],
+        kick: [0, 2, 3, 5],
+        hat: [1, 4, 6, 7],
+    },
+    neon: {
+        step: 0.15,
+        wave: "square",
+        chords: [Am, F, C, G, Am, F, Dm, Em],
+        pattern: [0, 2, 1, 2, 0, 2, 1, 2],
+        bass: [0, 1, 2, 3, 4, 5, 6, 7],
+        tune: ["E5 - - C5 . A4 C5 E5", "A5 - - G5 F5 - C5 .", "G5 - - E5 . C5 E5 G5", "B5 - A5 G5 D5 - . .", "C6 - - B5 . A5 E5 A5", "A5 - G5 F5 . C5 F5 A5", "F5 - - A5 . D6 - A5", "G5 - B5 - E5 - . ."],
+        kick: [0, 4],
+        hat: [2, 6],
+    },
+    western: {
+        step: 0.17,
+        wave: "triangle",
+        chords: [Em, Em, G, D, Em, C, D, Em],
+        pattern: [0, -1, 2, 1, -1, 2, 1, 2],
+        bass: [0, 4],
+        tune: ["E5 - . B5 - . A5 B5", "G5 - - E5 - . . .", "D5 - . G5 - . B5 A5", "F#5 - - D5 - . . .", "E5 - . B5 - . D6 B5", "C6 - B5 A5 G5 - E5 .", "F#5 - G5 A5 - F#5 D5 .", "E5 - - - . . B4 ."],
+        kick: [0, 3, 4],
+        hat: [2, 6, 7],
+    },
+    kitchen: {
+        step: 0.16,
+        wave: "triangle",
+        chords: [F, F, Bb, C, F, Dm, Bb, C],
+        pattern: [0, -1, 1, 2, -1, 1],
+        bass: [0, 3],
+        tune: ["F5 - A5 C6 - A5", "F5 - A5 G5 F5 .", "D5 - F5 Bb5 - F5", "E5 - G5 C5 - .", "A5 - C6 F6 - C6", "A5 - F5 D5 - .", "Bb5 A5 G5 F5 - D5", "E5 - G5 C5 - ."],
+        kick: [0, 3],
+        hat: [2, 5],
+    },
+    puzzle: {
+        step: 0.21,
+        wave: "triangle",
+        chords: [C, Am, Dm, G, Em, Am, F, G],
+        pattern: [0, -1, 2, -1, 1, -1, 2, -1],
+        bass: [0, 4],
+        tune: ["C5 . E5 . G5 . . .", "A5 . E5 . C5 . . .", "D5 . F5 . A5 . F5 .", "G5 . D5 . B4 . . .", "E5 . G5 . B5 . G5 .", "A5 . C6 . E5 . . .", "F5 . A5 . C6 . A5 .", "B5 . G5 . D5 . . ."],
+        hat: [2, 6],
+    },
+    mystery: {
+        step: 0.24,
+        wave: "sine",
+        chords: [Am, Am, F, Em, Am, Dm, Em, Am],
+        pattern: [0, 1, 2, 1, 0, 1, 2, 1],
+        bass: [0],
+        tune: ["A4 - - . C5 - B4 .", "A4 - - . G#4 - A4 .", "F5 - - . E5 - C5 .", "B4 - - . G4 - . .", "C5 - - . E5 - D#5 .", "D5 - - . F5 - A5 .", "G5 - E5 . D#5 - B4 .", "A4 - - - . . . ."],
+        hat: [4],
+    },
+    clockwork: {
+        step: 0.18,
+        wave: "triangle",
+        chords: [Dm, C, Bb, A, Dm, Gm, A, Dm],
+        pattern: [0, 2, 1, 2, 0, 2, 1, 2],
+        bass: [0, 2, 4, 6],
+        tune: ["D5 . . A5 . . F5 .", "E5 . . G5 . . C5 .", "D5 . . F5 . . Bb5 .", "A5 . . E5 . . C#5 .", "D6 . A5 . F5 . D5 .", "G5 . Bb5 . D6 . Bb5 .", "A5 . C#5 . E5 . G5 .", "F5 . E5 . D5 . . ."],
+        hat: [0, 2, 4, 6],
+    },
+    stadium: {
+        step: 0.16,
+        wave: "square",
+        chords: [G, G, C, D, Em, C, D, G],
+        pattern: [0, -1, 2, -1, 0, -1, 1, -1],
+        bass: [0, 2, 4, 6],
+        tune: ["G5 - . G5 B5 - D6 -", "D6 - B5 - G5 . . .", "E5 - . E5 G5 - C6 -", "A5 - F#5 - D5 . . .", "B5 - . B5 E6 - D6 -", "C6 - G5 - E5 . G5 .", "A5 - . A5 D6 - F#5 -", "G5 - . G5 G5 - . ."],
+        kick: [0, 2, 3],
+        hat: [4, 7],
+    },
 };
 
 const halfTones: { [letter: string]: number | undefined } = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
-// A Note's Pitch From Its Name, A4 At 440
 export const pitchOf = (name: string): number => {
     const bent = name.includes("#") ? 1 : name.includes("b") ? -1 : 0;
     return 440 * 2 ** ((halfTones[name[0]]! + bent - 9) / 12 + Number(name.at(-1)) - 4);

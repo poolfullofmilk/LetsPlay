@@ -1,20 +1,19 @@
-// The Cartoon Touch Every Game Shares
 import type { Point } from "./Contract.ts";
-import { boardHeight, boardWidth } from "./Theme.ts";
+import { clamp } from "./Geometry.ts";
+import { traceSoft } from "./Outline.ts";
+import { boardHeight, boardWidth, depths, drawShadowOf } from "./Theme.ts";
 
 type Paint = CanvasRenderingContext2D;
 
 const clock = () => performance.now();
 
-// A Steady Number From 0 To 1 For Each Seed
 const steady = (seed: number): number => {
     const wave = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
     return wave - Math.floor(wave);
 };
 
-// Over Its Mark Once, Then Settled
 export const bounceIn = (share: number): number => {
-    const left = Math.min(1, Math.max(0, share)) - 1;
+    const left = clamp(share, 0, 1) - 1;
     return 1 + 2.7 * left ** 3 + 1.7 * left ** 2;
 };
 
@@ -28,44 +27,17 @@ const blob = (context: Paint, colour: string, x: number, y: number, wide: number
 const outline = (context: Paint, colour: string, points: readonly (readonly [x: number, y: number])[]) => {
     context.fillStyle = colour;
     context.beginPath();
-    for (const [x, y] of points) context.lineTo(x, y);
-    context.closePath();
+    traceSoft(context, points, 3);
     context.fill();
 };
 
-// Two Eyes That Blink And Look Where They Go
-export interface Gaze {
-    angle?: number;
-    hurt?: boolean;
-}
-
-export const drawFace = (context: Paint, slot: number, x: number, y: number, size: number, gaze: Gaze = {}): void => {
-    const now = clock() + slot * 733;
-    const open = now % 3400 < 130 ? 0.12 : 1;
-    const look = gaze.angle === undefined ? { x: Math.sin(now / 1900) * 0.3, y: Math.cos(now / 2700) * 0.2 } : { x: Math.cos(gaze.angle) * 0.5, y: Math.sin(gaze.angle) * 0.5 };
-    const reach = size * 0.27;
-    for (const side of [-1, 1]) {
-        const eyeX = x + side * size * 0.34;
-        if (gaze.hurt) {
-            // Two Little Crosses While Dizzy
-            context.strokeStyle = "#1b1b20";
-            context.lineWidth = Math.max(1.5, size * 0.12);
-            context.lineCap = "round";
-            context.beginPath();
-            for (const lean of [-1, 1]) {
-                context.moveTo(eyeX - reach * 0.6, y - reach * 0.6 * lean);
-                context.lineTo(eyeX + reach * 0.6, y + reach * 0.6 * lean);
-            }
-            context.stroke();
-            continue;
-        }
-        blob(context, "#1b1b20", eyeX, y, reach + size * 0.06, (reach * 1.2 + size * 0.06) * open);
-        blob(context, "#ffffff", eyeX, y, reach, reach * 1.2 * open);
-        if (open === 1) blob(context, "#1b1b20", eyeX + look.x * reach, y + look.y * reach, reach * 0.52);
-    }
+const slab = (context: Paint, colour: string, x: number, y: number, wide: number, high: number, radius = Math.min(wide, high) * 0.4) => {
+    context.fillStyle = colour;
+    context.beginPath();
+    context.roundRect(x, y, wide, high, radius);
+    context.fill();
 };
 
-// Hats, Each Drawn Around The Top Of A Head
 export const hats = ["None", "Cap", "Top Hat", "Crown", "Party Hat", "Cowboy", "Wizard", "Halo", "Chef", "Horns"];
 
 const brims: ((context: Paint, size: number) => void)[] = [
@@ -80,10 +52,8 @@ const brims: ((context: Paint, size: number) => void)[] = [
     },
     (context, size) => {
         blob(context, "#111827", 0, 0, size, size * 0.2);
-        context.fillStyle = "#1f2937";
-        context.fillRect(-size * 0.6, -size * 1.15, size * 1.2, size * 1.15);
-        context.fillStyle = "#ef4444";
-        context.fillRect(-size * 0.6, -size * 0.36, size * 1.2, size * 0.24);
+        slab(context, "#1f2937", -size * 0.6, -size * 1.15, size * 1.2, size * 1.15, size * 0.2);
+        slab(context, "#ef4444", -size * 0.6, -size * 0.36, size * 1.2, size * 0.24, 0);
     },
     (context, size) => {
         outline(context, "#fbbf24", [[-size * 0.8, 0], [-size * 0.9, -size * 0.85], [-size * 0.42, -size * 0.42], [0, -size], [size * 0.42, -size * 0.42], [size * 0.9, -size * 0.85], [size * 0.8, 0]]);
@@ -97,8 +67,7 @@ const brims: ((context: Paint, size: number) => void)[] = [
     (context, size) => {
         blob(context, "#92400e", 0, 0, size * 1.3, size * 0.24);
         blob(context, "#b45309", 0, -size * 0.32, size * 0.64, size * 0.5);
-        context.fillStyle = "#fde68a";
-        context.fillRect(-size * 0.62, -size * 0.28, size * 1.24, size * 0.14);
+        slab(context, "#fde68a", -size * 0.62, -size * 0.28, size * 1.24, size * 0.14);
     },
     (context, size) => {
         blob(context, "#4338ca", 0, 0, size * 1.1, size * 0.22);
@@ -115,12 +84,17 @@ const brims: ((context: Paint, size: number) => void)[] = [
     },
     (context, size) => {
         for (const [x, y] of [[-0.46, -0.72], [0.46, -0.72], [0, -0.95]]) blob(context, "#ffffff", x * size, y * size, size * 0.46);
-        context.fillStyle = "#e5e7eb";
-        context.fillRect(-size * 0.62, -size * 0.6, size * 1.24, size * 0.6);
+        slab(context, "#e5e7eb", -size * 0.62, -size * 0.6, size * 1.24, size * 0.6, size * 0.16);
     },
     (context, size) => {
         for (const side of [-1, 1]) outline(context, "#f8fafc", [[side * size * 0.3, 0], [side * size * 1.05, -size * 0.95], [side * size * 0.85, size * 0.12]]);
         blob(context, "#78716c", 0, 0, size * 0.7, size * 0.22);
+    },
+    (context, size) => {
+        outline(context, "#b45309", [[-size * 0.98, size * 0.12], [-size * 1.16, -size * 1.12], [-size * 0.5, -size * 0.6], [0, -size * 1.42], [size * 0.5, -size * 0.6], [size * 1.16, -size * 1.12], [size * 0.98, size * 0.12]]);
+        outline(context, "#ffd24a", [[-size * 0.88, size * 0.04], [-size * 1.04, -size * 0.98], [-size * 0.5, -size * 0.48], [0, -size * 1.24], [size * 0.5, -size * 0.48], [size * 1.04, -size * 0.98], [size * 0.88, size * 0.04]]);
+        for (const [along, up] of [[-1.08, -1.1], [0, -1.38], [1.08, -1.1]]) blob(context, "#fff3c4", along * size, up * size, size * 0.17);
+        for (const side of [-1, 0, 1]) blob(context, side ? "#38bdf8" : "#ef4444", side * size * 0.5, -size * 0.16, size * 0.15);
     },
 ];
 
@@ -128,22 +102,12 @@ export const drawHat = (context: Paint, hat: number, x: number, y: number, size:
     if (!brims[hat] || !hat) return;
     context.save();
     context.translate(x, y);
-    context.rotate(Math.sin(clock() / 430 + x) * 0.06 - 0.08);
+    context.rotate(-0.08);
     brims[hat](context, size);
     context.restore();
 };
 
-// Trails, Little Things Left Behind Whoever Moves
-export const trails = ["None", "Stars", "Hearts", "Bubbles", "Fire", "Rainbow", "Snow", "Confetti"];
 const bright = ["#f43f5e", "#f97316", "#facc15", "#22c55e", "#38bdf8", "#a855f7"];
-const trailFor = 700;
-const trailStep = 16;
-
-interface Crumb extends Point {
-    at: number;
-    number: number;
-}
-const paths = new Map<number, { last: Point; count: number; crumbs: Crumb[] }>();
 
 const starAt = (context: Paint, colour: string, x: number, y: number, reach: number, turn: number) =>
     outline(
@@ -155,55 +119,6 @@ const starAt = (context: Paint, colour: string, x: number, y: number, reach: num
         }),
     );
 
-const heartAt = (context: Paint, colour: string, x: number, y: number, reach: number) => {
-    for (const side of [-1, 1]) blob(context, colour, x + side * reach * 0.42, y - reach * 0.25, reach * 0.55);
-    outline(context, colour, [[x - reach * 0.9, y - reach * 0.02], [x + reach * 0.9, y - reach * 0.02], [x, y + reach]]);
-};
-
-// Drawn Under Everyone, Forgets Whoever Jumped Or Went
-export const drawTrailOf = (context: Paint, slot: number, trail: number, spot: Point, size: number): void => {
-    if (!trail) return;
-    const now = clock();
-    const path = paths.get(slot) ?? { last: { ...spot }, count: 0, crumbs: [] };
-    paths.set(slot, path);
-    const moved = Math.hypot(spot.x - path.last.x, spot.y - path.last.y);
-    if (moved > 300) path.last = { x: spot.x, y: spot.y };
-    else if (moved >= trailStep) {
-        path.crumbs.push({ x: path.last.x, y: path.last.y, at: now, number: path.count++ });
-        path.last = { x: spot.x, y: spot.y };
-    }
-    path.crumbs = path.crumbs.filter((crumb) => now - crumb.at < trailFor).slice(-40);
-    const base = context.globalAlpha;
-    for (const { x, y, at, number } of path.crumbs) {
-        const share = (now - at) / trailFor;
-        const [one, other] = [steady(number + 1) - 0.5, steady(number + 57) - 0.5];
-        const [driftX, driftY] = [x + one * size * 1.4, y + other * size * 1.4];
-        const reach = size * (0.5 + 0.25 * one) * (1 - share * 0.6);
-        context.globalAlpha = base * (1 - share) * 0.85;
-        if (trail === 1) starAt(context, "#fde047", driftX, driftY, reach, number + share * 3);
-        else if (trail === 2) heartAt(context, "#fb7185", driftX, driftY - share * 24, reach);
-        else if (trail === 3) {
-            context.strokeStyle = "#bae6fd";
-            context.lineWidth = 2;
-            context.beginPath();
-            context.arc(driftX, driftY - share * 34, reach, 0, Math.PI * 2);
-            context.stroke();
-        } else if (trail === 4) blob(context, share < 0.3 ? "#fde047" : share < 0.6 ? "#fb923c" : "#ef4444", driftX, driftY - share * 20, reach * 1.1);
-        else if (trail === 5) bright.forEach((colour, band) => blob(context, colour, x, y + (band - 2.5) * size * 0.24, size * 0.36, size * 0.13));
-        else if (trail === 6) blob(context, "#ffffff", driftX, driftY + share * 20, reach * 0.6);
-        else {
-            context.save();
-            context.translate(driftX, driftY + share * 26);
-            context.rotate(number + share * 6);
-            context.fillStyle = bright[number % bright.length];
-            context.fillRect(-reach * 0.6, -reach * 0.3, reach * 1.2, reach * 0.6);
-            context.restore();
-        }
-    }
-    context.globalAlpha = base;
-};
-
-// Stars And Dots Flying Out, share From 0 To 1
 export const drawBurst = (context: Paint, x: number, y: number, reach: number, colour: string, share: number, pieces = 12): void => {
     if (share <= 0 || share >= 1) return;
     const base = context.globalAlpha;
@@ -219,52 +134,11 @@ export const drawBurst = (context: Paint, x: number, y: number, reach: number, c
     context.globalAlpha = base;
 };
 
-// What Drifts Through The Air Of Each Mini Game
-type Air = "petals" | "leaves" | "bubbles" | "snow" | "paper" | "fireflies" | "embers" | "glitter" | "notes" | "steam";
-const airs: { [game: string]: Air | undefined } = {
-    fruitSlice: "petals",
-    sumoRing: "petals",
-    statues: "petals",
-    cursorTag: "petals",
-    sheepdog: "leaves",
-    kingOfTheHill: "leaves",
-    blindStop: "leaves",
-    glassBridge: "leaves",
-    headCount: "petals",
-    steadyHand: "leaves",
-    oddOneOut: "bubbles",
-    slalom: "snow",
-    thinIce: "snow",
-    slideShot: "snow",
-    colorCall: "paper",
-    targetRush: "paper",
-    goldenGoal: "paper",
-    wallBall: "paper",
-    spinJump: "paper",
-    lapDash: "paper",
-    hoops: "paper",
-    paintGrab: "paper",
-    loneWolf: "fireflies",
-    memoryLights: "fireflies",
-    caveFlight: "fireflies",
-    mazeRace: "fireflies",
-    cupShuffle: "embers",
-    shortFuse: "embers",
-    quickDraw: "embers",
-    cashOut: "embers",
-    beatDrop: "notes",
-    musicalChairs: "notes",
-    wordTrap: "notes",
-    orderUp: "steam",
-    fairShare: "steam",
-    pipeRush: "steam",
-};
+export type Air = "petals" | "leaves" | "bubbles" | "snow" | "paper" | "fireflies" | "embers" | "glitter" | "notes" | "steam";
 
 const wrap = (value: number, most: number) => ((value % most) + most) % most;
 
-// Small And Soft, So It Never Hides What Counts
-export const drawAir = (context: Paint, game: string | null, now: number): void => {
-    const air = airs[game ?? ""] ?? "glitter";
+export const drawAir = (context: Paint, now: number, air: Air = "glitter"): void => {
     const rising = air === "bubbles" || air === "embers" || air === "notes" || air === "steam";
     const base = context.globalAlpha;
     for (let piece = 0; piece < 30; piece++) {
@@ -290,8 +164,7 @@ export const drawAir = (context: Paint, game: string | null, now: number): void 
             context.save();
             context.translate(x, y);
             context.rotate(turn);
-            context.fillStyle = bright[piece % bright.length];
-            context.fillRect(-reach, -reach * 0.5 * twinkle, reach * 2, reach * twinkle);
+            slab(context, bright[piece % bright.length], -reach, -reach * 0.5 * twinkle, reach * 2, reach * twinkle);
             context.restore();
         } else if (air === "embers") {
             context.globalAlpha = base * 0.7 * twinkle;
@@ -318,7 +191,6 @@ export const drawAir = (context: Paint, game: string | null, now: number): void 
     context.globalAlpha = base;
 };
 
-// Big Sounds Shake The Board, Unless Motion Is Unwanted
 const jolts: { [sound: string]: number | undefined } = { boom: 14, thunder: 14, out: 9, crash: 10, snap: 7, hit: 4 };
 let jolt = { at: -Infinity, power: 0 };
 const joltFor = 420;
@@ -335,7 +207,6 @@ export const shakeNow = (): Point => {
     return { x: Math.sin(share * 42) * power, y: Math.cos(share * 35) * power };
 };
 
-// Keys 1 To 6, In Their Order On The Keyboard
 export const emotes = ["😂", "😭", "😡", "👏", "😱", "❤️"];
 export const emoteFor = 2400;
 
@@ -348,7 +219,7 @@ export const drawEmote = (context: Paint, emote: number, x: number, y: number, s
     context.rotate(Math.sin(age / 190) * 0.14);
     const grown = bounceIn(age / 320);
     context.scale(grown, grown);
-    blob(context, "rgba(0, 0, 0, 0.3)", size * 0.07, size * 0.1, size * 0.74);
+    drawShadowOf(context, depths.panel, () => context.arc(0, 0, size * 0.74, 0, Math.PI * 2));
     blob(context, "#ffffff", 0, 0, size * 0.74);
     context.font = `${size}px "Segoe UI Emoji", sans-serif`;
     context.textAlign = "center";
@@ -358,7 +229,6 @@ export const drawEmote = (context: Paint, emote: number, x: number, y: number, s
     context.restore();
 };
 
-// Rays Turning Behind A Winner, In Their Colour
 export const drawRays = (context: Paint, x: number, y: number, colour: string, now: number): void => {
     const reach = boardWidth;
     for (let ray = 0; ray < 14; ray++) {
@@ -367,7 +237,6 @@ export const drawRays = (context: Paint, x: number, y: number, colour: string, n
     }
 };
 
-// Paper Shot Up From Both Lower Corners, Falling Back Down
 export const drawConfetti = (context: Paint, colours: readonly string[], age: number): void => {
     const seconds = age / 1000;
     for (let paper = 0; paper < 110; paper++) {
@@ -378,8 +247,8 @@ export const drawConfetti = (context: Paint, colours: readonly string[], age: nu
         context.save();
         context.translate(x, y);
         context.rotate(own * 6 + seconds * 7 * side);
-        context.fillStyle = colours[paper % colours.length];
-        context.fillRect(-11, -6 * Math.cos(seconds * 9 + own * 6), 22, 12 * Math.cos(seconds * 9 + own * 6));
+        const flat = Math.abs(Math.cos(seconds * 9 + own * 6));
+        slab(context, colours[paper % colours.length], -11, -6 * flat, 22, 12 * flat);
         context.restore();
     }
 };

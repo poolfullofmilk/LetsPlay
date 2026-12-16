@@ -1,9 +1,8 @@
-// Chain Reaction, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ChainReaction, { type ChainReactionGame, type Lantern, type Sky, type Spark, aimed, bounds, burn, burstFor, burstRadius, fastest, grace, holdFor, lanternAt, lanternRadius, lead, openFor, radiusAt, revealFor, riseFor, roundFor, rounds, skyOf, slowest, sparksOn } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ChainReaction.ts";
+import ChainReaction, { type ChainReactionGame, type Lantern, type Sky, type Spark, aimed, bounds, burn, burstFor, burstRadius, fastest, grace, holdFor, lanternAt, lanternRadius, lead, openFor, radiusAt, revealFor, riseFor, roundFor, rounds, skyOf, slowest, sparksOn } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ChainReaction.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { belowRound, boardHeight, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -20,17 +19,14 @@ const clickAt = (game: ChainReactionGame, slot: number, spot: Point, now: number
     return effects;
 };
 
-// To A Moment, Or Where The Round Ends
 const tickTo = (game: ChainReactionGame, from: number, to: number) => {
     const effects: Effect[] = [];
     for (let now = from; now < to && game.endedAt === null; now += frame) ChainReaction.tick(game, now, {}, {}, effects);
     return effects;
 };
 
-// Still Lanterns Where A Check Wants Them
 const stillSky = (spots: readonly (readonly [number, number])[], at = 0): Sky => ({ at, until: at + roundFor, lanterns: spots.map(([x, y]): Lantern => [x, y, 0, 0]) });
 
-// A Game Whose First Round Has These Lanterns
 const placed = (count: number, spots: readonly (readonly [number, number])[]) => {
     const game = gameOf(count, 3);
     ChainReaction.tick(game, goAt, {}, {}, []);
@@ -65,7 +61,6 @@ const fireChecks = (check: Check) => {
     const caught = (sky: Sky, ...sparks: Spark[]) => burn(sky, sparks, sky.at + 12000).counts;
     check("a firework is 104 px wide from 350 ms on and goes up from nothing", radiusAt(0) === 0 && radiusAt(openFor) === burstRadius && radiusAt(openFor + holdFor) === burstRadius && radiusAt(100) > 30 && radiusAt(100) < burstRadius);
     check("a lantern goes up the moment its edge is touched, never past it", caught(stillSky([[500 + reach, 500]]), spark(0, 500, 500, 100))[0] === 1 && caught(stillSky([[501 + reach, 500]]), spark(0, 500, 500, 100))[0] === undefined);
-    // Drifting In Just Before And Just After It Fades
     const drifting = (from: number): Sky => ({ at: 0, until: roundFor, lanterns: [[500 + reach + from, 500, -100, 0]] });
     check("it catches while it holds and nothing as it fades", caught(drifting(120), spark(0, 500, 500, 0))[0] === 1 && caught(drifting(130), spark(0, 500, 500, 0))[0] === undefined);
     const chain = burn(stillSky([...row, [1500, 500]]), [spark(3, 320, 500, 50)], 12000);
@@ -81,7 +76,6 @@ const clickChecks = (check: Check) => {
     const first = clickAt(game, 0, { x: 320, y: 500 }, at + 1000);
     const again = clickAt(game, 0, { x: 900, y: 500 }, at + 1100);
     check("one click a round, one from before the sky opened is nothing", !early.length && sounds(first) === "boom 0" && !again.length && game.sparks.length === 1);
-    // Seen 100 Ms Before The First, Though It Arrived After
     tickTo(game, at + 1000, at + 1040);
     clickAt(game, 1, { x: 480, y: 440 }, at + 1050, 150);
     tickTo(game, at + 1050, at + 2500);
@@ -96,7 +90,6 @@ const clickChecks = (check: Check) => {
     check("a click made before the time is up still counts on its way, one after is nothing", before.length === 1 && !after.length);
     check("a firework always opens in the sky", isDeepStrictEqual(ends.game.sparks[0], { slot: 0, ...aimed({ x: 5, y: 1070 }), at: ends.at + roundFor - 20 }) && ends.game.sparks[0].x === bounds.left && ends.game.sparks[0].y === bounds.bottom);
 
-    // Your Page Lights It At The Click, And Only Once
     const mine = placed(2, row);
     const view = ChainReaction.view(mine.game, mine.at + 500);
     const page = { now: mine.at + 533, you: 0, clickedAt: mine.at + 500, positions: { 0: { x: 320, y: 500 } } };
@@ -111,7 +104,6 @@ const clickChecks = (check: Check) => {
 };
 
 const roundChecks = (check: Check) => {
-    // The Last Click Comes In The Tick That Judges It
     const { game, at } = placed(4, row);
     game.away = new Set([2]);
     clickAt(game, 0, { x: 1500, y: 300 }, at + 1000);
@@ -132,7 +124,6 @@ const roundChecks = (check: Check) => {
     tickTo(idle.game, idle.at, idle.at + roundFor + 400);
     check("the time ends a round nobody clicked, 150 ms past it", idle.game.endedAt !== null && idle.game.endedAt >= idle.at + roundFor + grace && idle.game.endedAt < idle.at + roundFor + grace + frame * 2 && idle.game.points[0] === 0);
 
-    // Announced 150 Ms Before They Rise
     const ended = idle.game.endedAt!;
     ChainReaction.tick(idle.game, ended + revealFor - lead - 1, {}, {}, []);
     const hidden = idle.game.round === 1;
@@ -154,10 +145,9 @@ const rankChecks = (check: Check) => {
         { slot: 3, value: 3, text: "3 in One Chain" },
     ];
     check("ranked by lanterns, equal numbers tied, Pyromaniac to the longest chain of 3 or more", ChainReaction.standings(game).map((standing) => standing.score).join() === "21,34,21,1" && award.title === "Pyromaniac" && !award.lowest && isDeepStrictEqual(award.entries, entries) && ChainReaction.resultOf(game, 1) === "34 Lanterns" && ChainReaction.resultOf(game, 3) === "1 Lantern");
-    check("the rule and the blurb fit, every pointer hidden", ChainReaction.rule.length <= 70 && ChainReaction.blurb.length <= 34 && game.slots.every((slot) => ChainReaction.marks(game)[slot]?.hidden === true));
+    check("the blurb fits, every pointer hidden", ChainReaction.blurb.length <= 34 && game.slots.every((slot) => ChainReaction.marks(game)[slot]?.hidden === true));
 };
 
-// Two Bots Beside Someone Clicking Anywhere, Any Time
 const skillChecks = (check: Check) => {
     const bots: number[] = [];
     const blind: number[] = [];
@@ -183,7 +173,6 @@ const skillChecks = (check: Check) => {
     check("a bot beats clicking blind by far, yet has games to lose", mean(bots) > mean(blind) * 1.5 && Math.min(...bots) < mean(bots) * 0.7 && Math.max(...bots) > mean(bots) * 1.4 && Math.min(...bots) > 0, `bots ${mean(bots).toFixed(1)}, ${Math.min(...bots)} to ${Math.max(...bots)}, blind ${mean(blind).toFixed(1)}`);
 };
 
-// A Whole Bot Game, Someone Away, Someone Gone
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 30 + count);
     const positions: Positions = {};
@@ -207,7 +196,6 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         if (index % 6) continue;
         largest = Math.max(largest, JSON.stringify(view).length);
         if (!survivesJson(view)) faults.push("view");
-        // A Page Burns The Same Fire From Its View
         const sent = JSON.parse(JSON.stringify(ChainReaction.view(game, now))) as typeof view;
         if (sent.sky && game.fire && !isDeepStrictEqual(burn(sent.sky, sent.sparks, game.fire.at), game.fire)) faults.push("another fire");
         for (const you of [0, count - 1, 11]) {

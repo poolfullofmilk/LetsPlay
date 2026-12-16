@@ -1,9 +1,8 @@
-// Pipe Rush, Every Rule On A Simulated Host Clock
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import PipeRush, { type Field, type PipeRushGame, centreOf, fieldOf, firstAfter, flowOf, grace, layoutOf, lead, plan, revealFor, rounds, tileAt, tilesOn, turned, wayThrough } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/PipeRush.ts";
+import PipeRush, { type Field, type PipeRushGame, centreOf, fieldOf, firstAfter, flowOf, grace, layoutOf, lead, plan, revealFor, rounds, tileAt, tilesOn, turned, wayThrough } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/PipeRush.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { belowRound, boardHeight, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
@@ -20,7 +19,6 @@ const clickAt = (game: PipeRushGame, slot: number, spot: Point, now: number, lag
     return effects;
 };
 
-// Ticks Until The Next Board Is Announced
 const toRound = (game: PipeRushGame, from: number): Field => {
     const round = game.round;
     for (let now = from; now < from + 60000; now += frame) {
@@ -30,7 +28,6 @@ const toRound = (game: PipeRushGame, from: number): Field => {
     throw new Error("No Round Started");
 };
 
-// Every Turn It Takes, The Last At A Moment
 const solve = (game: PipeRushGame, slot: number, field: Field, at: number, lag = 0) => {
     const clicks = wayThrough(field, field.tiles).flatMap(({ tile, turns }) => Array<number>(turns).fill(tile));
     return clicks.map((tile, index) => sounds(clickAt(game, slot, centreOf(field, tile), at - (clicks.length - 1 - index), lag)));
@@ -66,7 +63,6 @@ const boardChecks = (check: Check) => {
 };
 
 const waterChecks = (check: Check) => {
-    // Source Straight, Bend Down, Bend Right, Out
     const grid = { columns: 3, rows: 2, source: 0, drain: 1 };
     const flow = flowOf(grid, "ac53aa");
     const through = flowOf(grid, "ac533a");
@@ -93,7 +89,6 @@ const clickChecks = (check: Check) => {
     check("everyone turns their own board, the view holding the start board and who got how far", kept && view.field?.tiles === field.tiles && !JSON.stringify(view).includes(mine.tiles) && Object.keys(view.reach).join() === "0,1,2");
     check("every pointer is hidden all game", game.slots.every((slot) => PipeRush.marks(game)[slot]?.hidden === true));
 
-    // Your Page Turns At The Click, And Only Once
     const before = { tiles: field.tiles, heard: null };
     const page = { now: field.at + 133, you: 5, clickedAt: field.at + 100, secret: before };
     const at = (now: number, secret: unknown, where = spot, clickedAt = page.clickedAt) => tilesOn(view, field, { ...page, now, secret, clickedAt }, where);
@@ -125,7 +120,6 @@ const placeChecks = (check: Check) => {
     const next = toRound(game, ended + frame);
     check("the next board shows when the reveal ends, untouched", next.round === 2 && next.at === ended + revealFor && !Object.keys(game.benches).length && !Object.keys(game.times).length);
 
-    // Everyone Present Through, Or The Time
     const quick = gameOf(4, 13);
     const board = toRound(quick, goAt);
     const lone = board.at === goAt + firstAfter;
@@ -140,7 +134,6 @@ const placeChecks = (check: Check) => {
     for (let now = other.at; now < other.until + grace + frame; now += frame) PipeRush.tick(slow, now, {}, {}, []);
     check("the time ends a round nobody finished", slow.endedAt !== null && slow.endedAt >= other.until + grace && slow.points[0] === 0);
 
-    // Announced 150 Ms Ahead, Never Sooner
     const timed = gameOf(2, 15);
     PipeRush.tick(timed, goAt + firstAfter - lead - 1, {}, {}, []);
     const hidden = PipeRush.view(timed).field === null;
@@ -157,10 +150,9 @@ const rankChecks = (check: Check) => {
         { slot: 2, value: 9000, text: "9s" },
     ];
     check("ranked by points, Master Plumber to the fastest finish", PipeRush.standings(game).map((standing) => standing.score).join() === "7,12,7" && award.title === "Master Plumber" && award.lowest && isDeepStrictEqual(award.entries, entries) && PipeRush.resultOf(game, 1) === "12 Points");
-    check("the rule and the blurb fit", PipeRush.rule.length <= 70 && PipeRush.blurb.length <= 34);
+    check("the blurb fits", PipeRush.blurb.length <= 34);
 };
 
-// A Whole Bot Game, Someone Away, Someone Gone
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 30 + count);
     const positions: Positions = {};
