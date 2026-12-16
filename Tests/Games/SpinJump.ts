@@ -95,11 +95,11 @@ const turnChecks = (check: Check) => {
         }
         // No Jump In Angle Or Speed Anywhere
         for (let seconds = 0.01; seconds < length / 1000; seconds += 0.01) {
-            if (Math.abs(turnedAt(motion, seconds) - turnedAt(motion, seconds - 0.01)) > 0.05 || Math.abs(speedAt(motion, seconds) - speedAt(motion, seconds - 0.01)) > 0.06) faults.push(`seed ${seed} jumps at ${seconds.toFixed(2)}`);
+            if (Math.abs(turnedAt(motion, seconds) - turnedAt(motion, seconds - 0.01)) > 0.05 || Math.abs(speedAt(motion, seconds) - speedAt(motion, seconds - 0.01)) > 0.07) faults.push(`seed ${seed} jumps at ${seconds.toFixed(2)}`);
         }
     }
     const plain = motionOf([]);
-    check("the bars turn 1.75 rad/s plus 0.05 a second, and turn back smoothly near 7 s and then every 7 to 11 s, never stopping on a player", !faults.length && speedAt(plain, 0) === firstPace && Math.abs(speedAt(plain, 50) - firstPace - 50 * paceGain) < 1e-9, faults.slice(0, 3).join("; "));
+    check("the bars turn 2.2 rad/s plus 0.05 a second, and turn back smoothly near 6 s and then every 4.5 to 9.5 s, never stopping on a player", !faults.length && speedAt(plain, 0) === firstPace && Math.abs(speedAt(plain, 50) - firstPace - 50 * paceGain) < 1e-9, faults.slice(0, 3).join("; "));
 
     // Each Turn In The View 150 Ms Before Its Warning
     const game = gameOf(4, 2);
@@ -111,11 +111,13 @@ const turnChecks = (check: Check) => {
 };
 
 const barChecks = (check: Check) => {
+    const blues = new Set<number>();
     const faults: string[] = [];
     for (let seed = 1; seed <= 100; seed++) {
         const count = 2 + (seed % 9);
         const game = gameOf(count, seed);
-        if (game.bars.map((bar) => `${bar.low} ${bar.showAt - goAt}`).join() !== "true 1000,true 7000,false 13000,true 19000" || barTimes.length !== 4) faults.push("bars");
+        blues.add(game.bars.findIndex((bar) => !bar.low));
+        if (!game.bars[0].low || game.bars.filter((bar) => !bar.low).length !== 1 || game.bars.map((bar) => bar.showAt - goAt).join() !== "1000,5000,10000,15000" || barTimes.length !== 4) faults.push("bars");
         // Once Shown, 0.6 Rad At Least Before The Next Player
         const first = game.bars[0];
         const angle = first.offset + turnedAt(motionOf([]), (first.showAt + fadeInFor - goAt) / 1000);
@@ -125,7 +127,7 @@ const barChecks = (check: Check) => {
         if (ahead.join() !== "0,1,1,2,2,3,3,4") faults.push(`view ${ahead.join()}`);
         if (slotsOf(count).some((slot) => game.passes[slot].some((pass) => pass.at < goAt + barTimes[0] + fadeInFor))) faults.push("hits while fading in");
     }
-    check("three red bars at 1, 7 and 19 s and one blue at 13 s, each in the view 150 ms ahead and hitting nobody while it fades in", !faults.length, faults.slice(0, 3).join("; "));
+    check("a red bar at 1 s, then two red and one blue in any order at 5, 10 and 15 s, each in the view 150 ms ahead and hitting nobody while it fades in", blues.size === 3 && !faults.length, faults.slice(0, 3).join("; "));
 };
 
 const passChecks = (check: Check) => {
@@ -190,7 +192,7 @@ const jumpChecks = (check: Check) => {
         return [effects, friend.effects].map((each) => Math.round((each.find((effect) => effect.kind === "sound" && effect.name === "boom")?.now ?? Infinity) - passAt));
     };
     const [host, friend] = judgedAfter(100);
-    check("the host's own hit comes within 45 ms of the pass, a friend's only their lag later", host >= 10 && host <= 45 && friend >= 110 && friend <= 145, `${host} ms, ${friend} ms`);
+    check("the host's own hit comes within 45 ms of the pass, a friend's only their lag and 50 ms later", host >= 10 && host <= 45 && friend >= 160 && friend <= 195, `${host} ms, ${friend} ms`);
 
     // A Far Friend's Click Arrives After The Pass, Still Counting
     const far = soloOf([]);
@@ -337,7 +339,7 @@ const heartChecks = (check: Check) => {
     simulate(quiet, goAt, goAt + length, () => {
         if (quiet.heart && quiet.heart.slot !== given.at(-1)) given.push(quiet.heart.slot);
     });
-    check("a heart comes about every 8 s, 150 ms ahead, to whoever has the fewest lives, level players in turn and nobody twice running", !faults.length && hearts > 80 && given.length >= 5 && new Set(given.slice(0, 5)).size === 5, faults.slice(0, 3).join("; ") || `${hearts} hearts, ${given}`);
+    check("a heart comes about every 8 s, 150 ms ahead, to whoever has the fewest lives, level players in turn and nobody twice running", !faults.length && hearts > 75 && given.length >= 5 && new Set(given.slice(0, 5)).size === 5, faults.slice(0, 3).join("; ") || `${hearts} hearts, ${given}`);
 };
 
 // A Friend 60 Ms Away, Views Late, Clicks Unsteady

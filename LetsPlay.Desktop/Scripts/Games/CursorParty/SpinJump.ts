@@ -128,6 +128,7 @@ export const safeFor = 700;
 // The Last Clicks Are Still On Their Way
 export const grace = 200;
 const hostLag = 16;
+const heldUp = 50;
 
 // Two Jump Starts This Close Are One Click
 const sameClick = 50;
@@ -135,12 +136,13 @@ const sameClick = 50;
 // In The View 150 Ms Ahead, Bars Hitting After 600
 export const showLead = 150;
 export const fadeInFor = 600;
-export const barTimes = [1000, 7000, 13000, 19000];
+export const barTimes = [1000, 5000, 10000, 15000];
 export const nearest = 0.6;
+const barsApart = 0.4;
 
 // Warned, Then Slowing, None In The Last 4 S
-export const firstTurn = 7000;
-export const turnEvery = [7000, 11000] as const;
+export const firstTurn = 6000;
+export const turnEvery = [4500, 9500] as const;
 export const warnFor = 1200;
 export const slowFor = 800;
 const lastTurn = length - 4000;
@@ -154,10 +156,12 @@ export const heartFor = 2200;
 
 // Room A Perfect Player Has Either Side Of Each Jump
 export const leeway = 60;
-const courseTries = 4000;
+const breather = restFor + 40;
+const courseTries = 1500;
+const turnTries = 200;
 
 // Radians A Second At Go, And What Each Second Adds
-export const firstPace = 1.75;
+export const firstPace = 2.2;
 export const paceGain = 0.05;
 const lap = Math.PI * 2;
 const paceAt = (seconds: number) => firstPace + paceGain * seconds;
@@ -279,8 +283,8 @@ const startsFor = (passes: readonly Pass[], ready: number, spare: number): { sta
     if (!low) return starts;
     for (let start = Math.max(ready, low.at - jumpFor); start < low.at; start += 20) {
         let met = 0;
-        while (met < passes.length && passes[met].at < start + jumpFor + restFor && takes(passes[met], start, spare)) met++;
-        if (met === passes.length || passes[met].at >= start + jumpFor + restFor) starts.push({ start, met });
+        while (met < passes.length && passes[met].at < start + jumpFor + breather && takes(passes[met], start, spare)) met++;
+        if (met === passes.length || passes[met].at >= start + jumpFor + breather) starts.push({ start, met });
     }
     return starts;
 };
@@ -291,7 +295,7 @@ export const survivable = (passes: readonly Pass[], spare = leeway): boolean => 
     for (const [index, pass] of passes.entries()) {
         if (readyAt[index] === Infinity) continue;
         if (!pass.low) readyAt[index + 1] = Math.min(readyAt[index + 1], readyAt[index]);
-        for (const { start, met } of startsFor(passes.slice(index, index + 8), readyAt[index], spare)) readyAt[index + met] = Math.min(readyAt[index + met], start + jumpFor + restFor);
+        for (const { start, met } of startsFor(passes.slice(index, index + 8), readyAt[index], spare)) readyAt[index + met] = Math.min(readyAt[index + met], start + jumpFor + breather);
     }
     return readyAt[passes.length] < Infinity;
 };
@@ -314,30 +318,43 @@ const stopsClear = (bars: readonly Bar[], turns: readonly number[], count: numbe
     );
 };
 
-// Three Red, One Blue, The Last Red Close Behind Another
+// Three Red, One Blue, In A Fresh Order Every Game
 const barsOf = (random: Random, count: number, goAt: number): Bar[] => {
     // Once Shown, 0.6 Rad At Least Before Its Next Player
     const ahead = between(random, nearest, Math.max(nearest, lap / count));
     const first = angleOf(count, Math.floor(random() * count)) - ahead - turnedAt(motionOf([]), (barTimes[0] + fadeInFor) / 1000);
-    const second = between(random, 2.4, 3.4);
-    const offsets = [0, second, second / 2 + between(random, -0.2, 0.2), random() < 0.5 ? second + between(random, 0.4, 0.6) : -between(random, 0.4, 0.6)];
-    return offsets.map((offset, index) => ({ low: index !== 2, offset: first + offset, showAt: goAt + barTimes[index] }));
+    const blue = 1 + Math.floor(random() * 3);
+    const second = between(random, 2, 4.2);
+    const behind = between(random, barsApart, 0.65) * (random() < 0.5 ? 1 : -1);
+    const offsets = shuffle(random, [second, second / 2 + between(random, -0.3, 0.3), random() < 0.5 ? second + behind : behind]);
+    return [0, ...offsets].map((offset, index) => ({ low: index !== blue, offset: first + offset, showAt: goAt + barTimes[index] }));
 };
 
-const turnsOf = (random: Random): number[] => {
+// Each Turn Moved Until No Bar Stops Beside A Player
+const turnsOf = (random: Random, bars: readonly Bar[], count: number, goAt: number): number[] | null => {
     const turns: number[] = [];
-    for (let turn = firstTurn + between(random, -700, 700); turn <= lastTurn; turn += between(random, ...turnEvery)) turns.push(Math.round(turn));
-    return turns;
+    let stuck = false;
+    const next = (from: number, [least, most]: readonly [number, number]) => {
+        for (let tries = 0; tries < turnTries; tries++) {
+            const turn = Math.round(from + between(random, least, most));
+            if (turn > lastTurn || stopsClear(bars, [...turns, turn], count, goAt)) return turn;
+        }
+        stuck = true;
+        return Infinity;
+    };
+    for (let turn = next(firstTurn, [-700, 700]); turn <= lastTurn; turn = next(turn, turnEvery)) turns.push(turn);
+    // Bars Too Spread For So Many Players, Drawn Again
+    return stuck ? null : turns;
 };
 
 // Drawn Again Until Every Spot Can Live Through It All
 export const courseOf = (random: Random, count: number, goAt: number): { bars: Bar[]; turns: number[]; passes: Pass[][] } => {
     for (let tries = 1; ; tries++) {
         const bars = barsOf(random, count, goAt);
-        const turns = turnsOf(random);
-        if (tries < courseTries && !stopsClear(bars, turns, count, goAt)) continue;
-        const passes = passesFor(bars, turns, count, goAt);
-        if (tries >= courseTries || passes.every((each) => survivable(each))) return { bars, turns, passes };
+        const turns = turnsOf(random, bars, count, goAt);
+        if (!turns && tries < courseTries) continue;
+        const passes = passesFor(bars, turns ?? [], count, goAt);
+        if (tries >= courseTries || passes.every((each) => survivable(each))) return { bars, turns: turns ?? [], passes };
     }
 };
 
@@ -354,7 +371,10 @@ const turnNow = (view: SpinJumpView, now: number) => {
 };
 
 // How Long A Click May Still Be On Its Way
-const lagOf = (lags: Lags, slot: number) => Math.max((lags[slot] ?? 0) - (lags[0] ?? 0), 0) + hostLag;
+const lagOf = (lags: Lags, slot: number) => {
+    const late = Math.max((lags[slot] ?? 0) - (lags[0] ?? 0), 0);
+    return hostLag + late + (late ? heldUp : 0);
+};
 
 const judge = (game: SpinJumpGame, slot: number, pass: Pass, effects: Effect[]) => {
     if (!game.slots.includes(slot) || game.away?.has(slot) || game.lives[slot] <= 0 || pass.at > game.endsAt) return;

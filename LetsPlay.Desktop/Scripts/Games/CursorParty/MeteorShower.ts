@@ -2,7 +2,7 @@ import type { Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random } 
 import { between, pick, seeded } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
 import { block, disc, dust, line, type Paint, shape, type Spot, stars, vignette } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes, terrain } from "../Theme.ts";
+import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawProgressRing, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes, terrain } from "../Theme.ts";
 
 // Impact Radius And Warning Of Each Kind
 export const kinds = {
@@ -18,6 +18,14 @@ export interface Meteor extends Point {
     lands: number;
     judged: number[];
     done?: boolean;
+}
+
+// A Fallen Star Shields The First To Reach It
+export interface Star extends Point {
+    lands: number;
+    until: number;
+    by?: number;
+    at?: number;
 }
 
 export type MeteorView = Pick<Meteor, "x" | "y" | "radius" | "shows" | "lands">;
@@ -38,6 +46,12 @@ export interface MeteorShowerGame extends MiniGameState {
     // Each Runner's Last Hit, Stunned And Then Safe
     struck: { [slot: number]: number | undefined };
 
+    // The Latest Star, And Who Holds A Shield
+    star: Star | null;
+    nextStar: number;
+    shielded: { [slot: number]: boolean | undefined };
+    blocked: { [slot: number]: number | undefined };
+
     // Away At Some Moment, So Never Untouchable
     wasAway: { [slot: number]: boolean | undefined };
 }
@@ -50,6 +64,9 @@ export interface MeteorShowerView {
     meteors: { [id: string]: MeteorView };
     hits: BySlot;
     struck: { [slot: number]: number | undefined };
+    star: Star | null;
+    shielded: { [slot: number]: boolean | undefined };
+    blocked: { [slot: number]: number | undefined };
 }
 
 export const length = 45000;
@@ -59,7 +76,19 @@ export const bigShare = 0.2;
 export const aimShare = 0.6;
 
 // Meteors A Second From Go To The End, 2 Players
-export const rates: [number, number] = [1.5, 3.8];
+export const rates: [number, number] = [2.6, 7];
+
+// Warnings Shrink To This Share By The End
+export const shortest = 0.72;
+
+// How Often A Star Falls, Its Fall And Its Wait
+export const starEvery: [number, number] = [5500, 7500];
+export const starFall = 1200;
+export const starWaits = 5000;
+export const starReach = 30;
+
+// A Blocked Hit Leaves This Much Time To Get Away
+export const blockFor = 900;
 
 // Each Player Over 2 Adds A Twelfth
 export const perPlayer = 1 / 12;
@@ -115,14 +144,25 @@ const openSpot = (game: MeteorShowerGame, radius: number, now: number) => {
 
 // Most Aim At A Runner, The Rest At An Open Spot
 const spawn = (game: MeteorShowerGame, now: number, positions: Positions) => {
-    const { radius, warning } = kinds[game.random() < bigShare ? "big" : "normal"];
+    const { radius, warning: longest } = kinds[game.random() < bigShare ? "big" : "normal"];
     const shows = Math.round(now) + spawnLead;
+    const warning = Math.round(longest * (1 - (1 - shortest) * Math.min(1, Math.max(0, (now - game.goAt) / length))));
     const lands = shows + warning;
     if (lands + judgeWindow > game.endsAt) return;
     const runners = game.slots.flatMap((slot) => positions[slot] ?? []);
     const aimed = game.random() < aimShare && runners.length > 0;
     const spot = aimed ? pick(game.random, runners) : openSpot(game, radius, now);
     game.meteors.push({ id: game.nextId++, ...inBand(spot, radius), radius, shows, lands, judged: [] });
+};
+
+// Lands Away From Everyone, So Nobody Gets It Free
+const dropStar = (game: MeteorShowerGame, now: number, positions: Positions) => {
+    const runners = game.slots.flatMap((slot) => positions[slot] ?? []);
+    const spots = Array.from({ length: 12 }, () => ({ x: Math.round(between(game.random, 160, boardWidth - 160)), y: Math.round(between(game.random, hudHeight + 120, boardHeight - hudHeight - 120)) }));
+    const room = (spot: Point) => Math.min(Infinity, ...runners.map((runner) => Math.hypot(runner.x - spot.x, runner.y - spot.y)));
+    const spot = spots.reduce((best, each) => (room(each) > room(best) ? each : best));
+    const lands = Math.round(now) + spawnLead + starFall;
+    game.star = { ...spot, lands, until: lands + starWaits };
 };
 
 // A Report From Impact Arrives Their Lag Beyond The Host's
@@ -337,10 +377,30 @@ const drawRock = (context: Paint, meteor: MeteorView, now: number) => {
     context.globalAlpha = 1;
 };
 
+// Its Ring Says How Long It Still Waits
+const drawStar = (context: Paint, star: Star, now: number) => {
+    if (star.by !== undefined) return;
+    const fallen = (now - (star.lands - starFall)) / starFall;
+    if (fallen < 0 || now >= star.until) return;
+    const left = Math.max(0, 1 - fallen) ** 1.6;
+    const [x, y] = [star.x - 300 * left, star.y - 620 * left];
+    context.globalAlpha = Math.min(1, fallen * 4, (star.until - now) / 300);
+    disc(context, alpha("#000000", 0.3), star.x, star.y + 26, 26 * (1 - left), 8 * (1 - left));
+    drawGlow(context, x, y, 84 + Math.sin(now / 130) * 8, colours.warning);
+    if (left > 0) shape(context, alpha(colours.warning, 0.5), [[x - 12, y + 8], [x - 70, y - 145], [x + 12, y - 8]]);
+    const beat = 1 + Math.sin(now / 160) * 0.08;
+    const points = (size: number) => Array.from({ length: 10 }, (_, corner): Spot => [x + Math.sin(now / 500 + (corner * Math.PI) / 5) * size * (corner % 2 ? 0.52 : 1) * beat, y - Math.cos(now / 500 + (corner * Math.PI) / 5) * size * (corner % 2 ? 0.52 : 1) * beat]);
+    shape(context, colours.chrome, points(starReach + 6));
+    shape(context, colours.warning, points(starReach));
+    shape(context, terrain.cap, points(starReach * 0.5));
+    if (now >= star.lands) drawProgressRing(context, star.x, star.y, starReach + 10, (star.until - now) / starWaits, colours.accent);
+    context.globalAlpha = 1;
+};
+
 export default {
     id: "meteorShower",
     title: "Meteor Shower",
-    rule: "Dodge the meteors, a hit stuns you, fewest hits wins",
+    rule: "Dodge the meteors, a star shields you from one, fewest hits wins",
     blurb: "Dodge falling meteors",
     track: "space",
     mouse: "run",
@@ -356,6 +416,10 @@ export default {
         meteors: [],
         hits: Object.fromEntries(slots.map((slot) => [slot, 0])),
         struck: {},
+        star: null,
+        nextStar: goAt + starEvery[0],
+        shielded: {},
+        blocked: {},
         wasAway: {},
     }),
 
@@ -367,6 +431,20 @@ export default {
             spawn(game, now, positions);
             game.nextAt += (1000 / rateAt(game, game.nextAt, present)) * between(game.random, 0.5, 1.5);
         }
+        if (now >= game.nextStar && now + starFall + starWaits < game.endsAt) {
+            dropStar(game, now, positions);
+            game.nextStar = now + starFall + between(game.random, ...starEvery);
+        }
+        // The First To Touch A Star Takes Its Shield
+        const star = game.star;
+        if (star && star.by === undefined && now >= star.lands && now < star.until) {
+            const first = game.slots.filter((slot) => !game.shielded[slot] && positions[slot] && !game.away?.has(slot)).sort((one, other) => Math.hypot(positions[one]!.x - star.x, positions[one]!.y - star.y) - Math.hypot(positions[other]!.x - star.x, positions[other]!.y - star.y))[0];
+            if (first !== undefined && Math.hypot(positions[first]!.x - star.x, positions[first]!.y - star.y) < starReach + runnerRadius) {
+                game.star = { ...star, by: first, at: Math.round(now) };
+                game.shielded[first] = true;
+                effects.push({ kind: "sound", name: "award", slot: first });
+            }
+        }
         // Inside An Impact Is A Hit, Unless Still Safe
         for (const meteor of game.meteors) {
             if (meteor.done || now < meteor.lands) continue;
@@ -374,7 +452,16 @@ export default {
                 const position = positions[slot];
                 if (!position || meteor.judged.includes(slot) || now < meteor.lands + delayOf(lags, slot)) continue;
                 meteor.judged.push(slot);
-                if (now >= safeUntil(game.struck[slot]) && Math.hypot(position.x - meteor.x, position.y - meteor.y) < meteor.radius + runnerRadius) strike(game, slot, now, effects);
+                const safe = now < safeUntil(game.struck[slot]) || now < (game.blocked[slot] ?? -Infinity) + blockFor;
+                if (safe || Math.hypot(position.x - meteor.x, position.y - meteor.y) >= meteor.radius + runnerRadius) continue;
+                if (!game.shielded[slot]) {
+                    strike(game, slot, now, effects);
+                    continue;
+                }
+                // The Shield Takes This One And Breaks
+                delete game.shielded[slot];
+                game.blocked[slot] = Math.round(now);
+                effects.push({ kind: "sound", name: "bounce", slot });
             }
             meteor.done = now >= meteor.lands + judgeWindow;
         }
@@ -387,6 +474,9 @@ export default {
         meteors: Object.fromEntries(game.meteors.map(({ id, x, y, radius, shows, lands }) => [id, { x, y, radius, shows, lands }])),
         hits: game.hits,
         struck: game.struck,
+        star: game.star,
+        shielded: game.shielded,
+        blocked: game.blocked,
     }),
 
     // Stars Circle A Runner Stunned By A Hit
@@ -394,11 +484,16 @@ export default {
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls }),
 
-    // Dodges Noticed Meteors 350 To 900 Ms Late, Missing Some
-    bot: (view, { now, at, luck }) => {
-        const seen = Object.entries(view.meteors).filter(([id, meteor]) => luck(`miss ${id}`) > 0.12 && now >= meteor.shows + 350 + luck(`meteor ${id}`) * 550 && now < meteor.lands + 100);
+    // Dodges Noticed Meteors 250 To 650 Ms Late, Missing Some
+    bot: (view, { now, at, luck, slot }) => {
+        const seen = Object.entries(view.meteors).filter(([id, meteor]) => luck(`miss ${id}`) > 0.12 && now >= meteor.shows + 250 + luck(`meteor ${id}`) * 400 && now < meteor.lands + 100);
         const clearance = (spot: Point) => Math.min(Infinity, ...seen.map(([, meteor]) => Math.hypot(meteor.x - spot.x, meteor.y - spot.y) - meteor.radius - runnerRadius));
-        if (clearance(at) > 30) return null;
+        if (clearance(at) > 30) {
+            // Out Of Danger It Runs For A Star
+            const star = view.star;
+            const wanted = star && star.by === undefined && !view.shielded[slot] && now > star.lands - 500 && now < star.until && luck(`star ${star.lands}`) < 0.7;
+            return wanted ? { x: star.x, y: star.y } : null;
+        }
         const options = [...Array(16).keys()].map((index) => ({
             x: Math.min(Math.max(at.x + Math.cos((index * Math.PI) / 8) * 260, 40), boardWidth - 40),
             y: Math.min(Math.max(at.y + Math.sin((index * Math.PI) / 8) * 260, hudHeight + 40), boardHeight - hudHeight - 40),
@@ -439,6 +534,12 @@ export default {
             dust(context, terrain.capShade, meteor.x, meteor.y, meteor.radius, share);
         }
         for (const meteor of meteors) drawRock(context, meteor, now);
+        if (view.star) drawStar(context, view.star, now);
+        // A Star's Shield Stays Until It Takes A Hit
+        for (const slot of Object.keys(view.shielded).map(Number)) {
+            const position = page.positions?.[slot];
+            if (position && view.shielded[slot]) drawShield(context, position.x, position.y, runnerRadius + ringGap + 3 + Math.sin(now / 180) * 2);
+        }
         // A Light Blue Shield While A Hit Runner Is Safe
         for (const [key, struck] of Object.entries(view.struck)) {
             const position = page.positions?.[Number(key)];
@@ -450,6 +551,9 @@ export default {
         // Your Own Hit Says So, Rising Red Above Your Runner
         const yours = page.you === undefined ? undefined : view.struck[page.you];
         const spot = page.you === undefined ? undefined : page.positions?.[page.you];
+        const saved = page.you === undefined ? undefined : view.blocked[page.you];
+        if (saved !== undefined && spot) drawPop(context, "Blocked", spot.x, spot.y - runnerRadius - gap, now - saved, colours.good);
+        if (view.star?.by === page.you && view.star?.at !== undefined && spot) drawPop(context, "Shield", spot.x, spot.y - runnerRadius - gap, now - view.star.at, colours.accent);
         if (yours !== undefined && spot) drawPop(context, "Hit", spot.x, spot.y - runnerRadius - gap, now - yours, colours.danger);
     },
 

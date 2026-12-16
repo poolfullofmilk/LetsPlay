@@ -1,8 +1,3 @@
-@* Backdrop *@
-<MudElement HtmlTag="div"
-            Class="lobby-backdrop"
-            Style="@($"background-image:url({Picture})")" />
-
 <MudStack AlignItems="AlignItems.Center"
           Justify="Justify.Center"
           Spacing="8"
@@ -146,6 +141,20 @@
                                 Switch="BotPlays"
                                 SwitchChanged="Party.SeatBotAsync"
                                 SwitchDisabled="@(!BotPlays && lobby.Players.Length == PlayersPanel.MostPlayers)" />
+                }
+
+                @if (Party.IsHost)
+                {
+                    @* Surprises Switch *@
+                    <SettingRow Title="Surprise Rounds"
+                                Switch="_surprises"
+                                SwitchChanged="SwitchSurprisesAsync" />
+                    @* Mini Games Button *@
+                    <MudButton Variant="Variant.Text"
+                               StartIcon="@Icons.Material.Rounded.Checklist"
+                               OnClick="PickGamesAsync">
+                        Pick Mini Games
+                    </MudButton>
                 }
 
                 @* Ready Button *@

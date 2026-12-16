@@ -6,8 +6,8 @@ import { beside, clearings } from "./TreasureScenery.ts";
 
 export type Look = "cove" | "peak" | "temple";
 
-// Lucky Pays Stars, Again A Go, Gift An Item
-export type SpaceKind = "lucky" | "again" | "gift";
+// Stars, One More Go, An Item Or Hearts
+export type SpaceKind = "lucky" | "again" | "gift" | "heal";
 export type Kinds = { [space: number]: SpaceKind | undefined };
 
 export type Link = [one: number, other: number];
@@ -35,6 +35,9 @@ export interface Board extends Choice {
     far: number[][];
     trails: Trail[];
     start: number;
+
+    // The Way Out From The Start, Never Walked Back Into
+    lane: number[];
     lair: number;
     portals: [number, number][];
 
@@ -85,6 +88,7 @@ interface BoardSpec {
     // Land For Looks Alone, Some Running Off The Map
     scraps?: Spot[][];
     start: string;
+    lane: TrailSpec;
     lair: string;
     portals: [Spot, Spot][];
 
@@ -189,7 +193,9 @@ const smoothed = (points: Point[]): Point[] => {
 };
 
 // Spaces Dropped Evenly Along Each Trail, Junctions Shared
-const built = (spec: BoardSpec): Board => {
+const built = (listed: BoardSpec): Board => {
+    // The Lane Last, So It Ends On The Net
+    const spec = { ...listed, trails: [...listed.trails, listed.lane] };
     const spaces: Point[] = [];
     const named = new Map<string, number>();
     const junction = (name: string) => {
@@ -230,6 +236,7 @@ const built = (spec: BoardSpec): Board => {
         far: spaces.map((spot, space) => stepsOver(ways, space)),
         trails,
         start: junction(spec.start),
+        lane: trails.at(-1)!.spaces.slice(0, -1),
         lair: junction(spec.lair),
         portals: spec.portals.map(([one, other]) => [nearest(one), nearest(other)]),
         die: { x: spec.die[0], y: spec.die[1] },
@@ -264,6 +271,7 @@ const pirateCove: BoardSpec = {
         sandbar: [905, 570],
         cay: [1320, 295],
         atoll: [1640, 325],
+        camp: [300, 972],
     },
     trails: [
         { from: "market", to: "fort" },
@@ -306,7 +314,8 @@ const pirateCove: BoardSpec = {
         [[-200, -200], [420, -200], [330, 0], [250, 170], [130, 420], [120, 720], [280, 880], [375, 1010], [420, 1250], [-200, 1250]],
         [[1850, 442], [1866, 442], [1858, 450]],
     ],
-    start: "dock",
+    start: "camp",
+    lane: { from: "camp", to: "farm", bends: [[190, 985], [125, 880]] },
     lair: "skull",
     portals: [[[125, 660], [1840, 760]]],
     die: [935, 300],
@@ -336,6 +345,7 @@ const frostPeak: BoardSpec = {
         rink: [1640, 620],
         quarry: [1400, 440],
         hut: [1690, 440],
+        trailhead: [92, 872],
     },
     trails: [
         { from: "camp", to: "lodge" },
@@ -373,7 +383,8 @@ const frostPeak: BoardSpec = {
         ["bend", "saddle", "chalet"],
         ["summit", "pass", "lake", [630, 125], [850, 125]],
     ],
-    start: "camp",
+    start: "trailhead",
+    lane: { from: "trailhead", to: "camp", bends: [[120, 985], [250, 985]] },
     lair: "summit",
     portals: [[[140, 620], [1800, 560]]],
     die: [690, 655],
@@ -402,6 +413,7 @@ const lostTemple: BoardSpec = {
         tower: [1700, 195],
         wall: [1755, 405],
         court: [1530, 470],
+        landing: [1300, 962],
     },
     trails: [
         { from: "steps", to: "gate" },
@@ -437,7 +449,8 @@ const lostTemple: BoardSpec = {
         ["library", "tower", "wall", "court"],
         ["steps", "hall", "crypt", "terrace", "gate"],
     ],
-    start: "gate",
+    start: "landing",
+    lane: { from: "landing", to: "gate", bends: [[1200, 980], [1090, 980]] },
     lair: "altar",
     portals: [
         [[120, 720], [1740, 300]],
@@ -456,7 +469,7 @@ export const boardOf = (id: string | undefined): Board => boards.find((each) => 
 export const gemsFor = (players: number): number => Math.min(players + 2, 10);
 
 // One Space For Every So Many Of The Board's
-export const kindEvery: { [kind in SpaceKind]: number } = { gift: 8, lucky: 12, again: 12 };
+export const kindEvery: { [kind in SpaceKind]: number } = { gift: 8, lucky: 12, again: 12, heal: 24 };
 export const kindCount = (board: Board, kind: SpaceKind): number => Math.round(board.spaces.length / kindEvery[kind]);
 
 export const twinOf = (board: Board, space: number): number | null => {
@@ -466,7 +479,7 @@ export const twinOf = (board: Board, space: number): number | null => {
 
 // Specials On Plain Stretches, Apart From Each Other And Landmarks
 export const kindsOf = (board: Board, random: Random): Kinds => {
-    const taken = [board.start, board.lair, ...board.portals.flat()];
+    const taken = [...board.lane, board.lair, ...board.portals.flat()];
     const plain = shuffle(
         random,
         board.spaces.map((spot, space) => space).filter((space) => board.ways[space].length === 2 && taken.every((other) => board.far[other][space] >= kindClear)),
@@ -475,7 +488,7 @@ export const kindsOf = (board: Board, random: Random): Kinds => {
     const placed: number[] = [];
     // Dealt In Turn, So Every Kind Spreads Over The Map
     const wanted: SpaceKind[] = [];
-    for (let index = 0; index < kindCount(board, "gift"); index++) for (const kind of ["gift", "lucky", "again"] as const) if (index < kindCount(board, kind)) wanted.push(kind);
+    for (let index = 0; index < kindCount(board, "gift"); index++) for (const kind of ["gift", "lucky", "again", "heal"] as const) if (index < kindCount(board, kind)) wanted.push(kind);
     for (const kind of wanted) {
         const space = plain.find((candidate) => placed.every((other) => board.far[other][candidate] >= kindClear));
         if (space === undefined) break;
@@ -487,7 +500,7 @@ export const kindsOf = (board: Board, random: Random): Kinds => {
 
 // A Free Plain Space Far From Pawns And Gems
 export const dropGem = (board: Board, random: Random, taken: readonly number[], pawns: readonly number[], gems: readonly number[], leaderAt: number | null): number => {
-    const blocked = new Set([board.start, board.lair, ...board.portals.flat(), ...gems, ...pawns, ...taken]);
+    const blocked = new Set([...board.lane, board.lair, ...board.portals.flat(), ...gems, ...pawns, ...taken]);
     // Never On A Fork, Where A Pawn Stops To Pick
     const free = board.spaces.map((spot, space) => space).filter((space) => !blocked.has(space) && board.ways[space].length === 2);
     const clearOf = (space: number) => Math.min(Infinity, ...[...pawns, ...gems].map((other) => board.far[other][space]));
@@ -500,8 +513,10 @@ export const dropGem = (board: Board, random: Random, taken: readonly number[], 
 
 // Ways On From A Space, Back Only When Stuck
 const exits = (board: Board, at: number, before: number | null): number[] => {
-    const on = board.ways[at].filter((space) => space !== before);
-    return on.length ? on : board.ways[at];
+    // Out Of The Lane Only, Never Back Into It
+    const ways = board.ways[at].filter((space) => !board.lane.includes(space) || (board.lane.includes(at) && board.lane.indexOf(space) > board.lane.indexOf(at)));
+    const on = ways.filter((space) => space !== before);
+    return on.length ? on : ways;
 };
 
 // Every Direction, Walked To The Next Fork Or Last Step

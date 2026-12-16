@@ -40,7 +40,7 @@ export interface SteadyHandView {
     insideSince: { [slot: number]: number | undefined };
 }
 
-export const length = 40000;
+export const length = 28000;
 export const largest = 62;
 export const smallest = 38;
 export const slowest = 260;

@@ -64,7 +64,12 @@ export const pool = (context: Paint, colour: string, corners: readonly Spot[]): 
     context.fill();
 };
 
-export const shadow = (context: Paint, x: number, y: number, radius: number): void => disc(context, terrain.shadow, x + radius * 0.15, y, radius, radius * 0.3);
+// Light From The Top Left Throws It Down Right
+export const shadow = (context: Paint, x: number, y: number, radius: number): void => {
+    disc(context, "rgba(0, 0, 0, 0.12)", x + radius * 1.15, y + radius * 0.36, radius * 1.7, radius * 0.4, 0.24);
+    disc(context, "rgba(0, 0, 0, 0.14)", x + radius * 0.7, y + radius * 0.2, radius * 1.25, radius * 0.36, 0.2);
+    disc(context, terrain.shadow, x + radius * 0.15, y, radius, radius * 0.3);
+};
 
 // A Road For Looks: Plain Earth, Never The Trail's Dots
 export const road = (context: Paint, colour: string, width: number, corners: readonly Spot[]): void => {
@@ -352,7 +357,7 @@ export const bulbs = (context: Paint, from: Spot, to: Spot, sag: number, count: 
 export const vignette = (context: Paint, strength: number): void => {
     const shade = context.createRadialGradient(boardWidth / 2, boardHeight / 2, boardHeight * 0.45, boardWidth / 2, boardHeight / 2, boardWidth * 0.62);
     shade.addColorStop(0, "rgba(0, 0, 0, 0)");
-    shade.addColorStop(1, `rgba(0, 0, 0, ${strength})`);
+    shade.addColorStop(1, `rgba(0, 0, 0, ${strength * 0.35})`);
     context.fillStyle = shade;
     context.fillRect(0, 0, boardWidth, boardHeight);
 };

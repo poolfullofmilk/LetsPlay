@@ -586,7 +586,8 @@ export default {
 
     draw: (context, view, page) => {
         drawLayer(context, "paintGrab", "loft", paintLoft);
-        drawPaint(context, view.grid);
+        // Hundreds Of Cells, Painted Again Only When One Changes
+        drawLayer(context, "paintGrabPaint", view.grid, (layer) => drawPaint(layer, view.grid), false);
         for (const bucket of view.buckets) drawBucket(context, bucket, page.now);
         noteSplashes(view, page.now);
         drawSplashes(context, page.now);

@@ -46,6 +46,16 @@
                             @fact
                         </MudChip>
                     }
+                    @if (Picked.Mini && Party.State == PartyState.Off)
+                    {
+                        @* Practice Button *@
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Info"
+                                   StartIcon="@Icons.Material.Rounded.PlayArrow"
+                                   OnClick="PracticeAsync">
+                            Practice
+                        </MudButton>
+                    }
                 </MudStack>
                 <MudStack Spacing="2">
                     @foreach (var line in Picked.Lines)

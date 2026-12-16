@@ -1,4 +1,6 @@
+using LetsPlay.Services.Session;
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using MudBlazor;
 
 namespace LetsPlay.Desktop.Components.Shared.Dialogs;
@@ -12,12 +14,13 @@ public partial class GuideDialog
             "cursorParty",
             "Cursor Party",
             false,
-            ["2 to 10 Players", "8, 16 or 47 Mini Games"],
+            ["2 to 10 Players", "5 to 48 Mini Games"],
             [
-                "A party of 8, 16 or all 47 mini games, each paying a star for every player you beat, the last one double",
+                "A party of 5 to all 48 mini games, each paying a star for every player you beat, the last one double",
                 "Everyone takes turns to pick one of two, then all click when ready and it counts 3 2 1 Go",
                 "In runner games your mouse steers and right click dashes, Escape frees it in any game",
                 "In pointer games your mouse is your pointer and left clicks count",
+                "Hold Tab for the scoreboard, press 1 to 6 to react, and pause or end from the top bar once everyone agrees",
             ]
         ),
         new(
@@ -79,7 +82,7 @@ public partial class GuideDialog
             "cashOut",
             "Cash Out",
             true,
-            ["8 Rounds", "Pointer"],
+            ["10 Rounds", "Pointer"],
             [
                 "The pot grows faster and faster until it crashes at a hidden moment",
                 "Click to bank it before the crash, anyone still in gets nothing",
@@ -94,6 +97,7 @@ public partial class GuideDialog
             [
                 "Dodge the meteors, a red shadow shows where each one lands, and most are aimed at a runner",
                 "A hit stuns you for a moment and flashes your rim red, and the fewest hits wins",
+                "The first to reach a fallen star gets a shield that takes one hit",
             ]
         ),
         new(
@@ -153,7 +157,7 @@ public partial class GuideDialog
             "steadyHand",
             "Steady Hand",
             true,
-            ["40s", "Pointer"],
+            ["28s", "Pointer"],
             [
                 "Keep your pointer inside the gliding ring to score",
                 "Staying in for 2s doubles your points and 5s triples them, while the ring speeds up and shrinks",
@@ -243,10 +247,10 @@ public partial class GuideDialog
             "cupShuffle",
             "Cup Shuffle",
             true,
-            ["6 Rounds", "Pointer"],
+            ["8 Rounds", "Pointer"],
             [
                 "Watch which cup hides the ball while they shuffle, then click it",
-                "Four cups grow to six, and from the third round two swaps run at once",
+                "Four cups grow to six, and from the second round two swaps run at once, faster every time",
                 "A right guess scores 2, and the first right guess 1 more",
             ]
         ),
@@ -268,7 +272,7 @@ public partial class GuideDialog
             true,
             ["50s", "Pointer"],
             [
-                "Click to jump the red bars, and stay down under the blue one",
+                "Click to jump the red bars, and stay down under the blue one, in a new order every game",
                 "Amber means the bars are about to stop and turn back, the arrows show the new way",
                 "Hearts float in over whoever has the fewest lives, jump to catch one",
                 "Three hits and you are out, and the most lives left wins",
@@ -365,7 +369,7 @@ public partial class GuideDialog
             "sketchIt",
             "Sketch It",
             true,
-            ["5 Rounds", "Pointer"],
+            ["9 Rounds", "Pointer"],
             [
                 "A drawing shows for 2s, then everyone redraws it from memory in one line",
                 "Click to put your pen down and click again to finish, within 8s",
@@ -401,8 +405,8 @@ public partial class GuideDialog
             true,
             ["50s", "Pointer"],
             [
-                "Click anywhere exactly as a ring meets its pad, Perfect pays 2 and Good pays 1",
-                "Ten hits in a row double every point until you miss",
+                "Click anywhere exactly as each note rolls into the ring, Perfect pays 2 and Good pays 1",
+                "Everyone plays every note, and ten hits in a row double every point until you miss",
                 "A click off the beat ends your combo and costs a point, so never spam",
             ]
         ),
@@ -433,7 +437,7 @@ public partial class GuideDialog
             "fairShare",
             "Fair Share",
             true,
-            ["6 Rounds", "Pointer"],
+            ["8 Rounds", "Pointer"],
             [
                 "One click cuts the treat straight through the pin, towards your pointer, and there is no second try",
                 "Make both halves as equal as you can by eye within 7s, the three closest score 3, 2 and 1",
@@ -455,7 +459,7 @@ public partial class GuideDialog
             "fruitSlice",
             "Fruit Slice",
             true,
-            ["45s", "Pointer"],
+            ["65s", "Pointer"],
             [
                 "Swipe your mouse quickly through the fruit to slice it, no clicking, and everyone slices their own",
                 "From the third fruit in one swipe each counts 2, and the small golden one pays 5",
@@ -491,7 +495,7 @@ public partial class GuideDialog
             true,
             ["1m", "Runner"],
             [
-                "Right click drops a bomb on your cell, and it goes off after 2s",
+                "Right click drops a bomb on your cell, it goes off after 2s and nobody walks through it",
                 "A blast runs along the lanes, breaks the first crate it meets and sets off other bombs",
                 "Blasts reach one cell further every 10s",
                 "Getting caught costs a life, by your own bomb too, and three put you out",
@@ -528,7 +532,19 @@ public partial class GuideDialog
             [
                 "Click the fillings your ticket shows from the bottom up, each right one scores a point",
                 "The last one serves the burger and the next order is up at once, growing from 3 fillings to 7",
+                "A burger without a wrong tray pays a tip, 1 for the first, then 2, then 3 for each one in a row",
                 "A wrong tray stops your hands for 0.8s, and the trays change places after every third burger",
+            ]
+        ),
+        new(
+            "headCount",
+            "Head Count",
+            true,
+            ["4 Rounds", "Pointer"],
+            [
+                "Ducks, frogs and mice walk by, and you count only what it asks for, hats in the last round",
+                "Then pick your number within 6s, and click another to change your mind",
+                "An exact count pays 5 points, one less for each you are off",
             ]
         ),
         new(
@@ -540,17 +556,35 @@ public partial class GuideDialog
                 "Cursor Party's mini games with a board between them, on one of three maps the host picks",
                 "You take turns, best placed first: click to roll, then pick a direction at every fork until your steps run out",
                 "Walk over gems to take them, the most wins, while gifts, stars and Roll Again only count where you stop",
-                "Play items before you roll, mind the ghost and the map, and point at anything to read what it does",
+                "Stars buy items in the shop on your go, one to use before each roll, to move, gather, guard, hurt or rob",
+                "Everyone has 5 hearts, and losing the last only sends you back to the start",
+                "Mind the ghost, and point at anything to read what it does",
             ]
         ),
     ];
 
+    // Id And Title Of Every Mini Game, In Lineup Order
+    public static IEnumerable<(string Id, string Title)> MiniGames =>
+        s_games.Where(game => game.Mini).Select(game => (game.Id, game.Title));
+
     private string? _picked = s_games[0].Id;
+
+    [Inject]
+    public required Party Party { get; set; }
+
+    [Inject]
+    public required IJSRuntime JavaScript { get; set; }
 
     [CascadingParameter]
     public required IMudDialogInstance MudDialog { get; set; }
 
     private Game Picked => s_games.FirstOrDefault(game => game.Id == _picked) ?? s_games[0];
+
+    private async Task PracticeAsync()
+    {
+        MudDialog.Close();
+        await Party.PracticeAsync(JavaScript, Picked.Id);
+    }
 
     // A Mini Game Sits Indented Under Cursor Party
     private sealed record Game(string Id, string Title, bool Mini, string[] Facts, string[] Lines);

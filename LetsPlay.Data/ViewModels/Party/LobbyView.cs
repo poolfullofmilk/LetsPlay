@@ -10,5 +10,7 @@ public sealed record LobbyView(
     GameView[] Games,
     double? StartsIn,
     string[] Shapes,
-    string[] Colours
+    string[] Colours,
+    string[] Hats,
+    string[] Trails
 );

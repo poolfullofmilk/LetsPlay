@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../games.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MeteorShower, { type Meteor, type MeteorShowerGame, aimShare, bigShare, judgeWindow, kinds, length, perPlayer, rateAt, rates, safeFor, spawnLead, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MeteorShower.ts";
+import MeteorShower, { type Meteor, type MeteorShowerGame, aimShare, bigShare, blockFor, judgeWindow, kinds, length, perPlayer, rateAt, rates, safeFor, shortest, spawnLead, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/MeteorShower.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -80,6 +80,28 @@ const play = (game: MeteorShowerGame, positionsAt: (now: number) => Positions) =
     return { spawned, close };
 };
 
+// A Star Shields Its First Finder From One Hit
+const starChecks = (check: Check) => {
+    const game = quietGame(3);
+    game.nextStar = 5000;
+    const far = { 0: { x: 100, y: 500 }, 1: { x: 1800, y: 900 }, 2: { x: 960, y: 900 } };
+    simulate(game, 4990, 5050, () => far);
+    const star = game.star!;
+    const onIt = { ...far, 1: { x: star.x, y: star.y } };
+    simulate(game, 5050, star.lands - 20, () => onIt);
+    const early = Object.keys(game.shielded).length;
+    game.nextStar = Infinity;
+    simulate(game, star.lands - 20, star.lands + 50, () => onIt);
+    check("a star shields the first to touch it, only once it has landed", early === 0 && game.shielded[1] === true && game.star?.by === 1 && star.lands < star.until);
+    place(game, star.x, star.y, star.lands + 400);
+    place(game, star.x, star.y, star.lands + 900);
+    place(game, star.x, star.y, star.lands + 400 + blockFor + 300);
+    simulate(game, star.lands + 50, star.lands + 600, () => onIt);
+    const held = game.hits[1];
+    simulate(game, star.lands + 600, star.lands + 400 + blockFor + 600, () => onIt);
+    check("the shield takes one hit, leaves time to get away, and the next one counts", held === 0 && !game.shielded[1] && game.hits[1] === 1, `${held} then ${game.hits[1]}`);
+};
+
 const hitChecks = (check: Check) => {
     const struck = quietGame(3);
     place(struck, 600, 500, 6000);
@@ -123,8 +145,10 @@ const spawnChecks = (check: Check) => {
     const runs = [1, 2, 3, 4].map((seed) => play(gameOf(4, seed), () => standing).spawned);
     const meteors = runs.flat().map((entry) => entry.meteor);
     const big = meteors.filter((meteor) => meteor.radius === kinds.big.radius);
-    const shaped = meteors.every((meteor) => meteor.lands - meteor.shows === (meteor.radius === kinds.big.radius ? kinds.big.warning : meteor.radius === kinds.normal.radius ? kinds.normal.warning : -1));
-    check("about 20% big meteors, radius 150 with 1.3 s of warning, the rest 90 with 0.95 s", shaped && kinds.big.warning === 1300 && kinds.normal.warning === 950 && bigShare === 0.2 && near(big.length / meteors.length, bigShare, 0.3), `${((big.length / meteors.length) * 100).toFixed(1)}% big of ${meteors.length}`);
+    const warned = (meteor: Meteor) => (meteor.lands - meteor.shows) / (meteor.radius === kinds.big.radius ? kinds.big.warning : kinds.normal.warning);
+    const expectedWarning = (meteor: Meteor) => 1 - (1 - shortest) * Math.min(1, (meteor.shows - spawnLead - goAt) / length);
+    const shaped = meteors.every((meteor) => Math.abs(warned(meteor) - expectedWarning(meteor)) < 0.002 && [kinds.big.radius, kinds.normal.radius].includes(meteor.radius));
+    check("about 20% big meteors, radius 150 with 1.3 s of warning, the rest 90 with 0.95 s, down to 72% by the end", shaped && kinds.big.warning === 1300 && kinds.normal.warning === 950 && bigShare === 0.2 && near(big.length / meteors.length, bigShare, 0.3), `${((big.length / meteors.length) * 100).toFixed(1)}% big of ${meteors.length}`);
     const onRunner = (meteor: Meteor) => Object.values(standing).some((spot) => spot.x === meteor.x && spot.y === meteor.y);
     const aimed = meteors.filter(onRunner).length / meteors.length;
     // Open Spots Against A Plain Random Spot, Same Falling Meteors
@@ -153,7 +177,7 @@ const spawnChecks = (check: Check) => {
     const late = counted(2, 30000, 40000);
     const crowded = counted(8, 0, 40000) / counted(2, 0, 40000);
     const ramp = near(rateAt({ goAt }, goAt, 2), rates[0], 1e-9) && near(rateAt({ goAt }, goAt + length, 2), rates[1], 1e-9) && near(rateAt({ goAt }, goAt + length, 8), rates[1] * (1 + 6 * perPlayer), 1e-9);
-    check("the rate ramps from 1.5 to 3.8 a second with 2 players, half again with 8", rates.join() === "1.5,3.8" && ramp && near(early, expected(0, 10000), 0.15) && near(late, expected(30000, 40000), 0.15) && near(crowded, 1 + 6 * perPlayer, 0.1), `${early.toFixed(2)} then ${late.toFixed(2)} a second, ${crowded.toFixed(2)} times with 8`);
+    check("the rate ramps from 2.6 to 7 a second with 2 players, half again with 8", rates.join() === "2.6,7" && ramp && near(early, expected(0, 10000), 0.15) && near(late, expected(30000, 40000), 0.15) && near(crowded, 1 + 6 * perPlayer, 0.1), `${early.toFixed(2)} then ${late.toFixed(2)} a second, ${crowded.toFixed(2)} times with 8`);
 
     // Wandering Runners Meet Meteors Near Them, 2 Or 8 Playing
     const closeCalls = (count: number) => average([1, 2, 3, 4, 5, 6].map((seed) => play(gameOf(count, seed), wanderers(count, seed + 40)).close / count / (length / 1000)));
@@ -245,6 +269,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
 };
 
 export async function run({ check, fakeContext }: Harness) {
+    starChecks(check);
     hitChecks(check);
     spawnChecks(check);
     roundChecks(check);

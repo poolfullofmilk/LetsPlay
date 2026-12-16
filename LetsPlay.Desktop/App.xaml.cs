@@ -73,6 +73,9 @@ public partial class App : Application
         );
         base.OnStartup(eventArgs);
 
+        // Started From The Setup Window, Its Twin Shows Meanwhile
+        Updater.ShowSetup(eventArgs.Args);
+
         // Release Builds Take No Browser Settings From Outside
 #if !DEBUG
         foreach (var name in Environment.GetEnvironmentVariables().Keys.OfType<string>())
@@ -120,6 +123,7 @@ public partial class App : Application
         {
             // Held By A Copy We Cannot Reach
             s_logger.Warn("Found Another Copy Running");
+            Updater.EndSetup();
             Shutdown();
             return;
         }
@@ -129,6 +133,7 @@ public partial class App : Application
             // This Launch Holds The Right To The Foreground And Hands It On, Or The First Window Only Flashes In The Taskbar
             _ = AllowSetForegroundWindow(AnyProcess);
             _showSignal.Set();
+            Updater.EndSetup();
             Shutdown();
             return;
         }
@@ -137,6 +142,7 @@ public partial class App : Application
         var webView = WebViewVersion();
         if (webView is null)
         {
+            Updater.EndSetup();
             MessageBox.Show(
                 "LetsPlay needs the Microsoft Edge WebView2 runtime, part of Windows 11",
                 AppInfo.DisplayName,
@@ -191,6 +197,7 @@ public partial class App : Application
         {
             // An Update Whose Window Cannot Be Built Hands Back To The Version It Replaced; A Failure Later, In The Page, Does Not
             s_logger.Fatal(exception, "Failed To Start");
+            Updater.EndSetup();
             Updater.Launch(previousVersion);
             Shutdown(1);
             return;
@@ -218,13 +225,16 @@ public partial class App : Application
             Timeout.Infinite,
             executeOnlyOnce: true
         );
+
+        // The Setup Window Stays Until This One Is Drawn
+        window.ContentRendered += (_, _) => Updater.EndSetup();
         window.Show();
 
         // Started Well: Shortcuts And The Apps Entry Point Here, Unpacked Copies Go; Older Exes Wait For The Page (MainLayout)
         var download = Updater.DownloadOf(eventArgs.Args);
         _ = Task.Run(() =>
         {
-            // A Takeover Never Brings Back A Deleted Desktop Shortcut
+            // Only A Fresh Install That Ticked It Gets A Desktop Shortcut
             Updater.Register(isInstall: download is not null && !Updater.IsAfterUpdate);
             Updater.DeleteOldUnpackedVersions();
             if (download is not null)
@@ -237,7 +247,9 @@ public partial class App : Application
     private void Uninstall()
     {
         // A Copy Still Running Keeps Every File And Entry
-        if (!Updater.Uninstall([AppInfo.LocalDirectory]))
+        var uninstalled = Updater.Uninstall([AppInfo.LocalDirectory]);
+        Updater.EndSetup();
+        if (!uninstalled)
         {
             MessageBox.Show(
                 "Close LetsPlay first, then uninstall it",

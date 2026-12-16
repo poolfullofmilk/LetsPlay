@@ -372,12 +372,16 @@ const lagChecks = (check: Check) => {
     const friend = judged(lags, 1);
     const near = judged(lags, 2);
     const far = judged(lags, 3);
-    // A Pointer That Left After The Hit Was Still Under
+    // A Pointer Gone 100 Ms Before Is Late
+    const flungAt = served(0).hitAt - 10;
     let leftAt = Infinity;
-    const leaving = (now: number, under: Point, clear: Point) => (now < leftAt + 100 ? under : clear);
+    const leaving = (now: number, under: Point, clear: Point) => (now < leftAt ? under : clear);
     leftAt = served(null, lags, leaving, 1).hitAt;
     const stayed = served(null, lags, leaving, 1).game;
     const waited = isDeepStrictEqual([host, near], [{ saves: 0, lives: 2 }, { saves: 0, lives: 2 }]) && isDeepStrictEqual([friend, far], [{ saves: 1, lives: 3 }, { saves: 1, lives: 3 }]);
+    // Flung Past The Ball, Never On It
+    const flung = served(null, {}, (now, under, clear) => (now < flungAt ? { x: under.x * 2 - clear.x, y: under.y * 2 - clear.y } : clear), 2);
+    check("a paddle flung past the ball in between two frames saves it", flung.game.saves[2] === 1, JSON.stringify(flung.game.saves));
     check("the host is judged at once, a far friend when their own moment arrives, 150 ms at most", waited && stayed.lives[1] === 2 && judgeMost === 150, JSON.stringify({ host, friend, near, far, stayed: stayed.lives[1] }));
 };
 

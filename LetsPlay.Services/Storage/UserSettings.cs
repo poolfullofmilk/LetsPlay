@@ -19,7 +19,13 @@ public sealed record UserSettings(
     DateTimeOffset RejoinUntil = default,
     // Loudness From 0 To 1, In Tenths
     double EffectsVolume = 0.6,
-    double MusicVolume = 0.3
+    double MusicVolume = 0.3,
+    // Worn In Every Party, 0 Is None
+    int Hat = 0,
+    int Trail = 0,
+    // The Host's Own Choices Of Games And Twists
+    string[]? SkippedGames = null,
+    bool Surprises = true
 )
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();

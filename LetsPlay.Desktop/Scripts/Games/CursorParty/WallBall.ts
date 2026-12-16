@@ -67,7 +67,13 @@ export interface WallBallGame extends MiniGameState {
 
     // When Each Side's Last Goal Shows
     goals: Sometimes;
+
+    // Where Each Defender's Pointer Just Was
+    swept: { [slot: number]: Sweep | undefined };
 }
+
+// A Pointer's Last Spots
+type Sweep = (Point & { at: number })[];
 
 export interface WallBallView {
     endsAt: number;
@@ -115,6 +121,9 @@ export const smallestShare = 0.09;
 export const shrinkFrom = 15000;
 export const shrinkTo = 50000;
 export const shareAt = (goAt: number, time: number): number => paddleShare - (paddleShare - smallestShare) * Math.min(1, Math.max(0, (time - goAt - shrinkFrom) / (shrinkTo - shrinkFrom)));
+
+// A Paddle Swept Past The Ball This Lately Saves
+export const sweepFor = 100;
 
 // A Save Turns The Ball Toward The Paddle's Hit End
 export const mostTurn = 0.6;
@@ -185,6 +194,16 @@ const alongOf = (side: Side, spot: Point) => (spot.x - side.x) * side.alongX + (
 export const paddleOf = (side: Side, pointer: Point | undefined, share = paddleShare) => {
     const half = Math.max(leastPaddle, side.length * share);
     return { half, middle: Math.min(Math.max(pointer ? alongOf(side, pointer) : side.length / 2, half), side.length - half) };
+};
+
+// The Spots Of The Last Moment, The Newest Added
+const sweepOf = (sweep: Sweep | undefined, pointer: Point | undefined, at: number): Sweep => [...(sweep ?? []).filter((spot) => at - spot.at <= sweepFor), ...(pointer ? [{ x: pointer.x, y: pointer.y, at }] : [])];
+
+// The Paddle Where It Came Nearest The Ball While Sweeping
+const sweptPaddle = (side: Side, sweep: Sweep | undefined, share: number, spot: Point) => {
+    const paddles = sweep?.length ? sweep.map((pointer) => paddleOf(side, pointer, share)) : [paddleOf(side, undefined, share)];
+    const middles = paddles.map((paddle) => paddle.middle);
+    return { half: paddles[0].half, middle: Math.min(Math.max(alongOf(side, spot), Math.min(...middles)), Math.max(...middles)) };
 };
 
 const spotOn = (leg: Leg, time: number): Point => {
@@ -285,12 +304,12 @@ const bounceOf = (side: Side, last: Leg, spot: Point, paddle: { half: number; mi
 const delayOf = (lags: Lags, slot: number) => Math.min(Math.max((lags[slot] ?? 0) - (lags[0] ?? 0), 0), judgeMost);
 
 // Saved Under The Paddle, Else A Goal: Life, New Ball
-const judge = (game: WallBallGame, ball: Ball, owner: number, positions: Positions, effects: Effect[]) => {
+const judge = (game: WallBallGame, ball: Ball, owner: number, effects: Effect[]) => {
     const side = game.sides[ball.side];
     const last = ball.legs.at(-1)!;
     const spot = spotOn(last, ball.until);
     const touched = ball.until;
-    const toward = bounceOf(side, last, spot, paddleOf(side, positions[owner], shareAt(game.goAt, touched)));
+    const toward = bounceOf(side, last, spot, sweptPaddle(side, game.swept[owner], shareAt(game.goAt, touched), spot));
     if (!toward) {
         ball.goneAt = touched;
         game.goals[ball.side] = touched;
@@ -318,6 +337,10 @@ interface Sight {
     seen: BallView;
     off: Point;
     at: number;
+
+    // The Paddle It Flies At, As Just Seen
+    side: number;
+    sweep: Sweep;
 }
 const sights = new Map<string, Sight>();
 const rivalSlack = 0.5;
@@ -327,16 +350,17 @@ const glideHalf = 40;
 export const seeBall = (view: WallBallView, id: string, ball: BallView, sides: readonly Side[], page: DrawPage): BallView & { off: Point } => {
     const key = `${view.goAt} ${id}`;
     const before = sights.get(key);
-    const sight: Sight = before ?? { holdAt: null, toward: null, guessed: false, seen: ball, off: { x: 0, y: 0 }, at: page.now };
+    const sight: Sight = before ?? { holdAt: null, toward: null, guessed: false, seen: ball, off: { x: 0, y: 0 }, at: page.now, side: -1, sweep: [] };
     const last = ball.legs.at(-1)!;
+    const index = meet(sides, last).side;
+    const owner = view.owners[index];
+    Object.assign(sight, { side: index, sweep: sweepOf(sight.side === index ? sight.sweep : [], page.positions?.[owner ?? -1], page.now) });
     const guessing = ball.holdAt !== null && ball.goneAt === null && page.now >= ball.holdAt;
     let seen = ball;
     if (ball.holdAt !== null && guessing) {
         const spot = spotOn(last, ball.holdAt);
-        const index = meet(sides, last).side;
         if (sight.holdAt !== ball.holdAt) {
-            const owner = view.owners[index]!;
-            const paddle = paddleOf(sides[index], page.positions?.[owner], shareAt(view.goAt, ball.holdAt));
+            const paddle = sweptPaddle(sides[index], sight.sweep, shareAt(view.goAt, ball.holdAt), spot);
             // A Rival's Paddle Is Seen Late, So Close Counts
             Object.assign(sight, { holdAt: ball.holdAt, toward: bounceOf(sides[index], last, spot, paddle, owner === page.you ? 0 : rivalSlack) });
         }
@@ -660,6 +684,7 @@ export default {
             out: {},
             saves: Object.fromEntries(slots.map((slot) => [slot, 0])),
             goals: {},
+            swept: {},
         };
     },
 
@@ -668,6 +693,7 @@ export default {
         game.owners.forEach((owner, side) => {
             if (owner !== null && !game.slots.includes(owner)) game.owners[side] = null;
         });
+        for (const slot of game.slots) game.swept[slot] = sweepOf(game.swept[slot], positions[slot], now);
         game.balls = game.balls.filter((ball) => ball.goneAt === null || now < ball.goneAt + sinkFor);
         // Each Launch Reaches The View 150 Ms Ahead
         while (game.launched < launchAfter.length && now >= game.goAt + launchAfter[game.launched] - lead) {
@@ -682,7 +708,7 @@ export default {
             const owner = game.owners[ball.side];
             // Judged When The Defender's Own Moment Has Arrived
             if (ball.holdAt === null || owner === null || ball.holdAt > game.endsAt || now < ball.holdAt + delayOf(lags, owner)) continue;
-            judge(game, ball, owner, positions, effects);
+            judge(game, ball, owner, effects);
             if (ball.goneAt === null) chain(game, ball, now);
         }
         // One Left, Or Nobody, Ends It After A Moment

@@ -21,6 +21,12 @@ public partial class MainLayout : IDisposable
         FullWidth = true,
     };
 
+    private static readonly DialogOptions s_statsOptions = new()
+    {
+        MaxWidth = MaxWidth.Medium,
+        FullWidth = true,
+    };
+
     [Inject]
     public required Party Party { get; set; }
 
@@ -41,7 +47,13 @@ public partial class MainLayout : IDisposable
 
     private bool InGame => Party.Lobby?.Phase == "game";
 
-    private bool Alone => (Party.Lobby?.Players.Length ?? 0) <= 1;
+    // Watchers Have No Vote
+    private bool Plays =>
+        InGame
+        && !Party.Practising
+        && Party.Lobby!.Players.Any(player => player.Slot == Party.Lobby.You && !player.Watching);
+
+    private bool Alone => Party.Practising || (Party.Lobby?.Players.Length ?? 0) <= 1;
 
     // Closing The Window Asks Too, Here Where Dialogs Show
     internal static Func<Task<bool>>? AskToLeave { get; private set; }
@@ -135,9 +147,9 @@ public partial class MainLayout : IDisposable
             return false;
         }
 
-        // The New Exe Waits Until This One Goes
+        // The Dialog Says Starting Until The New Version Runs
         var path = await Updater.DownloadNewestAsync(release, progress);
-        Updater.Launch(path);
+        await Updater.LaunchAsync(path);
         (Application.Current.MainWindow as MainWindow)?.EndNow();
         return true;
     }
@@ -204,6 +216,26 @@ public partial class MainLayout : IDisposable
         }
     }
 
+    private Task PauseAsync()
+    {
+        return Party.VoteAsync("pause");
+    }
+
+    private Task EndGameAsync()
+    {
+        return Party.VoteAsync("end");
+    }
+
+    private Task PauseNowAsync()
+    {
+        return Party.ForceAsync("pause");
+    }
+
+    private Task EndGameNowAsync()
+    {
+        return Party.ForceAsync("end");
+    }
+
     private Task FullScreenAsync()
     {
         return JavaScript.CallAsync("letsPlay.fullScreen");
@@ -212,6 +244,11 @@ public partial class MainLayout : IDisposable
     private async Task ShowGuideAsync()
     {
         await DialogService.ShowAsync<GuideDialog>((string?)null, s_guideOptions);
+    }
+
+    private async Task ShowStatsAsync()
+    {
+        await DialogService.ShowAsync<StatsDialog>((string?)null, s_statsOptions);
     }
 
     public void Dispose()

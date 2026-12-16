@@ -1,4 +1,5 @@
 // Short Tones And Quiet Music Loops, No Sound Files
+import { shakeFor } from "./Games/Toon.ts";
 import { pitchOf, songs } from "./Songs.ts";
 
 // Pitch, Seconds, Then An Optional Slide And Wave
@@ -49,6 +50,95 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
         [1318.5, 0.08],
         [1975.5, 0.2],
     ],
+    // A Reaction Popping Up
+    emote: [520, 0.09, 1040, "triangle"],
+    cheer: [
+        [523.25, 0.1],
+        [659.25, 0.1],
+        [783.99, 0.1],
+        [1046.5, 0.3],
+    ],
+
+    // Treasure Trail's Own
+    turn: [
+        [659.25, 0.09],
+        [880, 0.16],
+    ],
+    step: [300, 0.05, 210, "triangle"],
+    land: [
+        [190, 0.07, 120, "triangle"],
+        [160, 0.1, 90, "triangle"],
+    ],
+    spawn: [
+        [1568, 0.07],
+        [2093, 0.07],
+        [2637, 0.18],
+    ],
+    lucky: [
+        [880, 0.08],
+        [1108.7, 0.08],
+        [1318.5, 0.18],
+    ],
+    gift: [
+        [698.46, 0.08],
+        [880, 0.08],
+        [1046.5, 0.08],
+        [1396.9, 0.16],
+    ],
+    again: [
+        [523.25, 0.08],
+        [783.99, 0.08],
+        [523.25, 0.08],
+        [783.99, 0.16],
+    ],
+    heal: [
+        [587.33, 0.12],
+        [739.99, 0.12],
+        [880, 0.24],
+    ],
+    portal: [
+        [300, 0.18, 1200],
+        [1200, 0.2, 500],
+    ],
+    trap: [
+        [520, 0.06, 260, "triangle"],
+        [880, 0.05],
+    ],
+    snap: [
+        [1400, 0.03, 400, "square"],
+        [160, 0.2, 80, "triangle"],
+    ],
+    shield: [
+        [1046.5, 0.06],
+        [1568, 0.22],
+    ],
+    sling: [340, 0.22, 1100],
+    rocket: [130, 0.7, 900, "sawtooth"],
+    thunder: [
+        [90, 0.12, 40, "sawtooth"],
+        [140, 0.1, 50, "triangle"],
+        [70, 0.5, 30, "sawtooth"],
+    ],
+    slow: [
+        [700, 0.2, 350],
+        [350, 0.35, 120],
+    ],
+    steal: [
+        [900, 0.07, 1300],
+        [1300, 0.12, 700],
+    ],
+    shop: [
+        [1318.5, 0.08],
+        [1046.5, 0.16],
+    ],
+    buy: [
+        [1975.5, 0.05],
+        [2637, 0.2],
+    ],
+    ghost: [
+        [420, 0.35, 620],
+        [620, 0.45, 300],
+    ],
     pad0: [261.63, 0.35],
     pad1: [293.66, 0.35],
     pad2: [329.63, 0.35],
@@ -89,6 +179,7 @@ const note = (context: AudioContext, output: AudioNode, frequency: number, start
 
 // Plays After delay Milliseconds, So Every Page Plays Together
 export const play = (name: string, delay = 0): void => {
+    shakeFor(name, delay);
     const sound = tones[name];
     const level = volumes().effects * 0.2;
     if (!sound || level <= 0 || delay < -latest) return;

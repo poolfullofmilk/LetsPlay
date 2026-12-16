@@ -29,3 +29,10 @@ export const shuffle = <Item>(random: Random, list: readonly Item[]): Item[] => 
 
 // A Fresh Seed For A Round, Never Zero
 export const newSeed = (random: Random): number => 1 + Math.floor(random() * 4294967294);
+
+// A Pick For This Round, Never The Last One Again
+export const freshOf = (random: Random, lists: readonly (readonly unknown[])[], round: number, last: number | undefined): number => {
+    const list = lists[round - 1];
+    if (last === undefined || lists[round - 2] !== list) return Math.floor(random() * list.length);
+    return (last + 1 + Math.floor(random() * (list.length - 1))) % list.length;
+};

@@ -139,8 +139,8 @@ public static class AppTheme
 
         // Slightly See-Through With A Quick Fade
         snackbars.MaximumOpacity = 90;
-        snackbars.ShowTransitionDuration = 150;
-        snackbars.HideTransitionDuration = 150;
+        snackbars.ShowTransitionDuration = 220;
+        snackbars.HideTransitionDuration = 220;
     }
 
     private static Typography BuildTypography()
@@ -149,7 +149,8 @@ public static class AppTheme
         var typography = new Typography
         {
             Default = new DefaultTypography { FontSize = "1rem", LineHeight = "1.5" },
-            Button = new ButtonTypography { TextTransform = "none" },
+            // Whole Pixels, Small Buttons 32 High And The Rest 36
+            Button = new ButtonTypography { LineHeight = "24px", TextTransform = "none" },
         };
         BaseTypography[] headings =
         [

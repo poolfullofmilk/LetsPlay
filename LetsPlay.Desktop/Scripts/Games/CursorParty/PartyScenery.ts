@@ -1,5 +1,5 @@
-// Party Place Between Mini Games: Night Garden Set Up
-import { beam, block, bulbs, disc, house, lamp, line, moon, oak, pool, shadow, shape, stars, tuft, vignette, wash } from "../Scenery.ts";
+// Party Place Between Mini Games: A Garden In The Sun
+import { beam, block, bulbs, disc, house, lamp, line, oak, pool, shadow, shape, tuft, vignette, wash } from "../Scenery.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { seeded } from "../Random.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, terrain } from "../Theme.ts";
@@ -8,13 +8,13 @@ import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, terrain }
 const lawnTop = 560;
 const stage = { x: boardWidth / 2, y: 960, radiusX: 900, radiusY: 250 };
 
-const sky = ["#151a2a", "#2b2842", "#463650"];
-const hill = { far: "#222840", near: "#1b2a30" };
-const lawn = ["#22402f", "#1a3026"];
-const wood = { floor: "#4d3b2f", edge: "#33271f", seam: "rgba(0, 0, 0, 0.18)", lit: "rgba(255, 255, 255, 0.04)" };
+const sky = ["#2a5f8f", "#4a86ab", "#7c9a92"];
+const hill = { far: "#3f6c78", near: "#42704f" };
+const lawn = ["#47763f", "#305f35"];
+const wood = { floor: "#86623d", edge: "#5d3f24", seam: "rgba(0, 0, 0, 0.18)", lit: "rgba(255, 255, 255, 0.04)" };
 
-// Muted, So No Balloon Or Flag Reads As A Player
-const cloths = ["#7d4a56", "#8a6a3c", "#43705a", "#42627f", "#65548a"];
+// Bright, Only Faces Read As Players
+const cloths = ["#f0476b", "#f5a524", "#2fbf71", "#2f9bea", "#9b5de5"];
 
 const posts = [70, 660, 1260, 1850];
 const postTop = 250;
@@ -62,17 +62,40 @@ const bunting = (context: Paint, from: Spot, to: Spot, sag: number, count: numbe
     }
 };
 
-const paintStill = (context: Paint) => {
-    wash(context, sky, 0, 0, boardWidth, lawnTop + 40);
-    stars(context, 7, 0, 0, boardWidth, 420, 170);
-    moon(context, 1560, 176, 42);
+const paintSky = (context: Paint) => wash(context, sky, 0, 0, boardWidth, lawnTop + 40);
 
+// The Sun's Rays Turn, The Clouds Cross The Whole Sky
+const drawSky = (context: Paint, now: number) => {
+    drawGlow(context, 1560, 190, 420, "#fff3b0");
+    context.save();
+    context.translate(1560, 190);
+    context.rotate(now / 9000);
+    context.fillStyle = "rgba(255, 236, 150, 0.35)";
+    for (let ray = 0; ray < 12; ray++) {
+        context.rotate(Math.PI / 6);
+        context.beginPath();
+        context.moveTo(-14, 84);
+        context.lineTo(14, 84);
+        context.lineTo(0, 150 + Math.sin(now / 500 + ray) * 12);
+        context.fill();
+    }
+    context.restore();
+    disc(context, "#ffd84d", 1560, 190, 70, 70);
+    disc(context, "#ffe88a", 1560, 190, 54, 54);
+    for (const [home, y, size, pace] of [[100, 130, 1.1, 0.011], [760, 230, 0.8, 0.016], [1240, 110, 1.3, 0.009], [1800, 300, 0.7, 0.02]]) {
+        const x = ((home + now * pace) % 2300) - 190;
+        for (const [side, up, wide] of [[-70, 8, 48], [-24, -14, 60], [34, -8, 54], [80, 10, 42]]) disc(context, "rgba(255, 255, 255, 0.92)", x + side * size, y + up * size, wide * size, wide * 0.72 * size);
+        disc(context, "rgba(214, 234, 248, 0.9)", x, y + 24 * size, 112 * size, 18 * size);
+    }
+};
+
+const paintStill = (context: Paint) => {
     // Hills, A Village Asleep, Then The Hedge
     pool(context, hill.far, [[-200, 640], [60, 430], [420, 500], [760, 400], [1180, 510], [1540, 410], [2120, 480], [2120, 760], [-200, 760]]);
     pool(context, hill.near, [[-200, 680], [200, 520], [640, 560], [1000, 500], [1420, 560], [1800, 490], [2120, 560], [2120, 800], [-200, 800]]);
     for (const [x, y, size] of [[300, 526, 0.62], [352, 530, 0.5], [1480, 532, 0.62], [1540, 528, 0.5], [1004, 512, 0.46]]) house(context, x, y, size, terrain.slate, terrain.shade, true);
     const random = seeded(21);
-    for (let x = -20; x < boardWidth + 60; x += 46) disc(context, random() < 0.5 ? "#1c3527" : "#20402d", x, lawnTop + 4, 40 + random() * 16, 30 + random() * 16);
+    for (let x = -20; x < boardWidth + 60; x += 46) disc(context, random() < 0.5 ? "#2d5d37" : "#366d40", x, lawnTop + 4, 40 + random() * 16, 30 + random() * 16);
 
     wash(context, lawn, 0, lawnTop + 8, boardWidth, boardHeight - lawnTop);
     for (let blades = 0; blades < 170; blades++) {
@@ -116,7 +139,7 @@ const paintStill = (context: Paint) => {
         drawGlow(context, x, postTop - 8, 110, colours.warning);
     }
     for (let span = 0; span < posts.length - 1; span++) bunting(context, [posts[span], postTop + 40], [posts[span + 1], postTop + 40], 62, 15);
-    vignette(context, 0.42);
+    vignette(context, 0.12);
 };
 
 // A Balloon On Its String, Tied At knot
@@ -154,21 +177,12 @@ const drawBunches = (context: Paint, now: number) => {
         });
 };
 
-// Fireflies Over The Lawn
-const drawFireflies = (context: Paint, now: number) => {
-    const random = seeded(5);
-    for (let fly = 0; fly < 12; fly++) {
-        const [homeX, homeY, turn] = [random() * boardWidth, 600 + random() * 260, random() * 9];
-        const light = Math.max(0, Math.sin(now / 900 + turn * 3));
-        if (light > 0.05) drawGlow(context, homeX + Math.sin(now / 2300 + turn) * 60, homeY + Math.cos(now / 1900 + turn) * 26, 12 * light, colours.warning);
-    }
-};
-
 export const drawParty = (context: Paint, now: number): void => {
+    drawLayer(context, "partySky", "", paintSky);
+    drawSky(context, now);
     drawLayer(context, "party", "", paintStill);
     for (let span = 0; span < posts.length - 1; span++) bulbs(context, [posts[span], postTop], [posts[span + 1], postTop], 92, 11, now);
     drawBunches(context, now);
-    drawFireflies(context, now);
 };
 
 // Two Beams Crossing Over The Winner, Paper Falling All Round
@@ -195,7 +209,7 @@ const medals = [colours.warning, terrain.capShade, "#a8714c"];
 
 export const drawStep = (context: Paint, x: number, top: number, width: number, height: number, place: number): void => {
     shadow(context, x + width / 2, top + height, width * 0.62);
-    block(context, colours.surface, x, top, width, height, 10);
+    block(context, "#5546a8", x, top, width, height, 10);
     block(context, terrain.shadow, x + width * 0.72, top, width * 0.28, height, 10);
     block(context, medals[place], x - 8, top - 8, width + 16, 20, 6);
     block(context, "rgba(255, 255, 255, 0.25)", x - 8, top - 8, width + 16, 5, 3);

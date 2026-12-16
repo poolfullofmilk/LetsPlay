@@ -60,7 +60,7 @@ export const handsY = 790;
 export const ballRadius = 24;
 
 // The Ring's Middle, Half Its Width And Its Own Thickness
-export const hoop = { x: 1560, y: 430, half: 46, rim: 5 };
+export const hoop = { x: 1560, y: 430, half: 50, rim: 5 };
 
 // The Backboard, Too Near For A Ball Behind The Ring
 export const board = { x: 1626, width: 14, up: 150, down: 24 };
@@ -544,7 +544,7 @@ const drawSpots = (context: Paint, x: number, next: number, tries: number) => {
 };
 
 // The First Of The Arc, And Your Last Miss
-const dotsFor = 400;
+const dotsFor = 500;
 const drawAim = (context: Paint, x: number, aim: Point, missed: Shot | null) => {
     const { speedX, speedY } = shotOf(0, 1, x, aim, 0);
     for (let after = 50; after <= dotsFor; after += 50) {

@@ -59,6 +59,7 @@ const shots = {
     meteorShower: { waitMs: 9000, seed: 7 },
     thinIce: { waitMs: 7500, seed: 4 },
     paintGrab: { waitMs: 10060, seed: 11 },
+    headCount: { waitMs: 5300, seed: 7 },
     wordTrap: { waitMs: 15900, seed: 7 },
     oddOneOut: { waitMs: 12000, seed: 3 },
     targetRush: { waitMs: 14000, seed: 1 },

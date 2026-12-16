@@ -95,13 +95,13 @@ export const run = async ({ check }: Harness): Promise<void> => {
     }
     check("every mini game says how a bot plays it", !without.length, without.join(", "));
     check("bots play every mini game to its end, none standing still", !idle.length, idle.join("; "));
-    const trails = boards.map((board, place) => ({ board: board.id, ...party(treasureTrail, 3, place + 1, "short", board.id) }));
+    const trails = boards.map((board, place) => ({ board: board.id, ...party(treasureTrail, 3, place + 1, "8", board.id) }));
     const treasures = trails.map(({ state }) => Object.values(state.treasure!.held).reduce<number>((sum, held) => sum + (held ?? 0), 0));
     check("bots play a whole Treasure Trail on every board, picking up gems", trails.every((trail) => !trail.faults.length && trail.state.played.length === trail.state.total) && treasures.every((count) => count >= 3), trails.map((trail, place) => `${trail.board} ${(trail.seconds / 60).toFixed(1)} m, ${treasures[place]} treasures ${trail.faults.join()}`).join("; "));
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    const [id, players = "4", seeds = "3", length = "short"] = process.argv.slice(2);
+    const [id, players = "4", seeds = "3", length = "8"] = process.argv.slice(2);
     const whole = [cursorParty, treasureTrail].find((module) => module.id === id);
     for (let seed = 1; seed <= Number(seeds); seed++) {
         if (whole) {

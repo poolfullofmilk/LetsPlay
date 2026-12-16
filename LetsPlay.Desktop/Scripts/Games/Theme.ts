@@ -1,4 +1,5 @@
 import type { DrawPage, ScorePill } from "./Contract.ts";
+import { drawBurst } from "./Toon.ts";
 import { drawMarker, drawMarkers, lookOf } from "./Players.ts";
 
 // The Board Every Page Draws, Scaled To Its Window
@@ -153,6 +154,9 @@ export interface Notice {
 // What drawHud Shows, Every Part Left Out When Missing
 export interface Hud {
     title?: string | null;
+
+    // How Far The Party Is, Soft Beside The Title
+    progress?: string | null;
     rule?: string | null;
     endsAt?: number | null;
     now?: number | null;
@@ -160,6 +164,9 @@ export interface Hud {
     you?: number;
     notice?: Notice | null;
 }
+
+// The Scoreboard's Button, open While Its Table Shows
+export const scoresAt = { x: 1650, y: hudHeight / 2, reach: 36, open: false };
 
 // Fades Take 150 Ms, Hovers And Presses 120 Ms, Eased Out
 export const fadeFor = 150;
@@ -175,11 +182,19 @@ export const hurryFor = 10000;
 
 export const font = (size: number, weight = 400): string => `${weight} ${size}px Nunito, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
 
+const stateInks = new Set([colours.danger, colours.good, colours.warning]);
 export const drawText = (context: CanvasRenderingContext2D, text: string, x: number, y: number, { size = sizes.label, weight = 400, colour = colours.text, align = "left", baseline = "middle" }: TextStyle = {}): void => {
     context.font = font(size, weight);
     context.fillStyle = colour;
     context.textAlign = align;
     context.textBaseline = baseline;
+    // Big And Coloured Words Keep A Dark Edge
+    if ((size >= sizes.title && colour !== colours.chrome) || stateInks.has(colour)) {
+        context.lineJoin = "round";
+        context.lineWidth = size * 0.13;
+        context.strokeStyle = "rgba(22, 16, 46, 0.8)";
+        context.strokeText(text, x, y);
+    }
     context.fillText(text, x, y);
 };
 
@@ -294,9 +309,52 @@ export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box
 // Still Layers, Painted Once At The Canvas's Own Size
 const layers = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
 
+// Cartoon Daylight: Each Still Scene Brought Towards The Same Light
+const daylight = 1.7;
+
+// Dark Scenes Listed By Hand, Reading Pixels Back Stalls
+const darker: { [role: string]: number | undefined } = {
+    musicalChairs: 1.8,
+    quickDraw: 1.8,
+    statues: 1.8,
+    blendIn: 1.8,
+    shortFuse: 1.8,
+    glassBridgeDepth: 1.8,
+    cursorTag: 1.9,
+    sketchItDesk: 1.9,
+    glassBridge: 1.9,
+    mazeRace: 2.0,
+    jaywalk: 2.0,
+    hoops: 2.0,
+    steadyHand: 2.1,
+    pipeRushRoom: 2.1,
+    orderUp: 2.1,
+    quickDrawFrame: 2.3,
+    oddOneOut: 2.3,
+    cashOut: 2.4,
+    loneWolf: 2.4,
+    fruitSlice: 2.4,
+    targetRush: 2.5,
+    lightTrails: 2.5,
+    memoryLights: 2.5,
+    gemHeist: 2.5,
+    wordTrap: 2.5,
+    towerStack: 2.5,
+    towerStackCrane: 2.5,
+    "spin stage": 2.5,
+    wallBall: 2.5,
+    sketchIt: 2.5,
+    pipeRush: 2.5,
+    chainReaction: 2.5,
+};
+const gradeOf = (role: string): string => `brightness(${darker[role] ?? daylight}) saturate(1.45)`;
+
+// Drawn Once, Right Over A Frame's First Still Layer
+export const overLayer: { first: boolean; draw: (() => void) | null } = { first: true, draw: null };
+
 // More Than One Game Draws, All Would Fill Memory
 const layersKept = 8;
-export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: string, paint: (layer: CanvasRenderingContext2D) => void): void => {
+export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: string, paint: (layer: CanvasRenderingContext2D) => void, graded = true): void => {
     const { width, height } = context.canvas;
     const sized = `${key} ${width} ${height}`;
     let layer = layers.get(role);
@@ -306,18 +364,36 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
         // Outside A Page Nothing Can Be Kept
         if (!canvas || !own) return paint(context);
         Object.assign(canvas, { width, height });
-        own.setTransform(context.getTransform());
+        // Never Painted Mid Shake, It Would Stay Crooked
+        const { a, b, c, d } = context.getTransform();
+        own.setTransform(a, b, c, d, 0, 0);
         paint(own);
+        // Every Still Scene Brighter And Richer, In One Place
+        if (graded) {
+            own.save();
+            own.resetTransform();
+            own.globalCompositeOperation = "copy";
+            own.filter = gradeOf(role);
+            own.drawImage(canvas, 0, 0);
+            own.restore();
+        }
         layer = { key: sized, canvas };
     }
     // The Last Used Moves To The End, The First Goes
     layers.delete(role);
     layers.set(role, layer);
     if (layers.size > layersKept) layers.delete(layers.keys().next().value!);
+    const { e: across, f: down } = context.getTransform();
     context.save();
     context.resetTransform();
-    context.drawImage(layer.canvas, 0, 0);
+    // A Shake Moves It, A Still One Fills The Edges
+    if (overLayer.first && (across || down)) context.drawImage(layer.canvas, 0, 0);
+    context.drawImage(layer.canvas, Math.round(across), Math.round(down));
     context.restore();
+    overLayer.first = false;
+    const over = overLayer.draw;
+    overLayer.draw = null;
+    over?.();
 };
 
 // A Round Zone: Its Tint Inside, Its Colour Round The Rim
@@ -501,7 +577,7 @@ const drawScrims = (context: CanvasRenderingContext2D): void => {
             [0.5, 0.6],
             [0.75, 0.2],
             [1, 0],
-        ]) fade.addColorStop(share, `rgba(10, 12, 18, ${strength})`);
+        ]) fade.addColorStop(share, `rgba(24, 18, 58, ${strength * 0.85})`);
         context.fillStyle = fade;
         context.fillRect(0, side ? boardHeight - scrim : 0, boardWidth, scrim);
     }
@@ -516,6 +592,18 @@ export const pillBoxes = (count: number): Box[] => {
     return Array.from({ length: count }, (_, place) => ({ x: left + place * (width + apart), y: boardHeight - pillTop - pillHeight, width, height: pillHeight, radius: radii.pill }));
 };
 
+// Each Score's Pill As Last Drawn
+export const pillsAt = new Map<number, Box>();
+
+// When A Score Last Went Up, Its Pill Cheers Then
+const cheerFor = 650;
+const counted = new Map<number, { value: string; at: number }>();
+const cheerOf = (slot: number, value: string): number => {
+    const last = counted.get(slot);
+    if (last?.value !== value) counted.set(slot, { value, at: last && parseFloat(value) > parseFloat(last.value) ? performance.now() : -Infinity });
+    return (performance.now() - counted.get(slot)!.at) / cheerFor;
+};
+
 // Where A Name Starts, After The Shape
 const scoreLeft = markers.card * 2 + 12;
 const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePill[], you?: number): void => {
@@ -524,13 +612,17 @@ const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePil
     const middle = boardHeight - pillTop - pillHeight / 2 - 3;
     scores.forEach((score, place) => {
         const box = boxes[place];
+        pillsAt.set(score.slot, box);
+        const cheer = cheerOf(score.slot, String(score.value));
+        const jump = cheer < 1 ? Math.sin(cheer * Math.PI) : 0;
         // A Line In Their Colour, Yours Full, Red Once Out
         context.fillStyle = score.out ? colours.danger : alpha(lookOf(score.slot).colour, score.slot === you ? 1 : alphas.soft);
         context.globalAlpha = score.away ? alphas.faded : 1;
         context.beginPath();
         context.roundRect(box.x, box.y + box.height - strokes.ring, box.width, strokes.ring, strokes.ring / 2);
         context.fill();
-        drawMarker(context, score.slot, box.x + markers.card, middle, markers.card);
+        drawMarker(context, score.slot, box.x + markers.card, middle - jump * 14, markers.card * (1 + jump * 0.3));
+        drawBurst(context, box.x + box.width - 20, middle, 90, lookOf(score.slot).colour, cheer);
         if (score.out) context.globalAlpha = alphas.soft;
 
         // Away Or Out Reads As A Word Before The Score
@@ -538,7 +630,7 @@ const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePil
         const awayWidth = state ? textWidth(context, state, sizes.label, 700) + 12 : 0;
         const value = fitText(context, String(score.value), box.width - scoreLeft - awayWidth, sizes.title, 700);
         const valueWidth = textWidth(context, value, sizes.title, 700);
-        drawText(context, value, box.x + box.width, middle, { size: sizes.title, weight: 700, colour: score.value === "Out" ? colours.danger : colours.text, align: "right" });
+        drawText(context, value, box.x + box.width, middle - jump * 8, { size: sizes.title * (1 + jump * 0.35), weight: 700, colour: score.value === "Out" ? colours.danger : colours.text, align: "right" });
         const room = box.width - scoreLeft - valueWidth - 12 - awayWidth;
         const name = count <= namedPills && room > 40 ? fitText(context, score.name ?? "", room, sizes.body, 600) : "";
         if (name) drawText(context, name, box.x + scoreLeft, middle, { size: sizes.body, weight: 600, colour: score.slot === you ? colours.accent : colours.text });
@@ -726,10 +818,12 @@ export const drawResultCards = (context: CanvasRenderingContext2D, cards: readon
 };
 
 // Floating Glass: Title Left, Rule Centred, Time Right, Scores Below
-export const drawHud = (context: CanvasRenderingContext2D, { title, rule, endsAt, now, scores, you, notice }: Hud): void => {
+export const drawHud = (context: CanvasRenderingContext2D, { title, progress, rule, endsAt, now, scores, you, notice }: Hud): void => {
     drawScrims(context);
     const middle = pillTop + pillHeight / 2;
-    const titleWidth = title ? textWidth(context, title, sizes.title, 700) + gap * 2 : 0;
+    const named = title ? textWidth(context, title, sizes.title, 700) + gap : 0;
+    const titleWidth = named + (progress ? textWidth(context, progress, sizes.label) + gap * 2 : gap);
+    if (progress) drawText(context, progress, edge + named, middle + 2, { size: sizes.label, colour: colours.textSoft });
     if (title) drawText(context, title, edge, middle, { size: sizes.title, weight: 700, colour: "#ffffff" });
     // Its Right Edge On The Last Score's
     const timed = endsAt != null && now != null;
@@ -738,7 +832,7 @@ export const drawHud = (context: CanvasRenderingContext2D, { title, rule, endsAt
     if (rule) {
         // Centred On The Board, Pushed Clear Of Title And Timer
         const from = edge + titleWidth;
-        const to = boardWidth - edge - (timed ? timer : 0);
+        const to = scoresAt.x - scoresAt.reach * 2;
         const text = fitText(context, rule, to - from, sizes.body, 500);
         const width = textWidth(context, text, sizes.body, 500);
         drawText(context, text, Math.min(Math.max((boardWidth - width) / 2, from), to - width), middle, { size: sizes.body, weight: 500 });

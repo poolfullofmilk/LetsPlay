@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using LetsShared.Desktop.Interop;
 
 namespace LetsShared.Desktop.Updates;
@@ -42,29 +43,23 @@ public static partial class Updater
             return false;
         }
 
+        // A Person Started It, So The Window Asks First
+        if (!arguments.Contains(TrayArgument))
+        {
+            SetupWindow.Ask(arguments);
+            return true;
+        }
+
         try
         {
-            Directory.CreateDirectory(App.InstallDirectory);
-
-            // A Newer Download Takes Over From A Running Install
-            if (RunningInstall() is { } occupant)
-            {
-                using (occupant)
-                {
-                    return TakeOver(occupant, running, arguments);
-                }
-            }
-
             // An Older Download Starts The Newer Install Instead
             if (File.Exists(App.InstallPath) && VersionOf(App.InstallPath) > App.Version)
             {
-                Start(App.InstallPath, arguments);
+                StartProcess(App.InstallPath, arguments).Dispose();
                 return true;
             }
 
-            File.Copy(running, NewInstallPath, overwrite: true);
-            File.Move(NewInstallPath, App.InstallPath, overwrite: true);
-            Start(App.InstallPath, [.. arguments, InstalledFromArgument, running]);
+            Install(running, arguments, []).Dispose();
             return true;
         }
         catch (Exception exception)
@@ -75,14 +70,91 @@ public static partial class Updater
         }
     }
 
-    private static bool TakeOver(Process occupant, string running, string[] arguments)
+    internal static Process Install(string running, string[] arguments, string[] extra)
+    {
+        Directory.CreateDirectory(App.InstallDirectory);
+        ShareUnpacked();
+
+        // A Newer Download Takes Over From A Running Install
+        if (RunningInstall() is { } occupant)
+        {
+            using (occupant)
+            {
+                return TakeOver(occupant, running, [.. arguments, .. extra]);
+            }
+        }
+
+        File.Copy(running, NewInstallPath, overwrite: true);
+        File.Move(NewInstallPath, App.InstallPath, overwrite: true);
+        RememberInstallDirectory();
+        return StartProcess(
+            App.InstallPath,
+            [.. arguments, InstalledFromArgument, running, .. extra]
+        );
+    }
+
+    private static void ShareUnpacked()
+    {
+        // .NET Unpacks By Exe Name, The Installed One Again
+        var unpacked = new DirectoryInfo(
+            Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)
+        );
+        if (
+            unpacked.Parent is not { } version
+            || !IsUnpackedName(version.Name)
+            || version.Parent is not { Name: ".net" } root
+        )
+        {
+            return;
+        }
+
+        var shared = Path.Combine(root.FullName, App.Name, unpacked.Name);
+        if (Directory.Exists(shared))
+        {
+            return;
+        }
+
+        // Linked, Not Copied, And Named Only Once Whole
+        var half = shared + ".new";
+        try
+        {
+            foreach (var file in unpacked.EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                var link = Path.Combine(
+                    half,
+                    Path.GetRelativePath(unpacked.FullName, file.FullName)
+                );
+                Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+                if (!File.Exists(link) && !CreateHardLink(link, file.FullName, 0))
+                {
+                    throw new IOException();
+                }
+            }
+
+            Directory.Move(half, shared);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // It Unpacks Itself Instead, Only Slower
+            s_logger.Warn($"Failed To Share The Unpacked Files: Error={exception.GetType().Name}");
+        }
+    }
+
+    [LibraryImport(
+        "kernel32.dll",
+        EntryPoint = "CreateHardLinkW",
+        StringMarshalling = StringMarshalling.Utf16
+    )]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CreateHardLink(string link, string existing, nint security);
+
+    private static Process TakeOver(Process occupant, string running, string[] arguments)
     {
         // The Same Or A Newer Install Shows Its Own Window
         var installed = VersionOf(App.InstallPath);
         if (installed >= App.Version)
         {
-            Start(App.InstallPath, arguments);
-            return true;
+            return StartProcess(App.InstallPath, arguments);
         }
 
         // Copied Whole, Then The Running Install Is Set Aside
@@ -100,7 +172,7 @@ public static partial class Updater
         }
 
         SignalExit();
-        Start(
+        return StartProcess(
             App.InstallPath,
             [
                 .. arguments,
@@ -111,7 +183,6 @@ public static partial class Updater
                 running,
             ]
         );
-        return true;
     }
 
     private static Process? RunningInstall()
@@ -145,7 +216,7 @@ public static partial class Updater
         return found;
     }
 
-    private static Version VersionOf(string path)
+    internal static Version VersionOf(string path)
     {
         return Version.TryParse(FileVersionInfo.GetVersionInfo(path).FileVersion, out var version)
             ? version
@@ -183,7 +254,7 @@ public static partial class Updater
         }
     }
 
-    private static void Start(string executablePath, IEnumerable<string> arguments)
+    internal static Process StartProcess(string executablePath, IEnumerable<string> arguments)
     {
         var start = new ProcessStartInfo(executablePath) { UseShellExecute = false };
         foreach (var argument in arguments)
@@ -191,7 +262,19 @@ public static partial class Updater
             start.ArgumentList.Add(argument);
         }
 
-        Process.Start(start.WithoutWebView())?.Dispose();
+        return Process.Start(start.WithoutWebView()) ?? throw new Win32Exception();
+    }
+
+    public static void ShowSetup(string[] arguments)
+    {
+        // Started From The Setup Window, Its Twin Shows Where It Stood
+        SetupWindow.ShowHandedOver(arguments);
+    }
+
+    public static void EndSetup()
+    {
+        // The App's Own Window Shows, Or It Starts Without One
+        SetupWindow.CloseHandedOver();
     }
 
     public static string? DownloadOf(string[] arguments)
@@ -254,6 +337,36 @@ public static partial class Updater
 
     public static void Launch(string executablePath, bool inTray = false)
     {
+        var (child, _) = Replace(executablePath, inTray, []);
+        child.Dispose();
+    }
+
+    public static async Task LaunchAsync(string executablePath, bool inTray = false)
+    {
+        // The Running App Stays Up While The New One Unpacks
+        var name = $"{App.Name}.Started.{Guid.NewGuid():N}";
+        using var started = new EventWaitHandle(false, EventResetMode.ManualReset, name);
+        var (child, putBack) = Replace(executablePath, inTray, [StartedArgument, name]);
+        using (child)
+        {
+            var ended = child.WaitForExitAsync();
+            await Task.WhenAny(ended, Task.Run(() => started.WaitOne(s_startWait)));
+
+            // Ended Before It Ran, So This Version Stays
+            if (child.HasExited && !started.WaitOne(0))
+            {
+                putBack();
+                throw new IOException("The New Version Ended At Once");
+            }
+        }
+    }
+
+    private static (Process Child, Action PutBack) Replace(
+        string executablePath,
+        bool inTray,
+        string[] extra
+    )
+    {
         // The Installed Exe Steps Aside Until The New One Starts
         var previous = Environment.ProcessPath!;
         var target = executablePath;
@@ -295,19 +408,32 @@ public static partial class Updater
         );
         try
         {
-            Start(
+            var child = StartProcess(
                 target,
                 [
                     AfterUpdateArgument,
                     Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
                     previous,
                     .. inTray ? [TrayArgument] : Array.Empty<string>(),
+                    .. extra,
                 ]
             );
+            return (child, PutBack);
         }
-        catch (Win32Exception) when (swapped)
+        catch (Win32Exception)
         {
-            // Windows Refused The New Exe, The Names Go Back
+            // Windows Refused The New Exe
+            PutBack();
+            throw;
+        }
+
+        void PutBack()
+        {
+            if (!swapped)
+            {
+                return;
+            }
+
             try
             {
                 File.Move(target, executablePath, overwrite: true);
@@ -318,8 +444,6 @@ public static partial class Updater
             {
                 s_logger.Warn($"Failed To Put The Names Back: Error={exception.GetType().Name}");
             }
-
-            throw;
         }
     }
 
@@ -334,6 +458,20 @@ public static partial class Updater
         )
         {
             return null;
+        }
+
+        // Running At Last, So The Version Waiting For It Closes
+        var started = Array.IndexOf(arguments, StartedArgument);
+        if (
+            started >= 0
+            && started + 1 < arguments.Length
+            && EventWaitHandle.TryOpenExisting(arguments[started + 1], out var waiting)
+        )
+        {
+            using (waiting)
+            {
+                waiting.Set();
+            }
         }
 
         // Newer Versions Name Themselves, Older Ones Are Asked

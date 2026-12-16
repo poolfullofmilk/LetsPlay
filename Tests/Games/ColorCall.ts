@@ -326,7 +326,7 @@ const trickyChecks = (check: Check) => {
 
     // What Each Page Draws: The Task Word, Then The Picture And The Name The Table Says
     const texts: string[] = [];
-    const recorder = new Proxy({ measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) } as { [name: string | symbol]: unknown }, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string) => texts.push(text) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+    const recorder = new Proxy({ measureText: (text: unknown) => ({ width: String(text).length * 12 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) } as { [name: string | symbol]: unknown }, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string) => texts.push(text) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
     const game = fresh(2, 9);
     const shownFor = (task: Task, decoy: number | null) => {
         Object.assign(game, { kind: 1, task, decoy });

@@ -1,6 +1,7 @@
 import type { Control, Effect, MiniGame, MiniGameState, Random } from "../Contract.ts";
 import { isClick } from "../Contract.ts";
 import type { Shape } from "../Players.ts";
+import { drawIcon } from "../Icons.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
@@ -239,25 +240,9 @@ const drawSpots = (context: Paint, now: number) => {
     }
 };
 
-// An Eye For See, A Speech Bubble For Says
+// An Eye For See, Letters For Says
 const drawTaskIcon = (context: Paint, task: Task, x: number, y: number) => {
-    context.fillStyle = colours.chrome;
-    context.beginPath();
-    if (task === "see") {
-        context.moveTo(x - 30, y);
-        context.quadraticCurveTo(x, y - 38, x + 30, y);
-        context.quadraticCurveTo(x, y + 38, x - 30, y);
-        context.fill();
-        disc(context, colours.accent, x, y, 13);
-        disc(context, colours.chrome, x, y, 7);
-        return;
-    }
-    context.roundRect(x - 29, y - 25, 58, 40, 12);
-    context.moveTo(x - 16, y + 12);
-    context.lineTo(x - 18, y + 29);
-    context.lineTo(x + 4, y + 12);
-    context.fill();
-    for (const along of [-14, 0, 14]) disc(context, colours.accent, x + along, y - 5, 4.5);
+    drawIcon(context, task === "see" ? "eye" : "abc", x, y, task === "see" ? 30 : 38, colours.chrome);
 };
 
 // The Task On A Sign, Its Last Word Lit

@@ -39,7 +39,7 @@ const numbersIn = (value: unknown): number[] => (typeof value === "number" ? [va
 const lampFor = (view: QuickDrawView, you: number | undefined, now: number) => {
     const texts: string[] = [];
     const alphas: number[] = [];
-    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), globalAlpha: 1 };
+    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), globalAlpha: 1 };
     const context = new Proxy(target, {
         get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string, x: number, y: number) => y === 540 && object.globalAlpha !== 0 && (texts.push(text), alphas.push(Number(object.globalAlpha))) : () => {}),
         set: (object, name, value) => ((object[name] = value), true),

@@ -1,0 +1,65 @@
+<MudDialog>
+
+    <TitleContent>
+        <DialogTitle Text="Stats"
+                     Dialog="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        @if (_players.Length == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Rounded.EmojiEvents"
+                        Text="Play a party and everyone's wins show here" />
+        }
+        else
+        {
+            @* Players Table *@
+            <MudTable T="Row"
+                      Items="_players"
+                      Elevation="0"
+                      Dense
+                      Hover>
+
+                <HeaderContent>
+                    <MudTh>Player</MudTh>
+                    <MudTh>Parties Won</MudTh>
+                    <MudTh>Games Won</MudTh>
+                    <MudTh>Most Played</MudTh>
+                    <MudTh>Best At</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.Name</MudTd>
+                    <MudTd Class="tabular">@context.Parties</MudTd>
+                    <MudTd Class="tabular">@context.Games</MudTd>
+                    <MudTd>@context.MostPlayed</MudTd>
+                    <MudTd>@context.BestAt</MudTd>
+                </RowTemplate>
+
+            </MudTable>
+            @* Records Table *@
+            <MudTable T="Record"
+                      Items="_records"
+                      Elevation="0"
+                      Dense
+                      Hover
+                      FixedHeader
+                      Height="320px"
+                      Class="mt-4">
+
+                <HeaderContent>
+                    <MudTh>Mini Game</MudTh>
+                    <MudTh>Best Score</MudTh>
+                    <MudTh>Held By</MudTh>
+                    <MudTh>Played</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.Title</MudTd>
+                    <MudTd Class="tabular">@context.Result</MudTd>
+                    <MudTd>@context.Name</MudTd>
+                    <MudTd Class="tabular">@context.Played</MudTd>
+                </RowTemplate>
+
+            </MudTable>
+        }
+    </DialogContent>
+
+</MudDialog>

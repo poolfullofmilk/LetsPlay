@@ -1,6 +1,8 @@
 using LetsPlay.Data.Enums;
 using LetsPlay.Data.ViewModels.Party;
+using LetsPlay.Desktop.Components.Shared.Dialogs;
 using LetsPlay.Services.Session;
+using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
@@ -14,6 +16,11 @@ public partial class PartyPanel : IDisposable
 
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
+
+    [Inject]
+    public required IDialogService DialogService { get; set; }
+
+    private bool _surprises = UserSettings.Load().Surprises;
 
     private LobbyView? Lobby => Party.Lobby;
 
@@ -104,6 +111,21 @@ public partial class PartyPanel : IDisposable
     private Task ToggleReadyAsync()
     {
         return Party.SetReadyAsync(!IsReady);
+    }
+
+    private Task SwitchSurprisesAsync(bool on)
+    {
+        _surprises = on;
+        (UserSettings.Load() with { Surprises = on }).Save();
+        return Party.SetSurprisesAsync(on);
+    }
+
+    private async Task PickGamesAsync()
+    {
+        await DialogService.ShowAsync<GamesDialog>(
+            (string?)null,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true }
+        );
     }
 
     public void Dispose()

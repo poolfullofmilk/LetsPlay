@@ -2,10 +2,10 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../games.ts";
 import type { BotMove, Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ShortFuse, { type ShortFuseGame, type ShortFuseView, beside, blastOf, cellAt, cellSize, cellsOf, chainFor, columnsFor, droppingFor, fieldAt, flameFor, fuseFor, isPillar, judgeMost, length, middleOf, pillarRadius, reachAt, rows, safeFor, speed, startLives, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ShortFuse.ts";
+import ShortFuse, { type ShortFuseGame, type ShortFuseView, beside, bombRadius, planOf, blastOf, cellAt, cellSize, cellsOf, chainFor, columnsFor, droppingFor, fieldAt, flameFor, fuseFor, isPillar, judgeMost, length, middleOf, pillarRadius, reachAt, rows, safeFor, speed, startLives, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/ShortFuse.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { accept, dashMilliseconds, newRunner, runnerRadius, startDash } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { accept, dashMilliseconds, newRunner, runnerRadius, startDash, sweep, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 const frame = 1000 / 60;
@@ -34,7 +34,7 @@ const viewOf = (game: ShortFuseGame): ShortFuseView => JSON.parse(JSON.stringify
 // A Bomb Laid By Hand, So Its Moment Is Known
 const lay = (game: ShortFuseGame, slot: number, column: number, row: number, boomAt: number) => {
     const id = game.nextId++;
-    game.bombs[id] = { id, slot, cell: row * (game.crates.length / rows) + column, at: boomAt };
+    game.bombs[id] = { id, slot, cell: row * (game.crates.length / rows) + column, at: boomAt, on: [] };
     return id;
 };
 
@@ -50,7 +50,7 @@ const gridChecks = (check: Check) => {
             shares.push([...crates].filter((kind) => kind === "#").length / (crates.length - Math.floor(columns / 2) * Math.floor(rows / 2)));
             for (const home of homes) {
                 // A First Bomb Must Leave Somewhere Near To Hide
-                const burnt = new Set(cellsOf(blastOf(crates, { id: 0, slot: 0, cell: home, at: 0 }, 2), columns));
+                const burnt = new Set(cellsOf(blastOf(crates, { id: 0, slot: 0, cell: home, at: 0, on: [] }, 2), columns));
                 const seen = new Set([home]);
                 let edge = [home];
                 let steps = 0;
@@ -74,7 +74,7 @@ const gridChecks = (check: Check) => {
     check("13, 17 or 21 columns by the count, clear of both bars and the sides", [2, 3, 4, 6, 7, 10].map(columnsFor).join() === "13,13,17,17,21,21" && !outside.length);
 
     // Pressed Against A Pillar From Every Side
-    const pillar = 13 + 1;
+    const pillar = [...planOf(13).pillars][0];
     const middle = middleOf(pillar, 13);
     const nooks = [...Array(720).keys()].filter((step) => {
         const angle = (step * Math.PI) / 360;
@@ -86,10 +86,10 @@ const gridChecks = (check: Check) => {
 
 const blastChecks = (check: Check) => {
     const open = ".".repeat(rows * 13);
-    const armsAt = (crates: string, column: number, row: number, reach: number) => blastOf(crates, { id: 0, slot: 0, cell: row * 13 + column, at: 0 }, reach).arms.join();
-    check("a blast runs to its reach, the edge or a pillar", armsAt(open, 0, 0, 2) === "0,2,2,0" && armsAt(open, 1, 0, 2) === "0,2,0,1" && armsAt(open, 6, 4, 3) === "3,3,3,3");
+    const armsAt = (crates: string, column: number, row: number, reach: number) => blastOf(crates, { id: 0, slot: 0, cell: row * 13 + column, at: 0, on: [] }, reach).arms.join();
+    check("a blast runs to its reach, the edge or a pillar", armsAt(open, 0, 0, 2) === "0,2,2,0" && armsAt(open, 3, 0, 2) === "0,2,0,2" && armsAt(open, 4, 4, 3) === "3,3,3,3");
     const crates = `${open.slice(0, 2)}##${open.slice(4)}`;
-    const blast = blastOf(crates, { id: 0, slot: 0, cell: 0, at: 0 }, 5);
+    const blast = blastOf(crates, { id: 0, slot: 0, cell: 0, at: 0, on: [] }, 5);
     check("it takes the first crate it meets and stops there", blast.broken.join() === "2" && blast.arms.join() === "0,2,5,0");
     check("it reaches 2 cells, one more every 10 s", [0, 9999, 10000, 35000, 59999].map((age) => reachAt(goAt, goAt + age)).join() === "2,2,3,5,7");
 };
@@ -114,6 +114,34 @@ const dropChecks = (check: Check) => {
     check("a right click only signals, sooner again the fewer play", controls.every((control) => control.dash.factor === 1 && control.speed === speed && control.dash.cooldown > dashMilliseconds) && controls.map((control) => control.dash.cooldown).join() === "700,1300,1800" && droppingFor(13).cooldown === 700);
 };
 
+// Off It Once, Never Through It Again
+const solidChecks = (check: Check) => {
+    const game = openGame(2);
+    const spot = at(game, 0, 0);
+    const beyond = at(game, 1, 0);
+    play(game, goAt, goAt + 100, () => ({ 0: { ...spot, dashing: true }, 1: at(game, 12, 10) }));
+    const blocked = (slot: number) => {
+        const walls = ShortFuse.control(viewOf(game), slot, goAt + 200).walls;
+        return touchesAny(spot, runnerRadius, walls);
+    };
+    const [onIt, rival] = [blocked(0), blocked(1)];
+    play(game, goAt + 100, goAt + 200, () => ({ 0: beyond, 1: at(game, 12, 10) }));
+    const soon = blocked(0);
+    play(game, goAt + 200, goAt + 600, () => ({ 0: beyond, 1: at(game, 12, 10) }));
+    check("a bomb lets its dropper off, then blocks everyone, 300 ms for the lag", !onIt && rival && !soon && blocked(0), [onIt, rival, soon, blocked(0)].join());
+    const passing = sweep(beyond, { x: spot.x - 10, y: spot.y }, runnerRadius, ShortFuse.control(viewOf(game), 0, goAt + 600).walls);
+    check("nobody squeezes past a bomb in a lane", passing.x > spot.x + bombRadius, passing.x.toFixed(0));
+
+    // Every Open Cell Of Every Hall Can Be Reached
+    const cut = [13, 17, 21].filter((columns) => {
+        const seen = new Set([0]);
+        for (let edge = [0]; edge.length; ) edge = edge.flatMap((cell) => [0, 1, 2, 3].map((way) => beside(cell, way, columns)).filter((next) => next >= 0 && !seen.has(next) && seen.add(next)));
+        const { pillars, racks, opened } = planOf(columns);
+        return seen.size !== columns * rows - pillars.size - racks.size || !opened.length;
+    });
+    check("each hall is uneven and no corner of it is cut off", !cut.length, cut.join());
+};
+
 const chainChecks = (check: Check) => {
     const game = openGame(6);
     const boomAt = goAt + 1000;
@@ -134,7 +162,7 @@ const chainChecks = (check: Check) => {
     walled.crates = `...#${".".repeat(walled.crates.length - 4)}`;
     lay(walled, 0, 1, 0, boomAt);
     const wallsAt = (now: number) => ShortFuse.control(viewOf(walled), 1, now).walls.length;
-    check("a broken crate opens on every page at the blast itself", wallsAt(boomAt) === wallsAt(boomAt - 1) - 1);
+    check("a broken crate and its bomb clear the way on every page at the blast itself", wallsAt(boomAt) === wallsAt(boomAt - 1) - 2);
     lay(walled, 0, 16, 10, walled.endsAt);
     const ended = play(walled, walled.endsAt - 400, walled.endsAt + frame, () => corner);
     check("a fuse still burning at the end goes cold, unheard", Object.keys(fieldAt(walled, Infinity).bombs).length === 1 && !sounds(ended, "boom"));
@@ -301,6 +329,7 @@ export async function run({ check, fakeContext }: Harness) {
     gridChecks(check);
     blastChecks(check);
     dropChecks(check);
+    solidChecks(check);
     chainChecks(check);
     burnChecks(check);
     outChecks(check);

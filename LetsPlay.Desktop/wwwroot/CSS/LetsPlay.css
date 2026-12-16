@@ -9,22 +9,69 @@
     min-height: calc(100vh - var(--page-top) - var(--page-bottom));
 }
 
-/* The Picked Board Fills The Window, Blurred And Dark */
-.lobby-backdrop {
+/* The Sunny Garden Moves Behind Every Menu, Drawn By Scene.ts */
+.garden {
     position: fixed;
-    /* Past The Edges, Where A Blur Fades Out */
-    inset: -48px;
+    inset: 0;
     z-index: -1;
-    background-position: center;
-    background-size: cover;
-    filter: blur(16px) brightness(0.4);
-    transition: background-image var(--fade);
+    width: 100%;
+    height: 100%;
 }
 
     /* Over The Window's Own Colour */
-    .page:has(> .lobby-backdrop) {
+    .page:has(> .garden),
+    .page:has(> .board) {
         isolation: isolate;
     }
+
+/* Words Straight On The Garden Stay Readable */
+.lobby > :not(.mud-paper) .mud-typography {
+    text-shadow: 0 2px 6px rgb(0 0 0 / 85%), 0 0 2px rgb(0 0 0 / 90%);
+    color: var(--mud-palette-text-primary);
+}
+
+/* Buttons Beside The Code Need Their Own Ground */
+.code-row .mud-icon-button {
+    background-color: var(--mud-palette-surface);
+}
+
+/* Around A Running Game The Window Stays In Daylight Too */
+.page:has(> .board:not(.board-hidden))::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(circle at 50% 30%, #3f7fb5, #28527f 55%, #1d3558);
+}
+
+/* Buttons Stand On A Shadow, Lift And Squash */
+.mud-button-root:is(.mud-button, .mud-icon-button) {
+    box-shadow: 0 3px 0 rgb(0 0 0 / 35%), 0 6px 14px rgb(0 0 0 / 35%);
+    transition: transform 160ms cubic-bezier(0.34, 1.8, 0.64, 1), box-shadow 160ms, background-color var(--quick), color var(--quick);
+}
+
+    .mud-button-root:is(.mud-button, .mud-icon-button):hover:not(:disabled) {
+        transform: translateY(-2px) scale(1.04);
+        box-shadow: 0 5px 0 rgb(0 0 0 / 35%), 0 12px 22px rgb(0 0 0 / 40%);
+    }
+
+    .mud-button-root:is(.mud-button, .mud-icon-button):active:not(:disabled) {
+        transform: translateY(3px) scale(0.96);
+        box-shadow: 0 0 0 rgb(0 0 0 / 35%), 0 2px 5px rgb(0 0 0 / 40%);
+    }
+
+/* Panels Pop In */
+.rounded-panel.fade-in,
+.mud-dialog {
+    animation: pop-in 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes pop-in {
+    from {
+        opacity: 0;
+        transform: translateY(24px) scale(0.92);
+    }
+}
 
 /* The Picture Left, The Choices Beside */
 .lobby-setup {
@@ -47,10 +94,6 @@
             min-height: var(--field-height);
             margin: 0;
             padding-block: 0;
-        }
-
-        .lobby-fields > .lobby-ready {
-            flex-basis: 100%;
         }
 
 /* Volume Rows In Fixed Columns, So Sliding Moves Nothing */
@@ -142,6 +185,10 @@
     flex-direction: column;
     align-items: center;
     width: 144px;
+    padding: 12px 8px;
+    border-radius: var(--radius-panel);
+    background-color: rgb(24 18 58 / 60%);
+    box-shadow: 0 4px 0 rgb(0 0 0 / 30%), 0 10px 20px rgb(0 0 0 / 30%);
     text-align: center;
 }
 
@@ -153,11 +200,13 @@
         height: 80px;
         margin-bottom: 8px;
         border-radius: 50%;
-        background-color: color-mix(in srgb, currentColor 20%, transparent);
+        background-color: color-mix(in srgb, currentColor 45%, #1c1c28);
+        box-shadow: 0 4px 0 rgb(0 0 0 / 35%), 0 10px 20px rgb(0 0 0 / 35%);
     }
 
-        .player-mark .mud-icon-root {
-            font-size: 40px;
+        .player-face {
+            width: 100%;
+            height: 100%;
         }
 
         /* Yours Is One Button, The Whole Disc */
@@ -176,15 +225,21 @@
         row-gap: 12px;
     }
 
+    .player-row {
+        padding-block: 8px;
+    }
+
     .player-mark,
     .player-mark .mud-icon-button {
         width: 56px;
         height: 56px;
     }
+}
 
-        .player-mark .mud-icon-root {
-            font-size: 32px;
-        }
+/* A Hat Or Trail To Pick */
+.look-face {
+    width: 28px;
+    height: 28px;
 }
 
 /* The Code Stays Centred, Its Buttons Beside */
@@ -209,7 +264,9 @@
     margin: 0 auto;
     border-radius: var(--radius-video);
     background-color: var(--mud-palette-surface);
-    box-shadow: var(--mud-elevation-4);
+    box-shadow: 0 8px 0 rgb(0 0 0 / 30%), 0 24px 48px rgb(0 0 0 / 45%);
+    /* Cartoon Colours Over Everything A Game Draws */
+    filter: saturate(1.2) brightness(1.05);
 }
 
     .board:fullscreen {
@@ -234,6 +291,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .rounded-panel.fade-in,
+    .mud-dialog {
+        animation: none;
+    }
+
     .app-bar .mud-button-root,
     .lobby :is(.mud-select, .setting-row) {
         animation: none;
@@ -243,4 +305,9 @@
 /* The Players' Spinner Stands As Tall As A Row */
 .player-wait {
     min-height: var(--row-height);
+}
+
+/* Looks Stand In Two Columns */
+.form-popover:has(.look-face) {
+    width: max-content;
 }

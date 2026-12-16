@@ -23,65 +23,131 @@ else
                     @if (player.Slot == Lobby.You)
                     {
                         @* Look Button *@
-                        <IconButton Icon="@PlayerShapes.Of(ShapeOf(player))"
-                                    Text="Change Your Look"
-                                    Style="color:inherit"
-                                    OnClick="TogglePicking" />
+                        <Tooltip Text="Change Your Look">
+                            <MudIconButton aria-label="Change Your Look"
+                                           Variant="Variant.Text"
+                                           OnClick="TogglePicking">
+                                <MudElement HtmlTag="canvas"
+                                            Class="player-face"
+                                            data-look="@FaceOf(player)" />
+                            </MudIconButton>
+                        </Tooltip>
                         @* Looks Popover *@
                         <FormPopover Open="_picking"
                                      Closed="TogglePicking">
-                            <MudStack Spacing="4"
+                            <MudStack Row
+                                      Spacing="6"
                                       Class="pa-4">
-                                <MudStack Spacing="1">
-                                    <MudText Typo="Typo.caption"
-                                             Class="mud-text-secondary">
-                                        Shape
-                                    </MudText>
-                                    @foreach (var row in ShapeRows)
-                                    {
-                                        <MudStack Row
-                                                  Spacing="1">
-                                            @foreach (var (shape, index) in row)
-                                            {
-                                                var holder = ShapeHolder(index);
-                                                @* Shape Choice *@
-                                                <IconButton Icon="@PlayerShapes.Of(shape)"
-                                                            Text="@(holder == player ? "Your Shape" : "Take This Shape")"
-                                                            Disabled="@(holder is not null && holder != player)"
-                                                            Style="@ChoiceStyle(ColourOf(player), holder, player)"
-                                                            OnClick="() => TakeShapeAsync(index)" />
-                                            }
-                                        </MudStack>
-                                    }
+                                <MudStack Spacing="4">
+                                    <MudStack Spacing="1">
+                                        <MudText Typo="Typo.caption"
+                                                 Class="mud-text-secondary">
+                                            Shape
+                                        </MudText>
+                                        @foreach (var row in ShapeRows)
+                                        {
+                                            <MudStack Row
+                                                      Spacing="1">
+                                                @foreach (var (shape, index) in row)
+                                                {
+                                                    var holder = ShapeHolder(index);
+                                                    @* Shape Choice *@
+                                                    <IconButton Icon="@PlayerShapes.Of(shape)"
+                                                                Text="@(holder == player ? "Your Shape" : "Take This Shape")"
+                                                                Disabled="@(holder is not null && holder != player)"
+                                                                Style="@ChoiceStyle(ColourOf(player), holder, player)"
+                                                                OnClick="() => TakeShapeAsync(index)" />
+                                                }
+                                            </MudStack>
+                                        }
+                                    </MudStack>
+                                    <MudStack Spacing="1">
+                                        <MudText Typo="Typo.caption"
+                                                 Class="mud-text-secondary">
+                                            Color
+                                        </MudText>
+                                        @foreach (var row in ColourRows)
+                                        {
+                                            <MudStack Row
+                                                      Spacing="1">
+                                                @foreach (var (colour, index) in row)
+                                                {
+                                                    var holder = ColourHolder(index);
+                                                    @* Color Choice *@
+                                                    <IconButton Icon="@PlayerShapes.Of(ShapeOf(player))"
+                                                                Text="@(holder == player ? "Your Color" : "Take This Color")"
+                                                                Disabled="@(holder is not null && holder != player)"
+                                                                Style="@ChoiceStyle(colour, holder, player)"
+                                                                OnClick="() => TakeColourAsync(index)" />
+                                                }
+                                            </MudStack>
+                                        }
+                                    </MudStack>
                                 </MudStack>
-                                <MudStack Spacing="1">
-                                    <MudText Typo="Typo.caption"
-                                             Class="mud-text-secondary">
-                                        Color
-                                    </MudText>
-                                    @foreach (var row in ColourRows)
-                                    {
-                                        <MudStack Row
-                                                  Spacing="1">
-                                            @foreach (var (colour, index) in row)
-                                            {
-                                                var holder = ColourHolder(index);
-                                                @* Color Choice *@
-                                                <IconButton Icon="@PlayerShapes.Of(ShapeOf(player))"
-                                                            Text="@(holder == player ? "Your Color" : "Take This Color")"
-                                                            Disabled="@(holder is not null && holder != player)"
-                                                            Style="@ChoiceStyle(colour, holder, player)"
-                                                            OnClick="() => TakeColourAsync(index)" />
-                                            }
-                                        </MudStack>
-                                    }
+                                <MudStack Spacing="4">
+                                    <MudStack Spacing="1">
+                                        <MudText Typo="Typo.caption"
+                                                 Class="mud-text-secondary">
+                                            Hat
+                                        </MudText>
+                                        @foreach (var row in HatRows)
+                                        {
+                                            <MudStack Row
+                                                      Spacing="1">
+                                                @foreach (var (hat, index) in row)
+                                                {
+                                                    @* Hat Choice *@
+                                                    <Tooltip Text="@hat">
+                                                        <MudIconButton aria-label="@hat"
+                                                                       Size="Size.Small"
+                                                                       aria-pressed="@(player.Hat == index ? "true" : "false")"
+                                                                       OnClick="() => WearHatAsync(index)">
+                                                            <MudElement HtmlTag="canvas"
+                                                                        Class="look-face"
+                                                                        data-still="true"
+                                                                        data-look="@($"{player.Shape},{player.Colour},{index},0")" />
+                                                        </MudIconButton>
+                                                    </Tooltip>
+                                                }
+                                            </MudStack>
+                                        }
+                                    </MudStack>
+                                    <MudStack Spacing="1">
+                                        <MudText Typo="Typo.caption"
+                                                 Class="mud-text-secondary">
+                                            Trail
+                                        </MudText>
+                                        @foreach (var row in TrailRows)
+                                        {
+                                            <MudStack Row
+                                                      Spacing="1">
+                                                @foreach (var (trail, index) in row)
+                                                {
+                                                    @* Trail Choice *@
+                                                    <Tooltip Text="@trail">
+                                                        <MudIconButton aria-label="@trail"
+                                                                       Size="Size.Small"
+                                                                       aria-pressed="@(player.Trail == index ? "true" : "false")"
+                                                                       OnClick="() => WearTrailAsync(index)">
+                                                            <MudElement HtmlTag="canvas"
+                                                                        Class="look-face"
+                                                                        data-still="true"
+                                                                        data-look="@($"{player.Shape},{player.Colour},0,{index}")" />
+                                                        </MudIconButton>
+                                                    </Tooltip>
+                                                }
+                                            </MudStack>
+                                        }
+                                    </MudStack>
                                 </MudStack>
                             </MudStack>
                         </FormPopover>
                     }
                     else
                     {
-                        <MudIcon Icon="@PlayerShapes.Of(ShapeOf(player))" />
+                        <MudElement HtmlTag="canvas"
+                                    Class="player-face"
+                                    data-look="@FaceOf(player)" />
                     }
                 </MudElement>
                 <MudText Typo="Typo.subtitle1"

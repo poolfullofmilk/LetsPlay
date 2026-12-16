@@ -22,7 +22,7 @@ const simulate = (game: SteadyHandGame, from: number, to: number, positionsAt: (
 // A Canvas Keeping Every Text Drawn And Where
 const recorder = () => {
     const texts: { text: string; x: number; y: number }[] = [];
-    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) };
+    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) };
     const context = new Proxy(target, { get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string, x: number, y: number) => texts.push({ text, x, y }) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
     return { context, texts };
 };
@@ -80,15 +80,15 @@ export async function run({ check, fakeContext }: Harness) {
     // Judged Where Each Player Saw It, Trip Past The Host's
     const lagging = fresh(4, 5);
     const lags = { 0: 66, 1: 216, 2: 66, 3: 466 };
-    simulate(lagging, goAt, goAt + length + mostRewind + frame, (now) => (now < goAt + 30000 ? {} : { 0: ringAt(lagging, now), 1: ringAt(lagging, now - 150), 2: ringAt(lagging, now - 150), 3: ringAt(lagging, now - 400) }), lags);
+    simulate(lagging, goAt, goAt + length + mostRewind + frame, (now) => (now < goAt + length - 10000 ? {} : { 0: ringAt(lagging, now), 1: ringAt(lagging, now - 150), 2: ringAt(lagging, now - 150), 3: ringAt(lagging, now - 400) }), lags);
     check("the ring is judged where each player saw it, 150 ms back at most", lagging.points[0] > 225 && lagging.points[1] > 225 && lagging.points[2] < 5 && lagging.points[3] < 5, [0, 1, 2, 3].map((slot) => lagging.points[slot].toFixed(1)).join(", "));
 
-    // Every Player's Own Clock Runs The Whole 40 S
+    // Every Player's Own Clock Runs The Whole 28 S
     const whole = fresh(2, 6);
     simulate(whole, goAt, whole.endsAt + mostRewind, (now) => ({ 0: ringAt(whole, now), 1: ringAt(whole, now - 120) }), { 0: 0, 1: 120 });
     const unfinished = SteadyHand.done(whole, whole.endsAt + mostRewind - 1);
     simulate(whole, whole.endsAt + mostRewind, whole.endsAt + mostRewind + 1, (now) => ({ 0: ringAt(whole, now), 1: ringAt(whole, now - 120) }), { 0: 0, 1: 120 });
-    check("a whole game inside scores 1130 whatever the lag, done 150 ms after the end", !unfinished && SteadyHand.done(whole, whole.endsAt + mostRewind) && [0, 1].every((slot) => Math.abs(whole.points[slot] - 1130) < 1 && whole.judgedAt[slot] === whole.endsAt), `${whole.points[0].toFixed(1)} and ${whole.points[1].toFixed(1)}`);
+    check("a whole game inside scores 770 whatever the lag, done 150 ms after the end", !unfinished && SteadyHand.done(whole, whole.endsAt + mostRewind) && [0, 1].every((slot) => Math.abs(whole.points[slot] - 770) < 1 && whole.judgedAt[slot] === whole.endsAt), `${whole.points[0].toFixed(1)} and ${whole.points[1].toFixed(1)}`);
 
     // Away Players Take No Part, The Time Away Never Counts
     const resting = fresh();

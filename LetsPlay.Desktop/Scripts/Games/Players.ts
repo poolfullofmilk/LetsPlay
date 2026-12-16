@@ -1,11 +1,17 @@
-import type { Standing } from "./Contract.ts";
+import type { Point, Standing } from "./Contract.ts";
 import { depths, drawShadowOf, strokes } from "./Theme.ts";
+import { drawFace, drawHat, hats, trails } from "./Toon.ts";
+import type { Gaze } from "./Toon.ts";
 
 export type Shape = "circle" | "square" | "triangle" | "diamond" | "star" | "hexagon" | "plus" | "ring" | "heart" | "moon";
 
 export interface Look {
     colour: string;
     shape: Shape;
+
+    // Places In hats And trails, 0 Is None
+    hat?: number;
+    trail?: number;
 }
 
 // One Shape drawMarkers Draws, Solid Unless alpha Says Less
@@ -15,6 +21,7 @@ export interface Marker {
     y: number;
     size: number;
     alpha?: number;
+    gaze?: Gaze;
 }
 
 // Ten Shapes And Ten Colours, Each Claimed Apart, A Player Never Told Apart By Colour Alone
@@ -29,9 +36,9 @@ const claimed = new Map<number, Look>();
 
 const isIndex = (value: unknown, count: number): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) < count;
 
-export const useLooks = (bySlot: { [slot: number]: { shape?: unknown; colour?: unknown } }): void => {
+export const useLooks = (bySlot: { [slot: number]: { shape?: unknown; colour?: unknown; hat?: unknown; trail?: unknown } }): void => {
     claimed.clear();
-    for (const [slot, { shape, colour }] of Object.entries(bySlot)) if (isIndex(shape, playerShapes.length) && isIndex(colour, playerColours.length)) claimed.set(Number(slot), { shape: playerShapes[shape], colour: playerColours[colour] });
+    for (const [slot, { shape, colour, hat, trail }] of Object.entries(bySlot)) if (isIndex(shape, playerShapes.length) && isIndex(colour, playerColours.length)) claimed.set(Number(slot), { shape: playerShapes[shape], colour: playerColours[colour], hat: isIndex(hat, hats.length) ? hat : 0, trail: isIndex(trail, trails.length) ? trail : 0 });
 };
 
 export const lookOf = (slot: number): Look => claimed.get(slot) ?? looks[slot % looks.length];
@@ -175,9 +182,24 @@ export const drawHeading = (context: CanvasRenderingContext2D, x: number, y: num
     context.globalAlpha = before;
 };
 
-export const drawMarker = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, size: number, alpha = 1): void => {
-    const look = lookOf(slot);
+// Where The Eyes Sit, In Shares Of size
+const eyeSpots: { [shape in Shape]?: Point } = { triangle: { x: 0, y: 0.2 }, heart: { x: 0, y: -0.14 }, moon: { x: -0.4, y: 0.1 } };
+
+// Too Small For A Face Or A Hat Below This
+const faceLeast = 11;
+
+export const drawMarker = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, size: number, alpha = 1, gaze?: Gaze): void => drawLook(context, lookOf(slot), slot, x, y, size, alpha, gaze);
+
+// A Look Nobody Holds, As On The Start Screen
+export const drawLook = (context: CanvasRenderingContext2D, look: Look, slot: number, x: number, y: number, size: number, alpha = 1, gaze?: Gaze): void => {
     drawShape(context, look.shape, x, y, size, look.colour, alpha);
+    if (size < faceLeast) return;
+    const before = context.globalAlpha;
+    context.globalAlpha = before * alpha;
+    const eyes = eyeSpots[look.shape] ?? { x: 0, y: 0 };
+    drawFace(context, slot, x + eyes.x * size, y + eyes.y * size, size, gaze);
+    drawHat(context, look.hat ?? 0, x, y - size * 0.82, size * 0.82);
+    context.globalAlpha = before;
 };
 
 // Many Markers Under One Shadow, Faded Ones Without
@@ -191,5 +213,5 @@ export const drawMarkerShadows = (context: CanvasRenderingContext2D, markers: re
 
 export const drawMarkers = (context: CanvasRenderingContext2D, markers: readonly Marker[]): void => {
     drawMarkerShadows(context, markers);
-    for (const marker of markers) drawMarker(context, marker.slot, marker.x, marker.y, marker.size, marker.alpha ?? 1);
+    for (const marker of markers) drawMarker(context, marker.slot, marker.x, marker.y, marker.size, marker.alpha ?? 1, marker.gaze);
 };

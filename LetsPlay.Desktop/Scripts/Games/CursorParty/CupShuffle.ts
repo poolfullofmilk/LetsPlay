@@ -55,15 +55,15 @@ export interface CupShuffleView {
     points: BySlot;
 }
 
-export const cupCounts = [4, 5, 5, 6, 6, 6];
+export const cupCounts = [4, 5, 5, 6, 6, 6, 6, 6];
 export const rounds = cupCounts.length;
-export const fewestSwaps = 8;
-export const mostSwaps = 16;
-export const slowestSwap = 380;
-export const quickestSwap = 210;
+export const fewestSwaps = 10;
+export const mostSwaps = 24;
+export const slowestSwap = 300;
+export const quickestSwap = 150;
 
-// From Round 3 Each Swap Starts Before The Last Ends
-export const overlapFrom = 3;
+// From Round 2 Each Swap Starts Before The Last Ends
+export const overlapFrom = 2;
 export const overlapShare = 0.6;
 export const showFor = 1200;
 export const liftFor = 300;
@@ -116,7 +116,7 @@ const besideSwap = (random: Random, cups: number, before: [number, number] | und
     return random() < 0.5 ? [low, high] : [high, low];
 };
 
-// Swaps Grow And Quicken, Two At Once From Round 3
+// Swaps Grow And Quicken, Two At Once From Round 2
 export const shuffleOf = (random: Random, round: number, at: number): Shuffle => {
     const share = (round - 1) / (rounds - 1);
     const cups = cupCounts[round - 1];

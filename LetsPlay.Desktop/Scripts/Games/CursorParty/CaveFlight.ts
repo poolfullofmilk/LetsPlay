@@ -264,11 +264,11 @@ export const scatter = (index: number): number => {
 
 const crystalColours = [terrain.cascade, terrain.bloom, terrain.macaw];
 
-// Each Round Its Own Cave: Slate, Earth, Then Ice
+// Each Round Its Own Cave: Crystal, Earth, Then Ice
 const looksOf = [
-    { rock: terrain.cliff, rim: terrain.drift, air: terrain.ice },
-    { rock: terrain.ruin, rim: terrain.slab, air: terrain.timber },
-    { rock: terrain.glaze, rim: terrain.cascade, air: terrain.water },
+    { rock: "#8560c4", rim: "#d9c2ff", air: "#4b3fa0" },
+    { rock: "#c9853d", rim: "#ffd89a", air: "#8a4a3a" },
+    { rock: "#2f9fa6", rim: "#b0f5ea", air: "#1d6390" },
 ];
 
 // How Deep In The Rock Each Darker Layer Starts
@@ -330,9 +330,7 @@ const drawCave = (context: CanvasRenderingContext2D, view: CaveFlightView, camer
     const left = camera - flyerX;
     const look = looksOf[(view.round - 1) % looksOf.length];
     const chance = (index: number) => scatter(index + view.round * 137);
-    context.fillStyle = colours.chrome;
-    context.fillRect(0, 0, boardWidth, boardHeight);
-    context.fillStyle = alpha(look.air, alphas.faded);
+    context.fillStyle = look.air;
     context.fillRect(0, 0, boardWidth, boardHeight);
     drawFar(context, camera * 0.25, 0.25, 270, alpha(look.rock, alphas.tint));
     // Glowing Crystals On The Far Walls

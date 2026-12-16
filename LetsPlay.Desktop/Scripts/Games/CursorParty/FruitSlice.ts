@@ -67,7 +67,7 @@ export interface FruitSliceView {
     points: BySlot;
 }
 
-export const length = 45000;
+export const length = 65000;
 export const sliceSpeed = 600;
 export const swipeGap = 250;
 export const doubleFrom = 3;
@@ -88,7 +88,7 @@ const longestStep = 50;
 
 // Launched From Below The Board, So Nothing Shows Early
 const ground = boardHeight + 100;
-const waves = 21;
+const waves = 30;
 
 // Every Fruit Has This Long Away From Bombs
 const clearFor = 700;
@@ -140,7 +140,7 @@ export const flightsOf = (random: Random): Flight[] => {
     const flights: Flight[] = [];
     for (let wave = 0; wave < waves; wave++) {
         const share = wave / (waves - 1);
-        const at = 300 + 51600 * share - 9800 * share ** 2;
+        const at = 300 + 78000 * share - 16200 * share ** 2;
         let launches = waveOf(random, at, share);
         // Drawn Again Until No Bomb Covers A Fruit
         const fair = () => [...flights.slice(-12), ...launches].every((flight, place, near) => flight.kind === "bomb" || clearOf(flight, near) >= clearFor);

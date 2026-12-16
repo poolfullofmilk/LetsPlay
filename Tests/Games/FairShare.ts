@@ -64,7 +64,7 @@ const treatChecks = (check: Check) => {
             furthest = Math.max(furthest, Math.abs(side / all - shareOf(outline, pin, angle)));
         }
     }
-    check("six rounds of two treats, each fitting the paper however it lies", rounds === 6 && treats.every((pair) => pair.length === 2) && !faults.length && middle.y - reach > 170 && middle.y + reach < 800, faults.slice(0, 3).join("; "));
+    check("eight rounds of two treats, each fitting the paper however it lies", rounds === 8 && treats.every((pair) => pair.length === 2) && !faults.length && middle.y - reach > 170 && middle.y + reach < 800, faults.slice(0, 3).join("; "));
     check("a share is the treat's area on one side of the cut", furthest < 0.012, `${(furthest * 100).toFixed(2)}% from a count at most`);
 };
 
@@ -138,7 +138,7 @@ const roundChecks = (check: Check) => {
 
     const idle = gameOf(2, 14);
     for (now = goAt; !FairShare.done(idle, now); now += frame) FairShare.tick(idle, now, {}, {}, []);
-    check("a game nobody plays still ends after six rounds, within 65 s", idle.round === rounds && now - goAt < 65000 && idle.points[0] === 0 && !FairShare.award(idle).entries.length, `${((now - goAt) / 1000).toFixed(1)} s`);
+    check("a game nobody plays still ends after eight rounds, within 90 s", idle.round === rounds && now - goAt < 90000 && idle.points[0] === 0 && !FairShare.award(idle).entries.length, `${((now - goAt) / 1000).toFixed(1)} s`);
 };
 
 // Texts And Dashes One Page Draws
@@ -220,7 +220,7 @@ const botChecks = (check: Check) => {
     const misses = games.flatMap((each) => each.misses).sort((first, second) => first - second);
     const thought = games.flatMap((each) => each.thought);
     const average = misses.reduce((sum, miss) => sum + miss, 0) / misses.length;
-    check("a bot thinks 1.5 to 5 s and cuts a few percent off, now and then far off, seldom dead on", misses.length === 240 && average > 2 && average < 6 && misses[200] < 9 && misses[239] > 10 && misses.filter((miss) => miss < 0.5).length < 48 && Math.min(...thought) >= 1500 && Math.max(...thought) < 6500, `${average.toFixed(1)}% off on average, ${misses[120]}% in the middle, ${misses[239]}% at most, ${(Math.max(...thought) / 1000).toFixed(1)} s at most`);
+    check("a bot thinks 1.5 to 5 s and cuts a few percent off, now and then far off, seldom dead on", misses.length === 320 && average > 2 && average < 6 && misses[266] < 9 && misses[319] > 10 && misses.filter((miss) => miss < 0.5).length < 64 && Math.min(...thought) >= 1500 && Math.max(...thought) < 6500, `${average.toFixed(1)}% off on average, ${misses[160]}% in the middle, ${misses[319]}% at most, ${(Math.max(...thought) / 1000).toFixed(1)} s at most`);
 };
 
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
@@ -240,7 +240,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         }
     });
     const points = game.slots.map((slot) => game.points[slot]);
-    check(`a whole game of ${count} bots runs and draws on every page`, !faults.length && calls > 1000 && largest < 1500 && game.round === rounds && seconds < 65 && Math.max(...points) > 3 && game.slots.length === (count > 2 ? count - 1 : 2), `${points.join(", ")} points, ${seconds.toFixed(0)} s, ${largest} bytes${faults.length ? `, ${faults[0]}` : ""}`);
+    check(`a whole game of ${count} bots runs and draws on every page`, !faults.length && calls > 1000 && largest < 1500 && game.round === rounds && seconds < 90 && Math.max(...points) > 3 && game.slots.length === (count > 2 ? count - 1 : 2), `${points.join(", ")} points, ${seconds.toFixed(0)} s, ${largest} bytes${faults.length ? `, ${faults[0]}` : ""}`);
 };
 
 export async function run({ check, fakeContext }: Harness) {

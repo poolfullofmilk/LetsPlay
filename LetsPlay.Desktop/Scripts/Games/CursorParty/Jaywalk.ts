@@ -100,8 +100,9 @@ export const rewindMost = 100;
 const carCount = 5;
 const laneTries = 60;
 
-// The Loop Wraps Off The Board, Either Side
-const margin = (loop - boardWidth) / 2;
+// The Loop Wraps Out Of Sight, Its Light Too
+const lightReach = 260;
+export const margin = carLengths[1] + lightReach + 20;
 
 // Nobody Hides Under The Score Pills
 const walls: Rectangle[] = [{ x: 0, y: kerbs.bottom, width: boardWidth, height: boardHeight - kerbs.bottom }];
@@ -295,14 +296,13 @@ const paintStreet = (context: Paint) => {
     }
     for (const x of streetLamps) {
         lamp(context, x, 236, 116);
-        for (const [y, size, squeeze] of [[250, 250, 0.5], [420, 60, 3.4]]) {
-            context.save();
-            context.translate(x, y);
-            context.scale(1, squeeze);
-            context.globalAlpha = alphas.soft;
-            drawGlow(context, 0, 0, size, colours.warning);
-            context.restore();
-        }
+        // One Pool Of Light On Pavement And Near Lanes
+        context.save();
+        context.translate(x, 250);
+        context.scale(1, 0.5);
+        context.globalAlpha = alphas.soft;
+        drawGlow(context, 0, 0, 250, colours.warning);
+        context.restore();
     }
     busStop(context, 130, 1004);
     hydrant(context, 1640, 996);
@@ -388,22 +388,18 @@ const drawCars = (context: Paint, view: JaywalkView, cars: readonly CarBody[]) =
         paint();
         context.restore();
     };
-    // One Fade For Every Beam, From Its Car's Front
-    const thrown = context.createLinearGradient(0, 0, 250, 0);
-    thrown.addColorStop(0, alpha(colours.warning, 0.3));
-    thrown.addColorStop(1, alpha(colours.warning, 0));
+    // One Soft Pool Of Light, Laid Before Every Car
+    const thrown = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    thrown.addColorStop(0, "rgba(255, 244, 214, 0.34)");
+    thrown.addColorStop(0.5, "rgba(255, 244, 214, 0.13)");
+    thrown.addColorStop(1, "rgba(255, 244, 214, 0)");
+    context.fillStyle = thrown;
     for (const car of cars)
         facing(car, () => {
-            for (const y of [12, car.height - 12]) disc(context, alpha(colours.danger, 0.16), -14, y, 34, 9);
-            context.translate(car.width, 0);
-            context.fillStyle = thrown;
+            context.translate(car.width + 70, car.height / 2);
+            context.scale(lightReach - 80, car.height * 0.62);
             context.beginPath();
-            for (const y of [14, car.height - 14]) {
-                context.moveTo(-4, y - 8);
-                context.quadraticCurveTo(170, y - 34, 250, y - 26);
-                context.lineTo(250, y + 26);
-                context.quadraticCurveTo(170, y + 34, -4, y + 8);
-            }
+            context.arc(0, 0, 1, 0, Math.PI * 2);
             context.fill();
         });
     drawShadowOf(context, depths.panel, () => outline(context, cars));
@@ -487,8 +483,8 @@ export default {
 
     draw: (context, view, page) => {
         const now = page.now;
-        // Cars Are Drawn Only Where They Show
-        const cars = carsAt(view.lanes, view.goAt, now).filter((car) => car.x < boardWidth && car.x + car.width > 0);
+        // A Car's Light Comes In Before It Does
+        const cars = carsAt(view.lanes, view.goAt, now).filter((car) => car.x < boardWidth + lightReach && car.x + car.width > -lightReach);
         drawLayer(context, "jaywalk", "street", paintStreet);
         drawWet(context, now);
         drawGoal(context, view, page);

@@ -157,7 +157,7 @@ const playOut = (count: number, seed: number, each: (game: OrderUpGame, now: num
 const botChecks = (check: Check) => {
     const points = Array.from({ length: 20 }, (_, seed) => Object.values(playOut(2, seed + 1).points)).flat();
     const mean = points.reduce((sum, each) => sum + each, 0) / points.length;
-    check("a bot stacks 30 to 70 fillings a game, some quick, some slow", Math.min(...points) >= 28 && Math.max(...points) <= 72 && mean > 42 && mean < 56 && Math.max(...points) - Math.min(...points) > 20, `${Math.min(...points)} to ${Math.max(...points)}, ${mean.toFixed(0)} on average`);
+    check("a bot makes 40 to 100 points a game, tips included, some quick, some slow", Math.min(...points) >= 36 && Math.max(...points) <= 100 && mean > 55 && mean < 80 && Math.max(...points) - Math.min(...points) > 20, `${Math.min(...points)} to ${Math.max(...points)}, ${mean.toFixed(0)} on average`);
 };
 
 // A Whole Bot Game, Someone Away, Someone Gone

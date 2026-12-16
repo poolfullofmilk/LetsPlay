@@ -1,7 +1,7 @@
 import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { isClick } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
-import { between, seeded } from "../Random.ts";
+import { between, seeded, freshOf } from "../Random.ts";
 import { type Paint, type Spot, block, disc, line, nightfall, pool, shape, vignette } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawFinds, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, gap, markers, pointerSize, radii, shownFor, sizes, strokes, terrain, textWidth } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
@@ -116,7 +116,7 @@ const sprinkles = (context: Paint, seed: number, count: number, paints: readonly
 const cream = "#f3ead8";
 
 // Two A Round, Odder Every Time
-export const treats: readonly (readonly Treat[])[] = [
+const pairs: readonly (readonly Treat[])[] = [
     [
         {
             // Pizza With A Bite Out
@@ -335,6 +335,8 @@ export const treats: readonly (readonly Treat[])[] = [
     ],
 ];
 
+// Eight Rounds, Two Pairs Come Back With Their Other Treat
+export const treats = [0, 1, 2, 2, 3, 4, 4, 5].map((pair) => pairs[pair]);
 export const rounds = treats.length;
 
 // Smooth Through Its Knots, Straight Into Sharp Ones, Closed
@@ -445,7 +447,7 @@ const missesOf = (cuts: Cuts): BySlot => Object.fromEntries(Object.entries(cuts)
 // Made 150 Ms Before The Treat Shows
 const startRound = (game: FairShareGame, effects: Effect[]) => {
     game.round += 1;
-    const lies = { round: game.round, treat: Math.floor(game.random() * treats[game.round - 1].length), turn: Math.floor(game.random() * 360), mirrored: game.random() < 0.5 };
+    const lies = { round: game.round, treat: freshOf(game.random, treats, game.round, game.cake?.treat), turn: Math.floor(game.random() * 360), mirrored: game.random() < 0.5 };
     game.cake = { ...lies, pin: pinOf(game.random, outlineOf(lies)), at: game.nextAt, until: game.nextAt + cutFor };
     game.cuts = {};
     game.endedAt = null;

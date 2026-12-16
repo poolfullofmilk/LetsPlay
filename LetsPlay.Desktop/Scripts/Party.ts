@@ -1,8 +1,10 @@
 // The Party On This Page: Links, Lobby, Pings, Board
 import { looks, playerColours, playerShapes, useLooks } from "./Games/Players.ts";
 import { durationText } from "./Games/Theme.ts";
+import { hats, trails } from "./Games/Toon.ts";
 import { createBoard, mostLag, patched } from "./Board.ts";
 import type { BoardMessage, BoardView, GuestBoard, HostBoard, PageInput, ViewMessage } from "./Board.ts";
+import type { CursorPartyView } from "./Games/CursorParty/CursorParty.ts";
 import type { Choice, Effect, GameModule, Tally } from "./Games/Contract.ts";
 
 // The Party Never Reads A Game's State, View Or Secret
@@ -61,6 +63,10 @@ export interface Player {
     // Which Of The Ten Shapes And Ten Colours, Each Never Held By Two
     shape: number;
     colour: number;
+
+    // Worn By Any Number, 0 Is None
+    hat: number;
+    trail: number;
     ping: number | null;
     route: "Relayed" | "Direct" | null;
 
@@ -74,7 +80,7 @@ export interface Player {
     lastInput: number;
 }
 
-export type LobbyPlayer = Pick<Player, "slot" | "name" | "bot" | "shape" | "colour" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route">;
+export type LobbyPlayer = Pick<Player, "slot" | "name" | "bot" | "shape" | "colour" | "hat" | "trail" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route">;
 
 // The Party As The Host Tells It, Shown By .NET
 export type Lobby = {
@@ -94,7 +100,7 @@ export type LobbyMessage = { t: "lobby" } & Lobby;
 // Channel Messages Told Apart By t, Board Ones Pass Unread
 export type WireMessage =
     | { t: "hello"; name: string; id: string; version: string; protocol: number }
-    | { t: "welcome"; slot: number; protocol: number }
+    | { t: "welcome"; slot: number; protocol: number; nonce: string }
     | LobbyMessage
     | { t: "ping"; at: number; lag: number; ping: number | null }
     | { t: "pong"; at: unknown }
@@ -103,7 +109,8 @@ export type WireMessage =
     | { t: "bye" }
     | { t: "input"; m: PageInput }
     | { t: "ready"; ready: boolean }
-    | { t: "look"; shape?: number; colour?: number }
+    | { t: "look"; shape?: number; colour?: number; hat?: number; trail?: number }
+    | { t: "force"; what: "pause" | "end"; proof: string }
     | { t: "alive" }
     | BoardMessage;
 
@@ -127,6 +134,17 @@ export interface Party {
     length: string;
     map: string;
     startsAt: number | null;
+
+    // The Host's Own Choices, And The Game Practised
+    skip: string[];
+    surprises: boolean;
+    practice: string | null;
+
+    // Made By The Host, No Old Proof Counts Again
+    nonce: string;
+
+    // The Last Game And Party Counted In The Stats
+    counted: string;
     board: EitherBoard | null;
 
     // The Whole View So Far, Until A Board Takes It
@@ -164,9 +182,15 @@ export interface LetsPlayApi {
     choose(id: string): void;
     length(id: string): void;
     map(id: string): void;
-    look(shape: number | null, colour: number | null): void;
+    look(shape: number | null, colour: number | null, hat?: number | null, trail?: number | null): void;
+    skip(ids: string[]): void;
+    surprises(on: boolean): void;
+    practice(id: string): void;
+    challenge(what: string): string | null;
+    force(what: "pause" | "end", proof: string): void;
     bot(plays: boolean): void;
     lobby(): void;
+    vote(what: "pause" | "end"): void;
     peek(): { phase: Phase; you: number | null; players: number; board: unknown } | null;
     copy(text: string): Promise<boolean> | boolean;
     fullScreen(): Promise<void> | undefined;
@@ -198,7 +222,7 @@ const aliveEvery = 5000;
 const retryAfter = 15000;
 
 // Raised Whenever A Wire Message Changes
-const protocol = 11;
+const protocol = 12;
 
 // Mini Game Seen Counts, Kept In WebView2 Profile
 const tallyKey = "letsPlayTally";
@@ -217,6 +241,29 @@ const remember = (tally: Tally) => {
     } catch {
         // A Full Or Refused Store Only Loses The Count
     }
+};
+
+// The Owner's Public Key, The Private Half Stays Home
+const ownerKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiYHj7JlxMWMsGYEqbqSBxJTSOWqziKCKwQfMs54p7SWMdTFpaVsK89Sv9dxBipabFEPS6c7VBaXHJoG7NkmCgw==";
+const bytesOf = (text: string) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+export const challengeOf = (nonce: string, slot: number, what: string): string => `LetsPlay Owner|${nonce}|${slot}|${what}`;
+export const isOwner = async (challenge: string, proof: unknown): Promise<boolean> => {
+    if (typeof proof !== "string" || proof.length > 200) return false;
+    try {
+        const key = await crypto.subtle.importKey("spki", bytesOf(ownerKey), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+        return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, bytesOf(proof), new TextEncoder().encode(challenge));
+    } catch {
+        // Not A Signature At All
+        return false;
+    }
+};
+
+// Checked On The Host's Page, Whoever Asked
+const forced = async (player: Player | undefined, what: unknown, proof: unknown) => {
+    if (!player || (what !== "pause" && what !== "end")) return;
+    const asked = party;
+    if (!(await isOwner(challengeOf(party!.nonce, player.slot, what), proof))) return note(`Refused A Forced ${titled(what)} By ${player.name}`);
+    if (party === asked) party?.board?.force(what);
 };
 
 let party: Party | null = null;
@@ -445,12 +492,12 @@ const lobbyOf = (): Lobby => ({
     game: party!.game,
     length: party!.length,
     map: party!.map,
-    games: games.map(({ id, title, fewest, most, lengths, maps }) => ({ id, title, fewest, most, lengths: lengths ?? [], maps: maps ?? [] })),
+    games: games.map(({ id, title, fewest, most, lengths, maps, lastsFor }) => ({ id, title, fewest, most, lengths: (lengths ?? []).map((length) => ({ ...length, about: lastsFor?.(length.id, party!.players.size) ?? length.about })), maps: maps ?? [] })),
     startsIn: party!.startsAt ? Math.max(0, (party!.startsAt - now()) / 1000) : null,
     players: [...party!.players.values()]
         .sort((first, second) => first.slot - second.slot)
         // Pings Only Show In The Lobby, So A Game Sends No Lobby Each Second
-        .map(({ slot, name, bot, shape, colour, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, bot, shape, colour, ready, away, watching, reconnecting, ping: party!.phase === "lobby" ? ping : null, route })),
+        .map(({ slot, name, bot, shape, colour, hat, trail, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, bot, shape, colour, hat, trail, ready, away, watching, reconnecting, ping: party!.phase === "lobby" ? ping : null, route })),
 });
 
 const show = (lobby: Lobby | undefined) => {
@@ -459,8 +506,8 @@ const show = (lobby: Lobby | undefined) => {
     if (json === party!.shown) return;
     party!.shown = json;
     // Every Page Draws The Looks The Lobby Holds
-    useLooks(Object.fromEntries(lobby.players.map((player) => [player.slot, { shape: player.shape, colour: player.colour }])));
-    party!.dotnet.invokeMethodAsync("Show", JSON.stringify({ ...lobby, you: party!.you, shapes: playerShapes, colours: playerColours })).catch(() => {});
+    useLooks(Object.fromEntries(lobby.players.map((player) => [player.slot, { shape: player.shape, colour: player.colour, hat: player.hat, trail: player.trail }])));
+    party!.dotnet.invokeMethodAsync("Show", JSON.stringify({ ...lobby, you: party!.you, shapes: playerShapes, colours: playerColours, hats, trails })).catch(() => {});
 };
 
 // The Seat's Own Shape Or Colour If Free, Else The First Free
@@ -475,6 +522,20 @@ const claim = (player: Player | undefined, key: "shape" | "colour", index: unkno
     if ([...party!.players.values()].some((other) => other !== player && other[key] === index)) return;
     player[key] = index as number;
     changed();
+};
+
+// Hats And Trails Are Anyone's, In The Lobby
+const wear = (player: Player | undefined, key: "hat" | "trail", index: unknown) => {
+    if (!player || party!.phase !== "lobby" || !Number.isInteger(index) || !(key === "hat" ? hats : trails)[index as number]) return;
+    player[key] = index as number;
+    changed();
+};
+
+const dress = (player: Player | undefined, look: HeardMessage) => {
+    claim(player, "shape", look.shape);
+    claim(player, "colour", look.colour);
+    wear(player, "hat", look.hat);
+    wear(player, "trail", look.trail);
 };
 
 // A Second Tom Shows As Tom 2
@@ -494,10 +555,12 @@ const seatBot = (plays: boolean) => {
     if (!party?.isHost || party.phase !== "lobby" || plays === Boolean(botSeat())) return;
     const [slot] = freeSeats();
     if (!plays) dropBot();
-    else if (slot !== undefined) party.players.set(slot, { ...newPlayer(slot, freeName("Bot"), null, ""), bot: true, ready: true });
+    else if (slot !== undefined) party.players.set(slot, newBot(slot));
     checkStart();
     changed();
 };
+
+const newBot = (slot: number): Player => ({ ...newPlayer(slot, freeName("Bot"), null, ""), bot: true, ready: true, hat: 1 + (slot % (hats.length - 1)), trail: slot % trails.length });
 
 const dropBot = () => {
     const slot = botSeat()?.slot;
@@ -506,7 +569,7 @@ const dropBot = () => {
     party!.board?.leave(slot);
 };
 
-const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, bot: false, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, shape: freeOf("shape", slot), colour: freeOf("colour", slot), ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now() });
+const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, bot: false, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, shape: freeOf("shape", slot), colour: freeOf("colour", slot), hat: 0, trail: 0, ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now() });
 
 const welcome = (peer: Peer, hello: HeardMessage) => {
     const name = cleanName(hello.name);
@@ -543,6 +606,7 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
         const returning = installId !== "" && was?.installId === installId;
         player = newPlayer(slot, seatName, peer.id, installId);
         // Their Own Look Too, Unless Someone Took It
+        if (returning) Object.assign(player, { hat: was!.hat, trail: was!.trail });
         if (returning) for (const key of ["shape", "colour"] as const) if (![...party!.players.values()].some((other) => other[key] === was![key])) player[key] = was![key];
         party!.players.set(slot, player);
         party!.freed.delete(slot);
@@ -550,7 +614,7 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
         note(returning ? `Gave ${seatName} Seat ${slot} Back` : `Seated ${seatName} In Seat ${slot}`);
     }
 
-    send(peer, { t: "welcome", slot: player.slot, protocol });
+    send(peer, { t: "welcome", slot: player.slot, protocol, nonce: party!.nonce });
     party!.board?.resend(player.slot);
     checkStart();
 
@@ -625,6 +689,9 @@ const startGame = () => {
         seed: crypto.getRandomValues(new Uint32Array(1))[0] || 1,
         length: party!.length,
         map: party!.map,
+        skip: party!.skip,
+        only: party!.practice ?? undefined,
+        surprises: party!.surprises && !party!.practice,
         tally: tallyOf(),
         remember,
         lags: Object.fromEntries([...party!.players.values()].map((player) => [player.slot, player.lag])),
@@ -643,12 +710,32 @@ const endGame = () => {
     party!.board = null;
     party!.phase = "lobby";
     for (const player of party!.players.values()) player.watching = false;
+    // Practice Goes Straight Home
+    if (party!.practice) return void party!.dotnet.invokeMethodAsync("Practised").catch(() => {});
     checkStart();
     changed();
 };
 
+// Counts Each Finished Game And Party Once For Stats
+const countStats = () => {
+    const seen = party!.board?.seen() as Partial<CursorPartyView> | null | undefined;
+    if (!seen || party!.practice || !Array.isArray(seen.players)) return;
+    const bots = new Set((party!.isHost ? [...party!.players.values()] : (party!.lobby?.players ?? [])).filter((player) => player.bot).map((player) => player.slot));
+    const people = seen.players.filter((player) => !bots.has(player.slot) && !player.gone);
+    const results = seen.phase === "results" ? seen.results : null;
+    const key = `${party!.startedAt} ${results ? seen.played?.length : seen.phase}`;
+    if (party!.counted === key || (!results && seen.phase !== "podium")) return;
+    party!.counted = key;
+    const nameAt = (slot: number) => people.find((player) => player.slot === slot)?.name;
+    const standings = people.filter((player) => !player.watching).map((player) => ({ name: player.name, rank: (seen.treasure?.held[player.slot] ?? 0) * 1000 + player.score }));
+    const best = Math.max(...standings.map((player) => player.rank));
+    const rows = results ? results.rows.filter((row) => nameAt(row.slot)).map((row) => ({ name: nameAt(row.slot)!, won: row.place === 1, result: row.result, score: row.score })) : standings.map((player) => ({ name: player.name, won: player.rank === best, result: "", score: null }));
+    party!.dotnet.invokeMethodAsync("Count", JSON.stringify({ game: results?.game ?? "", rows })).catch(() => {});
+};
+
 const tick = async () => {
     if (!party) return;
+    countStats();
     if (!party.isHost) {
         if (party.hostLostAt != null && now() - party.hostLostAt > holdSeat) lost("lost");
         if (party.host && isUp(party.host)) {
@@ -732,10 +819,8 @@ const fromFriend = (peer: Peer, message: HeardMessage, label: string) => {
     if (message.t === "hello") return welcome(peer, message);
     if (!player) return;
     if (message.t === "ready") setReady(player, message.ready === true);
-    else if (message.t === "look") {
-        claim(player, "shape", message.shape);
-        claim(player, "colour", message.colour);
-    }
+    else if (message.t === "look") dress(player, message);
+    else if (message.t === "force") void forced(player, message.what, message.proof);
     else if (message.t === "alive") active(player);
     else if (message.t === "pong" && typeof message.at === "number") {
         const roundTrip = Math.max(0, now() - message.at);
@@ -758,6 +843,7 @@ const fromHost = (peer: Peer, message: HeardMessage, label: string) => {
         // The Host Says Its Version At The Door Too
         if (message.protocol !== protocol) return lost("mismatch");
         party!.you = message.slot as number;
+        party!.nonce = String(message.nonce);
         note(`Took Seat ${party!.you}`);
     } else if (message.t === "lobby") {
         // Held Views End With Their Game
@@ -800,6 +886,9 @@ const followPhase = (lobby: Lobby) => {
         party!.held = {};
     }
 };
+
+// What A New Party Starts With
+const firstLength = "10";
 
 // A Pick The Game Offers, Else Its First
 const offered = (choices: Choice[] | undefined, id: string) => (choices?.some((choice) => choice.id === id) ? id : (choices?.[0]?.id ?? ""));
@@ -850,7 +939,7 @@ queueMicrotask(() => window.letsPlayLoaded?.());
 window.letsPlay = {
     start: (dotnet, isHost, name, version, installId) => {
         stopAll();
-        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", length: offered(games[0]?.lengths, ""), map: offered(games[0]?.maps, ""), startsAt: null, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
+        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", length: offered(games[0]?.lengths, firstLength), map: offered(games[0]?.maps, ""), startsAt: null, skip: [], surprises: false, practice: null, nonce: crypto.randomUUID(), counted: "", board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
         if (isHost) party.players.set(0, newPlayer(0, party.name, null, party.installId));
         party.timer = setInterval(tick, 1000);
         void measurePage();
@@ -918,12 +1007,35 @@ window.letsPlay = {
     },
     length: (id) => pick("length", id),
     map: (id) => pick("map", id),
-    look: (shape, colour) => {
+    look: (shape, colour, hat, trail) => {
         if (!party) return;
-        if (party.isHost) {
-            claim(party.players.get(0), "shape", shape);
-            claim(party.players.get(0), "colour", colour);
-        } else send(party.host, { t: "look", shape: shape ?? undefined, colour: colour ?? undefined });
+        const look = { shape: shape ?? undefined, colour: colour ?? undefined, hat: hat ?? undefined, trail: trail ?? undefined };
+        if (party.isHost) dress(party.players.get(0), look);
+        else send(party.host, { t: "look", ...look });
+    },
+    skip: (ids) => {
+        if (party?.isHost) party.skip = ids;
+    },
+    surprises: (on) => {
+        if (party?.isHost) party.surprises = on;
+    },
+    practice: (id) => {
+        if (!party?.isHost || party.phase !== "lobby") return;
+        Object.assign(party, { practice: id, game: games[0].id });
+        // Three Bots Fill A Small Party
+        for (const slot of [1, 2, 3]) party.players.set(slot, newBot(slot));
+        // Its Canvas Comes With The Next Render
+        const waiting = setInterval(() => {
+            if (party?.practice === id && !document.getElementById("board")) return;
+            clearInterval(waiting);
+            if (party?.practice === id && party.phase === "lobby") startGame();
+        }, 50);
+    },
+    challenge: (what) => (party?.you == null ? null : challengeOf(party.nonce, party.you, what)),
+    force: (what, proof) => {
+        if (!party) return;
+        if (party.isHost) void forced(party.players.get(0), what, proof);
+        else send(party.host, { t: "force", what, proof });
     },
     bot: seatBot,
     lobby: () => {
@@ -931,6 +1043,7 @@ window.letsPlay = {
         note("Went Back To The Lobby");
         endGame();
     },
+    vote: (what) => party?.board?.say({ kind: "vote", what }),
     peek: () => (party ? { phase: party.phase, you: party.you, players: party.isHost ? party.players.size : (party.lobby?.players?.length ?? 0), board: party.board?.peek() ?? null } : null),
     copy: (text) => navigator.clipboard?.writeText(text).then(() => true, () => false) ?? false,
     fullScreen: () => document.getElementById("board")?.requestFullscreen?.().catch(() => {}),

@@ -58,7 +58,8 @@ const songChecks = (check: Check) => {
         !faults.length && 60000 / beatTo === 120 && Math.round(60000 / beatFrom) === 130 && Math.min(...lengths) > 46 && Math.max(...lengths) < 51 && isDeepStrictEqual(songOf(seeded(5)), songOf(seeded(5))),
         faults.slice(0, 3).join("; ") || `${Math.min(...counts)} to ${Math.max(...counts)} notes, ${Math.min(...lengths).toFixed(1)} to ${Math.max(...lengths).toFixed(1)} s`,
     );
-    check("two notes are never near enough for one click to meet both", goodWithin * 2 < beatFrom / 2, `${goodWithin * 2} ms of window, ${beatFrom / 2} ms apart at least`);
+    const closest = Math.min(...slotsOf(100).flatMap((seed) => songOf(seeded(seed)).notes.map(([step], index, notes) => (index ? step - notes[index - 1][0] : Infinity))));
+    check("notes are a beat apart at least, so one click never meets two", closest === 2 && goodWithin * 2 < beatFrom, `${goodWithin * 2} ms of window, ${(beatFrom * closest) / 2} ms apart at least`);
 };
 
 const hitChecks = (check: Check) => {
@@ -68,7 +69,7 @@ const hitChecks = (check: Check) => {
         return `${game.last[0]!.verdict} ${game.points[0]} ${game.combos[0]}`;
     };
     const verdicts = [0, perfectWithin, -perfectWithin, perfectWithin + 1, -goodWithin, goodWithin + 1].map(verdictAt);
-    check("within 50 ms either side is perfect for 2, within 110 ms good for 1", verdicts.join() === "perfect 2 1,perfect 2 1,perfect 2 1,good 1 1,good 1 1,wild 0 0", verdicts.join());
+    check("within 75 ms either side is perfect for 2, within 150 ms good for 1", verdicts.join() === "perfect 2 1,perfect 2 1,perfect 2 1,good 1 1,good 1 1,wild 0 0", verdicts.join());
 
     const running = gameOf(2);
     const gains = slotsOf(doubleFrom + 1).map((note) => {

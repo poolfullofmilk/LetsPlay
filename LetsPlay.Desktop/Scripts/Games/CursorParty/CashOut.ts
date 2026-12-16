@@ -42,14 +42,18 @@ export interface CashOutView {
     totals: BySlot;
 }
 
-export const rounds = 8;
+export const rounds = 10;
 export const safeFor = 2000;
-export const meanWait = 4000;
-export const growth = Math.exp(1000 / meanWait);
+
+// The Number Grows By This, And Crashes Gather Past 400
+const doubling = 4000;
+const typicalWait = 5600;
+const gathering = 1.6;
+export const growth = Math.exp(1000 / doubling);
 export const startPot = 100;
 export const ceiling = 1000;
 // 9.2 S From The Floor To The Ceiling
-export const ceilingFor = meanWait * Math.log(ceiling / startPot);
+export const ceilingFor = doubling * Math.log(ceiling / startPot);
 // Rounds And Crashes Reach Every Page Before They Happen, So The Number Never Runs Past A Crash
 // A Modified Client Learns A Crash 200 Ms Early, About What The 150 Ms Grace Already Gives
 export const lead = 200;
@@ -65,11 +69,13 @@ const noteY = 496;
 
 export const potAt = (roundStart: number, time: number) => startPot * growth ** (Math.max(0, time - roundStart) / 1000);
 
-// Safe For 2 S, Then The Same Chance Every Moment, At The Ceiling At The Latest
+// Safe For 2 S, Then Likelier Until The Ceiling
+export const crashAfter = (chance: number) => Math.min(safeFor + typicalWait * (-Math.log(1 - chance)) ** (1 / gathering), ceilingFor);
+
 const startRound = (game: CashOutGame, now: number) => {
     game.round += 1;
     game.roundStart = now + lead;
-    game.crashAt = game.roundStart + Math.min(safeFor - Math.log(1 - game.random()) * meanWait, ceilingFor);
+    game.crashAt = game.roundStart + crashAfter(game.random());
     game.shown = false;
     game.banks = [];
     game.endedAt = null;

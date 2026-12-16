@@ -2,7 +2,7 @@
 import type { Point, Random } from "../Contract.ts";
 import { seeded } from "../Random.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, strokes, terrain } from "../Theme.ts";
-import { block, church, disc, flame, glint, house, line, mountain, pillar, pool, road, shadow, shape, smoke, stone, torch, tree } from "../Scenery.ts";
+import { block, church, disc, flame, glint, house, line, mountain, pillar, pool, road, shadow, shape, smoke, stone, torch, tree, vignette } from "../Scenery.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import type { Board, Look } from "./TreasureMap.ts";
 
@@ -1303,6 +1303,14 @@ const paintStill = (context: Paint, board: Board) => {
     // Trees, Rocks And Landmarks, Back To Front
     const standing = [...board.props.map((prop) => ({ y: prop.y, paint: () => (prop.kind === 0 ? tree : stone)(context, board.look, prop.x, prop.y, prop.size) })), ...map.landmarks.map((landmark) => ({ y: landmark.y, paint: () => landmark.paint(context, landmark.x, landmark.y) }))];
     for (const thing of standing.sort((first, second) => first.y - second.y)) thing.paint();
+    // Sun From The Top Left, The Far Corner In Shade
+    const light = context.createRadialGradient(boardWidth * 0.2, boardHeight * 0.1, 0, boardWidth * 0.2, boardHeight * 0.1, boardWidth);
+    light.addColorStop(0, "rgba(255, 226, 170, 0.20)");
+    light.addColorStop(0.45, "rgba(255, 226, 170, 0.04)");
+    light.addColorStop(1, "rgba(4, 10, 30, 0.30)");
+    context.fillStyle = light;
+    context.fillRect(0, 0, boardWidth, boardHeight);
+    vignette(context, 0.3);
 };
 
 // Where Lamps, Windows And Fires Glow Once It Gets Dark

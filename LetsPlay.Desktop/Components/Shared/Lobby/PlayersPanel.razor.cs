@@ -1,5 +1,6 @@
 using LetsPlay.Data.ViewModels.Party;
 using LetsPlay.Services.Session;
+using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -24,6 +25,18 @@ public partial class PlayersPanel
 
     private IEnumerable<(string Colour, int Index)[]> ColourRows =>
         Lobby!.Colours.Select((colour, index) => (colour, index)).Chunk(5);
+
+    private IEnumerable<(string Hat, int Index)[]> HatRows =>
+        Lobby!.Hats.Select((hat, index) => (hat, index)).Chunk(5);
+
+    private IEnumerable<(string Trail, int Index)[]> TrailRows =>
+        Lobby!.Trails.Select((trail, index) => (trail, index)).Chunk(5);
+
+    // Drawn By Scene.ts, Its Trail Only Shown In The Picker
+    private static string FaceOf(PlayerView player)
+    {
+        return $"{player.Shape},{player.Colour},{player.Hat},0";
+    }
 
     private string ShapeOf(PlayerView player)
     {
@@ -67,6 +80,19 @@ public partial class PlayersPanel
     private Task TakeColourAsync(int colour)
     {
         return Party.ChooseLookAsync(null, colour);
+    }
+
+    // Kept For Every Party After This One
+    private Task WearHatAsync(int hat)
+    {
+        (UserSettings.Load() with { Hat = hat }).Save();
+        return Party.ChooseLookAsync(null, null, hat);
+    }
+
+    private Task WearTrailAsync(int trail)
+    {
+        (UserSettings.Load() with { Trail = trail }).Save();
+        return Party.ChooseLookAsync(null, null, null, trail);
     }
 
     // Who They Are, Then How They Are Linked

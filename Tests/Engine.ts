@@ -568,6 +568,33 @@ const hitchChecks = async (check: Check) => {
     check("a hitch catches up 5 ticks at most", burst >= 2 && burst <= 5, `${burst} at once`);
 };
 
+// A Click Held Up Counts From When It Was Made
+const heldUpChecks = async (check: Check) => {
+    const seen: number[] = [];
+    const probe = probeOf(() => {});
+    probe.control = () => ({ mode: "point" });
+    probe.input = (state, slot, message, now) => {
+        if (slot === 1 && message.kind === "click") seen.push(now - Number(message.lag));
+        return state;
+    };
+    let delay = 20;
+    const wired = wire(probe, [{ slot: 0, name: "Host" }, { slot: 1, name: "Amy" }], () => delay);
+    wired.host.lag(1, 36);
+    wired.guests.get(1)!.lag(1, 36);
+    await advance(1000);
+    const made: number[] = [];
+    for (const each of [20, 110, 400, 20]) {
+        delay = each;
+        made.push(clock.now);
+        pointerAt(wired.canvases.get(1)!, "pointerdown", { x: 900, y: 500 });
+        delay = 20;
+        await advance(1000);
+    }
+    wired.stop();
+    const off = seen.map((at, index) => Math.round(at - made[index]));
+    check("a click held up on its way counts from when it was made, 150 ms back at most", off.length === 4 && Math.max(off[0], off[1], off[3]) - Math.min(off[0], off[1], off[3]) <= 20 && off[2] >= 230, off.join(", "));
+};
+
 // A Runner Past x 1000 Is Snapped Back To x 900: One Snap A Trip At Every Ping, A Report From Before It Never Drags The Runner Over The Line Again
 const snapChecks = async (check: Check) => {
     const counts: string[] = [];
@@ -740,18 +767,18 @@ const partyChecks = async (check: Check) => {
     // A New Length Asks Everyone Again, Every Page Shows It
     for (const page of [host, amy, ben, otherAmy]) page.api.ready(true);
     await advance(500);
-    amy.api.length("long");
+    amy.api.length("20");
     await advance(300);
-    const onlyHost = host.shown?.length === "short" && host.shown.players.every((player) => player.ready);
-    host.api.length("long");
+    const onlyHost = host.shown?.length === "10" && host.shown.players.every((player) => player.ready);
+    host.api.length("20");
     await advance(500);
     const pages = [host, amy, ben, otherAmy];
-    check("only the host sets the length, which resets Ready on every page", onlyHost && pages.every((page) => page.shown?.length === "long" && page.shown.phase === "lobby" && page.shown.players.every((player) => !player.ready)), JSON.stringify(pages.map((page) => [page.shown?.length, page.shown?.players.map((player) => player.ready)])));
+    check("only the host sets the length, which resets Ready on every page", onlyHost && pages.every((page) => page.shown?.length === "20" && page.shown.phase === "lobby" && page.shown.players.every((player) => !player.ready)), JSON.stringify(pages.map((page) => [page.shown?.length, page.shown?.players.map((player) => player.ready)])));
 
     for (const page of pages) page.api.ready(true);
     await advance(5000);
     check("the game starts on every page", pages.every((page) => page.shown?.phase === "game"));
-    check("every page plays the long party", [0, 1, 2].every((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total === 16), [0, 1, 2].map((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total).join());
+    check("every page plays the long party", [0, 1, 2].every((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total === 20), [0, 1, 2].map((slot) => (drawnViews.get(slot) as { total?: number } | undefined)?.total).join());
     const bots = botsFor(drawnCanvases);
 
     // Cleo Joins During The Game
@@ -893,6 +920,7 @@ export const run = async (harness: Harness) => {
         await paceChecks(harness.check);
         await clockChecks(harness.check);
         await hitchChecks(harness.check);
+        await heldUpChecks(harness.check);
         await snapChecks(harness.check);
         await wallChecks(harness.check);
         await partyChecks(harness.check);

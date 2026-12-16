@@ -1,7 +1,8 @@
 // The Board: The Host Runs Games, Every Page Draws Them
-import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawCross, drawNotice, drawProgressRing, drawRim, drawShadows, noticeLog, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
+import { alphas, boardWidth, boardHeight, hudHeight, colours, depths, drawBoxes, drawCross, drawNotice, drawProgressRing, drawRim, drawShadows, noticeLog, overLayer, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, markers, padding, pillHeight, pointerSize, pressFor, radii, ringGap, scoresAt, sizes, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
 import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
 import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, dashSlack, pushMilliseconds, keepOut } from "./Games/Runner.ts";
+import { drawEmote, drawTrailOf, emotes, shakeNow } from "./Games/Toon.ts";
 import { botOf } from "./Bot.ts";
 import { music, play } from "./Sound.ts";
 import type { Click, Control, Effect, GameMessage, GameModule, Lags, Mark, Marks, Panel, Point, Position, Positions, Seat, Tally } from "./Games/Contract.ts";
@@ -18,6 +19,9 @@ export interface BoardView {
 
     // The Loop Of This Name Plays, None While Null
     music?: string | null;
+
+    // Reactions Still Showing, By Slot
+    emotes?: { [slot: number]: { emote: number; at: number } | undefined };
 }
 
 type BoardState = { effects: Effect[] };
@@ -49,7 +53,7 @@ export type BoardMessage<Secret = unknown> =
 export type PageInput =
     | { kind: "point"; x: number; y: number; at: number }
     | { kind: "run"; x: number; y: number; dash: boolean; snap: number; at: number }
-    | { kind: "click"; x: number; y: number }
+    | { kind: "click"; x: number; y: number; at: number }
     | GameMessage;
 
 // The Page's Time Of A Move, And The Host's
@@ -73,6 +77,9 @@ interface Hit extends Area {
 }
 
 type Tag = Box & { name: string; you: boolean; alpha: number };
+
+// Drawn Bigger Than It Touches, So A Face Reads
+const runnerDrawn = 1.2;
 
 export interface Peek {
     phase: unknown;
@@ -155,6 +162,9 @@ export interface HostOptions<State extends BoardState, View extends BoardView, S
     // What The Host Picked In The Lobby
     length?: string;
     map?: string;
+    skip?: string[];
+    only?: string;
+    surprises?: boolean;
     lags: Lags;
 
     // Mini Game Seen Counts And Where A New One Goes
@@ -173,12 +183,16 @@ export interface GuestBoard<View = BoardView, Secret = unknown> {
     dots(message: BoardMessage<Secret>): void;
     lag(slot: number, milliseconds: unknown): void;
     peek(): Peek;
+    seen(): View | null;
     measure(): string;
+    say(message: GameMessage): void;
     stop(): void;
 }
 
 export interface HostBoard {
+    seen(): unknown;
     input(slot: number, message: unknown): void;
+    force(what: "pause" | "end"): void;
     join(player: Seat): void;
     leave(slot: number): void;
     away(slot: number, away: boolean): void;
@@ -186,6 +200,7 @@ export interface HostBoard {
     peek(): Peek;
     measure(): string;
     resend(slot: number): void;
+    say(message: GameMessage): void;
     stop(): void;
 }
 
@@ -200,6 +215,14 @@ const catchUp = 5;
 // Every Refresh Up To 360 Hz, Every Second Above
 const drawEvery = 4;
 const snapDistance = 20;
+
+// A Slow PC Draws Fewer Pixels, Never Fewer Frames
+const sharpness = [1, 0.8, 0.65, 0.5];
+const slowFrame = 20;
+const watched = 120;
+
+// Kept From Board To Board, Until It Stops Helping
+const sharp = { level: 0, before: Infinity, worthIt: true };
 
 // Others Drawn 50 Ms Behind, On The Host's Page Too
 export const glide = 50;
@@ -303,7 +326,7 @@ const beatEvery = (beat: () => void) => {
 
 // One Page: Draws The View, Steers Its Own Mouse
 const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canvas, you, module, send, nameOf }: PageOptions<State, View, Secret>): Page<View, Secret> => {
-    const context = canvas.getContext("2d")!;
+    const context = canvas.getContext("2d", { alpha: false })!;
     // Its Functions Are Set Below, Before Anything Calls Them
     const page = { view: null, secret: null, dots: {}, offset: null, lag: 0, pointer: { ...centre }, runner: null, dash: false, snap: 0, reports: 0, lastFrame: now(), moved: false, hits: [] as Hit[], control: { mode: "none" }, dotsCount: 0, frames: 0, slowestFrame: 0, countedAt: now(), paused: false, place: () => {} } as Page<View, Secret>;
     page.now = () => now() + (page.offset ?? 0);
@@ -396,7 +419,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         if (mode === "point") {
             // When The Host Judges It, Two Frames Back
             page.clickedAt = page.now() - 2 * hostFrame;
-            send({ kind: "click", x: at.x, y: at.y });
+            send({ kind: "click", x: at.x, y: at.y, at: Math.round(page.now()) });
         }
 
         // A Runner Needs The Mouse Captured, And A Click The Game Says So Captures It Too
@@ -404,6 +427,21 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
     };
 
     const noMenu = (event: Event) => event.preventDefault();
+
+    // Held Tab Shows The Scoreboard, Never Moves The Focus
+    let scores = false;
+    const onKey = (event: KeyboardEvent) => {
+        // By Place On The Keyboard, So Every Layout Reacts Alike
+        const digit = Number(/^(?:Digit|Numpad)([1-6])$/.exec(event.code)?.[1]);
+        if (digit && event.type === "keydown" && !event.repeat && !event.ctrlKey && emotes[digit - 1]) return send({ kind: "emote", emote: digit - 1 });
+        if (event.key !== "Tab") return;
+        event.preventDefault();
+        scores = event.type === "keydown";
+    };
+    const onBlur = () => (scores = false);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("keyup", onKey);
+    document.addEventListener("visibilitychange", onBlur);
 
     // A Hidden Page's Pause Is No Slow Frame
     const onVisibility = () => (page.paused = true);
@@ -470,10 +508,12 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
     const draw = () => {
         const { scale } = fit();
-        const width = Math.max(1, Math.round(boardWidth * scale * devicePixelRatio));
-        const height = Math.max(1, Math.round(boardHeight * scale * devicePixelRatio));
+        const pixels = scale * devicePixelRatio * sharpness[sharp.level];
+        const width = Math.max(1, Math.round(boardWidth * pixels));
+        const height = Math.max(1, Math.round(boardHeight * pixels));
         if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-        context.setTransform(width / boardWidth, 0, 0, height / boardHeight, 0, 0);
+        const shake = shakeNow();
+        context.setTransform(width / boardWidth, 0, 0, height / boardHeight, (shake.x * width) / boardWidth, (shake.y * height) / boardHeight);
         context.fillStyle = colours.surface;
         context.fillRect(0, 0, boardWidth, boardHeight);
         if (!page.view) return drawText(context, "Starting", boardWidth / 2, boardHeight / 2, { size: sizes.heading, weight: 700, colour: colours.textSoft, align: "center" });
@@ -481,7 +521,9 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         if (page.runner) positions[you] = { x: page.runner.x, y: page.runner.y, dashing: page.now() < page.runner.dashUntil };
         if (page.control.mode === "point") positions[you] = { ...page.pointer };
         noticeLog.bottom = 0;
-        module.draw(context, page.view, page.secret, { now: page.now(), positions, you, clickedAt: page.clickedAt, pointer: page.pointer });
+        overLayer.first = true;
+        scoresAt.open = false;
+        module.draw(context, page.view, page.secret, { now: page.now(), positions, you, clickedAt: page.clickedAt, pointer: page.pointer, scores });
         drawPlayers(positions, headingsOf(positions));
         // Your Own Hit Flashes The Board's Rim Red
         const hitAge = page.now() - (hitSince.get(you) ?? -Infinity);
@@ -500,7 +542,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
         page.hits = [];
         const panel = module.panel(page.view, page.secret, you, page.now());
-        if (panel) drawPanel(panel);
+        if (panel && !scoresAt.open) drawPanel(panel);
         else page.panelTitle = null;
     };
 
@@ -543,17 +585,20 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             if (mark.hidden) continue;
             // Each Player's Own Mode, So A Watcher Sees Pointers As Pointers
             const pointing = (slot === you ? page.control : module.control(page.view!, page.secret, slot, page.now())).mode === "point";
-            const size = pointing ? pointerSize : runnerRadius;
+            // Rivals' Pointers Crowd One Spot, So Yours Alone Is Bold
+            const quiet = pointing && you !== undefined && slot !== you && !mark.unnamed && !page.view!.marks?.[you]?.out;
+            const size = (pointing ? pointerSize : runnerRadius * runnerDrawn) * (mark.tiny ? 0.5 : 1) * (quiet ? 0.75 : 1);
             // Your Own Stun Shows At Once, Others' With The View
             const stunned = mark.stunned || mark.frozen || (slot === you && page.runner && page.now() < page.runner.stunUntil);
             // Others At 80%, So Your Own Stands Out; Below 1 Means No Shadow, Which Would Show Through
-            const alpha = (slot === you ? 1 : alphas.others) * (mark.out ? alphas.soft : mark.ghost && slot !== you ? alphas.faded : stunned ? alphas.soft : 1);
+            const others = quiet ? alphas.faded : alphas.others;
+            const alpha = (slot === you ? 1 : others) * (mark.out ? alphas.soft : mark.ghost && slot !== you ? alphas.faded : stunned ? alphas.soft : 1);
             if (stunned || mark.knocked) dizzy.push({ x: position.x, y: position.y, size, alpha: mark.ghost && slot !== you ? 0.5 : 1 });
             // Every Hit Looks The Same: A Ring Bursting Out As It Fades, From The Frame It Began
             if (!stunned && !mark.knocked) hitSince.delete(slot);
             else if (!hitSince.has(slot)) hitSince.set(slot, page.now());
             const hitAge = page.now() - (hitSince.get(slot) ?? -Infinity);
-            const seen = (slot === you ? 1 : alphas.others) * (mark.ghost && slot !== you ? alphas.faded : 1);
+            const seen = (slot === you ? 1 : others) * (mark.ghost && slot !== you ? alphas.faded : 1);
             if (hitAge < hitFor) {
                 rings.push(() => {
                     const before = context.globalAlpha;
@@ -593,9 +638,11 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             const charging = slot === you && page.runner ? (page.runner.readyAt - page.now()) / (page.control.dash?.cooldown ?? dashCooldown) : 0;
             if (charging > 0) rings.push(() => drawProgressRing(context, position.x, position.y, size, 1 - charging, colours.textFaint));
 
-            markers.push({ slot, x: position.x, y: position.y, size, alpha });
+            const own = headings.get(key);
+            markers.push({ slot, x: position.x, y: position.y, size, alpha, gaze: { angle: own?.angle, hurt: Boolean(stunned || mark.knocked || mark.out) } });
+            if (!quiet) rings.unshift(() => drawTrailOf(context, slot, lookOf(slot).trail ?? 0, position, size));
             if (mark.out) crosses.push({ x: position.x, y: position.y, reach: size });
-            const name = mark.unnamed ? "" : fitText(context, nameOf(slot) ?? "", 240, sizes.label, 500);
+            const name = mark.unnamed || quiet ? "" : fitText(context, nameOf(slot) ?? "", 240, sizes.label, 500);
             if (!name) continue;
             const tagWidth = textWidth(context, name, sizes.label, 500) + gap * 2;
             // Flip Above Near The Score Row
@@ -614,15 +661,33 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
                 }
             }
         };
+        // Your Own Lies On Top Of Any Crowd
+        const onTop = (first: { slot?: number }, second: { slot?: number }) => Number(first.slot === you) - Number(second.slot === you);
+        markers.sort(onTop);
         // Shadows First, So None Darkens A Runner, Ring Or Star
         const solidTags = tags.filter((tag) => tag.alpha >= 1);
         drawShadows(context, solidTags);
         drawMarkerShadows(context, markers);
         for (const ring of rings) ring();
         drawStars(false);
-        for (const marker of markers) drawMarker(context, marker.slot, marker.x, marker.y, marker.size, marker.alpha ?? 1);
+        for (const marker of markers) {
+            // Stretched Along The Way It Goes, Breathing While It Stands
+            const heading = headings.get(String(marker.slot));
+            const stretch = heading ? heading.alpha * 0.2 : Math.sin(page.now() / 260 + marker.slot) * 0.04;
+            context.save();
+            context.translate(marker.x, marker.y);
+            if (heading) context.rotate(heading.angle);
+            context.scale(1 + stretch, 1 - stretch * 0.8);
+            if (heading) context.rotate(-heading.angle);
+            drawMarker(context, marker.slot, 0, 0, marker.size, marker.alpha ?? 1, marker.gaze);
+            context.restore();
+        }
         for (const { x, y, reach } of crosses) drawCross(context, x, y, reach * 1.2);
         drawStars(true);
+        for (const marker of markers) {
+            const shown = page.view!.emotes?.[marker.slot];
+            if (shown) drawEmote(context, shown.emote, marker.x, marker.y - marker.size - 52, 46, page.now() - shown.at);
+        }
         // Name Tags Under Each, Faded Ones Without A Shadow
         drawBoxes(context, solidTags, { depth: null });
         for (const tag of tags) {
@@ -750,6 +815,21 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         context.globalAlpha = before;
     };
 
+    // Slow Frames Mean Fewer Pixels, Back When Nothing Changed
+    const paces: number[] = [];
+    const watchPace = (milliseconds: number) => {
+        paces.push(milliseconds);
+        if (paces.length < watched || !sharp.worthIt) return;
+        const pace = paces.splice(0).toSorted((one, other) => one - other)[Math.floor(watched * 0.7)];
+        if (sharp.level && sharp.before < Infinity && pace > sharp.before * 0.9) {
+            sharp.level--;
+            sharp.worthIt = false;
+        } else if (pace > slowFrame && sharp.level < sharpness.length - 1) {
+            sharp.level++;
+            sharp.before = pace;
+        } else sharp.before = Infinity;
+    };
+
     // The Middle Refresh, A Hitch Never Changes The Pace
     const refreshes: number[] = [];
     let lastRefresh = 0;
@@ -767,7 +847,11 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         const milliseconds = time - page.lastFrame;
         page.lastFrame = time;
         page.frames++;
-        if (!page.paused) page.slowestFrame = Math.max(page.slowestFrame, milliseconds);
+        if (page.paused) paces.length = 0;
+        else {
+            page.slowestFrame = Math.max(page.slowestFrame, milliseconds);
+            watchPace(milliseconds);
+        }
         page.paused = false;
         page.place();
         steer(milliseconds, time);
@@ -778,7 +862,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
     page.peek = () => ({ phase: page.view?.phase ?? null, mode: page.control.mode, locked: document.pointerLockElement === canvas, dots: page.dotsCount, others: Object.keys(page.dots).length });
 
     page.measure = () => {
-        const text = `${rate(page.frames, page.countedAt)} Frames A Second (Slowest ${Math.round(page.slowestFrame)}ms)`;
+        const text = `${rate(page.frames, page.countedAt)} Frames A Second (Slowest ${Math.round(page.slowestFrame)}ms)${sharp.level ? ` At ${sharpness[sharp.level] * 100}% Sharpness` : ""}`;
         Object.assign(page, { frames: 0, slowestFrame: 0, countedAt: now() });
         return text;
     };
@@ -787,6 +871,9 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         cancelAnimationFrame(frame);
         page.control = { mode: "none" };
         document.removeEventListener("visibilitychange", onVisibility);
+        document.removeEventListener("visibilitychange", onBlur);
+        document.removeEventListener("keydown", onKey);
+        document.removeEventListener("keyup", onKey);
         canvas.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerdown", onDown);
         canvas.removeEventListener("contextmenu", noMenu);
@@ -845,17 +932,19 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
             if (ahead !== null) page.offset = ahead + milliseconds;
         },
         peek: () => page.peek(),
+        seen: () => page.view,
         measure: () => {
             const text = `${page.measure()}, ${rate(counted.dots, counted.since)} Dots A Second (Longest Wait ${Math.round(counted.longestWait)}ms)`;
             Object.assign(counted, { dots: 0, longestWait: 0, since: now() });
             return text;
         },
+        say: (message) => send(message),
         stop: () => page.stop(),
     };
 };
 
 // The Host's Board: Steps The Game, Sends Each Page's Share
-const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, length, map, lags: startLags, tally, remember, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
+const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, length, map, skip, only, surprises, lags: startLags, tally, remember, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
     // Clicks Judged With lags, Contacts With seen, Host Included
     const lags: Lags = {};
     const seen: Lags = {};
@@ -898,7 +987,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     // What Each Friend Last Got, So Only Changes Go
     const sentSecrets: { [slot: number]: string | undefined } = {};
     const sentViews: { [slot: number]: Fields | undefined } = {};
-    let state = module.start(players, { seed, now: startedAt, length, map, tally });
+    let state = module.start(players, { seed, now: startedAt, length, map, skip, only, surprises, tally });
     let view = module.view(state, startedAt);
     let viewJson = "";
     let shown: Fields = {};
@@ -922,6 +1011,9 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     const toAll = (message: BoardMessage<Secret>, fast = false) => {
         for (const slot of friends()) send(slot, message, fast);
     };
+
+    // A Held Up Click Counts From When It Was Made
+    const lateOf = (slot: number, stamp: unknown, time: number) => Math.min(mostLag, Math.max(lags[slot] ?? 0, finite(stamp) ? time - stamp + hostFrame : 0));
 
     const input = (slot: number, message: unknown) => {
         // A Friend's Message Is Checked Before The Game Sees It
@@ -949,7 +1041,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             Object.assign(runner, { x: accepted.x, y: accepted.y, reportedAt: time, stamp, at: hostTimeOf(slot, stamp, time) });
             if (Math.hypot(accepted.x - message.x, accepted.y - message.y) > snapDistance) effectTo(slot, { slot, kind: "snap", correction: true, x: accepted.x, y: accepted.y });
         } else if (message.kind === "click") {
-            if (control.mode === "point" && placed(message)) state = module.input(state, slot, { kind: "click", ...keepOut(onBoard(message), pointerSize, control.walls), lag: lags[slot] ?? 0 } satisfies Click, time);
+            if (control.mode === "point" && placed(message)) state = module.input(state, slot, { kind: "click", ...keepOut(onBoard(message), pointerSize, control.walls), lag: lateOf(slot, message.at, time) } satisfies Click, time);
         } else {
             state = module.input(state, slot, message, time);
         }
@@ -1074,6 +1166,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     const stopBeat = beatEvery(beat);
     return {
         input,
+        force: (what) => module.force?.(state, what, clockNow()),
         join: (player) => (state = module.join(state, player, clockNow())),
         leave: (slot) => {
             bots.delete(slot);
@@ -1082,6 +1175,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         away: (slot, away) => (state = module.away(state, slot, away, clockNow())),
         lag: (slot, milliseconds) => slot !== 0 && finite(milliseconds) && setLag(slot, milliseconds),
         peek: () => page.peek(),
+        seen: () => page.view,
         measure: () => {
             const text = `${page.measure()}, ${rate(ticked.count, ticked.since)} Ticks A Second (Slowest ${Math.round(ticked.slowest)}ms)`;
             Object.assign(ticked, { count: 0, slowest: 0, since: now() });
@@ -1092,6 +1186,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             delete sentSecrets[slot];
             delete sentViews[slot];
         },
+        say: (message) => input(0, message),
         stop: () => {
             ended = true;
             stopBeat();

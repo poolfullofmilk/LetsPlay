@@ -134,6 +134,9 @@ export interface Mark {
     // Out Of The Mini Game Or Round, Crossed In Red
     out?: boolean;
 
+    // Half As Big In A Surprise Round
+    tiny?: boolean;
+
     // A Pointer Without Its Name, Where Pawns Wear Them
     unnamed?: boolean;
 }
@@ -196,6 +199,9 @@ export interface DrawPage {
 
     // Where This Page's Mouse Is, Whatever The Mode
     pointer?: Point;
+
+    // Tab Is Held, So The Scoreboard Shows
+    scores?: boolean;
 }
 
 // Bot Inputs: Own Spot, Everyone's, Luck Stable Per Key
@@ -241,6 +247,15 @@ export interface StartOptions {
     length?: string;
     map?: string;
 
+    // Mini Games The Host Switched Off
+    skip?: readonly string[];
+
+    // Practice: This Mini Game Alone, Then It Is Over
+    only?: string;
+
+    // Some Rounds Come With A Twist
+    surprises?: boolean;
+
     // Mini Games Seen Least Come First
     tally?: Tally;
 }
@@ -255,6 +270,9 @@ export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
     // Lengths And Boards The Host May Pick, First Default
     lengths?: Choice[];
     maps?: Choice[];
+
+    // About How Long A Length Takes With So Many Players
+    lastsFor?(length: string, players: number): string;
     start(players: Seat[], options: StartOptions): State;
     input(state: State, slot: number, message: GameMessage, now: number): State;
     tick(state: State, now: number, positions?: Positions, lags?: Lags): State;
@@ -270,6 +288,9 @@ export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
     // Bot Decides From The View And Secret Alone
     bot?(view: View, secret: Secret | null, page: BotPage): BotMove | null;
     over(state: State): boolean;
+
+    // The Owner's Word, Checked By Party.ts
+    force?(state: State, what: "pause" | "end", now: number): void;
 }
 
 export interface Standing {

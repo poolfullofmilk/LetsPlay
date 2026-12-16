@@ -41,6 +41,9 @@ public sealed class Party
 
     public bool IsHost { get; private set; }
 
+    // One Mini Game Against Bots, Nobody Can Join
+    public bool Practising { get; private set; }
+
     public RoomState Room => _hosting?.State ?? RoomState.Locked;
 
     public string? Code => _hosting?.Code;
@@ -86,8 +89,35 @@ public sealed class Party
             AppInfo.VersionText,
             settings.InstallId
         );
+        await ChooseLookAsync(null, null, settings.Hat, settings.Trail);
+        await SkipGamesAsync(settings.SkippedGames ?? []);
+        await SetSurprisesAsync(settings.Surprises);
         Set(PartyState.Live);
         _ = hosting.RunAsync(settings.ServerUri, stop);
+    }
+
+    public async Task PracticeAsync(IJSRuntime page, string game)
+    {
+        if (State != PartyState.Off || _stop is not null)
+        {
+            return;
+        }
+
+        var settings = UserSettings.Load();
+        _ = Begin(page, isHost: true);
+        Practising = true;
+        s_logger.Info($"Started Practice: Game={game}");
+        await page.CallAsync(
+            "letsPlayStart",
+            _self,
+            true,
+            settings.NameOrDefault,
+            AppInfo.VersionText,
+            settings.InstallId
+        );
+        await ChooseLookAsync(null, null, settings.Hat, settings.Trail);
+        Set(PartyState.Live);
+        await CallAsync("letsPlay.practice", game);
     }
 
     public async Task JoinAsync(IJSRuntime page, string typed)
@@ -132,6 +162,7 @@ public sealed class Party
             // In Once The Host's Page Sends Its Lobby
             await shown.Task.WaitAsync(limit.Token);
             KeepForRejoin(typed);
+            await ChooseLookAsync(null, null, settings.Hat, settings.Trail);
             return;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -217,6 +248,35 @@ public sealed class Party
         return CallAsync("letsPlay.lobby");
     }
 
+    // Everyone's Vote, To Pause Or To End
+    public Task VoteAsync(string what)
+    {
+        return CallAsync("letsPlay.vote", what);
+    }
+
+    // The Owner's Right Click, Nothing Happens Without Their Key
+    public async Task ForceAsync(string what)
+    {
+        if (_page is not { } page || !OwnerKey.IsHere)
+        {
+            return;
+        }
+
+        try
+        {
+            var challenge = await page.InvokeAsync<string?>("letsPlay.challenge", what);
+            if (challenge is not null && await OwnerKey.SignAsync(challenge) is { } proof)
+            {
+                await CallAsync("letsPlay.force", what, proof);
+            }
+        }
+        catch (Exception exception)
+            when (exception is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // The Page Went Away, Nothing To Force
+        }
+    }
+
     public void Lock(bool locked)
     {
         _hosting?.Lock(locked);
@@ -252,10 +312,48 @@ public sealed class Party
         return CallAsync("letsPlay.bot", plays);
     }
 
-    // A Shape Or A Colour, Whichever Is Not Null
-    public Task ChooseLookAsync(int? shape, int? colour)
+    // Whichever Is Not Null
+    public Task ChooseLookAsync(int? shape, int? colour, int? hat = null, int? trail = null)
     {
-        return CallAsync("letsPlay.look", shape, colour);
+        return CallAsync("letsPlay.look", shape, colour, hat, trail);
+    }
+
+    public Task SkipGamesAsync(IReadOnlyCollection<string> games)
+    {
+        return CallAsync("letsPlay.skip", games);
+    }
+
+    public Task SetSurprisesAsync(bool on)
+    {
+        return CallAsync("letsPlay.surprises", on);
+    }
+
+    // Practice Over, Straight Home
+    [JSInvokable]
+    public Task Practised()
+    {
+        return Practising ? EndAsync() : Task.CompletedTask;
+    }
+
+    // A Finished Mini Game Or Party, Counted On This PC
+    [JSInvokable]
+    public void Count(string json)
+    {
+        try
+        {
+            if (
+                State != PartyState.Off
+                && JsonSerializer.Deserialize<CountedView>(json, s_json)
+                    is { Game: not null, Rows.Length: > 0 and <= MostFriends + 1 } counted
+            )
+            {
+                Stats.Load().With(counted).Save();
+            }
+        }
+        catch (JsonException)
+        {
+            s_logger.Warn("Failed To Read A Result");
+        }
     }
 
     [JSInvokable]
@@ -391,6 +489,7 @@ public sealed class Party
     {
         _page = page;
         IsHost = isHost;
+        Practising = false;
         Lobby = null;
         _self = DotNetObjectReference.Create(this);
         _stop = new CancellationTokenSource();

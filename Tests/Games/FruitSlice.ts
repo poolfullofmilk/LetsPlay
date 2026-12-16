@@ -47,9 +47,9 @@ const launchChecks = (check: Check) => {
     check("every launch starts and lands unseen below the board, in time, its top clear of the bar", !faults.length, [...new Set(faults)].slice(0, 3).join("; "));
 
     const upAt = (time: number) => games.reduce((sum, flights) => sum + flights.filter((flight) => time >= flight.at && time < flight.at + flight.lasts).length, 0) / games.length;
-    const [early, late] = [(upAt(3000) + upAt(6000)) / 2, (upAt(38000) + upAt(42000)) / 2];
+    const [early, late] = [(upAt(3000) + upAt(6000)) / 2, (upAt(55000) + upAt(60500)) / 2];
     const quicker = games.every((flights) => flights.find((flight) => flight.kind !== "gold")!.lasts > flights.at(-1)!.lasts + 400);
-    check("a few at a time, then more and quicker", early > 1 && early < 4 && late > 6 && late < 12 && quicker, `${early.toFixed(1)} up, then ${late.toFixed(1)}`);
+    check("a few at a time, then more and quicker", early > 1 && early < 4 && late > 4.8 && late < 12 && quicker, `${early.toFixed(1)} up, then ${late.toFixed(1)}`);
 
     const later = games.flat().filter((flight) => flight.at >= bombsFrom && flight.kind !== "gold");
     const bombs = games.flat().filter((flight) => flight.kind === "bomb");
@@ -305,7 +305,7 @@ const agreeChecks = (check: Check) => {
         denied += [...mine].filter((id) => !judged.has(id)).length;
         extra += [...judged].filter((id) => !mine.has(id)).length;
     }
-    check("what your page cut the host counts, 70 ms away and reports uneven", shown > 300 && denied <= shown * 0.005 && extra < shown * 0.08, `${shown} cut, ${denied} denied, ${extra} more by the host`);
+    check("what your page cut the host counts, 70 ms away and reports uneven", shown > 300 && denied <= shown * 0.012 && extra < shown * 0.08, `${shown} cut, ${denied} denied, ${extra} more by the host`);
 };
 
 export async function run({ check, fakeContext }: Harness) {

@@ -38,7 +38,7 @@ const playersOf = (count: number) => [...Array(count).keys()].map((slot) => ({ s
 // Every Word Drawn For One Page
 const textsFor = (view: BlindStopView, you: number | undefined, now: number) => {
     const texts: string[] = [];
-    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), fillText: (text: string) => texts.push(text) };
+    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), fillText: (text: string) => texts.push(text) };
     const context = new Proxy(target, {
         get: (object, name) => (name in object ? object[name] : () => {}),
         set: (object, name, value) => ((object[name] = value), true),

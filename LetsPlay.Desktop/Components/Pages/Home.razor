@@ -1,5 +1,13 @@
 @page "/"
 
+@if (!InGame)
+{
+    @* Garden Canvas *@
+    <MudElement HtmlTag="canvas"
+                id="garden"
+                Class="garden" />
+}
+
 @* Update Panel *@
 @if (Peer.Outdated)
 {
@@ -18,7 +26,7 @@
                 id="board"
                 Class="@(InGame ? "board" : "board board-hidden")" />
 
-    @if (!InGame)
+    @if (!InGame && !Party.Practising)
     {
         <PartyPanel />
     }

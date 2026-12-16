@@ -52,9 +52,9 @@ const drawingChecks = (check: Check) => {
             return evenly(lineOf({ round: index + 1, drawing, ...still })).length * spacing;
         }),
     );
-    check("five rounds of four drawings or more, each on the paper however it is turned or mirrored", drawings.length === 5 && drawings.every((list) => list.length >= 4) && !faults.length, faults.slice(0, 3).join("; "));
+    check("nine rounds of four drawings or more, each on the paper however it is turned or mirrored", drawings.length === 9 && drawings.every((list) => list.length >= 4) && !faults.length, faults.slice(0, 3).join("; "));
     const knotsOf = drawings.map((list) => list.reduce((sum, knots) => sum + knots.length, 0) / list.length);
-    check("drawings get harder every round and fit the ink and the time", knotsOf.every((count, index) => !index || count > knotsOf[index - 1]) && lengths.flat().every((length) => length > 1000 && length < (mostInk * spacing) / 1.5), `${knotsOf.map((count) => count.toFixed(0)).join(", ")} knots, ${Math.min(...lengths.flat())} to ${Math.max(...lengths.flat())} px`);
+    check("drawings get harder, never easier, round by round and fit the ink and the time", knotsOf.every((count, index) => !index || count >= knotsOf[index - 1]) && lengths.flat().every((length) => length > 1000 && length < (mostInk * spacing) / 1.5), `${knotsOf.map((count) => count.toFixed(0)).join(", ")} knots, ${Math.min(...lengths.flat())} to ${Math.max(...lengths.flat())} px`);
 
     const orders = new Set<string>();
     for (let seed = 1; seed <= 30; seed++) {
@@ -197,7 +197,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         }),
     );
     let counted = 0;
-    for (; now < goAt + 120000 && !SketchIt.done(game, now); now += frame) {
+    for (; now < goAt + 150000 && !SketchIt.done(game, now); now += frame) {
         if (count > 2) game.away = new Set(now > goAt + 8000 && now < goAt + 20000 ? [1] : []);
         if (count > 2 && now > goAt + 30000) game.slots = game.slots.filter((slot) => slot !== 2);
         const pushed: Effect[] = [];

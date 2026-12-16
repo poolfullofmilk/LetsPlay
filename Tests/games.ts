@@ -28,7 +28,7 @@ const check: Check = (name, passed, detail = "") => {
 // A Canvas Context Taking Every Call, So Drawing Never Throws
 const fakeContext = (): FakeContext => {
     const calls = { count: 0 };
-    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), calls };
+    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), calls };
     // Only What A Canvas Needs, So The Type Is Asserted
     return new Proxy(target, {
         get: (object, name) => (name in object ? object[name] : () => calls.count++),

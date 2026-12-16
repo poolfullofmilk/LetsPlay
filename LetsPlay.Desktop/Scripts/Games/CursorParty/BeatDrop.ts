@@ -2,7 +2,7 @@ import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random 
 import { isClick } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { shuffle, whole } from "../Random.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawShadowOf, drawText, ease, fadeFor, hudHeight, markers, popFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawText, ease, fadeFor, hudHeight, markers, popFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
 import { beam, block, disc, line } from "../Scenery.ts";
 import { scatter } from "./CaveFlight.ts";
 
@@ -60,8 +60,8 @@ export const beatFrom = 460;
 export const beatTo = 500;
 
 // Perfect And Good This Near, Never Two Notes At Once
-export const perfectWithin = 50;
-export const goodWithin = 110;
+export const perfectWithin = 75;
+export const goodWithin = 150;
 
 // Clicks On Their Way Are Waited For
 export const grace = 150;
@@ -73,11 +73,11 @@ export const doubleFrom = 10;
 // Tones Go Out This Early, So Pages Play Together
 export const soundLead = 300;
 
-// On The Beat, Some Off It, Then Doubles And Gaps
+// On The Beat, Then Off It, Always A Beat Apart
 const rhythms = [
-    [[0, 2, 4, 6], [0, 2, 4], [0, 4, 6], [0, 2, 6]],
-    [[0, 2, 3, 4, 6], [0, 3, 4, 6], [0, 2, 4, 5, 6], [0, 2, 3, 6], [0, 1, 2, 4]],
-    [[0, 1, 2, 4, 5, 6], [0, 2, 3, 5, 6], [0, 3, 4, 7], [0, 1, 3, 4, 6], [0, 2, 3, 4, 5, 6]],
+    [[0, 4], [0, 4], [0, 2, 4], [0, 4, 6]],
+    [[0, 2, 4, 6], [0, 2, 4], [0, 3, 6], [0, 2, 6]],
+    [[0, 2, 4, 6], [0, 3, 6], [0, 2, 5], [0, 3, 5]],
 ];
 
 // Eight Bars A Part, The First Coming Back
@@ -129,9 +129,13 @@ const soundStep = (game: BeatDropGame, step: number, effects: Effect[]) => {
 const isHit = (last: Last) => last.verdict === "perfect" || last.verdict === "good";
 
 const padRadius = 80;
-const padTop = 350;
-const ringReach = 150;
-const padSpots: Point[] = [...Array(pads).keys()].map((pad) => ({ x: boardWidth / 2 + (pad - 2) * 290, y: padTop + (pad - 2) ** 2 * 18 }));
+const padTop = 400;
+
+// One Lane For Every Note, Rolling Left Into One Ring
+const target: Point = { x: 450, y: padTop };
+const laneEnd = boardWidth - target.x + padRadius + 40;
+const laneHalf = 68;
+const noteReach = 34;
 const said = { perfect: "Perfect", good: "Good", miss: "Miss", wild: "Off Beat" };
 const toned = { perfect: colours.good, good: colours.accent, miss: colours.danger, wild: colours.danger };
 const answeredWithin = 60;
@@ -159,11 +163,11 @@ const strokeCircle = (context: CanvasRenderingContext2D, x: number, y: number, r
     context.stroke();
 };
 
-// A Dark Hall, Bars Of Sound, A Lit Floor
+// A Purple Hall, Bars Of Sound, A Lit Floor
 // A Speaker Tower, Its Cones On The Beat
 const drawStack = (context: CanvasRenderingContext2D, x: number, pulse: number) => {
     block(context, terrain.shadow, x - 84, floorTop - 366, 184, 380, 12);
-    block(context, colours.surface, x - 92, floorTop - 372, 184, 378, 12);
+    block(context, "#d6457f", x - 92, floorTop - 372, 184, 378, 12);
     for (const [up, radius] of [[322, 26], [226, 58], [84, 70]]) {
         disc(context, colours.lifted, x, floorTop - up, radius);
         disc(context, colours.chrome, x, floorTop - up, radius * 0.84 + 4 * pulse);
@@ -193,7 +197,7 @@ const drawRig = (context: CanvasRenderingContext2D, beats: number, pulse: number
 };
 
 const drawHall = (context: CanvasRenderingContext2D, beats: number, pulse: number, tone: string) => {
-    context.fillStyle = colours.page;
+    context.fillStyle = "#4a2f96";
     context.fillRect(0, 0, boardWidth, boardHeight);
     context.globalAlpha = 0.45 + 0.4 * pulse;
     drawGlow(context, boardWidth / 2, floorTop, 1100, colours.accentBlue);
@@ -202,7 +206,7 @@ const drawHall = (context: CanvasRenderingContext2D, beats: number, pulse: numbe
     const count = 48;
     const width = boardWidth / count;
     const beat = Math.floor(beats);
-    context.fillStyle = alpha(colours.accentBlue, alphas.tint);
+    context.fillStyle = alpha(colours.accentBlue, alphas.faded);
     context.beginPath();
     for (let bar = 0; bar < count; bar++) {
         // Taller Toward The Middle, Jumping On Each Beat
@@ -229,10 +233,10 @@ const drawHall = (context: CanvasRenderingContext2D, beats: number, pulse: numbe
             context.lineTo(boardWidth / 2 + ((left + 1) * cell - 3) * spreadOf(bottom), bottom);
             context.lineTo(boardWidth / 2 + (left * cell + 3) * spreadOf(bottom), bottom);
             context.closePath();
-            context.fillStyle = colours.surface;
+            context.fillStyle = "#33206e";
             context.fill();
             if (!lit) continue;
-            context.fillStyle = alpha(tone, alphas.tint * (0.5 + pulse));
+            context.fillStyle = alpha(tone, 0.35 + 0.4 * pulse);
             context.fill();
         }
     }
@@ -262,7 +266,7 @@ const drawSpeaker = (context: CanvasRenderingContext2D, x: number, y: number, ki
 export default {
     id: "beatDrop",
     title: "Beat Drop",
-    rule: "Click anywhere as a ring meets its pad, wild clicks cost points",
+    rule: "Click as each note rolls into the ring, every note is yours",
     blurb: "Click right on the beat",
     track: "dance",
     mouse: "point",
@@ -343,53 +347,55 @@ export default {
         const combo = !yours || yours === view.last[page.you!] ? known : yours.verdict === "wild" ? 0 : known + 1;
         const doubled = combo >= doubleFrom;
         drawHall(context, beats, pulse, doubled ? colours.warning : colours.accentBlue);
-        const approach = view.beat * 2;
+        const approach = view.beat * 4;
 
-        drawShadowOf(context, depths.panel, () => {
-            for (const { x, y } of padSpots) {
-                context.moveTo(x + padRadius, y);
-                context.arc(x, y, padRadius, 0, Math.PI * 2);
-            }
-        });
-        const hitPad = yours && isHit(yours) && age < burstFor ? view.notes[yours.note][1] : -1;
+        // The Lane, Dark Under The Notes, Its Beats Moving Along
+        const lane = { x: target.x - padRadius - 40, y: padTop - laneHalf, width: laneEnd - target.x + padRadius + 40, height: laneHalf * 2, radius: laneHalf };
+        drawBoxes(context, [lane], { fill: "rgba(12, 12, 16, 0.82)", depth: depths.panel });
+        const xAt = (at: number) => target.x + ((laneEnd - target.x) * (at - now)) / approach;
+        context.fillStyle = colours.lineStrong;
+        for (let beat = Math.max(0, Math.ceil(beats)); xAt(view.goAt + beat * view.beat) < laneEnd - laneHalf; beat++) {
+            const x = xAt(view.goAt + beat * view.beat);
+            if (x > target.x + padRadius) context.fillRect(x - 1, padTop - laneHalf + 14, 2, laneHalf * 2 - 28);
+        }
+        const isOn = yours && isHit(yours) && age < burstFor;
         const hit = 1 - ease(age / burstFor);
-        padSpots.forEach(({ x, y }, pad) => {
-            // Its Note Sounding Kicks The Cone
-            const sounded = view.notes.findLast((note, index) => note[1] === pad && noteAt(view, index) <= now);
-            const kick = sounded ? 1 - ease((now - stepAt(view, sounded[0])) / view.beat) : 0;
-            if (pad === hitPad && yours?.verdict === "perfect") {
-                context.globalAlpha = hit;
-                for (const reach of [280, 180]) drawGlow(context, x, y, reach, colours.good);
-                context.globalAlpha = 1;
-            }
-            drawSpeaker(context, x, y, 0.25 * pulse + 0.75 * kick);
-            if (pad !== hitPad || !yours) return;
-            context.globalAlpha = hit * alphas.soft;
-            context.beginPath();
-            context.arc(x, y, padRadius, 0, Math.PI * 2);
-            context.fillStyle = toned[yours.verdict];
-            context.fill();
+        if (isOn && yours.verdict === "perfect") {
             context.globalAlpha = hit;
-            strokeCircle(context, x, y, padRadius + 70 * (1 - hit), strokes.bold, toned[yours.verdict]);
+            for (const reach of [280, 180]) drawGlow(context, target.x, target.y, reach, colours.good);
             context.globalAlpha = 1;
-        });
-        // Rings Close Over Two Beats, The Next One Brightest
-        const first = view.notes.findIndex((note, index) => index > (yours?.note ?? -1) && now <= noteAt(view, index) + goodWithin);
+        }
+        const sounded = view.notes.findLast((_, index) => noteAt(view, index) <= now);
+        const kick = sounded ? 1 - ease((now - stepAt(view, sounded[0])) / view.beat) : 0;
+        drawSpeaker(context, target.x, target.y, 0.25 * pulse + 0.75 * kick);
+        if (isOn) {
+            context.globalAlpha = hit * alphas.soft;
+            disc(context, toned[yours.verdict], target.x, target.y, padRadius);
+            context.globalAlpha = hit;
+            strokeCircle(context, target.x, target.y, padRadius + 70 * (1 - hit), strokes.bold, toned[yours.verdict]);
+            context.globalAlpha = 1;
+        }
+        // The Next Note Brightest, Missed Ones Fade Past
+        const first = view.notes.findIndex((_, index) => index > (yours?.note ?? -1) && now <= noteAt(view, index) + goodWithin);
         for (let note = view.notes.length - 1; first >= 0 && note >= first; note--) {
             const left = noteAt(view, note) - now;
             if (left > approach) continue;
-            const { x, y } = padSpots[view.notes[note][1]];
-            const shown = left >= 0 ? ease((approach - left) / fadeFor) : 1 + left / goodWithin;
-            context.globalAlpha = shown * (note === first ? 1 : alphas.soft);
-            strokeCircle(context, x, y, padRadius + (ringReach * left) / approach, note === first ? strokes.bold + 2 : strokes.ring, note === first ? colours.accent : colours.text);
+            const x = xAt(noteAt(view, note));
+            const next = note === first;
+            context.globalAlpha = Math.min(1, (approach - left) / fadeFor) * (left >= 0 ? 1 : 1 + left / goodWithin);
+            if (next) drawGlow(context, x, target.y, noteReach * 2.2, colours.warning);
+            disc(context, colours.chrome, x, target.y + 4, noteReach + 3);
+            disc(context, next ? colours.warning : colours.accent, x, target.y, noteReach);
+            disc(context, alpha("#ffffff", 0.4), x - 9, target.y - 12, 11, 7);
             context.globalAlpha = 1;
         }
+        // Said Plainly Until Your First Hits
+        if (known === 0 && !doubled && (view.points[page.you ?? -1] ?? 0) < 6) drawText(context, "Click now", target.x, target.y + padRadius + 40, { size: sizes.title, weight: 700, colour: first >= 0 && Math.abs(noteAt(view, first) - now) <= goodWithin ? colours.good : colours.textFaint, align: "center" });
 
-        // Your Verdict Over Its Pad, Your Combo Below
+        // Your Verdict Over The Ring, Your Combo Below
         if (yours && age < popFor) {
-            const spot = yours.verdict === "wild" ? { x: boardWidth / 2, y: padTop } : padSpots[view.notes[yours.note][1]];
             context.globalAlpha = 1 - ease(age / popFor) ** 3;
-            drawText(context, said[yours.verdict], spot.x, spot.y - padRadius - 44 - 16 * ease(age / popFor), { size: sizes.heading, weight: 700, colour: toned[yours.verdict], align: "center" });
+            drawText(context, said[yours.verdict], target.x, target.y - padRadius - 44 - 16 * ease(age / popFor), { size: sizes.heading, weight: 700, colour: toned[yours.verdict], align: "center" });
             context.globalAlpha = 1;
         }
         if (combo > 1) {

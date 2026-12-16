@@ -56,8 +56,31 @@
                             OnClick="FullScreenAsync" />
             }
 
+            @* Vote Buttons *@
+            @if (Plays)
+            {
+                <Tooltip Text="Everyone votes, pauses after this round"
+                         Placement="Placement.Bottom">
+                    <MudButton Variant="Variant.Text"
+                               Size="Size.Small"
+                               OnClick="PauseAsync"
+                               @oncontextmenu="PauseNowAsync">
+                        Pause
+                    </MudButton>
+                </Tooltip>
+                <Tooltip Text="Everyone votes, ends after this round"
+                         Placement="Placement.Bottom">
+                    <MudButton Variant="Variant.Text"
+                               Size="Size.Small"
+                               OnClick="EndGameAsync"
+                               @oncontextmenu="EndGameNowAsync">
+                        End Game
+                    </MudButton>
+                </Tooltip>
+            }
+
             @* Back To Lobby Button *@
-            @if (InGame && Party.IsHost)
+            @if (InGame && Party.IsHost && !Party.Practising)
             {
                 <MudButton Variant="Variant.Text"
                            Size="Size.Small"
@@ -71,9 +94,15 @@
                        Color="Color.Error"
                        Size="Size.Small"
                        OnClick="LeaveAsync">
-                @(Party.IsHost ? "End Party" : "Leave Party")
+                @(Party.Practising ? "Stop Practice" : Party.IsHost ? "End Party" : "Leave Party")
             </MudButton>
         }
+
+        @* Stats Button *@
+        <IconButton Icon="@Icons.Material.Rounded.EmojiEvents"
+                    Text="Stats"
+                    Placement="Placement.Bottom"
+                    OnClick="ShowStatsAsync" />
 
         @* Games Guide Button *@
         <IconButton Icon="@Icons.Material.Rounded.MenuBook"

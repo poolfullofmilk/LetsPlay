@@ -1,5 +1,5 @@
 // One Large Die In Three Dimensions, Turning, Tumbling And Settling
-import { alpha, colours, ease } from "../Theme.ts";
+import { alpha, ease } from "../Theme.ts";
 
 type Vector = [x: number, y: number, z: number];
 
@@ -21,10 +21,10 @@ const turnAbout = ([x, y, z]: Vector, [axisX, axisY, axisZ]: Vector, angle: numb
     return [x * cosine + (axisY * z - axisZ * y) * sine + axisX * along, y * cosine + (axisZ * x - axisX * z) * sine + axisY * along, z * cosine + (axisX * y - axisY * x) * sine + axisZ * along];
 };
 
-// Solid Greys, Lighter Toward The Light
-const greyOf = (light: number) => {
-    const level = Math.round(150 + 92 * Math.min(1, Math.max(0, light))).toString(16);
-    return `#${level}${level}${level}`;
+// Warm Ivory, Lighter Toward The Light
+const ivoryOf = (light: number) => {
+    const share = Math.min(1, Math.max(0, light));
+    return `rgb(${[[138, 252], [128, 246], [112, 232]].map(([dark, bright]) => Math.round(dark + (bright - dark) * share)).join(", ")})`;
 };
 
 // The Corners On The Outside, In Order Around It
@@ -99,14 +99,22 @@ export const drawDie = (context: CanvasRenderingContext2D, value: number, { x, y
         context.save();
         context.translate(face.out[0] * half, face.out[1] * half);
         context.transform(face.across[0] * half, face.across[1] * half, face.down[0] * half, face.down[1] * half, 0, 0);
-        context.fillStyle = greyOf(-0.3 * face.out[0] - 0.5 * face.out[1] + 0.8 * face.out[2]);
+        const lit = -0.3 * face.out[0] - 0.5 * face.out[1] + 0.8 * face.out[2];
+        const shine = context.createLinearGradient(-1, -1, 1, 1);
+        shine.addColorStop(0, ivoryOf(lit + 0.12));
+        shine.addColorStop(1, ivoryOf(lit - 0.14));
+        context.fillStyle = shine;
         // A Hair Wider, So No Gap Shows Between Faces
         context.fillRect(-1.01, -1.01, 2.02, 2.02);
-        context.fillStyle = colours.chrome;
+        // Spots Sunk In, Lower Rim Lit, The One Red
         for (const [spotX, spotY] of spots[face.number]) {
-            context.beginPath();
-            context.arc(spotX, spotY, 0.19, 0, Math.PI * 2);
-            context.fill();
+            const reach = face.number === 1 ? 0.27 : 0.19;
+            for (const [off, size, fill] of [[0.025, reach + 0.02, "rgba(255, 255, 255, 0.7)"], [0, reach, face.number === 1 ? "#a3182b" : "#17171b"], [-0.03, reach * 0.75, "rgba(0, 0, 0, 0.28)"]] as const) {
+                context.beginPath();
+                context.arc(spotX + off, spotY + off, size, 0, Math.PI * 2);
+                context.fillStyle = fill;
+                context.fill();
+            }
         }
         context.restore();
     }

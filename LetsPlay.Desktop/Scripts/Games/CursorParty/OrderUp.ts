@@ -26,6 +26,12 @@ export interface Station {
     heard: number;
     stopped: number;
     wrong: number;
+
+    // Slipped On This Burger, Perfect Ones Running, Tips
+    slipped: boolean;
+    perfect: number;
+    tip: number;
+    tips: number;
 }
 
 // A Number For Each Slot
@@ -66,6 +72,9 @@ export const stopFor = 800;
 export const changeEvery = 3;
 export const slideFor = 250;
 export const streakLeast = 10;
+
+// Perfect Burgers Pay Tips, One More Each Time
+export const mostTip = 3;
 
 // A Click The Host Never Answers Is Forgotten
 const answerFor = 600;
@@ -110,9 +119,11 @@ export const pressed = (station: Station, place: number, at: number): Station =>
     const [, ticket, next] = station.tickets;
     if (!ticket || at < station.stopped || isSliding(station, at)) return { ...station, heard: at };
     const [, now, after] = station.trays;
-    if (now[place] !== ticket[station.stack]) return { ...station, heard: at, stopped: at + stopFor, wrong: place };
+    if (now[place] !== ticket[station.stack]) return { ...station, heard: at, stopped: at + stopFor, wrong: place, slipped: true, perfect: 0 };
     if (station.stack + 1 < ticket.length) return { ...station, heard: at, stack: station.stack + 1 };
-    return { ...station, heard: at, served: station.served + 1, stack: 0, tickets: [ticket, next, ""], trays: [now, after, after], servedAt: at };
+    const perfect = station.slipped ? 0 : station.perfect + 1;
+    const tip = Math.min(mostTip, perfect);
+    return { ...station, slipped: false, perfect, tip, tips: station.tips + tip, heard: at, served: station.served + 1, stack: 0, tickets: [ticket, next, ""], trays: [now, after, after], servedAt: at };
 };
 
 const isStation = (value: unknown): value is Station => typeof value === "object" && value !== null && "tickets" in value && Array.isArray(value.tickets) && "trays" in value && Array.isArray(value.trays) && "heard" in value && typeof value.heard === "number";
@@ -503,6 +514,29 @@ const drawTrays = (context: Paint, view: OrderUpView, station: Station | null, s
     }
 };
 
+// Tips Hop From The Plate Into A Jar Beside It
+const jar = { x: 790, y: counter, width: 68, height: 84 };
+const tipFor = 700;
+const drawCoin = (context: Paint, x: number, y: number, wide: number) => {
+    disc(context, "#b7791f", x, y + 2, wide, wide * 0.5);
+    disc(context, "#fcd34d", x, y, wide, wide * 0.5);
+};
+const drawJar = (context: Paint, { tips, tip, served }: Station, age: number) => {
+    const { x, y, width, height } = jar;
+    const landing = served > 0 && tip > 0 && age < tipFor;
+    disc(context, terrain.shadow, x + 6, y + 2, width * 0.62, 9);
+    block(context, alpha("#dbeafe", 0.3), x - width / 2, y - height, width, height, 14);
+    for (let coin = 0; coin < Math.min(21, tips - (landing ? tip : 0)); coin++) drawCoin(context, x - 18 + (coin % 3) * 18, y - 10 - Math.floor(coin / 3) * 9, 10);
+    block(context, alpha("#ffffff", 0.5), x - width / 2 + 8, y - height + 14, 6, height - 30, 3);
+    block(context, "#e2e8f0", x - width / 2 - 4, y - height - 8, width + 8, 12, 5);
+    if (!landing) return;
+    for (let coin = 0; coin < tip; coin++) {
+        const share = Math.min(1, Math.max(0, (age - coin * 90) / 380));
+        if (share > 0 && share < 1) drawCoin(context, plate.x + (x - plate.x) * share, plate.y - 60 + (y - height - plate.y + 60) * share - Math.sin(share * Math.PI) * 130, 13);
+    }
+    drawPop(context, `Perfect, ${countText(tip, "Tip")}`, x, y - height - 46, age, colours.warning);
+};
+
 // Your Plate And Orders, The Next Sliding In Once Served
 const servingFor = 420;
 const drawStation = (context: Paint, station: Station, now: number) => {
@@ -533,6 +567,7 @@ const drawStation = (context: Paint, station: Station, now: number) => {
         drawFilling(context, Number(ticket[stack - 1]), 0);
         context.restore();
     }
+    drawJar(context, station, age);
     if (!served || age >= servingFor) return;
     const gone = ease((age - 90) / (servingFor - 90));
     context.globalAlpha = base * Math.min(1, (servingFor - age) / fadeFor);
@@ -543,7 +578,7 @@ const drawStation = (context: Paint, station: Station, now: number) => {
 export default {
     id: "orderUp",
     title: "Order Up",
-    rule: "Stack each burger as its ticket shows, bottom first",
+    rule: "Stack as the ticket shows, bottom first, perfect burgers pay tips",
     blurb: "Burgers to order, and fast",
     track: "party",
     mouse: "point",
@@ -557,7 +592,7 @@ export default {
             run,
             openAt,
             endsAt: openAt + length,
-            stations: Object.fromEntries(slots.map((slot) => [slot, { ...around(run, 0), stack: 0, servedAt: openAt, heard: openAt, stopped: 0, wrong: -1 }])),
+            stations: Object.fromEntries(slots.map((slot) => [slot, { ...around(run, 0), stack: 0, servedAt: openAt, heard: openAt, stopped: 0, wrong: -1, slipped: false, perfect: 0, tip: 0, tips: 0 }])),
             points: zeros(),
             streaks: zeros(),
             longest: zeros(),
@@ -580,7 +615,9 @@ export default {
             game.streaks[slot] = 0;
             effects.push({ kind: "sound", name: "miss", slot });
         } else if (after.served > before.served || after.stack > before.stack) {
-            game.points[slot] += 1;
+            const tipped = after.served > before.served ? after.tip : 0;
+            game.points[slot] += 1 + tipped;
+            if (tipped) effects.push({ kind: "sound", name: "coin", slot });
             game.streaks[slot] += 1;
             game.longest[slot] = Math.max(game.longest[slot], game.streaks[slot]);
             effects.push({ kind: "sound", name: after.served > before.served ? "finish" : `pad${Math.min(5, before.stack)}`, slot });

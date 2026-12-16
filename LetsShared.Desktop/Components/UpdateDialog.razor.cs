@@ -48,9 +48,12 @@ public partial class UpdateDialog
     // A Question The App Asks First Shows No Empty Download
     private bool IsDownloading => _progressText.Length > 0;
 
+    // The New Version Unpacks, So The Bar Slides
+    private bool IsStarting => _progressText == Starting;
+
     // The Button Reads What The Row Says, Starting Once Downloaded
     private string ButtonText =>
-        _progressText == Starting ? Starting
+        IsStarting ? Starting
         : IsDownloading ? "Downloading"
         : "Update Now";
 
