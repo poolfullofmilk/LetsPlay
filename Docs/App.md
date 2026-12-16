@@ -49,7 +49,7 @@ The party, the lobby, installing, data and security.
 | The update signing key | `~/.letsplay/update-signing.pem`; its public half is `SigningKey` in `App.xaml.cs` |
 
 - A Debug build uses `LetsPlay Debug` folders. `LETSPLAY_ROOT` moves every folder under a sandbox with its own single instance signal. It and `LETSPLAY_DEBUG_PORT`, `LETSPLAY_FORCE_TURN` and `LETSPLAY_QUIET` work in Debug only; a Release build also drops every `WEBVIEW2_` variable, so it is driven by UI Automation and seen by screen capture.
-- Every message a person sees is logged as `Said "..."`. The page logs as `LetsPlay.Page` into the party log alone: graphics, seats, routes, ICE trouble, Away, games and results, and once a minute pings and frame rates. `PrivateLogger` keeps those lines, the only ones with names, out of Report a Problem.
+- Every message a person sees is logged as `Said "..."`. The page logs as `LetsPlay.Page` into the party log alone: graphics, seats, routes, ICE trouble, Away, games and results, and once a minute pings and frame rates, every friend's page too (`measured`), so one log shows who lags. When a friend hosts, the host's page sends its whole log, what came before as well, to the owner alone (`follows`, the owner's wish), whose app asks for it as it joins and writes each line as `The Host: ...`; the host's log says so. `PrivateLogger` keeps those lines, the only ones with names, out of Report a Problem.
 
 ## Security
 
@@ -60,13 +60,14 @@ It guards against a friend reaching the host's PC through the game, a guessed or
 - The code is proved with J-PAKE (BouncyCastle, NIST 3072), so the relay never learns the 6 secret digits, and one wrong try burns it. Every relay message is sealed with AES-GCM under keys from the J-PAKE secret (HKDF, `LetsPlay v1`), and each link re-keys with fresh halves every time it pairs. WebRTC runs DTLS, its offers and candidates only inside the sealed link.
 - A friend's message is JSON under 64 KiB, a game input under 2000 characters; positions must be finite and are clamped; names lose control and direction marks and end at 16 letters (`PlayerName`).
 - The host judges everything (`Docs/Games.md`, Fair Play).
-- Only the owner can force a pause or an end: their app signs `LetsPlay Owner|<nonce>|<seat>|<what>` (ECDSA P-256), checked against a nonce made for that party.
+- Only the owner can force a pause or an end, or read the host's log: their app signs `LetsPlay Owner|<nonce>|<seat>|<what>` (ECDSA P-256), checked against a nonce made for that party.
 - Updates run only after three proofs: GitHub's digest, the owner's signature, the exe's own version. Everything installs per user without elevation.
 - The relay chooses TURN servers, since Cloudflare's credentials need a server with the API token. `IceList.For` keeps only `turn:` and `turns:` URLs on `turn.cloudflare.com`, ports 3478, 5349, 443 or 80, 8 at most. STUN stays the app's own list.
 - Known limits: friends see each other's local addresses; a modified copy can aim better and read what a view carries, but not move faster or act for others; without Cloudflare's key on the App Service (`Turn__KeyId`, `Turn__ApiToken`) a friend behind a strict network cannot connect.
 
 ## Looks Wrong But Is Not
 
+- The icon's 32, 40, 48 and 64 px frames are sharper than the rest: Windows 11 shrinks them to three quarters for the taskbar and ignores the window's own icon once a Start menu shortcut exists.
 - Local addresses are not hidden (`WebRtcHideLocalIpsWithMdns` off), so friends on one network connect directly.
 - The host's loop runs on a worker's timer (`Beat.ts`), never `requestAnimationFrame`, with background throttling off, so a minimised host keeps 60 ticks a second.
 - The window focuses the page whenever it is activated, since pointer lock needs native focus. The page asks four times more, 400 ms apart, and logs `Failed To Capture The Mouse`: the first place to look when a mouse leaves the board.

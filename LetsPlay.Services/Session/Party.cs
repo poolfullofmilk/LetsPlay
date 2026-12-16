@@ -330,6 +330,11 @@ public sealed class Party
         }
 
         Lobby = lobby;
+        if (State == PartyState.Joining)
+        {
+            _ = ForceAsync("log");
+        }
+
         Set(State == PartyState.Joining ? PartyState.Live : State);
         _shown?.TrySetResult();
     }

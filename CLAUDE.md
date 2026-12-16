@@ -42,6 +42,7 @@ They hold everywhere, menus and every game. A change to one place is checked and
 - Rounds read as a number (`Game 2 of 10`), never a progress bar.
 - Boards are asymmetric and playful, no two alike; trees, rocks and houses vary.
 - Mini games are offered with their picture.
+- The app's icon is LetsWatch's line style in the dark colours: a gamepad outlined in `#F2F2F2` and filled `#7A7A7A` on the `#444444` tile.
 
 ### Text
 
@@ -69,7 +70,7 @@ They hold everywhere, menus and every game. A change to one place is checked and
 
 - Friend input never reaches the host's PC: no `SendInput`, keyboard hook or `WebMessageReceived`. The page reaches .NET only through `Party`'s `[JSInvokable]` methods, and `Board.ts` checks every friend's message before a game sees it.
 - A game module is pure: no DOM, timers, `Date` or `Math.random`.
-- `protocol` in `Party.ts` (13) goes up with every changed wire message since the last release; the relay's `Latest` goes up after a release that changed the page, a board, a game or the protocol.
+- `protocol` in `Party.ts` (14) goes up with every changed wire message since the last release; the relay's `Latest` goes up after a release that changed the page, a board, a game or the protocol.
 - Never commit, upload or print `~/.letsplay/update-signing.pem` or the owner's key (`LetsPlay-Owner.pem`, `~/.letsplay/owner.pem`), nor the Discord webhook in `~/.letsplay/discord.json`.
 
 ## Build And Check
@@ -85,7 +86,7 @@ dotnet run --project LetsPlay.Desktop
 
 | Changed | Run |
 |---|---|
-| `Scripts`, game tests | `npm run check`, `npm test` (1304 of 1304; `node Tests/games.ts <part>` for one file) |
+| `Scripts`, game tests | `npm run check`, `npm test` (1307 of 1307; `node Tests/games.ts <part>` for one file) |
 | The session | `dotnet run Tests/Party.cs` (30 of 30) |
 | The party, page, board or a game | `party.mjs` on one game; both games and `rejoin.mjs` for a link, relay or protocol change |
 | A game's look or rules | Its Games Guide lines (`GuideDialog.razor.cs`) and picture (`node Tests/guide.mjs --only <id>`) |

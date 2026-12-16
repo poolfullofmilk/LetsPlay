@@ -6,7 +6,7 @@ import { drawMarker } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
 import { type Spot, beam, block, disc, glint, line, pool, shape, vignette, flood, ring, shade } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, durationText, ease, gap, markers, popFor, popRise, ringGap, strokes, terrain, drawShadows } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, drawGlow, drawLayer, drawPop, drawShield, durationText, ease, gap, markers, popFor, popRise, radii, ringGap, strokes, terrain, drawShadows } from "../Theme.ts";
 import { lead } from "../Rounds.ts";
 
 interface Bomb {
@@ -518,11 +518,10 @@ const paintCrate = (context: CanvasRenderingContext2D, x: number, y: number, ran
 
 const paintCrates = (context: CanvasRenderingContext2D, crates: string) => {
     const columns = columnsOf(crates);
-    for (const [cell, kind] of [...crates].entries()) {
-        if (kind !== "#") continue;
-        const { x, y } = middleOf(cell, columns);
-        paintCrate(context, x, y, seeded(cell * 31 + columns));
-    }
+    const standing = [...crates].flatMap((kind, cell) => (kind === "#" ? [{ ...middleOf(cell, columns), seed: cell * 31 + columns }] : []));
+    castShadows(context, 0);
+    drawShadows(context, standing.map(({ x, y }) => ({ x: x - cellSize / 2, y: y - cellSize / 2, width: cellSize, height: cellSize, radius: radii.small })));
+    for (const { x, y, seed } of standing) paintCrate(context, x, y, seeded(seed));
 };
 
 const drawBomb = (context: CanvasRenderingContext2D, bomb: Pick<Bomb, "slot" | "cell" | "at">, columns: number, now: number) => {

@@ -776,6 +776,16 @@ const partyChecks = async (check: Check) => {
     const again = seatOf(host, "Ben");
     check("a friend who left gets their own seat and look back", without && again?.slot === benBefore?.slot && again?.shape === benBefore?.shape && again?.colour === benBefore?.colour, JSON.stringify([benBefore, again]));
 
+    Object.assign(crypto.subtle, { importKey: async () => ({}), verify: async (...[, , signature]: [unknown, unknown, Uint8Array]) => signature.length === 5 });
+    amy.api.force("log", btoa("no"));
+    otherAmy.api.force("log", btoa("owner"));
+    await advance(60000);
+    const followed = (page: PartyPage) => page.notes.filter((note) => note.startsWith("The Host: "));
+    const refused = host.notes.includes("Refused A Forced Log By Amy") && [amy, ben, cleo].every((page) => !followed(page).length);
+    const missed = host.notes.filter((note) => !followed(otherAmy).some((other) => other.endsWith(note)));
+    check("the host's whole log, from before too, goes to the proven owner alone", refused && followed(otherAmy).length >= host.notes.length && !missed.length, `${missed.length} missed of ${host.notes.length}, ${followed(otherAmy)[0]}`);
+    check("every friend's frame rate is in the host's log", ["Amy", "Amy 2", "Ben", "Cleo"].every((name) => host.notes.some((note) => note.startsWith(`${name}: `) && note.includes("Frames A Second"))), host.notes.slice(-6).join("; "));
+
     const dan = await openPage("Dan");
     startPage(dan, false);
     linkUp(host, dan).friendSide.rewrite = (data) => data.replace(/"protocol":\d+/, '"protocol":1');

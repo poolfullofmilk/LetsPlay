@@ -29,5 +29,6 @@
 
 ## Technical details
 - .NET 11, WPF, Blazor and MudBlazor in one self-contained exe, with WebRTC inside WebView2
+- The party log, with names and frame rates, goes to the maker of LetsPlay when they play along
 - Updates are checked against GitHub's checksum and the author's signature before they run
 - MIT, see [LICENSE.txt](LICENSE.txt) and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)

@@ -21,12 +21,21 @@ export const shade = (context: Paint, x: number, y: number, radiusX: number, rad
     context.restore();
 };
 
+const castsFrom = 24;
+// Each shadow costs a blur, and small ones go unseen
+const cast = (context: Paint, wide: number, paint: () => void) => {
+    const colour = context.shadowColor;
+    if (wide < castsFrom) context.shadowColor = "transparent";
+    paint();
+    context.shadowColor = colour;
+};
+
 export const disc = (context: Paint, colour: string | CanvasGradient, x: number, y: number, radiusX: number, radiusY = radiusX, tilt = 0): void => {
     if (colour === terrain.shadow) return shade(context, x, y, radiusX, radiusY, tilt);
     context.fillStyle = colour;
     context.beginPath();
     context.ellipse(x, y, radiusX, radiusY, tilt, 0, Math.PI * 2);
-    context.fill();
+    cast(context, 2 * Math.min(radiusX, radiusY), () => context.fill());
 };
 
 export const ring = (context: Paint, colour: string, width: number, x: number, y: number, radiusX: number, radiusY = radiusX, tilt = 0): void => {
@@ -34,7 +43,7 @@ export const ring = (context: Paint, colour: string, width: number, x: number, y
     context.lineWidth = width;
     context.beginPath();
     context.ellipse(x, y, Math.max(0, radiusX), Math.max(0, radiusY), tilt, 0, Math.PI * 2);
-    context.stroke();
+    cast(context, width, () => context.stroke());
 };
 
 export const flood = (context: Paint, fill: Paint["fillStyle"]): void => {
@@ -46,20 +55,21 @@ export const shape = (context: Paint, colour: string, corners: readonly Spot[], 
     context.fillStyle = colour;
     context.beginPath();
     traceSoft(context, corners, reach);
-    context.fill();
+    const spanOf = (axis: 0 | 1) => Math.max(...corners.map((corner) => corner[axis])) - Math.min(...corners.map((corner) => corner[axis]));
+    cast(context, Math.min(spanOf(0), spanOf(1)), () => context.fill());
 };
 
 export const block = (context: Paint, colour: string, x: number, y: number, width: number, height: number, radius: number | number[] = 2): void => {
     context.fillStyle = colour;
     context.beginPath();
     context.roundRect(x, y, width, height, typeof radius === "number" ? radius && Math.max(radius, Math.min(Math.abs(width), Math.abs(height), 36) * 0.28) : radius);
-    context.fill();
+    cast(context, Math.min(Math.abs(width), Math.abs(height)), () => context.fill());
 };
 
 export const frame = (context: Paint, x: number, y: number, width: number, height: number, radius: number): void => {
     context.beginPath();
     context.roundRect(x, y, width, height, radius);
-    context.stroke();
+    cast(context, context.lineWidth, () => context.stroke());
 };
 
 export const traceCurve = (context: Paint, corners: readonly Spot[]): void => {
@@ -79,7 +89,7 @@ export const line = (context: Paint, colour: string, width: number, corners: rea
     context.lineCap = cap;
     context.lineJoin = "round";
     traceCurve(context, corners);
-    context.stroke();
+    cast(context, width, () => context.stroke());
 };
 
 export const pool = (context: Paint, colour: string, corners: readonly Spot[]): void => {

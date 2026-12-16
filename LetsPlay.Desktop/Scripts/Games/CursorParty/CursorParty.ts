@@ -192,8 +192,8 @@ export interface CursorPartyView {
 
 export const miniGames = [TargetRush, CursorTag, MazeRace, KingOfTheHill, PaintGrab, CashOut, MeteorShower, LightTrails, SumoRing, MusicalChairs, ColorCall, CoinRush, SteadyHand, QuickDraw, MemoryLights, OddOneOut, GemHeist, TreasureDig, Statues, WordTrap, BlindStop, CupShuffle, TowerStack, SpinJump, Slalom, LoneWolf, PairUp, LapDash, BlendIn, Jaywalk, WallBall, SlideShot, SketchIt, CaveFlight, ThinIce, BeatDrop, PipeRush, Sheepdog, FairShare, FoodFight, FruitSlice, GoldenGoal, Hoops, ShortFuse, ChainReaction, GlassBridge, OrderUp, HeadCount, DrawAndGuess, TugOfWar, BossBattle];
 
-const gamesFor = (length: string | undefined): number => (length === "all" ? miniGames.length : Number(length) || 8);
-const roundChoices = ["5", "10", "15", "20", "30", "all"];
+const gamesFor = (length: string | undefined): number => Number(length) || 8;
+const roundChoices = ["5", "10", "15", "20", "30", "50"];
 
 const gameMinutes = 1.1;
 const goMinutes = 0.24;
@@ -311,7 +311,7 @@ const resume = (state: CursorPartyState, now: number) => {
 
 const force = (state: CursorPartyState, what: Vote, now: number) => {
     if (state.ending || state.only || state.phase === "podium" || state.phase === "awards") return;
-    state.effects.push({ kind: "note", text: `The Owner Forced ${what === "end" ? "The End" : "A Pause Or Its End"}` });
+    state.effects.push({ kind: "note", text: `The Owner Forced ${what === "end" ? "The End" : state.phase === "paused" ? "The Pause To End" : state.pausing ? "No Pause After All" : "A Pause"}` });
     if (what === "pause" && state.phase === "paused") return resume(state, now);
     if (what === "pause" && state.pausing) state.pausing = false;
     else agree(state, what);
@@ -391,6 +391,8 @@ const passChoice = (state: CursorPartyState, slot: number, now: number) => {
     state.endsAt = Math.max(state.endsAt, now + passedFor);
 };
 
+const trailShare = 3;
+
 const listed = new Intl.ListFormat("en-GB");
 
 const teamed = (state: CursorPartyState, standings: Standing[]): { teams: Standing[]; text: string | null } => {
@@ -400,10 +402,11 @@ const teamed = (state: CursorPartyState, standings: Standing[]): { teams: Standi
         const here = state.squads.teams[team].filter((slot) => points[slot] !== undefined);
         return here.reduce((sum, slot) => sum + points[slot], 0) / Math.max(1, here.length);
     });
-    const lead = Math.sign(averages[0] - averages[1]);
+    const inFront = both.map((team) => Math.max(...state.squads.teams[team].map((slot) => points[slot] ?? 0)));
+    const lead = Math.sign(averages[0] - averages[1]) || Math.sign(inFront[0] - inFront[1]);
     const winner = lead > 0 ? 0 : 1;
     return {
-        teams: standings.map((standing) => (standing.score === -Infinity ? standing : { ...standing, score: Number(lead !== 0 && state.squads.teams[winner].includes(standing.slot)) })),
+        teams: standings.map((standing) => (standing.score === -Infinity ? standing : { ...standing, score: points[standing.slot] + (lead !== 0 && state.squads.teams[winner].includes(standing.slot) ? standings.length : 0) })),
         text: lead ? `${squads[winner].name} beat ${squads[1 - winner].name}` : `${squads[0].name} and ${squads[1].name} drew`,
     };
 };
@@ -422,7 +425,7 @@ const finish = (state: CursorPartyState, now: number) => {
     const king = teams.find((standing) => standing.slot === state.crown && standing.score > -Infinity);
     const beaten = king ? teams.filter((standing) => standing.score > king.score).map((standing) => standing.slot) : [];
     for (const player of state.players) {
-        player.gained = (points[player.slot] ?? 0) * factor + (player.slot in points && !satOut(player.slot) ? bonus : 0) + Number(beaten.includes(player.slot));
+        player.gained = Math.floor(((points[player.slot] ?? 0) * factor) / (state.treasure ? trailShare : 1)) + (player.slot in points && !satOut(player.slot) ? bonus : 0) + Number(beaten.includes(player.slot));
         player.score += player.gained;
     }
     const rows = teams.map((standing, index) => ({ slot: standing.slot, score: standings[index].score, place: 1 + teams.filter((other) => other.score > standing.score).length })).sort((first, second) => first.place - second.place || first.slot - second.slot);
@@ -840,7 +843,7 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
     title,
     fewest: 2,
     most: 10,
-    lengths: roundChoices.map((each): Choice => ({ id: each, title: each === "all" ? `All ${gamesFor(each)} Rounds` : `${each} Rounds`, about: "" })),
+    lengths: roundChoices.map((each): Choice => ({ id: each, title: `${each} Rounds`, about: "" })),
     maps: board ? mapChoices : [],
     lastsFor: (length, players) => `About ${durationText(Math.round(gamesFor(length) * (gameMinutes + (board ? goMinutes * Math.max(players, 2) : 0))) * 60000)}`,
 

@@ -131,7 +131,6 @@ interface TextStyle {
     weight?: number;
     colour?: string;
     align?: CanvasTextAlign;
-    baseline?: CanvasTextBaseline;
 }
 
 interface Notice {
@@ -171,28 +170,48 @@ const nameParts = /([\uE000-\uE009][^\uE010]*\uE010?)/;
 export const named = (slot: number, name: string): string => `${String.fromCharCode(namesFrom + slot)}${name}${nameEnd}`;
 const plainOf = (text: string) => text.replace(/[\uE000-\uE010]/g, "");
 
-const textGlow = [0.5, 0.43, 0.36, 0.3, 0.24, 0.18, 0.12];
-export const drawText = (context: CanvasRenderingContext2D, text: string, x: number, y: number, { size = sizes.label, weight = 400, colour = colours.text, align = "left", baseline = "middle" }: TextStyle = {}): void => {
+const glows = new Map<string, HTMLCanvasElement>();
+const glowsKept = 80;
+const glowStep = 16;
+const glowOf = (text: string, size: number, weight: number, width: number) => {
+    const key = `${size} ${weight} ${text}`;
+    const known = glows.get(key);
+    if (known) return known;
+    const canvas = globalThis.document?.createElement?.("canvas");
+    const own = canvas?.getContext("2d");
+    if (!canvas || !own) return null;
+    Object.assign(canvas, { width: Math.ceil(width + size * 2), height: Math.ceil(size * 3) });
+    Object.assign(own, { font: font(size, weight), textAlign: "center", textBaseline: "middle", lineJoin: "round", strokeStyle: "#000000", lineWidth: Math.min(size, sizes.heading) * 0.28, shadowColor: "rgba(0, 0, 0, 0.3)", shadowBlur: Math.min(size, sizes.heading) * 0.3, shadowOffsetX: canvas.width });
+    own.strokeText(text, -canvas.width / 2, canvas.height / 2);
+    if (glows.size >= glowsKept) glows.delete(glows.keys().next().value!);
+    if (globalThis.document.fonts?.status !== "loading") glows.set(key, canvas);
+    return canvas;
+};
+
+export const drawText = (context: CanvasRenderingContext2D, text: string, x: number, y: number, { size = sizes.label, weight = 400, colour = colours.text, align = "left" }: TextStyle = {}): void => {
     context.font = font(size, weight);
     if (nameParts.test(text)) {
         let left = x - textWidth(context, text, size, weight) * (align === "right" ? 1 : align === "center" ? 0.5 : 0);
         for (const part of text.split(nameParts).filter(Boolean)) {
             const plain = plainOf(part);
-            drawText(context, plain, left, y, { size, weight, colour: plain === part ? colour : `color-mix(in srgb, ${lookOf(part.charCodeAt(0) - namesFrom).colour} 80%, white)`, baseline });
+            drawText(context, plain, left, y, { size, weight, colour: plain === part ? colour : `color-mix(in srgb, ${lookOf(part.charCodeAt(0) - namesFrom).colour} 80%, white)` });
             left += textWidth(context, plain, size, weight);
         }
         return;
     }
     context.fillStyle = colour;
     context.textAlign = align;
-    context.textBaseline = baseline;
+    context.textBaseline = "middle";
     if (size >= sizes.title && colour !== colours.chrome) {
-        context.lineJoin = "round";
-        context.strokeStyle = "rgba(0, 0, 0, 0.042)";
-        for (const reach of textGlow) {
-            context.lineWidth = Math.min(size, sizes.heading) * reach;
-            context.strokeText(text, x, y);
-        }
+        // Text that grows reuses one picture, drawn a little larger
+        const drawn = Math.ceil(size / glowStep) * glowStep;
+        const scale = size / drawn;
+        const width = textWidth(context, text, size, weight);
+        const glow = glowOf(text, drawn, weight, width / scale);
+        // High makes new smaller copies on every draw
+        context.imageSmoothingQuality = "low";
+        if (glow) context.drawImage(glow, x - (glow.width * scale) / 2 + width * (align === "right" ? -0.5 : align === "center" ? 0 : 0.5), y - (glow.height * scale) / 2, glow.width * scale, glow.height * scale);
+        context.imageSmoothingQuality = "high";
     }
     context.fillText(text, x, y);
 };
@@ -331,7 +350,7 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
         const { a, b, c, d } = context.getTransform();
         own.setTransform(a, b, c, d, 0, 0);
         softLines(own);
-        castShadows(own);
+        castShadows(own, brightness ? undefined : 0);
         paint(own);
         castShadows(own, 0);
         if (brightness) {

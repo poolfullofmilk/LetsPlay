@@ -46,7 +46,7 @@ export const items = Object.keys(prices) as Item[];
 
 export const reaches: { [item in Item]?: number } = { swap: Infinity, slow: Infinity, whistle: Infinity, rocket: Infinity, sling: 6, pocket: 5, purse: 5, thief: 4 };
 
-export const harms: { [item in Item]?: number } = { sling: 1, storm: 1, rocket: 2, bomb: 2, mine: 2 };
+export const harms: { [item in Item]?: number } = { sling: 2, storm: 2, rocket: 3, bomb: 3, mine: 3 };
 
 export interface Take {
     gem: number;
@@ -63,7 +63,7 @@ interface Move {
     worth: number;
     coins: number[];
     stars: number;
-    found: SpaceKind | "trap" | "mine" | "spare" | null;
+    found: Exclude<SpaceKind, "shop"> | "trap" | "mine" | "spare" | null;
     gift: Item | null;
     owner: number | null;
     hurt: Hurt | null;
@@ -213,8 +213,9 @@ export const struckFor = 900;
 export const newsFor = 4000;
 export const prizeFor = 2000;
 
-export const luckyStars = 3;
-export const coinStars = 2;
+export const luckyStars = 2;
+export const coinStars = 1;
+export const trailSteps = 2;
 export const bagMost = 3;
 export const magnetReach = 3;
 export const balloonReach = 3;
@@ -225,8 +226,8 @@ export const healItem = 3;
 export const bootSteps = 3;
 export const bombReach = 3;
 export const mapReach = 3;
-export const purseStars = 5;
-export const merchantStars = 15;
+export const purseStars = 3;
+export const merchantStars = 10;
 export const merchantStays = 2;
 export const chestHolds = 3;
 const chestEvery = 5;
@@ -439,12 +440,12 @@ export interface Card extends Point {
     item?: Item;
     number?: number;
     slot?: number;
-    shop?: boolean;
     price?: number;
     idle?: string;
 }
 
 export const cardHeight = 92;
+export const headWidth = 168;
 const itemWidth = 400;
 const numberWidth = 92;
 const rivalWidth = 170;
@@ -482,13 +483,11 @@ export const cardsOf = (treasure: Treasure, players: readonly CursorPartyPlayer[
     const go = treasure.turn?.go;
     if (!go) return [];
     const row = (width: number, cards: Omit<Card, "x" | "y" | "width" | "height">[]): Card[] =>
-        cards.map((card, place) => ({ ...card, x: (boardWidth - cards.length * (width + gap) + gap) / 2 + place * (width + gap), y: hudHeight + gap, width, height: cardHeight }));
+        cards.map((card, place) => ({ ...card, x: (boardWidth - headWidth - cards.length * (width + gap)) / 2 + headWidth + gap + place * (width + gap), y: hudHeight + gap, width, height: cardHeight }));
     const { slot } = go;
     const bag = treasure.bags[slot] ?? [];
     if (go.stage === "roll" && !go.item) {
-        const held = bag.map((item) => ({ item, idle: idleOf(treasure, players, slot, item) }));
-        const shut = bag.length >= bagMost ? "Your bag is full" : treasure.shop.every((item) => unsoldOf(treasure, players, slot, item)) ? "Win stars to buy items" : undefined;
-        return row(itemWidth, go.shopped ? held : [...held, { shop: true, idle: shut }]);
+        return row(itemWidth, bag.map((item) => ({ item, idle: idleOf(treasure, players, slot, item) })));
     }
     if (go.stage === "shop") return row(itemWidth, treasure.shop.map((item) => ({ item, price: priceOf(treasure, item), idle: unsoldOf(treasure, players, slot, item) })));
     if (go.stage === "gift") return row(itemWidth, go.gifts.map((item) => ({ item })));
@@ -630,11 +629,17 @@ const mapSpot = (treasure: Treasure, random: Random, players: readonly CursorPar
     return free.length ? pick(random, near.length ? near : free) : dropGem(board, random, takenOf(treasure), pawnsOf(treasure, players), treasure.gems, null);
 };
 
+const opensFor = (treasure: Treasure, players: readonly CursorPartyPlayer[], go: Go, space: number): boolean =>
+    treasure.kinds[space] === "shop" && !go.shopped && (treasure.bags[go.slot] ?? []).length < bagMost && treasure.shop.some((item) => !unsoldOf(treasure, players, go.slot, item));
+
+const leaveShop = (go: Go, now: number) => Object.assign(go, (go.left ? { stage: "pick", since: now, until: now + planFor } : { stage: "walk", until: now }) satisfies Partial<Go>);
+
 const buy = (treasure: Treasure, go: Go, item: Item, players: readonly CursorPartyPlayer[], now: number, effects: Effect[]) => {
-    players.find((player) => player.slot === go.slot)!.score -= priceOf(treasure, item);
+    const player = players.find(({ slot }) => slot === go.slot)!;
+    player.score -= priceOf(treasure, item);
     treasure.bags[go.slot] = [...(treasure.bags[go.slot] ?? []), item];
-    effects.push({ kind: "sound", name: "buy" });
-    rollStage(treasure, players, go, Math.round(now));
+    effects.push({ kind: "sound", name: "buy" }, { kind: "note", text: `${player.name} Bought ${item} For ${countText(priceOf(treasure, item), "Star")}` });
+    leaveShop(go, Math.round(now));
 };
 
 const balloonSpot = (treasure: Treasure, random: Random, from: number): number => {
@@ -760,13 +765,15 @@ const wearTrick = (treasure: Treasure, move: Move) => {
     treasure.wear += 1;
 };
 
-const walk = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], { path, end }: Step, now: number, effects: Effect[]) => {
+const walk = (treasure: Treasure, random: Random, players: readonly CursorPartyPlayer[], step: Step, now: number, effects: Effect[]) => {
     const turn = treasure.turn!;
     const go = turn.go!;
+    const path = step.path.slice(0, step.path.findIndex((space) => opensFor(treasure, players, go, space)) + 1 || undefined);
+    const end = path.at(-1)!;
     const board = boardOf(treasure.board);
     const from = treasure.pawns[go.slot]!;
     const player = players.find((each) => each.slot === go.slot)!;
-    const move: Move = { slot: go.slot, from, path, at: Math.round(now) + firstMove, took: [], worth: worthOf(treasure) * (go.item === "gold" ? 2 : 1), coins: [], stars: go.item === "stars" ? path.length : 0, found: null, gift: null, owner: null, hurt: null, blocked: false, warp: null, ride: 0, key: null, chest: null, bought: null };
+    const move: Move = { slot: go.slot, from, path, at: Math.round(now) + firstMove, took: [], worth: worthOf(treasure) * (go.item === "gold" ? 2 : 1), coins: [], stars: go.item === "stars" ? Math.floor((go.rolled! - go.left + path.length) / trailSteps) - Math.floor((go.rolled! - go.left) / trailSteps) : 0, found: null, gift: null, owner: null, hurt: null, blocked: false, warp: null, ride: 0, key: null, chest: null, bought: null };
     if (!board.ways[from].includes(path[0])) {
         move.ride = rideFor;
         player.score -= board.spec.trick.ride!.stars;
@@ -799,7 +806,7 @@ const walk = (treasure: Treasure, random: Random, players: readonly CursorPartyP
         if (move.hurt?.out) effects.push({ kind: "sound", name: "out", at: landingOf(move) + struckFor });
         const rival = move.hurt?.out ? undefined : rivalAt(treasure, players, go.slot);
         go.rival = rival?.slot ?? null;
-        go.until = settledOf(move) + (go.gifts.length || rival ? briefly : betweenMoves) + (move.hurt?.out ? struckFor : 0);
+        go.until = settledOf(move) + (go.gifts.length || rival || opensFor(treasure, players, go, at) ? briefly : betweenMoves) + (move.hurt?.out ? struckFor : 0);
     }
     for (const { at, drop } of move.took) {
         effects.push({ kind: "sound", name: "gem", at });
@@ -899,16 +906,12 @@ export const clickBoard = (treasure: Treasure, random: Random, players: readonly
     if (go.stage === "roll") {
         if (now - click.lag < go.since) return;
         if (card?.item && !card.idle) play(treasure, go, card.item, random, players, now, effects);
-        else if (card?.shop && !card.idle) {
-            Object.assign(go, { stage: "shop", shopped: true, since: Math.round(now), until: Math.round(now) + chooseFor } satisfies Partial<Go>);
-            effects.push({ kind: "sound", name: "shop" });
-        }
         else if (!cards.length || click.y > cards[0].y + cardHeight + gap) roll(treasure, go, random, now, effects);
         return;
     }
     if (go.stage === "shop") {
         if (card && !card.idle) buy(treasure, go, card.item!, players, now, effects);
-        else if (click.y > cards[0].y + cardHeight + gap) rollStage(treasure, players, go, Math.round(now));
+        else if (click.y > cards[0].y + cardHeight + gap) leaveShop(go, Math.round(now));
         return;
     }
     if (go.stage === "choose") {
@@ -929,6 +932,11 @@ export const turnTick = (treasure: Treasure, random: Random, players: readonly C
     if (now < turn.opensAt) return false;
     const here = (slot: number) => players.some((player) => player.slot === slot && !player.gone) && treasure.pawns[slot] !== undefined;
     const go = turn.go;
+    if (go?.stage === "walk" && now >= go.until && here(go.slot) && opensFor(treasure, players, go, treasure.pawns[go.slot]!)) {
+        Object.assign(go, { stage: "shop", shopped: true, since: Math.round(now), until: Math.round(now) + chooseFor } satisfies Partial<Go>);
+        effects.push({ kind: "sound", name: "shop" });
+        return false;
+    }
     if (go?.stage === "walk" && go.left > 0 && now >= go.until && here(go.slot)) {
         Object.assign(go, { stage: "pick", since: go.until, until: go.until + planFor } satisfies Partial<Go>);
         effects.push({ kind: "sound", name: "ready", slot: go.slot });
@@ -969,7 +977,11 @@ export const turnTick = (treasure: Treasure, random: Random, players: readonly C
         if (idle || late) takeGift(treasure, go, go.gifts[0], now, effects);
         return false;
     }
-    if (go.stage === "roll" || go.stage === "shop" || go.stage === "choose") {
+    if (go.stage === "shop") {
+        if (idle || late) leaveShop(go, Math.round(now));
+        return false;
+    }
+    if (go.stage === "roll" || go.stage === "choose") {
         if (now < go.since) return false;
         if (go.stage === "choose" && (idle || late)) go.item = null;
         if (idle || late) roll(treasure, go, random, now, effects);

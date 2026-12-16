@@ -23,8 +23,8 @@ const awardsPerColumn = 6;
 
 export const awardsShown = 6;
 export const awardsShownLong = 8;
-const awardsShownMarathon = 12;
-export const awardsShownFor = (games: number): number => (games > 16 ? awardsShownMarathon : games > 8 ? awardsShownLong : awardsShown);
+const awardsShownLongest = 12;
+export const awardsShownFor = (games: number): number => (games > 16 ? awardsShownLongest : games > 8 ? awardsShownLong : awardsShown);
 export const awardFirst = 1000;
 export const awardEvery = 1200;
 export const awardsFor = (shown: number): number => 4000 + shown * awardEvery;

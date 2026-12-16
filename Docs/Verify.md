@@ -12,7 +12,7 @@ A window a test opens goes on the screen the owner is not using. On the gaming P
 
 ## The Games
 
-`npm test` (`node Tests/games.ts`) runs every game rule and the engine without a screen, every game with 10 players too. A pass is 1304 of 1304. `node Tests/games.ts <part>` runs only the files whose name holds it (`cursor`, `treasure`, `engine`, `SumoRing`) with the shared checks, and prints only what fails.
+`npm test` (`node Tests/games.ts`) runs every game rule and the engine without a screen, every game with 10 players too. A pass is 1307 of 1307. `node Tests/games.ts <part>` runs only the files whose name holds it (`cursor`, `treasure`, `engine`, `SumoRing`) with the shared checks, and prints only what fails.
 
 `Tests/Engine.ts` runs the real `Board.ts` and `Party.ts` on a fake clock, canvas and links with set delays and jitter: even glides and frames at every refresh rate, a page clock and lag that one slow packet cannot move, the host's fixed step and catch up, one snap a trip, a pointer judged on a wall's edge, seating, a link tried once more, `Amy 2`, looks claimed apart, the Length, a late joiner, a friend back and another version told so. `node Tests/games.ts engine bytes` adds the bytes a second to one friend over 8 minutes of each game (with 10 players about 18 KB/s of dots and 1.5 KB/s of views and effects), and `notes` prints the host's log lines.
 

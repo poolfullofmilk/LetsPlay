@@ -216,7 +216,7 @@ export const roadsOf = (board: Board, state: TrickState, stars: number): Board =
 
 export const gemsFor = (players: number): number => Math.min(players + 2, 10);
 
-const kindEvery: { [kind in SpaceKind]: number } = { gift: 8, lucky: 12, again: 12, heal: 24 };
+const kindEvery: { [kind in SpaceKind]: number } = { shop: 21, gift: 8, lucky: 24, again: 12, heal: 24 };
 export const kindCount = (board: Board, kind: SpaceKind): number => Math.round(board.spaces.length / kindEvery[kind]);
 
 export const twinOf = (board: Board, space: number): number | null => {
@@ -224,21 +224,29 @@ export const twinOf = (board: Board, space: number): number | null => {
     return pair ? (pair[0] === space ? pair[1] : pair[0]) : null;
 };
 
-const kindOrder: SpaceKind[] = ["gift", "lucky", "again", "heal"];
+const kindOrder = ["gift", "lucky", "again", "heal"] as const;
 
 export const kindsOf = (board: Board, random: Random): Kinds => {
     const apartFrom = (others: readonly number[]) => (space: number) => others.every((other) => board.far[other][space] >= kindClear);
     const homes = Object.fromEntries(kindOrder.map((kind) => [kind, shuffle(random, board.spec.homes[kind])])) as BoardSpec["homes"];
     const kinds: Kinds = {};
     let free = board.spaces.map((spot, space) => space).filter((space) => board.ways[space].length === 2 && apartFrom([...board.lane, board.lair, ...board.portals.flat()])(space));
+    const place = (kind: SpaceKind, space: number) => {
+        kinds[space] = kind;
+        free = free.filter(apartFrom([space]));
+    };
+    for (let count = 0; count < kindCount(board, "shop"); count++) {
+        const shops = Object.keys(kinds).map(Number);
+        const clearOf = new Map(free.map((space) => [space, Math.min(...shops.map((shop) => board.far[shop][space]), board.spaces.length) + random() * 2 - free.filter((other) => board.far[other][space] < kindClear).length * 2]));
+        place("shop", free.reduce((best, each) => (clearOf.get(each)! > clearOf.get(best)! ? each : best)));
+    }
     for (let index = 0; index < kindCount(board, "gift"); index++) {
         for (const kind of kindOrder.filter((each) => index < kindCount(board, each))) {
             const [x, y] = homes[kind][index % homes[kind].length];
             const open = kind === "heal" ? free.filter((space) => board.far[board.lair][space] >= healClear) : free;
             const offs = new Map(open.map((space) => [space, apart(board.spaces[space], { x, y }) + random() * 110 + free.filter((other) => board.far[other][space] < kindClear).length * 150]));
             const space = open.reduce((best, each) => (offs.get(each)! < offs.get(best)! ? each : best));
-            kinds[space] = kind;
-            free = free.filter(apartFrom([space]));
+            place(kind, space);
         }
     }
     return kinds;

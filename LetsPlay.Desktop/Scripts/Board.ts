@@ -186,8 +186,7 @@ const catchUp = 5;
 const drawEvery = 4;
 const snapDistance = 20;
 
-const sharpness = [2, 1.4, 1, 0.8, 0.65, 0.5];
-const finest = 3840 / boardWidth;
+const sharpness = [1, 0.8, 0.65, 0.5];
 const slowFrame = 20;
 const watched = 120;
 const easyFrame = 17.5;
@@ -443,8 +442,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
     const draw = () => {
         const { scale } = fit();
-        const own = scale * devicePixelRatio;
-        const pixels = Math.min(own * sharpness[sharp.level], Math.max(own, finest));
+        const pixels = scale * devicePixelRatio * sharpness[sharp.level];
         const width = Math.max(1, Math.round(boardWidth * pixels));
         const height = Math.max(1, Math.round(boardHeight * pixels));
         if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });

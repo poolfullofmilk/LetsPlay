@@ -6,7 +6,7 @@ export const landWidth = 124;
 export const shoreWidth = 156;
 export const bandWidth = 212;
 
-export type SpaceKind = "lucky" | "again" | "gift" | "heal";
+export type SpaceKind = "lucky" | "again" | "gift" | "heal" | "shop";
 
 interface TrailSpec {
     from: string;
@@ -57,7 +57,7 @@ export interface BoardSpec {
     lair: string;
     portals: [Spot, Spot][];
     die: Spot;
-    homes: { [kind in SpaceKind]: Spot[] };
+    homes: { [kind in Exclude<SpaceKind, "shop">]: Spot[] };
     night?: boolean;
     ground: Ground;
     grow: { most: number; tree: Grow; stone: Grow; woods?: (spot: Point) => boolean };

@@ -231,7 +231,7 @@ export const kicked = (ball: Leg, movers: readonly Mover[], mouths: Mouths): Leg
 };
 
 type Trail = (Point & { at: number })[];
-const paceWindow = 70;
+const paceWindow = 40;
 const runMost = 80;
 const trailTo = (trail: Trail, spot: Point, at: number): Trail => {
     const last = trail.at(-1);
@@ -624,7 +624,8 @@ const glideHalf = 40;
 
 const guessFor = 350;
 
-const catchesUp = 0.3;
+const fallsBack = 0.3;
+const catchesUp = 1;
 
 export const seeBall = (view: GoldenGoalView, page: DrawPage, place: number): Leg & { leg: Leg; patches: Sight["patches"] } => {
     const key = `${view.goAt} ${page.you}`;
@@ -640,7 +641,7 @@ export const seeBall = (view: GoldenGoalView, page: DrawPage, place: number): Le
     const farFrom = (spot: Point | null | undefined) => (spot ? apart(spot, sight.last) : Infinity);
     const other = view.teams.flat().filter((slot) => slot !== page.you).reduce<number | null>((nearest, slot) => (farFrom(page.positions?.[slot]) < (nearest === null ? farFrom(own) : farFrom(page.positions?.[nearest])) ? slot : nearest), null);
     const late = other === null ? 0 : (view.seen[page.you ?? 0] ?? 0) + (view.seen[other] ?? 0) - (view.seen[0] ?? 0);
-    sight.late += Math.max(-catchesUp * passed, Math.min(catchesUp * passed, late - sight.late));
+    sight.late += Math.max(-catchesUp * passed, Math.min(fallsBack * passed, late - sight.late));
     const shownAt = now - sight.late;
     const said = word.at !== told.at || word.x !== told.x || word.speedX !== told.speedX || word.speedY !== told.speedY;
     const kept = said ? [...sight.legs.filter((leg) => leg.at < told.at), told].slice(-12) : sight.legs.at(-1)!.at > now - guessFor ? sight.legs : sight.legs.filter((leg) => leg.at <= word.at);

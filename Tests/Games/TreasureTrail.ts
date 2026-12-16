@@ -34,7 +34,7 @@ const turnOf = (count: number, seed: number, places = [...Array(count).keys()].m
 
 const playOut = (state: CursorPartyState, from: number, until: (state: CursorPartyState) => boolean) => {
     let now = from;
-    for (; now < from + 120000 && !until(state); now += frame) TreasureTrail.tick(state, now, {}, {});
+    for (; now < from + 240000 && !until(state); now += frame) TreasureTrail.tick(state, now, {}, {});
     return now;
 };
 
@@ -55,6 +55,8 @@ const playGo = (state: CursorPartyState, now: number, rolled: number, firstOf: (
     return at;
 };
 const firstWay = (options: Step[]) => options[0].path[0];
+
+const longWay = (board: Board) => waysFrom(board, hubOf(board), null, 3).find((option) => option.path.length === 3)!.path;
 
 const linked = (board: Board, one: number, other: number) => board.ways[one].includes(other);
 
@@ -111,7 +113,7 @@ const mapChecks = (check: Check) => {
             const kinds = kindsOf(board, seeded(seed));
             const spaces = Object.keys(kinds).map(Number);
             layouts.add(JSON.stringify(kinds));
-            const counts = (["gift", "lucky", "again", "heal"] as SpaceKind[]).map((kind) => spaces.filter((space) => kinds[space] === kind).length - kindCount(board, kind));
+            const counts = (["shop", "gift", "lucky", "again", "heal"] as SpaceKind[]).map((kind) => spaces.filter((space) => kinds[space] === kind).length - kindCount(board, kind));
             const marked = [...board.lane, board.lair, ...board.portals.flat()];
             const apart = spaces.every((space) => board.ways[space].length === 2 && [...marked, ...spaces.filter((other) => other !== space)].every((other) => board.far[other][space] >= kindClear));
             if (counts.some((off) => off !== 0) || !apart) kindFaults.push(`${board.id} seed ${seed}: ${counts.join(", ")} off`);
@@ -382,11 +384,11 @@ const moveChecks = (check: Check) => {
     const before = special.state.players.map((player) => player.score);
     const after = playGo(special.state, 1500, 1, () => luckyAt);
     const more = playGo(special.state, after, 1, () => againAt);
-    const lucky = special.state.players[0].score === before[0] + luckyStars && special.turn.moves[0].found === "lucky" && luckyStars === 3;
+    const lucky = special.state.players[0].score === before[0] + luckyStars && special.turn.moves[0].found === "lucky" && luckyStars === 2;
     const another = special.turn.moves[1].found === "again" && special.turn.go?.slot === 1 && special.turn.go.stage === "roll" && special.turn.go.rolled === null && special.turn.go.again === 0;
     special.treasure.kinds = {};
     playGo(special.state, more, 1, firstWay);
-    check("a lucky space pays 3 stars; Roll Again gives one whole go more at once, then the turn goes on", lucky && another && special.turn.go === null && special.turn.moves.length === 3, JSON.stringify(special.turn.moves));
+    check("a lucky space pays 2 stars; Roll Again gives one whole go more at once, then the turn goes on", lucky && another && special.turn.go === null && special.turn.moves.length === 3, JSON.stringify(special.turn.moves));
 
     const warp = staged(2, 23, (treasure, board) => (treasure.pawns[0] = board.ways[board.portals[0][0]][0]));
     const [portal, twin] = warp.board.portals[0];
@@ -428,7 +430,7 @@ const itemChecks = (check: Check) => {
     });
     playGo(full.state, 1500, 1, firstWay);
     const starred = full.turn.moves[0].gift === null && full.treasure.bags[0]!.length === bagMost && bagMost === 3 && full.state.players[0].score === luckyStars;
-    check("a mini game's winners and gift spaces give an item, never one already held, three at most, 3 stars when the bag is full", prized && opens && bagWrong === 0 && seen.size === items.length && starred, `${bagWrong} wrong, ${seen.size} kinds seen`);
+    check("a mini game's winners and gift spaces give an item, never one already held, three at most, 2 stars when the bag is full", prized && opens && bagWrong === 0 && seen.size === items.length && starred, `${bagWrong} wrong, ${seen.size} kinds seen`);
 
     const double = staged(2, 53, (treasure) => (treasure.bags = { 0: ["twice", "shield"] }));
     double.turn.go!.until = 1000 + itemRollFor;
@@ -436,10 +438,10 @@ const itemChecks = (check: Check) => {
     TreasureTrail.input(double.state, 0, { kind: "click", x: cards[0].x - 40, y: cards[0].y + 10, lag: 0 }, 1500);
     const missed = double.turn.go!.stage === "roll";
     playCard(double.state, 1600, (card) => card.item === "twice");
-    const spent = double.treasure.bags[0]!.join() === "shield" && cards.at(-1)!.shop === true && double.turn.go!.item === "twice" && cardsOf(double.treasure, double.state.players).length === 0 && double.turn.go!.until === 1600 + rollFor;
+    const spent = double.treasure.bags[0]!.join() === "shield" && double.turn.go!.item === "twice" && cardsOf(double.treasure, double.state.players).length === 0 && double.turn.go!.until === 1600 + rollFor;
     TreasureTrail.input(double.state, 0, { kind: "click", x: 5, y: 900, lag: 0 }, 1700);
     const sum = double.turn.go!.dice.length === 2 && double.turn.go!.rolled === double.turn.go!.dice[0] + double.turn.go!.dice[1];
-    check("Double Dice rolls two dice for their sum, one item a go, and a click beside a card rolls nothing", cards.length === 3 && missed && spent && sum, JSON.stringify(double.turn.go));
+    check("Double Dice rolls two dice for their sum, one item a go, and a click beside a card rolls nothing", cards.length === 2 && missed && spent && sum, JSON.stringify(double.turn.go));
 
     const lucky = staged(2, 54, (treasure) => (treasure.bags = { 0: ["number"] }));
     playCard(lucky.state, 1500, (card) => card.item === "number");
@@ -487,7 +489,7 @@ const itemChecks = (check: Check) => {
     const walked = withItem("stars", 5);
     const golden = withItem("gold", 1, (treasure, board) => (treasure.gems = [board.ways[hubOf(board)][0]]));
     const flown = withItem("balloon", 1, (treasure, board) => (treasure.gems = [board.far[hubOf(board)].indexOf(Math.max(...board.far[hubOf(board)]))]));
-    check("Encore gives a second go, Star Trail a star a step, Golden Touch counts gems double and Balloon flies 3 steps from the farthest gem", twice && encore.turn.go!.slot === 1 && walked.state.players[0].score === 5 && golden.treasure.held[0] === 2 && flown.turn.jumps.length === 1 && flown.board.far[flown.treasure.gems[0]][flown.from] === balloonReach, JSON.stringify([walked.state.players[0].score, golden.treasure.held, flown.turn.jumps]));
+    check("Encore gives a second go, Star Trail a star every 2 steps, Golden Touch counts gems double and Balloon flies 3 steps from the farthest gem", twice && encore.turn.go!.slot === 1 && walked.state.players[0].score === 2 && golden.treasure.held[0] === 2 && flown.turn.jumps.length === 1 && flown.board.far[flown.treasure.gems[0]][flown.from] === balloonReach, JSON.stringify([walked.state.players[0].score, golden.treasure.held, flown.turn.jumps]));
 
     const trapped = (shielded: boolean) => {
         const trap = staged(2, 58, (treasure, board) => {
@@ -512,7 +514,7 @@ const itemChecks = (check: Check) => {
     const idle = staged(2, 60, (treasure, board) => Object.assign(treasure, { bags: { 0: ["trap"] }, pawns: { 0: board.start, 1: board.start } }));
     const barred = cardsOf(idle.treasure, idle.state.players)[0].idle === "Not on this space";
     playCard(idle.state, 1500, () => true);
-    check("a Trap hands over 3 stars at most from the next rival to stop there, spares its owner, cannot lie on a special space, and a Shield takes the blow", caught && held && own.turn.moves[0].found === null && own.treasure.traps[own.turn.moves[0].path[0]] === 0 && barred && idle.turn.go!.item === null, JSON.stringify([open.move, guardedTrap.move]));
+    check("a Trap hands over 2 stars at most from the next rival to stop there, spares its owner, cannot lie on a special space, and a Shield takes the blow", caught && held && own.turn.moves[0].found === null && own.treasure.traps[own.turn.moves[0].path[0]] === 0 && barred && idle.turn.go!.item === null, JSON.stringify([open.move, guardedTrap.move]));
 
     const shield = staged(2, 61, (treasure) => (treasure.bags = { 0: ["shield"] }));
     playCard(shield.state, 1500, (card) => card.item === "shield");
@@ -552,7 +554,7 @@ const weaponChecks = (check: Check) => {
     const held = rocket.turn.go!.stage === "roll";
     TreasureTrail.input(rocket.state, 0, { kind: "click", x: 5, y: 900, lag: 0 }, landsAt + struckFor);
     const left = [rocket, shoot("sling"), shoot("bomb"), shoot("storm")].map((shot) => shot.treasure.hearts[1]);
-    check("a Rocket and a Bomb take 2 hearts, a Slingshot and a Thunderstorm 1, and the roll waits until it was seen", left.join() === "3,4,3,4" && waits && held && rocket.turn.go!.rolled !== null && !rocket.treasure.bags[0]!.length, left.join());
+    check("a Rocket and a Bomb take 3 hearts, a Slingshot and a Thunderstorm 2, and the roll waits until it was seen", left.join() === "2,3,2,3" && waits && held && rocket.turn.go!.rolled !== null && !rocket.treasure.bags[0]!.length, left.join());
 
     const out = shoot("rocket", (treasure) => Object.assign(treasure, { hearts: { 1: 2 }, held: { 1: 3 } }));
     const [jump] = out.turn.jumps;
@@ -567,7 +569,7 @@ const weaponChecks = (check: Check) => {
     const blocked = shoot("rocket", (treasure) => (treasure.shields = [1]));
     const turned = shoot("rocket", (treasure) => (treasure.mirrors = [1]));
     const foiled = shoot("thief", (treasure) => Object.assign(treasure, { mirrors: [1], held: { 1: 2 } }));
-    check("a Shield blocks a weapon and breaks, a Mirror sends it back and leaves a thief with nothing", blocked.treasure.hearts[1] === undefined && !blocked.treasure.shields.length && turned.treasure.hearts[0] === 3 && turned.treasure.hearts[1] === undefined && !turned.treasure.mirrors.length && foiled.treasure.held[1] === 2 && !foiled.treasure.held[0]);
+    check("a Shield blocks a weapon and breaks, a Mirror sends it back and leaves a thief with nothing", blocked.treasure.hearts[1] === undefined && !blocked.treasure.shields.length && turned.treasure.hearts[0] === 2 && turned.treasure.hearts[1] === undefined && !turned.treasure.mirrors.length && foiled.treasure.held[1] === 2 && !foiled.treasure.held[0]);
 
     const thief = shoot("thief", (treasure) => (treasure.held = { 1: 2 }));
     const pocket = shoot("pocket", (treasure) => (treasure.bags[1] = ["gold"]));
@@ -575,7 +577,7 @@ const weaponChecks = (check: Check) => {
     purse.state.players[1].score = 3;
     playCard(purse.state, 1500, (card) => card.item === "purse");
     playCard(purse.state, 1600, (card) => card.slot === 1);
-    check("a Gem Thief takes one treasure, a Pickpocket one item and Star Grab 5 stars at most", thief.treasure.held[0] === 1 && thief.treasure.held[1] === 1 && pocket.treasure.bags[0]!.join() === "gold" && !pocket.treasure.bags[1]!.length && purse.state.players.map((player) => player.score).join() === "3,0");
+    check("a Gem Thief takes one treasure, a Pickpocket one item and Star Grab 3 stars at most", thief.treasure.held[0] === 1 && thief.treasure.held[1] === 1 && pocket.treasure.bags[0]!.join() === "gold" && !pocket.treasure.bags[1]!.length && purse.state.players.map((player) => player.score).join() === "3,0");
 
     const slow = shoot("slow");
     slow.turn.go = null;
@@ -597,22 +599,39 @@ const weaponChecks = (check: Check) => {
     playGo(mended.state, 1500, 1, firstWay);
     const aid = armed("heal", (treasure) => (treasure.hearts = { 0: 3 }));
     playCard(aid.state, 1500, (card) => card.item === "heal");
-    check("a Mine costs a rival 2 hearts once, a healing space gives 2 and First Aid 3, never over 5", mined.turn.moves[0].found === "mine" && mined.treasure.pawns[0] === mined.board.start && !Object.keys(mined.treasure.mines).length && mended.treasure.hearts[0] === 3 && aid.treasure.hearts[0] === 5);
+    check("a Mine costs a rival 3 hearts once, a healing space gives 2 and First Aid 3, never over 5", mined.turn.moves[0].found === "mine" && mined.treasure.pawns[0] === mined.board.start && !Object.keys(mined.treasure.mines).length && mended.treasure.hearts[0] === 3 && aid.treasure.hearts[0] === 5);
 
     const map = armed("map");
     playCard(map.state, 1500, (card) => card.item === "map");
     check("a Treasure Map drops a gem 2 to 4 steps away", map.treasure.gems.length === 1 && Math.abs(map.board.far[hubOf(map.board)][map.treasure.gems[0]] - 3) < 2);
 
-    const shop = staged(2, 72, () => {});
-    const shut = cardsOf(shop.treasure, shop.state.players)[0].idle;
-    shop.state.players[0].score = 30;
-    playCard(shop.state, 1500, (card) => card.shop === true);
+    const shopping = (stars: number, bag: Item[] = [], steps = 3) => {
+        const shop = staged(2, 72, (treasure, board) => Object.assign(treasure, { kinds: { [longWay(board)[0]]: "shop" }, bags: { 0: bag } }));
+        const go = shop.turn.go!;
+        shop.state.players[0].score = stars;
+        TreasureTrail.input(shop.state, 0, { kind: "click", x: 5, y: 900, lag: 0 }, 1500);
+        Object.assign(go, { rolled: steps, left: steps });
+        clickOn(shop.state, 0, longWay(shop.board)[0], go.rolledAt! + tumbleFor);
+        TreasureTrail.tick(shop.state, go.until, {}, {});
+        return { ...shop, go, at: go.since };
+    };
+    const shop = shopping(30);
     const goods = cardsOf(shop.treasure, shop.state.players);
     const [wanted] = goods;
-    playCard(shop.state, 1600, (card) => card.item === wanted.item);
-    const bought = shop.treasure.bags[0]!.join() === wanted.item && shop.state.players[0].score === 30 - prices[wanted.item!]! && shop.turn.go!.stage === "roll";
-    const once = cardsOf(shop.treasure, shop.state.players).every((card) => !card.shop);
-    check("the shop opens once a go with 4 different items, takes their price in stars and hands one over", shut === "Win stars to buy items" && goods.length === 4 && new Set(goods.map((card) => card.item)).size === 4 && goods.every((card) => card.price === prices[card.item!]) && bought && once, JSON.stringify(goods));
+    const open = shop.go.stage === "shop" && shop.go.left === 2 && shop.treasure.pawns[0] === longWay(shop.board)[0];
+    playCard(shop.state, shop.at + 100, (card) => card.item === wanted.item);
+    const bought = shop.treasure.bags[0]!.join() === wanted.item && shop.state.players[0].score === 30 - prices[wanted.item!]! && shop.go.stage === "pick";
+    TreasureTrail.tick(shop.state, shop.at + readFor, {}, {});
+    check("walking onto a shop opens it with 4 different items, takes one's price in stars, hands it over and walks on", open && goods.length === 4 && new Set(goods.map((card) => card.item)).size === 4 && goods.every((card) => card.price === prices[card.item!]) && bought && shop.treasure.pawns[0] === longWay(shop.board)[2], JSON.stringify(shop.go));
+    const gone = shopping(30);
+    TreasureTrail.input(gone.state, 0, { kind: "click", x: 5, y: 900, lag: 0 }, gone.at + 100);
+    const waited = shopping(30);
+    TreasureTrail.tick(waited.state, waited.at + chooseFor + pickGrace, {}, {});
+    const ended = shopping(30, [], 1);
+    TreasureTrail.tick(ended.state, ended.at + chooseFor + pickGrace, {}, {});
+    TreasureTrail.tick(ended.state, ended.at + chooseFor + pickGrace, {}, {});
+    const passed = [shopping(0), shopping(30, ["twice", "shield", "trap"])].every((each) => each.turn.moves.length === 1 && each.treasure.pawns[0] === longWay(each.board)[2]);
+    check("a click beside the goods or 15 s leave the shop, also on the last step, and a full bag or too few stars walk straight past", gone.go.stage === "pick" && waited.go.stage === "pick" && ended.turn.go?.slot === 1 && passed && !gone.treasure.bags[0]!.length, JSON.stringify([waited.go, ended.turn.go]));
 };
 
 const eventChecks = (check: Check) => {
@@ -643,7 +662,7 @@ const eventChecks = (check: Check) => {
     playGo(soon.state, fired.opensAt + 500, 1, (options) => (options.find((option) => !aimed.includes(option.path[0])) ?? options[0]).path[0]);
     const paid = soon.state.players[0].score === stars + fired.moves[0].coins.length * coinStars && fired.moves[0].coins.includes(aimed[2]) && !soon.treasure.coins.includes(aimed[2]);
     const calm = nextTurn(soon.state, 150000);
-    check("every third round something good happens, shown a round ahead: Pirate Cove's ship fires gold onto ten plain spaces, 2 stars each to whoever walks over it", shown && plain && landed && paid && soon.treasure.event === null && !calm.shots.length && calm.opensAt === 150000, JSON.stringify(fired.moves));
+    check("every third round something good happens, shown a round ahead: Pirate Cove's ship fires gold onto ten plain spaces, a star each to whoever walks over it", shown && plain && landed && paid && soon.treasure.event === null && !calm.shots.length && calm.opensAt === 150000, JSON.stringify(fired.moves));
 
     const lights = atRound("frostPeak", 2, (treasure) => (treasure.event = { round: 3, spaces: [] }));
     TreasureTrail.tick(lights.state, lights.next.opensAt, {}, {});
@@ -657,7 +676,7 @@ const eventChecks = (check: Check) => {
     temple.treasure.bags = { 1: ["shield", "trap", "swap"] };
     const [, richer] = temple.state.players.map((player) => player.score);
     const given = nextTurn(temple.state, 120000);
-    check("the Lost Temple's idol gives everyone an item, 3 stars with a full bag", given.prizes.length === 1 && given.prizes[0].slot === 0 && temple.treasure.bags[0]?.length === 1 && temple.treasure.bags[1]!.length === bagMost && temple.state.players[1].score === richer + luckyStars, JSON.stringify(given.prizes));
+    check("the Lost Temple's idol gives everyone an item, 2 stars with a full bag", given.prizes.length === 1 && given.prizes[0].slot === 0 && temple.treasure.bags[0]?.length === 1 && temple.treasure.bags[1]!.length === bagMost && temple.state.players[1].score === richer + luckyStars, JSON.stringify(given.prizes));
 
     const second = (map: string) => {
         const party = atRound(map, 5, (treasure) => (treasure.event = { round: 6, spaces: [] }));
@@ -751,23 +770,22 @@ const trickChecks = (check: Check) => {
 };
 
 const findChecks = (check: Check) => {
-    const pathOf = (board: Board) => waysFrom(board, hubOf(board), null, 3).find((option) => option.path.length === 3)!.path;
     const market = (stars: number) => {
-        const deal = staged(2, 91, (treasure, board) => (treasure.merchant = pathOf(board)[0]));
+        const deal = staged(2, 91, (treasure, board) => (treasure.merchant = longWay(board)[0]));
         deal.state.players[0].score = stars;
         playGo(deal.state, 1500, 2, () => deal.treasure.merchant!);
         return deal;
     };
     const [rich, poor] = [market(merchantStars + 1), market(merchantStars - 1)];
-    check("walking past the merchant with 15 stars buys one treasure, with fewer nothing happens", rich.treasure.held[0] === 1 && rich.state.players[0].score === 1 && rich.turn.moves[0].bought === rich.treasure.merchant && !poor.treasure.held[0] && poor.state.players[0].score === merchantStars - 1);
+    check("walking past the merchant with 10 stars buys one treasure, with fewer nothing happens", rich.treasure.held[0] === 1 && rich.state.players[0].score === 1 && rich.turn.moves[0].bought === rich.treasure.merchant && !poor.treasure.held[0] && poor.state.players[0].score === merchantStars - 1);
 
     const chest = staged(2, 92, (treasure, board) => {
-        const [key, , at] = pathOf(board);
+        const [key, , at] = longWay(board);
         treasure.chest = { at, key, holder: null, since: 0 };
     });
     const { at, key } = chest.treasure.chest!;
     playGo(chest.state, 1500, 3, () => key!);
-    const without = staged(2, 92, (treasure, board) => (treasure.chest = { at: pathOf(board)[0], key: board.lair, holder: 1, since: 0 }));
+    const without = staged(2, 92, (treasure, board) => (treasure.chest = { at: longWay(board)[0], key: board.lair, holder: 1, since: 0 }));
     playGo(without.state, 1500, 1, () => without.treasure.chest!.at);
     check("the key opens the chest for 3 treasures, and without it you walk past", chest.treasure.held[0] === chestHolds && chest.treasure.chest === null && chest.turn.moves[0].key === key && chest.turn.moves[0].chest === at && !without.treasure.held[0] && without.treasure.chest !== null);
 
@@ -929,8 +947,8 @@ const partyChecks = (check: Check) => {
     check("the host's board is the one played, and a late joiner starts on its start space", late.treasure!.board === "frostPeak" && before === undefined && late.treasure!.pawns[2] === boardOf("frostPeak").start && !late.players[2].watching && TreasureTrail.start(playersOf(2), { seed: 1, now: 0, map: "nowhere" }).treasure!.board === "pirateCove");
 
     const lengths = TreasureTrail.lengths.map((length) => [length.id, length.title, TreasureTrail.lastsFor!(length.id, 4)].join(" | "));
-    const totals = ["5", "10", "15", "20", "30", "all", undefined].map((length) => TreasureTrail.start(playersOf(2), { seed: 1, now: 0, length }).total);
-    check("six lengths from 5 rounds to every mini game once, each with its minutes", totals.join() === `5,10,15,20,30,${miniGames.length},8` && lengths.length === 6 && lengths[5].includes(`All ${miniGames.length} Rounds`) && lengths.every((length) => /About \d/.test(length)), lengths.join("; "));
+    const totals = ["5", "10", "15", "20", "30", "50", undefined].map((length) => TreasureTrail.start(playersOf(2), { seed: 1, now: 0, length }).total);
+    check("six lengths from 5 to 50 rounds, each with its minutes", totals.join() === "5,10,15,20,30,50,8" && lengths.length === 6 && lengths[5].includes("50 Rounds") && lengths.every((length) => /About \d/.test(length)), lengths.join("; "));
 };
 
 const voteChecks = (check: Check) => {

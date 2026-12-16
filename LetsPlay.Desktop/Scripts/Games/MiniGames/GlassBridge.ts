@@ -6,7 +6,7 @@ import { drawShape, lookOf } from "../Players.ts";
 import { between, seeded, whole } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
 import { block, disc, fadeDown, flame, frame, glint, house, lamp, line, oak, pine, shape, smoke, rocks, tuft, type Spot, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawLayer, drawPop, drawText, ease, fadeFor, revealFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countFrom, countText, drawBetweenRounds, drawLayer, drawPop, drawText, ease, fadeFor, revealFor, sizes, strokes, terrain } from "../Theme.ts";
 
 interface Tried {
     at: number;
@@ -139,6 +139,7 @@ const cliffOf = (side: 1 | -1, out: number): Spot[] => {
 
 const paintDepth = (context: CanvasRenderingContext2D) => {
     const random = seeded(31);
+    castShadows(context, 0);
     flood(context, terrain.snow);
     for (let bank = 0; bank < 80; bank++) heap(context, 200 + bank, between(random, 260, 1660), bank * 14 - 20, between(random, 60, 170));
     for (const side of [1, -1] as const) {

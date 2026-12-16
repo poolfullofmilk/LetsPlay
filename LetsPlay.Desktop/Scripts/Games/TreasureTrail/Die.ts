@@ -96,7 +96,7 @@ export const drawDie = (context: CanvasRenderingContext2D, value: number, { x, y
     };
     const seam = size * 0.006;
     fill(shadeOf(0.3), round * 2 - seam * 2, () => outlineOf(corners).forEach(([cornerX, cornerY]) => context.lineTo(cornerX, cornerY)));
-    for (const [cornerX, cornerY, deep] of corners) {
+    for (const [cornerX, cornerY, deep] of corners.toSorted((first, second) => first[2] - second[2])) {
         if (deep < -flat) continue;
         const ball = () => context.arc(cornerX, cornerY, round - seam, 0, Math.PI * 2);
         const dome = context.createRadialGradient(cornerX, cornerY, 0, cornerX, cornerY, round);

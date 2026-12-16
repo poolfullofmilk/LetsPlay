@@ -1,15 +1,16 @@
 import type { DrawPage, Point } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { drawIcon } from "../Icons.ts";
+import type { Icon } from "../Icons.ts";
 import { drawMarker, drawMarkers, drawShape, lookOf } from "../Players.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, depths, domed, drawBoxes, drawGem, drawGlow, drawHud, drawLayer, drawRim, drawShadowOf, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, named, padding, pillBoxes, pillHeight, pressFor, radii, shownFor, sizes, strokes, tagHeight, textWidth, drawZone } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, depths, drawBoxes, drawGem, drawGlow, drawHud, drawLayer, drawRim, drawShadowOf, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, named, padding, pillBoxes, pillHeight, pressFor, radii, shownFor, sizes, strokes, tagHeight, textWidth, drawZone } from "../Theme.ts";
 import type { CursorPartyView } from "../CursorParty/CursorParty.ts";
 import { drawDie, poseOf } from "./Die.ts";
 import { drawItem, itemTexts } from "./Items.ts";
 import { boardOf, endsOf, twinOf } from "./Map.ts";
 import type { Board, Kinds, SpaceKind } from "./Map.ts";
 import { drawScenery } from "./Scenery.ts";
-import { arrowOf, cardAt, chestHolds, eventOf, merchantStars, roadsFor, cardHeight, cardsOf, caughtAt, coinStars, gemFallFor, ghostFade, ghostStepFor, harms, healSpace, heartsMost, heartsOf, isSafe, jumpFor, landingOf, luckyStars, newsFor, newsOf, optionsOf, passedAt, preyOf, prizeFor, readFor, rushing, shotEvery, shotFor, spaceRadius, stepFor, struckFor, tumbleFor, waitsUntil, walksOf, wayAt, warpFor, worthOf } from "./Turn.ts";
+import { arrowOf, cardAt, chestHolds, eventOf, merchantStars, roadsFor, cardHeight, cardsOf, caughtAt, coinStars, gemFallFor, ghostFade, ghostStepFor, harms, headWidth, healSpace, heartsMost, heartsOf, isSafe, jumpFor, landingOf, luckyStars, newsFor, newsOf, optionsOf, passedAt, preyOf, priceOf, prizeFor, readFor, rushing, shotEvery, shotFor, spaceRadius, stepFor, struckFor, tumbleFor, waitsUntil, walksOf, wayAt, warpFor, worthOf } from "./Turn.ts";
 import type { Blow, Card, Go, Haunt, Hurt, Item, Treasure } from "./Turn.ts";
 import { drawDuel, duelStars, duelUntil } from "./Duel.ts";
 import { drawChest, drawKey, drawMerchant } from "./Finds.ts";
@@ -64,11 +65,12 @@ const drawSwirl = (context: CanvasRenderingContext2D, x: number, y: number) => {
     }
 };
 
-const kindLooks: { [kind in SpaceKind]: { colour: string; icon: "star" | "replay" | "gift" | "heart" } } = {
-    lucky: { colour: "#0f9d6e", icon: "star" },
+const kindLooks: { [kind in SpaceKind]: { colour: string; icon: Icon } } = {
+    lucky: { colour: "#0c7d45", icon: "star" },
     again: { colour: "#db2777", icon: "replay" },
-    gift: { colour: "#2f74e0", icon: "gift" },
-    heal: { colour: "#e03448", icon: "heart" },
+    gift: { colour: "#1d4fd0", icon: "gift" },
+    heal: { colour: "#b81d2b", icon: "heart" },
+    shop: { colour: "#c2590c", icon: "shop" },
 };
 const portalFill = "#7c5cf0";
 
@@ -350,7 +352,7 @@ const sayingOf = (view: CursorPartyView, treasure: Treasure, you: number | undef
     const blow = turn.blows.findLast((each) => each.slot === go.slot);
     if (go.stage === "roll" && blow && now < go.since) return said(`${who} used ${itemTexts[blow.item].title}`);
     if (go.stage === "roll") return said(mine ? (cards.some((card) => !card.idle) ? "Use an item or click the map to roll" : "Click to roll") : `${who} ${treasure.slowed.includes(go.slot) ? "is slowed and about to roll" : "is about to roll"}`);
-    if (go.stage === "shop") return said(mine ? `Buy one with your ${countText(view.players.find((player) => player.slot === you)?.score ?? 0, "star")} or click the map to leave` : `${who} is in the shop`);
+    if (go.stage === "shop") return said(mine ? `Buy one with your ${countText(view.players.find((player) => player.slot === you)?.score ?? 0, "star")} or click the map to walk on` : `${who} is in the shop`);
     if (go.stage === "gift") return said(mine ? "Pick your gift" : `${who} is picking a gift`);
     if (go.stage === "duel") return said(`${turn.duel!.slots.map((slot) => (slot === you ? named(slot, "You") : nameOf(view, slot))).join(" and ")} duel for ${countText(duelStars, "star")}`);
     if (go.stage === "choose") return said(go.item === "number" ? (mine ? "Pick your number" : `${who} is picking a number`) : mine ? `Pick a rival for ${itemTexts[go.item!].title}` : `${who} is picking a rival for ${itemTexts[go.item!].title}`);
@@ -434,6 +436,12 @@ const drawRoll = (context: CanvasRenderingContext2D, board: Board, go: Go, mine:
     }
 };
 
+const headOf = (go: Go, mine: boolean): { title: string; look: (typeof kindLooks)[SpaceKind] | null } => {
+    if (go.stage === "shop") return { title: "Shop", look: kindLooks.shop };
+    if (go.stage === "gift") return { title: "Gift", look: kindLooks.gift };
+    return { title: go.stage === "choose" ? itemTexts[go.item!].title : mine ? "Your Items" : "Items", look: null };
+};
+
 const drawCards = (context: CanvasRenderingContext2D, view: CursorPartyView, treasure: Treasure, cards: readonly Card[], page: DrawPage, mine: boolean) => {
     const go = treasure.turn!.go!;
     const under = mine && page.pointer ? cardAt(cards, page.pointer) : undefined;
@@ -441,11 +449,18 @@ const drawCards = (context: CanvasRenderingContext2D, view: CursorPartyView, tre
     const hover = ease(shownFor("trailCard", over >= 0 ? over : null, page.now) / pressFor);
     context.save();
     context.globalAlpha = ease((page.now - go.since) / fadeFor) * (mine ? 1 : alphas.others);
+    const { title, look } = headOf(go, mine);
+    const head = { ...cards[0], x: cards[0].x - headWidth - gap, width: headWidth };
     drawBoxes(
         context,
-        cards.map((card) => ({ ...card, radius: radii.pill })),
+        [{ ...head, tint: look?.colour }, ...cards.map((card) => ({ ...card, tint: look ? alpha(look.colour, alphas.tint) : undefined }))].map((box) => ({ ...box, radius: radii.pill })),
         { fill: colours.popover, depth: depths.panel },
     );
+    const at = { x: head.x + headWidth / 2, y: head.y + cardHeight / 2 - 15 };
+    if (look) drawIcon(context, look.icon, at.x, at.y, 21, "#ffffff");
+    else if (go.stage === "choose") drawItem(context, go.item!, at.x, at.y, 21);
+    else drawMarkers(context, [{ slot: go.slot, ...at, size: markers.card + 3 }]);
+    drawText(context, fitText(context, title, headWidth - gap, sizes.label, 700), at.x, head.y + cardHeight - 22, { size: sizes.label, weight: 700, align: "center" });
     const base = context.globalAlpha;
     cards.forEach((card, place) => {
         const middle = card.y + card.height / 2;
@@ -454,13 +469,9 @@ const drawCards = (context: CanvasRenderingContext2D, view: CursorPartyView, tre
             drawBoxes(context, [{ ...card, radius: radii.pill, tint: colours.tonal }], { fill: "rgba(0, 0, 0, 0)", depth: null });
         }
         context.globalAlpha = base * (card.idle ? alphas.faded : 1);
-        if (card.item || card.shop) {
-            const said = card.item ? itemTexts[card.item] : { title: "Shop", short: "Buy an item with stars" };
-            if (card.item) drawItem(context, card.item, card.x + 50, middle, 29);
-            else {
-                disc(context, domed(context, colours.coin, card.x + 50, middle, 29), card.x + 50, middle, 29);
-                drawIcon(context, "shop", card.x + 50, middle, 21, "#ffffff");
-            }
+        if (card.item) {
+            const said = itemTexts[card.item];
+            drawItem(context, card.item, card.x + 50, middle, 29);
             drawText(context, said.title, card.x + 94, middle - 17, { size: sizes.label, weight: 700 });
             drawText(context, fitText(context, card.idle ?? said.short, card.width - 106, sizes.label), card.x + 94, middle + 17, { size: sizes.label, colour: colours.textSoft });
             if (card.price !== undefined) {
@@ -576,7 +587,7 @@ const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Po
     const chip = shown.chips.find((each) => cardAt([each], spot));
     if (chip) return { key: chip.text, title: chip.text, text: chip.about, x: chip.x + chip.width / 2, y: chip.y + chip.height };
     const card = cardAt(shown.cards, spot);
-    if (card) return card.shop ? { key: "shop", title: "Shop", text: ["Buy one item a go with your stars", "New goods come every round"], x: card.x + card.width / 2, y: card.y + cardHeight } : card.item ? { key: card.item, title: itemTexts[card.item].title, text: itemTexts[card.item].about, x: card.x + card.width / 2, y: card.y + cardHeight } : null;
+    if (card) return card.item ? { key: card.item, title: itemTexts[card.item].title, text: itemTexts[card.item].about, x: card.x + card.width / 2, y: card.y + cardHeight } : null;
     const about = (slot: number, at: Point): Tip => {
         const player = view.players.find((each) => each.slot === slot);
         const bag = (treasure.bags[slot] ?? []).map((item) => itemTexts[item].title);
@@ -606,6 +617,7 @@ const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Po
     if (marked) return said("Gold Lands Here", `Gold worth ${countText(coinStars, "star")} falls here next round`);
     const kind = treasure.kinds[space];
     if (kind === "gift") return said("Gift", ["Land here to pick an item", "Use it before one of your rolls"]);
+    if (kind === "shop") return said("Shop", ["Walk past to buy an item with your stars", "New goods every round, this round", ...treasure.shop.map((item) => `  ${itemTexts[item].title} for ${countText(priceOf(treasure, item), "Star")}`)]);
     if (kind === "lucky") return said("Lucky Space", `Land here for ${countText(luckyStars, "star")}`);
     if (kind === "heal") return said("Healing Space", `Land here to get ${countText(healSpace, "heart")} back`);
     if (kind === "again") return said("Roll Again", "Land here and you have another go at once");

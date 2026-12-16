@@ -870,20 +870,20 @@ const partyChecks = (check: Check) => {
     check("a long party's sixteenth counts double", gainedLong.length === 16 && gainedLong[15].every((gained) => gained % 2 === 0 && gained >= 2) && gainedLong.slice(0, 15).every((gains) => gains.every((gained) => gained >= 1 && gained <= 3)), JSON.stringify(gainedLong));
     check("a long party keeps one award of each kind", new Set(long.awards.map((award) => award.title)).size === long.awards.length, JSON.stringify(long.awards));
 
-    const marathon = party.start(playersOf(3), { seed: 26, now: 0, length: "all" });
+    const longest = party.start(playersOf(3), { seed: 26, now: 0, length: "50" });
     let lastOffer: string[] = [];
     let lastGains: number[] = [];
-    let marathonNow = 0;
-    for (; marathonNow < 9000000 && !party.over(marathon); marathonNow += frame) {
-        const phase = marathon.phase;
-        if (marathon.phase === "choosing") lastOffer = [...marathon.offer];
-        party.tick(marathon, marathonNow, botPositions(marathon, [0, 1, 2]), { 0: 0, 1: 30, 2: 60 });
-        marathon.effects.length = 0;
-        botInput(marathon, marathonNow);
-        if (phase === "play" && marathon.phase !== "play") lastGains = marathon.players.map((player) => player.gained);
+    let longestNow = 0;
+    for (; longestNow < 9000000 && !party.over(longest); longestNow += frame) {
+        const phase = longest.phase;
+        if (longest.phase === "choosing") lastOffer = [...longest.offer];
+        party.tick(longest, longestNow, botPositions(longest, [0, 1, 2]), { 0: 0, 1: 30, 2: 60 });
+        longest.effects.length = 0;
+        botInput(longest, longestNow);
+        if (phase === "play" && longest.phase !== "play") lastGains = longest.players.map((player) => player.gained);
     }
-    const everyOnce = marathon.total === miniGames.length && marathon.played.length === miniGames.length && new Set(marathon.played).size === miniGames.length;
-    check("a marathon plays every mini game once, the last alone on offer and counting double, then shows twelve awards at most", everyOnce && lastOffer.length === 1 && lastGains.every((gained) => gained % 2 === 0 && gained >= 2) && party.over(marathon) && marathon.reveal.length <= 12, `${marathon.played.length} played in ${(marathonNow / 60000).toFixed(1)} minutes, ${marathon.reveal.length} awards`);
+    const everyOnce = longest.total === 50 && longest.played.length === 50 && new Set(longest.played).size === 50;
+    check("the longest party plays 50 mini games once each, the last counting double, then shows twelve awards at most", everyOnce && lastOffer.length === 2 && lastGains.every((gained) => gained % 2 === 0 && gained >= 2) && party.over(longest) && longest.reveal.length <= 12, `${longest.played.length} played in ${(longestNow / 60000).toFixed(1)} minutes, ${longest.reveal.length} awards`);
 
     const spots: number[] = [];
     const measuring: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 20 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }) };
@@ -1367,9 +1367,10 @@ const rewardChecks = (check: Check) => {
             state.squads.teams = [[0, 1], [2, 3]];
         }), scores);
     const blue = teams([9, 1, 4, 3]);
+    const even = teams([9, 1, 9, 1]);
     const amber = teams([9, 1, 10, 5]);
     const ring = party.view(inGame(4, "kingOfTheHill", (state) => Object.assign(state, { twist: "teams", squads: { ...state.squads, teams: [[0, 1], [2, 3]] } })), 5000).marks as { [slot: number]: { ring?: string } };
-    check("in a Team Battle the better team on average wins together", blue.results!.rows.every((row) => row.place === 1) && blue.results!.notes[0] === "Blue and Amber drew" && amber.results!.rows.filter((row) => row.place === 1).map((row) => row.slot).join() === "2,3" && amber.results!.notes[0] === "Amber beat Blue" && amber.players.map((player) => player.gained).join() === "1,1,3,3" && ring[0]!.ring === ring[1]!.ring && ring[0]!.ring !== ring[2]!.ring, JSON.stringify([blue.results!.notes, amber.results]));
+    check("in a Team Battle the better team on average wins, the front runner's when level, and teammates rank by their own result", blue.results!.notes[0] === "Blue beat Amber" && blue.results!.rows.map((row) => row.slot).join() === "0,1,2,3" && blue.players.map((player) => player.gained).join() === "4,3,2,1" && even.results!.notes[0] === "Blue and Amber drew" && even.results!.rows.filter((row) => row.place === 1).map((row) => row.slot).join() === "0,2" && amber.results!.rows.map((row) => row.slot).join() === "2,3,0,1" && amber.results!.notes[0] === "Amber beat Blue" && amber.players.map((player) => player.gained).join() === "2,1,4,3" && ring[0]!.ring === ring[1]!.ring && ring[0]!.ring !== ring[2]!.ring, JSON.stringify([blue.results!.notes, amber.results]));
 
     const golem = party.start(playersOf(3), { seed: 12, now: 0, length: "5" });
     const early = golem.gameId === null;
@@ -1413,7 +1414,7 @@ const seatNewsChecks = (check: Check, fakeContext: () => FakeContext) => {
 
 const extraChecks = (check: Check) => {
     const skip = miniGames.slice(0, 43).map((miniGame) => miniGame.id);
-    const few = party.start(playersOf(3), { seed: 4, now: 0, length: "all", skip });
+    const few = party.start(playersOf(3), { seed: 4, now: 0, length: "50", skip });
     let offered = 0;
     let bad = 0;
     for (let now = 0; !party.over(few) && now < 3600000; now += 100) {
@@ -1426,8 +1427,8 @@ const extraChecks = (check: Check) => {
         few.effects.length = 0;
     }
     check("a switched off game is never offered, and a party is as long as what is left", offered > 0 && bad === 0 && few.total === 8 && few.played.length === 8, `${bad} bad, ${few.played.length} played`);
-    const all = party.start(playersOf(2), { seed: 4, now: 0, length: "all", skip: miniGames.slice(0, 48).map((miniGame) => miniGame.id) });
-    check("switching off all but 3 plays every game instead", all.total === miniGames.length && !all.skip.length);
+    const all = party.start(playersOf(2), { seed: 4, now: 0, length: "50", skip: miniGames.slice(0, 48).map((miniGame) => miniGame.id) });
+    check("switching off all but 3 plays every game instead", all.total === 50 && !all.skip.length);
 
     const practice = party.start(playersOf(4), { seed: 4, now: 0, only: "cashOut" });
     const straight = practice.phase === "ready" && practice.gameId === "cashOut" && practice.effects.every((effect) => effect.kind !== "tally");

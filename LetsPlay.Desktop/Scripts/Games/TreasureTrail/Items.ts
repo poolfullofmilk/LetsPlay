@@ -1,7 +1,7 @@
 import { drawIcon } from "../Icons.ts";
 import type { Icon } from "../Icons.ts";
 import { depths, domed, drawShadowOf, font, strokes, colours } from "../Theme.ts";
-import { balloonReach, bombReach, bootSteps, harms, healItem, magnetReach, mapReach, purseStars, reaches, rushSteps } from "./Turn.ts";
+import { balloonReach, bombReach, bootSteps, harms, healItem, luckyStars, magnetReach, mapReach, purseStars, reaches, rushSteps, trailSteps } from "./Turn.ts";
 import type { Item } from "./Turn.ts";
 import { disc, block, shape } from "../Scenery.ts";
 
@@ -15,14 +15,14 @@ export const itemTexts: { [item in Item]: { title: string; short: string; about:
     again: { title: "Encore", short: "Go twice in a row", about: "Have another whole go right after this one" },
     balloon: { title: "Balloon", short: "Fly close to a gem", about: `Fly to ${balloonReach} steps from the farthest gem before you roll` },
     swap: { title: "Swap", short: "Trade places with a rival", about: "Trade places with a rival before you roll" },
-    stars: { title: "Star Trail", short: "A star for every step", about: "Every step you walk this go gives you a star" },
+    stars: { title: "Star Trail", short: `A star every ${trailSteps} steps`, about: `Every ${trailSteps} steps you walk this go give you a star` },
     gold: { title: "Golden Touch", short: "Gems count double", about: "Every gem you take this go counts double" },
     magnet: { title: "Magnet", short: "Pulls in a gem nearby", about: `Pulls in a gem within ${magnetReach} steps of your landing` },
     map: { title: "Treasure Map", short: "A new gem lands nearby", about: `A new gem lands about ${mapReach} steps from you before you roll` },
     shield: { title: "Shield", short: "Blocks the next bad thing", about: ["Blocks the next weapon or thief", "It stops a trap and the ghost too"] },
     mirror: { title: "Mirror", short: "Sends an attack back", about: ["The next weapon aimed at you hits whoever used it", "A thief gets nothing"] },
     heal: { title: "First Aid", short: `Heals ${healItem} hearts`, about: `Gives you back ${healItem} hearts` },
-    trap: { title: "Trap", short: "Takes 3 stars from a rival", about: ["Leave it on your space", "The next rival to stop there gives you 3 stars"] },
+    trap: { title: "Trap", short: `Takes ${luckyStars} stars from a rival`, about: ["Leave it on your space", `The next rival to stop there gives you ${luckyStars} stars`] },
     mine: { title: "Mine", short: `Costs a rival ${heartsText("mine")}`, about: ["Leave it on your space", `The next rival to stop there loses ${heartsText("mine")}`] },
     sling: { title: "Slingshot", short: `${heartsText("sling")} within ${reaches.sling} steps`, about: `A rival you pick within ${reaches.sling} steps loses ${heartsText("sling")}` },
     rocket: { title: "Rocket", short: `${heartsText("rocket")} from anyone`, about: `Any rival you pick loses ${heartsText("rocket")}` },
