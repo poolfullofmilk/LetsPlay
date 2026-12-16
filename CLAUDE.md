@@ -43,7 +43,7 @@ Only when the owner says publish. The tree already passed its checks and tests, 
    Always `--notes-file`: from PowerShell an empty `--notes ""` is dropped and shifts the exe into the tag's place.
 6. Verify, the release's whole check: `releases/latest` redirects to the new tag (it can lag about 1.5 minutes), the asset's `digest` matches the exe's SHA-256, and `openssl dgst -sha256 -verify <public key> -signature <decoded body> <exe>` passes. The real-install update test runs only when the updater or LetsPlay's install code changed (`Docs/Verify.md`).
 7. Two minutes later delete the previous release with its tag (`gh release delete <tag> --yes --cleanup-tag`) and the local tag, and every workflow run but the release commit's Build run (the workflow runs on pushes and weekly, never on tags).
-8. The relay's `Latest` goes up to the new version right after the release only when the page, the board, a game or the protocol changed, never before, and not for colours or shadows alone (LetsRelay's `CLAUDE.md`). v1.0.19 raised it last, since games changed.
+8. The relay's `Latest` goes up to the new version right after the release only when the page, the board, a game or the protocol changed, never before, and not for colours or shadows alone (LetsRelay's `CLAUDE.md`). v1.0.20 raised it last, since games changed.
 
 The exe is not code signed. Azure Artifact Signing refuses individuals in Belgium and wants a registered business, and SignPath's free plan wants an active user base (both tried 7 December 2026); try again when either changes. A Microsoft Store listing was not looked into.
 

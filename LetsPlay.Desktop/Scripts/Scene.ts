@@ -9,12 +9,12 @@ const walkers = Array.from({ length: 7 }, (_, place) => ({ look: { shape: player
 
 const paintGarden = (canvas: HTMLCanvasElement, now: number) => {
     const context = canvas.getContext("2d")!;
-    const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
+    // Always A Whole Board, The Style Cuts It
+    const scale = Math.max(canvas.clientWidth / boardWidth, canvas.clientHeight / boardHeight) * devicePixelRatio;
+    const [width, height] = [Math.round(boardWidth * scale), Math.round(boardHeight * scale)];
     if (!width || !height) return;
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-    // Covers The Window, Cut Evenly Where Its Shape Differs
-    const scale = Math.max(width / boardWidth, height / boardHeight);
-    context.setTransform(scale, 0, 0, scale, (width - boardWidth * scale) / 2, height - boardHeight * scale);
+    context.setTransform(width / boardWidth, 0, 0, height / boardHeight, 0, 0);
     drawParty(context, now);
     walkers.forEach(({ look, trail, pace, home, row, size }, place) => {
         const x = ((home + now * pace) % 2200) - 140;
