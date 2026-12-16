@@ -127,30 +127,49 @@
                     </ChoiceSelect>
                 }
 
-                @if (Party.IsHost)
-                {
-                    <SettingRow Title="Play with a Bot"
-                                Switch="BotPlays"
-                                SwitchChanged="Party.SeatBotAsync"
-                                SwitchDisabled="@(!BotPlays && lobby.Players.Length == PlayersPanel.MostPlayers)" />
-                    <SettingRow Title="Surprise Rounds"
-                                Switch="_surprises"
-                                SwitchChanged="SwitchSurprisesAsync" />
-                    <MudButton Variant="Variant.Text"
-                               StartIcon="@Icons.Material.Rounded.Checklist"
-                               OnClick="() => DialogService.OpenAsync<GamesDialog>(MaxWidth.Medium)">
-                        Pick Mini Games
+                <MudStack Row
+                          AlignItems="AlignItems.Center"
+                          Spacing="2">
+                    <MudButton Variant="Variant.Filled"
+                               Color="@(IsReady ? Color.Default : Color.Info)"
+                               StartIcon="@Ready.Icon"
+                               Disabled="@(Missing > 0)"
+                               Class="field-button flex-grow-1"
+                               OnClick="() => Party.SetReadyAsync(!IsReady)">
+                        @Ready.Text
                     </MudButton>
-                }
-
-                <MudButton Variant="Variant.Filled"
-                           Color="@(IsReady ? Color.Default : Color.Info)"
-                           StartIcon="@Ready.Icon"
-                           Disabled="@(Missing > 0)"
-                           Class="lobby-ready"
-                           OnClick="() => Party.SetReadyAsync(!IsReady)">
-                    @Ready.Text
-                </MudButton>
+                    @if (Party.IsHost)
+                    {
+                        <Tooltip Text="More">
+                            <MudMenu @ref="_menu"
+                                     Icon="@Icons.Material.Rounded.MoreVert"
+                                     AriaLabel="More"
+                                     Size="Size.Small"
+                                     Dense
+                                     AnchorOrigin="Origin.BottomRight"
+                                     TransformOrigin="Origin.TopRight">
+                                <MudMenuItem Icon="@Icons.Material.Rounded.SmartToy"
+                                             AutoClose="false"
+                                             Disabled="@(!BotPlays && lobby.Players.Length == PlayersPanel.MostPlayers)"
+                                             OnClick="() => Party.SeatBotAsync(!BotPlays)">
+                                    <ItemLabel Text="Play with a Bot"
+                                               Detail="@OnOrOff(BotPlays)" />
+                                </MudMenuItem>
+                                <MudMenuItem Icon="@Icons.Material.Rounded.AutoAwesome"
+                                             AutoClose="false"
+                                             OnClick="SwitchSurprisesAsync">
+                                    <ItemLabel Text="Surprise Rounds"
+                                               Detail="@OnOrOff(_surprises)" />
+                                </MudMenuItem>
+                                <MudMenuItem Icon="@Icons.Material.Rounded.SportsEsports"
+                                             OnClick="PickGamesAsync">
+                                    <ItemLabel Text="Mini Games"
+                                               Detail="@GamesDialog.Summary()" />
+                                </MudMenuItem>
+                            </MudMenu>
+                        </Tooltip>
+                    }
+                </MudStack>
             </MudElement>
         </MudPaper>
     }

@@ -59,6 +59,7 @@
         const { default: cursorParty, miniGames } = await import("/JS/Games/CursorParty/CursorParty.js");
         const { default: treasureTrail } = await import("/JS/Games/TreasureTrail/TreasureTrail.js");
         const { drawPreview } = await import("/JS/Games/TreasureTrail/Draw.js");
+        const { drawParty } = await import("/JS/Games/CursorParty/PartyScenery.js");
         const { boards } = await import("/JS/Games/TreasureTrail/Map.js");
         const { seeded } = await import("/JS/Games/Random.js");
         await Promise.all(["400 24px Nunito", "500 24px Nunito", "700 28px Nunito"].map((font) => document.fonts.load(font)));
@@ -192,14 +193,16 @@
             context.drawImage(canvas, 0, 0, small.width, small.height);
             return small.toDataURL("image/webp", quality);
         };
+        const paintings = { garden: (whole) => drawParty(whole, 0) };
         window.preview = (id, width = 1280, quality = 0.86) => {
             board?.stop();
             cancel(botTimer);
             board = null;
-            Object.assign(canvas, { width: 1920, height: 1080 });
+            Object.assign(canvas, { width: 3840, height: 2160 });
             const whole = canvas.getContext("2d");
-            whole.setTransform(1, 0, 0, 1, 0, 0);
-            drawPreview(whole, id);
+            whole.setTransform(2, 0, 0, 2, 0, 0);
+            if (paintings[id]) paintings[id](whole);
+            else drawPreview(whole, id);
             const small = document.createElement("canvas");
             Object.assign(small, { width, height: Math.round((width * 1080) / 1920) });
             const context = small.getContext("2d");
@@ -207,7 +210,7 @@
             context.drawImage(canvas, 0, 0, small.width, small.height);
             return small.toDataURL("image/webp", quality);
         };
-        window.maps = () => boards.map((each) => each.id);
+        window.maps = () => [...boards.map((each) => each.id), ...Object.keys(paintings)];
         window.games = () => miniGames.map((miniGame) => ({ id: miniGame.id, title: miniGame.title, blurb: miniGame.blurb, rule: miniGame.rule }));
         document.title = "Ready";
     </script>

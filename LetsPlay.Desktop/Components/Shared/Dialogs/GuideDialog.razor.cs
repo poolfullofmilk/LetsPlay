@@ -416,12 +416,13 @@ public partial class GuideDialog
             "sketchIt",
             "Sketch It",
             true,
-            ["9 Rounds", "Pointer"],
+            ["8 Rounds", "Pointer"],
             [
                 "A drawing shows for 2s",
                 "Redraw it from memory in one line",
                 "Click to start your line and again to finish it",
                 "The closer your line the more points",
+                "The shape counts most even a little off its place",
             ]
         ),
         new(
@@ -554,6 +555,7 @@ public partial class GuideDialog
             [
                 "Right click drops a bomb that goes off after 2s",
                 "Its blast runs along the lanes and breaks crates",
+                "Crates can hide Longer Blast, Faster Feet or a Shield",
                 "Nobody walks through a bomb",
                 "Getting caught costs a life",
                 "Three and you are out",
@@ -600,10 +602,12 @@ public partial class GuideDialog
             "headCount",
             "Head Count",
             true,
-            ["4 Rounds", "Pointer"],
+            ["5 Rounds", "Pointer"],
             [
-                "Animals walk by",
+                "Animals walk by both ways and some wear hats",
                 "Count only what it asks for",
+                "The last round asks only once they are gone",
+                "Your pointer hides while you count",
                 "Pick your number within 6s",
                 "An exact count pays 5 points",
             ]
@@ -612,9 +616,9 @@ public partial class GuideDialog
             "drawAndGuess",
             "Draw and Guess",
             true,
-            ["5 Rounds at Most", "Pointer"],
+            ["10 Rounds at Most", "Pointer"],
             [
-                "Everyone draws one word in 15s",
+                "Everyone draws at least two words with 15s for each",
                 "Click to put the chalk down and again to lift it",
                 "The others click one of four words",
                 "The quickest right guesses score most",
@@ -637,12 +641,15 @@ public partial class GuideDialog
             "bossBattle",
             "Boss Battle",
             true,
-            ["1m", "Runner"],
+            ["2m", "Runner"],
             [
                 "Run into the glowing crystals to hit the golem",
                 "Dash into them for 3 hits",
+                "It gets quicker and angrier in each of its 4 stages",
                 "Stand in a green lane when it stomps",
                 "Run along with its beam",
+                "Step out of everything red before it bursts",
+                "Keep away from the boulder that rolls after you",
                 "Beating it gives everyone a star",
             ]
         ),
@@ -665,9 +672,9 @@ public partial class GuideDialog
     ];
 
     private string? _picked = s_games[0].Id;
+    private string? _search;
 
-    public static IEnumerable<(string Id, string Title)> MiniGames =>
-        s_games.Where(game => game.Mini).Select(game => (game.Id, game.Title));
+    public static IEnumerable<Game> MiniGames => s_games.Where(game => game.Mini);
 
     [Inject]
     public required Party Party { get; set; }
@@ -680,11 +687,18 @@ public partial class GuideDialog
 
     private Game Picked => s_games.FirstOrDefault(game => game.Id == _picked) ?? s_games[0];
 
+    public static IEnumerable<Game> Matching(string? search) => Matching(MiniGames, search);
+
+    private static IEnumerable<Game> Matching(IEnumerable<Game> games, string? search) =>
+        games.Where(game =>
+            game.Title.Contains(search?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)
+        );
+
     private async Task PracticeAsync()
     {
         MudDialog.Close();
         await Party.PracticeAsync(JavaScript, Picked.Id);
     }
 
-    private sealed record Game(string Id, string Title, bool Mini, string[] Facts, string[] Lines);
+    public sealed record Game(string Id, string Title, bool Mini, string[] Facts, string[] Lines);
 }

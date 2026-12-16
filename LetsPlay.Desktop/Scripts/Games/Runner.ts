@@ -1,5 +1,5 @@
 import type { Control, Effect, Lags, Point, Position, Positions, Wall } from "./Contract.ts";
-import { apart, clamp } from "./Geometry.ts";
+import { apart, clamp, nearestOn } from "./Geometry.ts";
 import { boardHeight, boardWidth, hudHeight } from "./Theme.ts";
 
 export interface Runner extends Point {
@@ -191,14 +191,7 @@ export interface Shoved {
 
 const pathFrom = (dasher: Position): Point => (dasher.from && apart(dasher, dasher.from) <= pathMost ? dasher.from : dasher);
 
-const contactOf = (dasher: Position, rival: Point): Point => {
-    const from = pathFrom(dasher);
-    const alongX = dasher.x - from.x;
-    const alongY = dasher.y - from.y;
-    const length = alongX ** 2 + alongY ** 2;
-    const share = length > 0 ? clamp(((rival.x - from.x) * alongX + (rival.y - from.y) * alongY) / length, 0, 1) : 1;
-    return { x: from.x + alongX * share, y: from.y + alongY * share };
-};
+export const contactOf = (dasher: Position, rival: Point): Point => nearestOn(pathFrom(dasher), dasher, rival);
 
 const unit = (from: Point, to: Point, fallback: Point): Point => {
     const length = apart(to, from);

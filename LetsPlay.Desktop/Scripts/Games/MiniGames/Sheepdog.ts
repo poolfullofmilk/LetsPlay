@@ -2,8 +2,9 @@ import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random 
 import { apart, clamp } from "../Geometry.ts";
 import { drawShape, lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
-import { beam, block, disc, house, line, nightfall, oak, type Paint, pool, shape, smoke, type Spot, tuft, vignette } from "../Scenery.ts";
+import { beam, block, disc, house, line, nightfall, oak, type Paint, pool, shape, smoke, type Spot, tuft, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, ease, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 export const kinds = {
     white: { notices: 150, speeds: [150, 430], worth: 1 },
@@ -275,7 +276,6 @@ const posts = [[paddock.left, paddock.top, 2, 18], [paddock.right, paddock.top, 
 
 const paintBarn = (context: Paint, x: number, y: number) => {
     const at = (across: number, up: number): Spot => [x + across, y - up];
-    shape(context, terrain.shadow, [at(-96, 0), at(96, 0), at(40, -26), at(-190, -26)]);
     shape(context, terrain.tile, [at(-92, 0), at(-92, 84), at(-66, 128), at(0, 152), at(66, 128), at(92, 84), at(92, 0)]);
     for (let plank = -84; plank < 92; plank += 12) {
         const high = 150 - Math.abs(plank) * 0.62;
@@ -360,8 +360,7 @@ const chimney: Spot = [1462, 22];
 
 const paintFarm = (context: Paint) => {
     const random = seeded(47);
-    context.fillStyle = terrain.crown;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.crown);
     for (let patch = 0; patch < 60; patch++) disc(context, alpha(pick(random, [terrain.canopy, terrain.moss]), 0.3), random() * boardWidth, random() * boardHeight, between(random, 50, 150), between(random, 20, 50));
     pool(context, terrain.lane, [[-60, 60], [250, 60], [270, 160], [130, 250], [70, 420], [60, 800], [-60, 880]]);
     for (const rut of [12, 36]) line(context, alpha(terrain.timber, 0.5), 7, [[rut + 60, 210], [rut, 400], [rut - 4, 620], [rut, 860]]);
@@ -396,13 +395,6 @@ const paintFarm = (context: Paint) => {
     for (const x of [1792, 1824, 1856]) paintChurn(context, x, 945);
     for (const [x, y, size] of [[1874, 884, 0.9], [1750, 1000, 0.7]]) paintBale(context, x, y, size);
     for (let blade = 0; blade < 60; blade++) tuft(context, alpha(terrain.leaf, 0.6), between(random, 200, 1740), between(random, 984, 1010), between(random, 0.6, 1));
-    context.lineWidth = 8;
-    context.strokeStyle = terrain.shadow;
-    context.save();
-    context.translate(-16, 4);
-    traceRail(context, 0);
-    context.stroke();
-    context.restore();
     for (const [up, tone] of [[8, terrain.trunk], [20, terrain.plank]] as const) {
         context.lineWidth = 5;
         context.strokeStyle = tone;
@@ -410,7 +402,6 @@ const paintFarm = (context: Paint) => {
         context.stroke();
     }
     for (const [x, y] of posts) {
-        block(context, terrain.shadow, x - 30, y - 2, 30, 5, 2);
         block(context, terrain.timber, x - 4, y - 27, 8, 29, 2);
         block(context, terrain.thatch, x + 1, y - 27, 3, 27, 1);
     }
@@ -419,8 +410,7 @@ const paintFarm = (context: Paint) => {
     dawn.addColorStop(0, alpha(colours.warning, 0.32));
     dawn.addColorStop(0.5, alpha(colours.warning, 0.07));
     dawn.addColorStop(1, alpha(terrain.slate, 0.22));
-    context.fillStyle = dawn;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, dawn);
     for (const [to, wide] of [[[760, 980], 300], [[1180, 1040], 220], [[420, 640], 240]] as const) beam(context, colours.warning, 0.16, [1960, 60], to, 40, wide);
     for (const side of [-64, 64]) drawGlow(context, 92 + side, 131, 90, colours.warning);
     for (const side of [-13, 13]) drawGlow(context, 1440 + side * 1.5, 86, 50, colours.warning);
@@ -666,7 +656,7 @@ export default {
             arrivals: {},
             barked: {},
             latest: Object.fromEntries(slots.map((slot) => [slot, []])),
-            atOnce: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            atOnce: zeros(slots),
         };
         while (game.flock.length < flockFor(slots.length)) {
             const sheep = trotIn(game, "white", [], goAt);

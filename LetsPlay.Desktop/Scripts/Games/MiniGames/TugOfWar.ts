@@ -1,15 +1,14 @@
-import type { BySlot, Control, DrawPage, Effect, MiniGame, MiniGameState, Random } from "../Contract.ts";
-import { isClick } from "../Contract.ts";
+import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
 import { drawMarker } from "../Players.ts";
 import { whole } from "../Random.ts";
-import { endRound } from "../Rounds.ts";
-import { block, cloud, disc, dust, fadeDown, house, line, oak, type Paint, shape, type Spot, tuft } from "../Scenery.ts";
+import { endRound, grace, zeros } from "../Rounds.ts";
+import { block, cloud, disc, dust, fadeDown, house, line, oak, type Paint, shape, type Spot, tuft, flood, ring, shade } from "../Scenery.ts";
 import { both, drawTeamBanner, drawTeams, squads, type Team, type TeamGame, type Teams } from "../Teams.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCount, drawGlow, drawLayer, drawPlate, drawPop, drawRound, drawText, ease, fadeFor, fitText, goFor, hudHeight, isWatching, named, popFor, sizes, strokes, terrain } from "../Theme.ts";
-import { drawConfetti } from "../Toon.ts";
-import { goodWithin, grace, perfectWithin, soundLead } from "./BeatDrop.ts";
-import { scatter } from "./CaveFlight.ts";
+import { drawConfetti, steady } from "../Toon.ts";
+import { goodWithin, perfectWithin, soundLead } from "./BeatDrop.ts";
 
 type Verdict = "perfect" | "good" | "slip";
 
@@ -37,10 +36,6 @@ interface TugOfWarView {
 }
 
 export interface TugOfWarGame extends MiniGameState, TeamGame, Omit<TugOfWarView, "endsAt" | "music"> {
-    slots: number[];
-    random: Random;
-    away?: Set<number>;
-    points: BySlot;
     sounded: number;
     tugs: { slot: number; beat: number; pull: number }[];
     pulls: BySlot;
@@ -82,8 +77,7 @@ const pullOf = (game: TugOfWarGame, team: Team) => {
 };
 
 const newRound = (game: TugOfWarGame, goAt: number) => {
-    const none = () => Object.fromEntries(game.slots.map((slot) => [slot, 0]));
-    Object.assign(game, { round: game.round + 1, goAt, endedAt: null, first: whole(game.random, firstFrom, firstTo), beat: 1, sounded: 1, was: 0, rope: 0, winner: null, best: [], last: {}, tugs: [], pulls: none() } satisfies Partial<TugOfWarGame>);
+    Object.assign(game, { round: game.round + 1, goAt, endedAt: null, first: whole(game.random, firstFrom, firstTo), beat: 1, sounded: 1, was: 0, rope: 0, winner: null, best: [], last: {}, tugs: [], pulls: zeros(game.slots) } satisfies Partial<TugOfWarGame>);
     drawTeams(game);
 };
 
@@ -110,7 +104,6 @@ const finishRound = (game: TugOfWarGame, now: number, effects: Effect[]) => {
     effects.push({ kind: "note", text: `Finished Round ${game.round}, ${game.winner === null ? "A Draw" : `${squads[game.winner].name} Won`}` });
 };
 
-const pointer: Control = { mode: "point" };
 const luckyPlaces = [[440, 250], [1480, 250], [640, 930], [1280, 930]].map(([x, y]) => ({ x, y }));
 
 const middle = boardWidth / 2;
@@ -145,8 +138,7 @@ const lastOf = (view: TugOfWarView, slot: number, page: DrawPage): Last | undefi
 };
 
 const paintSky = (context: Paint) => {
-    context.fillStyle = fadeDown(context, 0, 600, "#3d6f8f", "#5b8ba3", "#93a9a0");
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, fadeDown(context, 0, 600, "#3d6f8f", "#5b8ba3", "#93a9a0"));
     for (const [x, y, size] of [[250, 190, 1.3], [1500, 170, 1.5], [1780, 290, 0.8], [620, 270, 0.7]]) cloud(context, alpha(terrain.cap, 0.4), x, y, size);
     shape(context, "#47705a", [[-60, 640], [180, 430], [470, 540], [760, 400], [1080, 520], [1390, 390], [1660, 520], [1980, 420], [1980, 700], [-60, 700]], 90);
     shape(context, "#4c7650", [[-60, 660], [260, 520], [640, 590], [1010, 500], [1330, 590], [1700, 510], [1980, 590], [1980, 720], [-60, 720]], 90);
@@ -177,9 +169,9 @@ const paintSky = (context: Paint) => {
 const paintCrowd = (context: Paint) => {
     for (let seat = 0; seat < 114; seat++) {
         const row = Math.floor(seat / 38);
-        const [x, y] = [(seat % 38) * 52 + (row % 2) * 26 + 10 * scatter(seat), 592 + row * 34 + 8 * scatter(seat + 300)];
-        disc(context, clothes[Math.floor(scatter(seat + 600) * clothes.length)], x, y + 32, 21, 20);
-        disc(context, skins[Math.floor(scatter(seat + 900) * skins.length)], x, y, 11.5);
+        const [x, y] = [(seat % 38) * 52 + (row % 2) * 26 + 10 * steady(seat), 592 + row * 34 + 8 * steady(seat + 300)];
+        disc(context, clothes[Math.floor(steady(seat + 600) * clothes.length)], x, y + 32, 21, 20);
+        disc(context, skins[Math.floor(steady(seat + 900) * skins.length)], x, y, 11.5);
     }
 };
 
@@ -189,16 +181,16 @@ const paintField = (context: Paint) => {
     context.fillStyle = fadeDown(context, 694, boardHeight, "#517b46", "#3f6a3d");
     context.fillRect(0, 696, boardWidth, boardHeight - 696);
     for (let row = 0; row < 4; row++) block(context, alpha(terrain.leaf, 0.2), 0, 718 + row * 92, boardWidth, 44, 0);
-    for (let patch = 0; patch < 46; patch++) disc(context, alpha(patch % 2 ? terrain.lane : terrain.sand, 0.5), 60 + patch * 40, groundY + (scatter(patch) - 0.5) * 26, 70 + 40 * scatter(patch + 60), 20 + 10 * scatter(patch + 90));
+    for (let patch = 0; patch < 46; patch++) disc(context, alpha(patch % 2 ? terrain.lane : terrain.sand, 0.5), 60 + patch * 40, groundY + (steady(patch) - 0.5) * 26, 70 + 40 * steady(patch + 60), 20 + 10 * steady(patch + 90));
     disc(context, terrain.trunk, middle, groundY + 10, pitHalf + 26, 62);
     disc(context, mud[0], middle, groundY + 12, pitHalf + 10, 52);
     disc(context, mud[1], middle, groundY + 16, pitHalf, 46);
     for (let clod = 0; clod < 16; clod++) {
         const turn = (clod / 16) * Math.PI * 2;
-        disc(context, clod % 2 ? mud[0] : terrain.trunk, middle + Math.cos(turn) * (pitHalf + 20), groundY + 10 + Math.sin(turn) * 58, 14 + 10 * scatter(clod), 9 + 5 * scatter(clod + 20));
+        disc(context, clod % 2 ? mud[0] : terrain.trunk, middle + Math.cos(turn) * (pitHalf + 20), groundY + 10 + Math.sin(turn) * 58, 14 + 10 * steady(clod), 9 + 5 * steady(clod + 20));
     }
-    for (let blade = 0; blade < 60; blade++) tuft(context, blade % 3 ? terrain.tuft : terrain.leaf, 20 + 1880 * scatter(blade), 880 + 120 * scatter(blade + 200), 0.8 + 0.5 * scatter(blade + 400));
-    for (let flower = 0; flower < 26; flower++) disc(context, [terrain.bloom, terrain.cap, terrain.gold][flower % 3], 40 + 1840 * scatter(flower + 700), 874 + 120 * scatter(flower + 800), 5);
+    for (let blade = 0; blade < 60; blade++) tuft(context, blade % 3 ? terrain.tuft : terrain.leaf, 20 + 1880 * steady(blade), 880 + 120 * steady(blade + 200), 0.8 + 0.5 * steady(blade + 400));
+    for (let flower = 0; flower < 26; flower++) disc(context, [terrain.bloom, terrain.cap, terrain.gold][flower % 3], 40 + 1840 * steady(flower + 700), 874 + 120 * steady(flower + 800), 5);
     for (const [x, y, size] of [[170, 930, 1], [1750, 930, 1], [300, 962, 0.8], [1622, 962, 0.8]]) {
         disc(context, terrain.shadow, x + 8, y + 26 * size, 84 * size, 20 * size);
         block(context, terrain.lane, x - 74 * size, y - 46 * size, 148 * size, 74 * size, 16 * size);
@@ -209,8 +201,8 @@ const paintField = (context: Paint) => {
 
 const drawPit = (context: Paint, now: number) => {
     for (let bubble = 0; bubble < 6; bubble++) {
-        const age = (now / (900 + bubble * 130) + scatter(bubble)) % 1;
-        const [x, y] = [middle + (scatter(bubble + Math.floor(now / (900 + bubble * 130) + scatter(bubble)) * 7) - 0.5) * pitHalf * 1.5, groundY + 16 + (scatter(bubble + 30) - 0.5) * 44];
+        const age = (now / (900 + bubble * 130) + steady(bubble)) % 1;
+        const [x, y] = [middle + (steady(bubble + Math.floor(now / (900 + bubble * 130) + steady(bubble)) * 7) - 0.5) * pitHalf * 1.5, groundY + 16 + (steady(bubble + 30) - 0.5) * 44];
         disc(context, alpha(mud[2], 1 - age * 0.6), x, y - 4 * age, 5 + 11 * age, 3 + 8 * age);
         disc(context, alpha("#ffffff", 0.25 * (1 - age)), x - 3 * age, y - 7 * age, 2 + 3 * age, 1 + 2 * age);
     }
@@ -229,9 +221,9 @@ const drawDrum = (context: Paint, view: TugOfWarView, now: number, pulse: number
         drawGlow(context, x, y, 260, colours.good);
         context.globalAlpha = 1;
     }
-    disc(context, "rgba(12, 12, 16, 0.5)", x, y, radius + goodWithin * ringPace);
+    disc(context, alpha(colours.chrome, alphas.faded), x, y, radius + goodWithin * ringPace);
     const size = radius + 5 * pulse;
-    disc(context, colours.chrome, x, y + 7, size + 6);
+    shade(context, x, y + 2, size + 14, undefined, 0, 0.6);
     disc(context, "#b3403f", x, y, size + 4);
     for (let peg = 0; peg < 12; peg++) disc(context, colours.warning, x + Math.cos((peg * Math.PI) / 6) * (size - 5), y + Math.sin((peg * Math.PI) / 6) * (size - 5), 4.5);
     disc(context, "#efe0bd", x, y, size - 16);
@@ -242,21 +234,14 @@ const drawDrum = (context: Paint, view: TugOfWarView, now: number, pulse: number
         disc(context, "#efe0bd", x + side * 22, y + 8 - up * 0.5, 13);
     }
     if (view.endedAt !== null) return;
-    const ring = (reach: number, width: number, colour: string) => {
-        context.beginPath();
-        context.arc(x, y, reach, 0, Math.PI * 2);
-        context.lineWidth = width;
-        context.strokeStyle = colour;
-        context.stroke();
-    };
-    ring(radius, strokes.bold, colours.text);
+    ring(context, colours.text, strokes.bold, x, y, radius);
     const next = Math.max(view.beat, (yours?.beat ?? 0) + 1);
     for (let beat = Math.min(beats, next + 2); beat >= next; beat--) {
         const left = beatAt(view, beat) - now;
         const reach = radius + left * ringPace;
         if (left > 900 || left < -goodWithin) continue;
         context.globalAlpha = Math.min(1, (900 - left) / 300) * (beat === next ? 1 : alphas.faded) * (left < 0 ? 1 + left / goodWithin : 1);
-        ring(reach, beat === next ? 11 : 6, Math.abs(left) <= perfectWithin ? colours.good : colours.warning);
+        ring(context, Math.abs(left) <= perfectWithin ? colours.good : colours.warning, beat === next ? strokes.bold : strokes.ring, x, y, reach);
         context.globalAlpha = 1;
     }
 };
@@ -337,10 +322,10 @@ const drawRope = (context: Paint, pullers: readonly Puller[], shift: number, now
         const taut = Math.sin(now / 45 + knot * 1.7) * 1.6;
         return [middle + shift + along, ropeY + taut + slack * 46 * Math.sin((knot / 24) * Math.PI)];
     });
-    line(context, "rgba(0, 0, 0, 0.3)", 14, knots.map(([x, y]): Spot => [x, y + 6]));
+    for (const width of [30, 22]) line(context, "rgba(0, 0, 0, 0.12)", width, knots);
     line(context, "#8f6f42", 14, knots);
-    context.setLineDash([9, 13]);
-    line(context, "#d9bb86", 8, knots, "butt");
+    context.setLineDash([2, 20]);
+    line(context, "#d9bb86", 8, knots);
     context.setLineDash([]);
     const [x, y] = [middle + shift, ropeY + slack * 46];
     const sway = Math.sin(now / 260) * 8;
@@ -376,8 +361,7 @@ export default {
     air: "petals",
 
     start: (slots, random, goAt, spots?, away?) => {
-        const none = () => Object.fromEntries(slots.map((slot) => [slot, 0]));
-        const game: TugOfWarGame = { slots, random, away, round: 0, goAt, endedAt: null, first: firstTo, beat: 1, sounded: 1, teams: [[], []], outnumbered: {}, together: {}, was: 0, rope: 0, winner: null, best: [], last: {}, tugs: [], pulls: none(), points: none(), perfects: none() };
+        const game: TugOfWarGame = { slots, random, away, round: 0, goAt, endedAt: null, first: firstTo, beat: 1, sounded: 1, teams: [[], []], outnumbered: {}, together: {}, was: 0, rope: 0, winner: null, best: [], last: {}, tugs: [], pulls: zeros(slots), points: zeros(slots), perfects: zeros(slots) };
         newRound(game, goAt);
         return game;
     },
@@ -434,7 +418,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     luckySpots: () => luckyPlaces,
 
@@ -477,15 +461,15 @@ export default {
         for (const { slot, team, x, up, last, fallen } of pullers) {
             const splashed = fallen >= 1 ? ended - diveFor - view.teams[team].indexOf(slot) * 90 : -1;
             for (const drop of splashed >= 0 && splashed < 700 ? Array(14).keys() : []) {
-                const [share, turn] = [splashed / 700, Math.PI * (1.1 + 0.8 * scatter(drop + slot * 20))];
-                const far = (70 + 130 * scatter(drop + slot * 20 + 7)) * ease(share);
+                const [share, turn] = [splashed / 700, Math.PI * (1.1 + 0.8 * steady(drop + slot * 20))];
+                const far = (70 + 130 * steady(drop + slot * 20 + 7)) * ease(share);
                 disc(context, alpha(mud[drop % 3], 1 - share), x + Math.cos(turn) * far, groundY + Math.sin(turn) * far + 190 * share * share, 12 - 6 * share);
             }
             const name = slot === page.you ? named(slot, "You") : fitText(context, page.players?.find((player) => player.slot === slot)?.name ?? "", apartMost - sizes.label - 6, sizes.label, 700);
             if (!fallen) drawPlate(context, name, x, groundY + 50);
             if (ended < 0 && last && now - last.at >= 0) drawPop(context, said[last.verdict], x, groundY - 160 - up, now - last.at, toned[last.verdict]);
             const gained = (view.best.includes(slot) ? 1 : 0) + (view.winner === team ? teamPays : 0);
-            if (gained && ended >= 0 && ended < 1800) drawText(context, `+${gained}`, x, groundY - 172 - up, { size: sizes.heading, weight: 700, colour: view.best.includes(slot) ? colours.good : squads[team].colour, align: "center" });
+            if (gained) drawPop(context, `+${gained}`, x, groundY - 160 - up, ended, colours.good);
         }
         if (view.winner !== null && ended > tugFor) drawConfetti(context, [squads[view.winner].colour, "#ffffff", squads[view.winner].colour, colours.accent], ended - tugFor);
         drawRound(context, view.round, rounds);

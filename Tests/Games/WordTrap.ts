@@ -1,17 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { Shape } from "../../LetsPlay.Desktop/Scripts/Games/Players.ts";
-import WordTrap, { type Field, type WordTrapGame, answerOf, claimWindow, fieldOf, firstAfter, lead, padBoxes, revealFor, roundFor, rounds, seeFirst, shapes } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/WordTrap.ts";
+import WordTrap, { type Field, type WordTrapGame, answerOf, claimWindow, fieldOf, padBoxes, revealFor, roundFor, rounds, seeFirst, shapes } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/WordTrap.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { firstAfter, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): WordTrapGame => WordTrap.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const padOf = (field: Field, shape: Shape): Point => {
     const pad = padBoxes[field.pads.indexOf(shape)];
     return { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };

@@ -1,14 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions, Wall } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import Jaywalk, { type CarBody, type JaywalkGame, type JaywalkView, type Kerb, carHeight, carLengths, carsAt, gaps, kerbY, kerbs, laneCount, laneHeight, lanesOf, length, loop, pacedAt, quicken, reached, rewindMost, road, safeFor, speedGap, speeds, startSpan, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Jaywalk.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { type Runner, newRunner, runnerRadius, step, sweep, touches } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardWidth, popFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, names, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 const gameOf = (count: number, seed = 1): JaywalkGame => Jaywalk.start([...Array(count).keys()], seeded(seed), goAt);
@@ -280,7 +278,7 @@ const wholeChecks = (check: Check, fakeContext: () => FakeContext) => {
             const marks = Jaywalk.marks(game, now);
             const text = JSON.stringify(view);
             largest = Math.max(largest, text.length);
-            if (!isDeepStrictEqual(view, JSON.parse(text)) || !isDeepStrictEqual(marks, JSON.parse(JSON.stringify(marks)))) faults.push(`view at ${now.toFixed(0)}`);
+            if (!isDeepStrictEqual(view, JSON.parse(text)) || !survivesJson(marks)) faults.push(`view at ${now.toFixed(0)}`);
             if (now < goAt) seen.warm++;
             if (view.scored.length) seen.pops++;
             if (Object.values(view.knocked).some((knocked) => knocked !== undefined && now < knocked + safeFor)) seen.shields++;

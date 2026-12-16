@@ -1,11 +1,12 @@
-import type { Control, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded, shuffle } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, cloud, disc, fadeDown, line, moon, mountain, pool, shadow, shape, stars, vignette } from "../Scenery.ts";
+import { block, cloud, disc, fadeDown, line, moon, mountain, pool, shadow, shape, stars, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawPop, drawRound, drawText, ease, fadeFor, gap, pointerSize, pressFor, ringGap, shownFor, sizes, strokes, tagHeight, terrain } from "../Theme.ts";
+import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
 
 export interface Prizes {
     round: number;
@@ -50,18 +51,11 @@ export const pickFor = 5000;
 export const showFor = 2000;
 const lastFactor = 2;
 
-export const lead = 150;
-export const grace = 150;
-
-export const firstAfter = 600;
-
 export const padRadius = 90;
 const padSpacing = 240;
 export const rowY = 560;
 export const reach = 16;
 const doubleY = rowY - padRadius - 64;
-const pointer: Control = { mode: "point" };
-
 export const padCountOf = (players: number): number => (players <= 3 ? 3 : players <= 5 ? 4 : players === 6 ? 5 : players <= 8 ? 6 : 7);
 
 export const padX = (pads: number, pad: number): number => boardWidth / 2 + (pad - (pads - 1) / 2) * padSpacing;
@@ -132,8 +126,7 @@ const paintMushrooms = (context: Paint, x: number, y: number, size: number) => {
 
 const paintForest = (context: Paint) => {
     const random = seeded(52);
-    context.fillStyle = terrain.water;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.water);
     context.fillStyle = fadeDown(context, 0, 460, alpha(colours.chrome, 0.76), alpha(colours.chrome, 0.46), alpha(terrain.slate, 0.4));
     context.fillRect(0, 0, boardWidth, 480);
     stars(context, 77, 0, 0, boardWidth, 400, 210);
@@ -183,7 +176,7 @@ const paintForest = (context: Paint) => {
     }
     disc(context, terrain.shadow, 520, 942, 150, 18);
     line(context, terrain.trunk, 46, [[400, 916], [640, 906]], "butt");
-    line(context, terrain.shadow, 16, [[400, 932], [640, 922]], "butt");
+    line(context, alpha(terrain.timber, alphas.faded), 14, [[412, 931], [634, 921]]);
     disc(context, terrain.trunk, 640, 906, 11, 23);
     disc(context, terrain.plank, 401, 916, 12, 23);
     disc(context, terrain.trunk, 401, 916, 7, 14);
@@ -317,11 +310,7 @@ const ringPad = (context: CanvasRenderingContext2D, x: number, colour: string, s
     if (strength <= 0) return;
     const base = context.globalAlpha;
     context.globalAlpha = base * strength;
-    context.beginPath();
-    context.arc(x, rowY, padRadius + ringGap, 0, Math.PI * 2);
-    context.lineWidth = strokes.ring;
-    context.strokeStyle = colour;
-    context.stroke();
+    ring(context, colour, strokes.ring, x, rowY, padRadius + ringGap);
     context.globalAlpha = base;
 };
 
@@ -398,8 +387,8 @@ export default {
         picks: [],
         endedAt: null,
         nextAt: goAt + firstAfter,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        alone: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        alone: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -438,7 +427,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const prizes = view.prizes;

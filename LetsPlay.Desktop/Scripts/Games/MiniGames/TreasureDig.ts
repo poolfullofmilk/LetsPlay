@@ -1,11 +1,12 @@
 import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { fenceOf, tilesOf } from "../Geometry.ts";
-import { drawShape, lookOf } from "../Players.ts";
+import { lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
-import { block, disc, line, shape, tuft, underfoot, vignette } from "../Scenery.ts";
-import { type Box, alpha, boardHeight, boardWidth, colours, countText, drawLayer, drawPop, drawProgressRing, drawText, ease, edge, fadeFor, fadeOutFor, hudHeight, popFor, radii, sizes, strokes, terrain, tileGap } from "../Theme.ts";
+import { block, disc, line, shape, tuft, underfoot, vignette, flood } from "../Scenery.ts";
+import { type Box, alpha, boardHeight, boardWidth, colours, countText, drawLayer, drawPop, drawProgressRing, drawText, ease, edge, fadeFor, fadeOutFor, hudHeight, popFor, radii, sizes, strokes, terrain, tileGap, drawGem, drawGlow } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 interface Dig {
     tile: number;
@@ -132,10 +133,8 @@ const shell = (context: Paint, x: number, y: number, size: number) => {
 
 const paintBeach = (context: Paint) => {
     const random = seeded(19);
-    context.fillStyle = terrain.sand;
-    context.fillRect(0, 0, boardWidth, boardHeight);
-    context.fillStyle = alpha(colours.chrome, 0.16);
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.sand);
+    flood(context, alpha(colours.chrome, 0.16));
     for (let dune = 0; dune < 60; dune++) disc(context, alpha(random() < 0.5 ? terrain.plaster : colours.chrome, 0.06), random() * boardWidth, random() * boardHeight, between(random, 60, 170), between(random, 10, 26));
 
     traceBoxes(
@@ -178,7 +177,6 @@ const paintShore = (context: Paint) => {
     const random = seeded(33);
     for (const x of [1466, 1534]) for (const y of [8, 46]) block(context, terrain.timber, x, y, 10, 30);
     for (let y = -6; y < 78; y += 13) {
-        block(context, terrain.shadow, 1460, y + 5, 98, 12);
         block(context, y % 2 ? terrain.plank : terrain.lane, 1456, y, 98, 11);
     }
     disc(context, terrain.shadow, 1640, 62, 64, 14);
@@ -312,20 +310,8 @@ const drawHoles = (context: Paint, tiles: readonly number[]) => {
 
 const drawFound = (context: Paint, spot: Point, colour: string, age: number, now: number) => {
     const size = 20 + 9 * (1 - ease(age / popFor));
-    for (const reach of [30, 37, 45]) disc(context, alpha(colour, 0.1 + 0.03 * Math.sin(now / 500 + spot.y)), spot.x, spot.y, reach);
-    drawShape(context, "diamond", spot.x, spot.y, size, colour);
-    shape(context, alpha("#ffffff", 0.4), [
-        [spot.x - size * 1.1, spot.y],
-        [spot.x, spot.y - size * 1.1],
-        [spot.x, spot.y - size * 0.35],
-        [spot.x - size * 0.45, spot.y],
-    ]);
-    shape(context, alpha(colours.chrome, 0.25), [
-        [spot.x + size * 1.1, spot.y],
-        [spot.x, spot.y + size * 1.1],
-        [spot.x, spot.y + size * 0.35],
-        [spot.x + size * 0.45, spot.y],
-    ]);
+    drawGlow(context, spot.x, spot.y, 62 + 4 * Math.sin(now / 500 + spot.y), colour);
+    drawGem(context, spot.x, spot.y, size, colour);
     const glint = Math.max(0, Math.sin(now / 340 + spot.x)) * 9;
     context.strokeStyle = "#ffffff";
     context.lineWidth = strokes.thin;
@@ -356,8 +342,8 @@ export default {
             treasures: [],
             dug: {},
             digs: {},
-            found: Object.fromEntries(slots.map((slot) => [slot, 0])),
-            tilesDug: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            found: zeros(slots),
+            tilesDug: zeros(slots),
             knocked: {},
             pauses: {},
         };

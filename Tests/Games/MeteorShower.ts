@@ -1,24 +1,12 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Harness, Check, FakeContext } from "../games.ts";
+import type { Harness, Check, FakeContext } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import MeteorShower, { type Meteor, type MeteorShowerGame, aimShare, bigShare, blockFor, judgeWindow, kinds, length, perPlayer, rateAt, rates, safeFor, shortest, spawnLead, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MeteorShower.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { average, frame, goAt, near, spotsOf, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
 const reach = kinds.normal.radius + runnerRadius;
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const near = (value: number, wanted: number, share: number) => Math.abs(value - wanted) <= wanted * share;
-
-const spotsOf = (slots: number[]) =>
-    Object.fromEntries(
-        slots.map((slot, place) => {
-            const angle = Math.PI + (place * Math.PI * 2) / slots.length;
-            return [slot, { x: Math.round(960 + Math.cos(angle) * 760), y: Math.round(576 + Math.sin(angle) * 400) }];
-        }),
-    );
 
 const gameOf = (count: number, seed = 1): MeteorShowerGame => {
     const slots = [...Array(count).keys()];
@@ -226,7 +214,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         const view = MeteorShower.view(game);
         const marks = MeteorShower.marks(game, now);
         largest = Math.max(largest, JSON.stringify(view).length);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view))) || !isDeepStrictEqual(marks, JSON.parse(JSON.stringify(marks)))) faults.push(`view at ${now.toFixed(0)}`);
+        if (!survivesJson(view) || !survivesJson(marks)) faults.push(`view at ${now.toFixed(0)}`);
         shields += Object.values(view.struck).filter((struck) => struck !== undefined && now >= struck + stunFor && now < struck + stunFor + safeFor).length;
         for (const you of [0, 3, 7]) {
             const context = fakeContext();

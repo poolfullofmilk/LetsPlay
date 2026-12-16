@@ -1,8 +1,8 @@
 import type { Point } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
-import { disc, vignette } from "../Scenery.ts";
+import { disc, vignette, flood } from "../Scenery.ts";
 import type { Paint } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, softLines, strokes } from "../Theme.ts";
+import { alpha, boardHeight, boardWidth, castShadows, colours, drawGlow, drawLayer, softLines, strokes } from "../Theme.ts";
 import type { BoardSpec } from "./Boards/Board.ts";
 import { woodenBridge } from "./Boards/Pieces.ts";
 import type { Board } from "./Map.ts";
@@ -52,8 +52,8 @@ const paintStill = (context: Paint, board: Board) => {
     const { spec } = board;
     const { ground } = spec;
     const land = board.trails.filter((trail) => !trail.bridge);
-    context.fillStyle = ground.open;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    castShadows(context, 0);
+    flood(context, ground.open);
     context.strokeStyle = ground.speck;
     context.lineWidth = strokes.hair;
     context.lineCap = "round";
@@ -97,6 +97,7 @@ const paintStill = (context: Paint, board: Board) => {
         context.lineTo(tuft.x + 4, tuft.y - 6);
     }
     context.stroke();
+    castShadows(context);
     spec.detail(context);
     for (const trail of board.trails) if (trail.bridge) (spec.bridge ?? woodenBridge)(context, trail.points[0], trail.points.at(-1)!);
     const spots = land.map((trail) => trail.spaces.map((space) => board.spaces[space]));
@@ -115,12 +116,12 @@ const paintStill = (context: Paint, board: Board) => {
     context.setLineDash([]);
     const standing = [...board.props.map((prop) => ({ y: prop.y, paint: () => (prop.kind === 0 ? spec.grow.tree : spec.grow.stone)(context, prop.x, prop.y, prop.size) })), ...spec.landmarks.map((landmark) => ({ y: landmark.y, paint: () => landmark.paint(context, landmark.x, landmark.y) }))];
     for (const thing of standing.sort((first, second) => first.y - second.y)) thing.paint();
+    castShadows(context, 0);
     const light = context.createRadialGradient(boardWidth * 0.2, boardHeight * 0.1, 0, boardWidth * 0.2, boardHeight * 0.1, boardWidth);
     light.addColorStop(0, "rgba(255, 226, 170, 0.20)");
     light.addColorStop(0.45, "rgba(255, 226, 170, 0.04)");
     light.addColorStop(1, "rgba(4, 10, 30, 0.30)");
-    context.fillStyle = light;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, light);
     vignette(context, 0.3);
 };
 
@@ -132,10 +133,8 @@ const drawEvening = (context: Paint, lamps: BoardSpec["lamps"], dusk: number) =>
     const glow = context.createLinearGradient(0, boardHeight, boardWidth, 0);
     glow.addColorStop(0, alpha(sunset, 0));
     glow.addColorStop(1, alpha(sunset, 0.2 * Math.sin(Math.PI * dusk)));
-    context.fillStyle = glow;
-    context.fillRect(0, 0, boardWidth, boardHeight);
-    context.fillStyle = alpha(evening, 0.5 * dusk);
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, glow);
+    flood(context, alpha(evening, 0.5 * dusk));
     const lit = clamp(dusk * 2 - 0.6, 0, 1);
     if (lit <= 0) return;
     context.save();

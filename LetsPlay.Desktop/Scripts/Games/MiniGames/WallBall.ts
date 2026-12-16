@@ -1,11 +1,13 @@
-import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
 import { between, pick } from "../Random.ts";
-import { type Paint, block, disc, glint, line, stands, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawCross, drawGlow, drawLayer, durationText, ease, fadeFor, markers, strokes, terrain } from "../Theme.ts";
+import { type Paint, block, disc, glint, line, stands, vignette, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, boardWidth, colours, countText, drawCross, drawGlow, drawLayer, durationText, ease, fadeFor, markers, strokes, terrain, strokeGlow } from "../Theme.ts";
+import { pointing } from "../Contract.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 export interface Leg extends Point {
     speedX: number;
@@ -80,8 +82,6 @@ export const launchAfter = [1000, 10000, 20000, 30000];
 export const launchNeeds = [0, 0, 4, 7];
 export const relaunchAfter = 1000;
 
-export const lead = 150;
-
 export const sinkFor = 500;
 
 export const judgeMost = 150;
@@ -106,8 +106,6 @@ export const endRest = 1000;
 
 const top = 105;
 const bottom = 985;
-const pointer: Control = { mode: "point" };
-
 const paddleWidth = 16;
 const netDepth = 44;
 const kickFor = 150;
@@ -353,10 +351,7 @@ const drawTag = (context: CanvasRenderingContext2D, side: Side, slot: number, li
     if (lives <= 0) drawCross(context, marker.x, marker.y, tagSize * 1.2);
     for (let pip = 0; pip < startLives; pip++) {
         const spot = spotAt(tagReach - (startLives - 1 - pip) * pipGap);
-        context.beginPath();
-        context.arc(spot.x, spot.y, pipRadius, 0, Math.PI * 2);
-        context.fillStyle = pip < lives ? lookOf(slot).colour : colours.lineStrong;
-        context.fill();
+        disc(context, pip < lives ? lookOf(slot).colour : colours.lineStrong, spot.x, spot.y, pipRadius);
     }
 };
 
@@ -370,8 +365,7 @@ const paintHall = (context: Paint, arena: readonly Point[]) => {
     const slice = (Math.PI * 2) / arena.length;
     const inner = outer * Math.cos(slice / 2);
     const radiusAt = (angle: number) => inner / Math.cos(((((angle + Math.PI / 2 + slice / 2) % slice) + slice) % slice) - slice / 2);
-    context.fillStyle = colours.chrome;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, colours.chrome);
     stands(context, 71, centre.x, centre.y, (angle) => radiusAt(angle) + 62, 16, 17);
     for (const corner of arena) {
         const [awayX, awayY] = [(corner.x - centre.x) / outer, (corner.y - centre.y) / outer];
@@ -393,8 +387,7 @@ const paintHall = (context: Paint, arena: readonly Point[]) => {
     light.addColorStop(0, alpha(colours.accentBlue, 0.34));
     light.addColorStop(0.6, alpha(colours.accentBlue, 0.1));
     light.addColorStop(1, alpha(colours.chrome, 0.5));
-    context.fillStyle = light;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, light);
     context.lineWidth = strokes.hair;
     for (let ring = 1; ring < 12; ring++) {
         traceArena(context, arena, centre, ring / 12);
@@ -404,11 +397,7 @@ const paintHall = (context: Paint, arena: readonly Point[]) => {
     for (const corner of arena) line(context, alpha(colours.chrome, 0.3), strokes.thin, [[centre.x, centre.y], [corner.x, corner.y]]);
     const neon = (trace: () => void) => {
         trace();
-        for (const [width, strength] of [[16, 0.06], [9, 0.1], [strokes.thin, 0.5]]) {
-            context.lineWidth = width;
-            context.strokeStyle = alpha(colours.accent, strength);
-            context.stroke();
-        }
+        strokeGlow(context, colours.accent, [[16, 0.06], [9, 0.1], [strokes.thin, 0.5]]);
     };
     neon(() => traceArena(context, arena, centre, 0.62));
     neon(() => {
@@ -475,11 +464,7 @@ const drawTouches = (context: Paint, touches: readonly Touch[], sides: readonly 
         const gone = ease(share);
         context.globalAlpha = 1 - share;
         if (index < 0) {
-            context.beginPath();
-            context.arc(leg.x, leg.y, 26 + gone * 70, 0, Math.PI * 2);
-            context.lineWidth = strokes.ring * (1 - share) + 1;
-            context.strokeStyle = colours.accent;
-            context.stroke();
+            ring(context, colours.accent, strokes.ring * (1 - share) + 1, leg.x, leg.y, 26 + gone * 70);
             continue;
         }
         const side = sides[index];
@@ -530,10 +515,7 @@ const drawBalls = (context: CanvasRenderingContext2D, balls: readonly (BallView 
             context.scale(1 - press, 1 + press * 0.6);
             context.rotate(-angle);
         }
-        context.beginPath();
-        context.arc(0, 0, ballRadius, 0, Math.PI * 2);
-        context.fillStyle = terrain.cap;
-        context.fill();
+        disc(context, terrain.cap, 0, 0, ballRadius);
         context.save();
         context.clip();
         const roll = (speed * now) / 1000 / ballRadius / 2;
@@ -560,7 +542,7 @@ const drawPaddle = (context: CanvasRenderingContext2D, side: Side, paddle: { hal
     const placed = { ...side, x: side.x - side.inX * back, y: side.y - side.inY * back };
     const [from, to] = [paddle.middle - paddle.half + paddleWidth / 2, paddle.middle + paddle.half - paddleWidth / 2];
     context.lineCap = "round";
-    for (const [width, ink, aside] of [[paddleWidth + 4, terrain.shadow, -5], [paddleWidth, colour, 0], [strokes.ring, alpha(colours.chrome, 0.28), -paddleWidth / 4], [strokes.thin, alpha("#ffffff", 0.75), paddleWidth / 4]] as const) {
+    for (const [width, ink, aside] of [[paddleWidth + 16, "rgba(0, 0, 0, 0.1)", 0], [paddleWidth + 8, "rgba(0, 0, 0, 0.14)", 0], [paddleWidth, colour, 0], [strokes.ring, alpha(colours.chrome, 0.28), -paddleWidth / 4], [strokes.thin, alpha("#ffffff", 0.75), paddleWidth / 4]] as const) {
         context.beginPath();
         traceAlong(context, { ...placed, x: placed.x + side.inX * aside, y: placed.y + side.inY * aside }, from, to);
         context.lineWidth = width;
@@ -595,7 +577,7 @@ export default {
             relaunches: [],
             lives: Object.fromEntries(slots.map((slot) => [slot, startLives])),
             out: {},
-            saves: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            saves: zeros(slots),
             goals: {},
             swept: {},
         };
@@ -638,7 +620,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const index = view.owners.indexOf(page.slot);

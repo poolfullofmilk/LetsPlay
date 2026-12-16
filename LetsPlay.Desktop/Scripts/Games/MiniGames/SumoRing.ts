@@ -1,9 +1,9 @@
 import type { Effect, Marks, MiniGame, MiniGameState, Point, BySlot } from "../Contract.ts";
-import { endRound, lastStanding, startRound } from "../Rounds.ts";
+import { endRound, lastStanding, startRound, zeros } from "../Rounds.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { block, disc, dust, type Paint, vignette } from "../Scenery.ts";
+import { block, disc, dust, type Paint, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, depths, drawBetweenRounds, drawGlow, drawLayer, drawShadows, ease, fadeFor, revealFor, strokes, terrain } from "../Theme.ts";
 
 interface Touch {
@@ -113,7 +113,6 @@ const guests = (() => {
 
 const robes = [terrain.slate, terrain.floor, terrain.cliff, terrain.timber, terrain.ruin, terrain.thicket];
 const paintGuest = (context: Paint, x: number, y: number, facing: number, chance: number) => {
-    block(context, terrain.shadow, x - 22, y - 12, 48, 44, 10);
     block(context, chance < 0.5 ? terrain.tile : terrain.lane, x - 23, y - 16, 46, 42, 9);
     const robe = robes[Math.floor(chance * 97) % robes.length];
     disc(context, robe, x - facing * 4, y + 6, 15, 18);
@@ -147,8 +146,7 @@ const paintDojo = (context: Paint) => {
             }
         }
     }
-    context.fillStyle = "rgba(0, 0, 0, 0.34)";
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, "rgba(0, 0, 0, 0.34)");
     block(context, terrain.timber, 0, 0, boardWidth, 88, 0);
     for (let screen = 0; screen < 16; screen++) {
         const left = screen * 120 + 6;
@@ -158,7 +156,6 @@ const paintDojo = (context: Paint) => {
         for (const bar of [22, 46]) context.fillRect(left, bar, 108, 3);
     }
     block(context, terrain.trunk, 0, 70, boardWidth, 7, 0);
-    block(context, terrain.shadow, 0, 88, boardWidth, 12, 0);
     for (const { left, facing } of benches) {
         block(context, "rgba(0, 0, 0, 0.36)", left, 200, 330, boardHeight, 0);
         for (let step = 0; step < 3; step++) block(context, alpha(terrain.trunk, 0.3), facing > 0 ? left : left + step * 110, 200, 330 - step * 110, boardHeight, 0);
@@ -201,7 +198,6 @@ const paintDojo = (context: Paint) => {
         disc(context, terrain.gold, x, y - 19, 8, 4);
     }
     for (const [x, y] of [[412, 540], [1508, 540]]) {
-        block(context, terrain.shadow, x - 40, y - 34, 88, 84, 10);
         for (const foot of [-38, 26]) block(context, terrain.timber, x - 42, y + foot, 84, 12, 3);
         disc(context, terrain.tile, x, y, 37);
         disc(context, terrain.timber, x, y, 33);
@@ -243,13 +239,7 @@ const ropeWidth = 13;
 const drawRope = (context: Paint, radius: number) => {
     const turn = (Math.PI * 2 * radius) / bales;
     context.lineCap = "butt";
-    for (const [width, colour, lift] of [[20, terrain.shadow, 5], [16, terrain.trunk, 0], [ropeWidth, terrain.gold, 0], [ropeWidth, alpha(terrain.sail, 0.55), 0]] as const) {
-        context.lineWidth = width;
-        context.strokeStyle = colour;
-        context.beginPath();
-        context.arc(middle.x, middle.y + lift, radius, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [width, colour, lift] of [[20, terrain.shadow, 5], [16, terrain.trunk, 0], [ropeWidth, terrain.gold, 0], [ropeWidth, alpha(terrain.sail, 0.55), 0]] as const) ring(context, colour, width, middle.x, middle.y + lift, radius);
     context.lineWidth = 16;
     context.strokeStyle = terrain.trunk;
     context.setLineDash([3, turn - 3]);
@@ -258,11 +248,7 @@ const drawRope = (context: Paint, radius: number) => {
     context.stroke();
     context.setLineDash([turn * 0.6, turn * 0.4]);
     context.lineDashOffset = -turn * 0.2;
-    context.lineWidth = strokes.hair;
-    context.strokeStyle = alpha(terrain.cap, alphas.soft);
-    context.beginPath();
-    context.arc(middle.x, middle.y, radius + 3, 0, Math.PI * 2);
-    context.stroke();
+    ring(context, alpha(terrain.cap, alphas.soft), strokes.hair, middle.x, middle.y, radius + 3);
     context.setLineDash([]);
     context.lineDashOffset = 0;
 };
@@ -314,8 +300,8 @@ export default {
         knocked: {},
         touched: {},
         pauses: {},
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        knockouts: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        knockouts: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {

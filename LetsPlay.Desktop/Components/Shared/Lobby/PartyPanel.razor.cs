@@ -1,5 +1,7 @@
 using LetsPlay.Data.Enums;
 using LetsPlay.Data.ViewModels.Party;
+using LetsPlay.Desktop.Components.Shared.Common;
+using LetsPlay.Desktop.Components.Shared.Dialogs;
 using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -8,6 +10,7 @@ namespace LetsPlay.Desktop.Components.Shared.Lobby;
 
 public partial class PartyPanel
 {
+    private MudMenu? _menu;
     private bool _surprises = UserSettings.Load().Surprises;
 
     [Inject]
@@ -44,11 +47,11 @@ public partial class PartyPanel
         : Party.IsHost ? "Party Code"
         : "Hosted by";
 
-    internal static string PictureOf(LobbyView? lobby)
-    {
-        var picked = lobby?.Picked is { Maps.Length: > 0 } ? lobby.Map : lobby?.Game;
-        return $"Guide/{picked ?? "cursorParty"}.webp";
-    }
+    internal static string BackdropOf(LobbyView? lobby) =>
+        lobby?.Picked is { Maps.Length: > 0 } ? PictureOf(lobby) : "Guide/garden.webp";
+
+    private static string PictureOf(LobbyView lobby) =>
+        $"Guide/{(lobby.Picked is { Maps.Length: > 0 } ? lobby.Map : lobby.Game)}.webp";
 
     private static string AboutOf(string id) =>
         id switch
@@ -64,10 +67,18 @@ public partial class PartyPanel
     private string TitleOf(string? id) =>
         Lobby?.Games.FirstOrDefault(game => game.Id == id)?.Title ?? "-";
 
-    private Task SwitchSurprisesAsync(bool on)
+    private static string OnOrOff(bool on) => on ? "On" : "Off";
+
+    private Task SwitchSurprisesAsync()
     {
-        _surprises = on;
-        UserSettings.Update(settings => settings with { Surprises = on });
-        return Party.SetSurprisesAsync(on);
+        _surprises = !_surprises;
+        UserSettings.Update(settings => settings with { Surprises = _surprises });
+        return Party.SetSurprisesAsync(_surprises);
+    }
+
+    private async Task PickGamesAsync()
+    {
+        await _menu!.CloseMenuAsync();
+        await DialogService.OpenAsync<GamesDialog>(MaxWidth.Medium);
     }
 }

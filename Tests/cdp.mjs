@@ -1,4 +1,16 @@
 import fs from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
+
+const results = [];
+export const check = (name, passed, detail = "") => {
+    results.push(passed);
+    console.log(`${passed ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
+};
+export const finish = () => {
+    const failed = results.filter((passed) => !passed).length;
+    console.log(failed ? `${failed} Of ${results.length} Failed` : `All ${results.length} Passed`);
+    process.exit(failed ? 1 : 0);
+};
 
 export async function connect(address, url = "") {
     const port = String(address).includes(":") ? address : `localhost:${address}`;
@@ -8,17 +20,11 @@ export async function connect(address, url = "") {
     await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
     let next = 0;
     const pending = new Map();
-    const listeners = new Map();
     socket.onmessage = ({ data }) => {
         const message = JSON.parse(data);
-        if (message.id && pending.has(message.id)) {
-            pending.get(message.id)(message);
-            pending.delete(message.id);
-        } else if (message.method && listeners.has(message.method)) {
-            listeners.get(message.method)(message.params);
-        }
+        pending.get(message.id)?.(message);
+        pending.delete(message.id);
     };
-    const on = (method, listener) => listeners.set(method, listener);
     const send = (method, params = {}) =>
         new Promise((resolve) => {
             const id = ++next;
@@ -38,16 +44,43 @@ export async function connect(address, url = "") {
         for (let waited = 0; waited < seconds * 10; waited++) {
             const value = await evaluate(expression).catch(() => null);
             if (value) return value;
-            await new Promise((resolve) => setTimeout(resolve, 100));
+            await wait(100);
         }
         throw new Error(`${port}: timed out on ${expression}`);
     };
     const find = (selector, text) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find((each) => each.textContent.trim() === ${JSON.stringify(text)})`;
     const clickText = async (selector, text) => {
         const at = await evaluate(`(() => { const box = ${find(selector, text)}?.getBoundingClientRect(); return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-        // A real mouse move first: clicks from script are no input, so players would go Away after 60 s
+        // A real mouse move, or players go Away after 60 s
         if (at) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x + Math.random() * 2, y: at.y, button: "none" });
         return evaluate(`(() => { const hit = ${find(selector, text)}; if (!hit) return false; hit.click(); return true; })()`);
     };
-    return { send, on, evaluate, shot, until, clickText, close: () => socket.close() };
+    const peek = () => evaluate("window.letsPlay?.peek?.() ?? null");
+    const mouse = async (type, x, y) => {
+        const box = await evaluate(`(() => { const r = document.getElementById("board").getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+        await send("Input.dispatchMouseEvent", { type, x: box.left + (x / 1920) * box.width, y: box.top + (y / 1080) * box.height, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+    };
+    const host = async () => {
+        await until(`!!window.letsPlay && !!(${find("button", "Host Party")})`, 30);
+        await clickText("button", "Host Party");
+        return until(`document.querySelector(".code-row .tabular, .app-bar .tabular")?.textContent.trim()`, 30);
+    };
+    const join = async (code) => {
+        const field = `document.querySelector('input[placeholder="482 913 275"]')`;
+        await until(`!!${field}`, 40);
+        await evaluate(`(() => { const input = ${field}; input.focus(); input.select(); })()`);
+        await send("Input.insertText", { text: code });
+        await wait(200);
+        await clickText("button", "Join");
+        return until(`window.letsPlay?.peek?.()?.you != null`, 60).catch(() => false);
+    };
+    const leave = async (text, look) => {
+        await evaluate(`document.querySelector('[aria-label="Settings"]').click()`);
+        await until(find(".mud-dialog button", text) + " != null", 5);
+        await clickText(".mud-dialog button", text);
+        await until(find(".mud-dialog button", "Yes") + " != null", 5);
+        await look?.();
+        await clickText(".mud-dialog button", "Yes");
+    };
+    return { send, evaluate, shot, until, clickText, peek, mouse, host, join, leave, close: () => socket.close() };
 }

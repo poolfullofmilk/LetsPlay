@@ -247,7 +247,6 @@ const gridBottom = gridTop + rows * tileSize;
 const ball = { x: 1560, y: 112, radius: 36 };
 
 const speaker = (context: Paint, x: number, y: number) => {
-    block(context, terrain.shadow, x + 6, y + 8, 100, 150, 8);
     block(context, colours.chrome, x, y, 100, 150, 8);
     block(context, colours.surface, x + 4, y + 4, 92, 142, 6);
     for (const [down, reach] of [
@@ -382,7 +381,7 @@ const drawBall = (context: Paint, now: number) => {
             const turn = ((mirror / 8 + now / 14000 + row * 0.05) % 1) * Math.PI;
             const glint = Math.max(0, Math.sin(now / 420 + mirror * 2.7 + row * 1.9)) ** 4;
             context.fillStyle = alpha("#ffffff", 0.12 + 0.75 * glint);
-            context.fillRect(ball.x - Math.cos(turn) * wide - 4 * Math.sin(turn), y - 5, 8 * Math.sin(turn), 10);
+            context.roundRect(ball.x - Math.cos(turn) * wide - 4 * Math.sin(turn), y - 5, 8 * Math.sin(turn), 10, 2);
         }
     }
 };
@@ -402,15 +401,7 @@ const drawCall = (context: CanvasRenderingContext2D, view: ColorCallView, now: n
     if (word) drawText(context, word, box.x + gap, cueTop + pillHeight / 2, { size: sizes.body, weight: 700 });
     drawKind(context, picture, { x: box.x + gap + wordWidth + markers.card, y: cueTop + pillHeight / 2 }, markers.card);
     const left = clamp((view.dropAt - now) / (view.dropAt - view.callAt), 0, 1);
-    if (left > 0) {
-        context.strokeStyle = ink;
-        context.lineWidth = strokes.thin;
-        context.lineCap = "round";
-        context.beginPath();
-        context.moveTo(box.x + gap, cueTop + pillHeight - 6);
-        context.lineTo(box.x + gap + (box.width - gap * 2) * left, cueTop + pillHeight - 6);
-        context.stroke();
-    }
+    if (left > 0) line(context, ink, strokes.thin, [[box.x + gap, cueTop + pillHeight - 6], [box.x + gap + (box.width - gap * 2) * left, cueTop + pillHeight - 6]]);
     context.globalAlpha = 1;
 };
 

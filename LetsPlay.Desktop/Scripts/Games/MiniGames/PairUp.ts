@@ -1,12 +1,13 @@
-import type { Control, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
-import { isClick } from "../Contract.ts";
+import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import type { Shape } from "../Players.ts";
 import { drawMarkers, drawShape, playerShapes, trace } from "../Players.ts";
 import { pick, seeded, shuffle } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
-import { block, disc, frame, line, pool, shape as fillShape, smoke, vignette } from "../Scenery.ts";
+import { block, disc, frame, line, pool, shape as fillShape, smoke, vignette, flood } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawShadows, ease, fadeFor, markers, pressFor, radii, shownFor, strokes, terrain } from "../Theme.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 interface UpCard {
     face: number;
@@ -50,7 +51,6 @@ const cardGap = 16;
 
 export const pairFor = 700;
 export const missFor = 900;
-const pairFadeFor = 300;
 
 const noticeShare = 0.25;
 
@@ -58,12 +58,9 @@ const aloneFor = 3000;
 
 export const dealAfter = 1000;
 export const dealLeft = 5000;
-export const lead = 150;
 
 const faceSize = 40;
 const cornerInset = 24;
-const pointer: Control = { mode: "point" };
-
 export const columnsOf = (players: number): number => (players <= 3 ? 6 : players <= 6 ? 8 : 10);
 
 const gridTop = boardHeight / 2 - (rows * cardHeight + (rows - 1) * cardGap) / 2;
@@ -176,7 +173,6 @@ const armchair = (context: Paint, colour: string, x: number, y: number, turn: nu
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    block(context, terrain.shadow, -88, -62, 190, 138, 34);
     block(context, colour, -95, -70, 190, 138, 34);
     block(context, terrain.shadow, -95, -70, 190, 40, 34);
     block(context, terrain.wave, -60, -24, 120, 90, 18);
@@ -202,8 +198,7 @@ const cup = { x: 52, y: 92 };
 
 const paintRoom = (context: Paint, columns: number) => {
     const random = seeded(53);
-    context.fillStyle = terrain.timber;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.timber);
     for (let x = 0; x < boardWidth; x += 46) {
         block(context, alpha(terrain.trunk, 0.06 + random() * 0.2), x, 0, 44, boardHeight, 0);
         block(context, terrain.shadow, x + 44, 0, 2, boardHeight, 0);
@@ -225,7 +220,6 @@ const paintRoom = (context: Paint, columns: number) => {
         [terrain.lane, boardWidth - 36, 540, Math.PI / 2],
     ] as const) armchair(context, colour, x, y, turn);
 
-    block(context, alpha(colours.chrome, 0.35), table.x - 2, table.y + 14, table.width + 4, table.height, 150);
     block(context, terrain.trunk, table.x, table.y, table.width, table.height, 150);
     block(context, terrain.plank, table.x + 5, table.y + 4, table.width - 10, table.height - 14, 146);
     block(context, terrain.timber, table.x + 24, table.y + 22, table.width - 48, table.height - 48, 128);
@@ -282,7 +276,6 @@ const paintRoom = (context: Paint, columns: number) => {
         context.save();
         context.translate(1866, 104);
         context.rotate(turn);
-        block(context, terrain.shadow, -wide / 2 + 5, -23, wide, 58, 3);
         block(context, colour, -wide / 2, -29, wide, 58, 3);
         block(context, terrain.wave, -wide / 2 + 6, -29, 5, 58, 0);
         context.restore();
@@ -339,9 +332,9 @@ export default {
             up: {},
             gone: [],
             nextDealAt: null,
-            points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-            run: Object.fromEntries(slots.map((slot) => [slot, 0])),
-            best: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            points: zeros(slots),
+            run: zeros(slots),
+            best: zeros(slots),
         };
     },
 
@@ -398,7 +391,7 @@ export default {
         points: game.points,
     }),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const keyOf = (card: number) => `face ${view.dealtAt} ${card}`;
@@ -461,7 +454,7 @@ export default {
             const rising = 2 * ease((now - up.at) / fadeFor) - 1;
             const falling = up.downAt === null || up.pair ? 1 : 1 - 2 * ease((now - (up.downAt - fadeFor)) / fadeFor);
             const share = Math.min(rising, falling);
-            const fading = up.pair && up.downAt !== null ? ease((up.downAt - now) / pairFadeFor) : 1;
+            const fading = up.pair && up.downAt !== null ? ease((up.downAt - now) / fadeFor) : 1;
             context.globalAlpha = fade * fading;
             const open = Math.abs(share) * box.width;
             drawShadows(context, [{ ...box, x: box.x + (box.width - open) / 2, width: open }], { blur: depths.slight.blur + 22 * (1 - Math.abs(share)), alpha: 0.34 });

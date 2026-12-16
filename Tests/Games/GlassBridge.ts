@@ -1,16 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { BotPage, Effect, GameMessage, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import GlassBridge, { type GlassBridgeGame, type GlassBridgeView, boxOf, breakBetween, bridgeShove, closeFor, deck, fallFor, landings, nudge, paneAt, rails, roundFor, rounds, rowsFor, showFor, speed, steps, weighFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GlassBridge.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bumpSpeed, newRunner, pushMilliseconds, runnerRadius, shove, startDash, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, names, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
 const cliff: Point = { x: 100, y: 550 };
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gameOf = (count: number, seed = count): GlassBridgeGame => GlassBridge.start([...Array(count).keys()], seeded(seed), goAt);
 
 const play = (game: GlassBridgeGame, from: number, to: number, positionsAt: (now: number) => Positions) => {
@@ -229,7 +227,7 @@ const drawnGame = (count: number, check: Check, fakeContext: () => FakeContext) 
     const { game, crossed, now } = simulate(count, 3, (_, view, positions, at) => {
         if (frames++ % 10 || faults.length) return;
         largest = Math.max(largest, JSON.stringify(view).length);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${at.toFixed(0)}`);
+        if (!survivesJson(view)) faults.push(`view at ${at.toFixed(0)}`);
         try {
             for (const you of [0, count - 1, undefined]) GlassBridge.draw(fakeContext(), view, { now: at, positions, you, players });
         } catch (error) {

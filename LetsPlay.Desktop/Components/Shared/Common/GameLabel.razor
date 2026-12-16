@@ -1,0 +1,23 @@
+<MudStack Row
+          AlignItems="AlignItems.Center"
+          Spacing="4">
+    <MudImage Src="@($"Guide/{Game.Id}.webp")"
+              Alt=""
+              Width="1280"
+              Height="720"
+              loading="lazy"
+              Class="game-picture" />
+    <MudStack Spacing="0">
+        <MudText Typo="Typo.subtitle2">
+            <MudHighlighter Text="@Game.Title"
+                            HighlightedText="@Search" />
+        </MudText>
+        @if (ShowsRule)
+        {
+            <MudText Typo="Typo.caption"
+                     Class="mud-text-secondary">
+                @Game.Lines[0]
+            </MudText>
+        }
+    </MudStack>
+</MudStack>

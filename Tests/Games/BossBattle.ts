@@ -1,13 +1,11 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Harness, Check, FakeContext } from "../games.ts";
+import type { Harness, Check, FakeContext } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { BotPage, Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import BossBattle, { armsOf, type Attack, bossRadius, type BossBattleGame, catches, crystalAt, crystalRadius, crystalsFor, fallFor, firstAfter, gapHalf, gapsOf, healthFor, hopAfter, lastWorth, length, middle, paces, rageShare, rockRadius, safeFor, smashWorth, stunFor, waveAt, waveHalf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BossBattle.ts";
+import BossBattle, { armsOf, type Attack, bossRadius, type BossBattleGame, catches, crystalAt, crystalRadius, crystalsFor, fallFor, firstAfter, floorOf, gapHalf, gapsOf, healthFor, hopAfter, hunterAt, lastWorth, length, middle, moves, paces, rockRadius, safeFor, slamReach, sliceEvery, slices, smashWorth, stageFor, stages, strikeFor, stunFor, waveAt, waveHalf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BossBattle.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { frame, goAt, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
 const corner = { x: 200, y: 900 };
 const around = (turn: number, reach: number): Point => ({ x: middle.x + Math.cos(turn) * reach, y: middle.y + Math.sin(turn) * reach });
 
@@ -25,15 +23,15 @@ const simulate = (game: BossBattleGame, from: number, to: number, positionsAt: (
     return effects;
 };
 
-const attackOf = (kind: Attack["kind"], strikes: number, turn = 0): Attack => {
-    const { warning, speed } = paces.calm[kind];
-    return { kind, from: strikes - warning, strikes, until: strikes + 2000, turn, speed };
+const attackOf = (kind: Attack["kind"], strikes: number, turn = 0, power = 1): Attack => {
+    const { warning, speed } = moves[kind];
+    return { id: 1, kind, from: strikes - warning, strikes, until: strikes + 6000, turn, speed, power };
 };
 
 const hitChecks = (check: Check) => {
     const hitOnce = (dashing: boolean, health?: number) => {
         const game = calmGame(2);
-        if (health) game.health = health;
+        if (health) Object.assign(game, { health, stage: stages - 1 });
         const spot = crystalAt(game.crystals[0], goAt, 5000);
         const effects: Effect[] = [];
         BossBattle.tick(game, 5000, { 0: { ...spot, dashing }, 1: corner }, {}, effects);
@@ -45,7 +43,7 @@ const hitChecks = (check: Check) => {
     check("touching a crystal is 1 hit, a dash into it 3, and throws the runner back", touch.game.points[0] === 1 && touch.game.health === touch.game.most - 1 && smash.game.points[0] === smashWorth && smash.game.health === smash.game.most - smashWorth && outward && touch.game.points[1] === 0);
     check("the last hit pays 3 more, fells the golem and earns everyone the bonus", last.game.points[0] === smashWorth + lastWorth && last.game.health === 0 && last.game.fell?.slot === 0 && BossBattle.bonus(last.game) === 1 && BossBattle.bonus(touch.game) === 0 && last.game.endsAt === 5000 + fallFor && !BossBattle.done(last.game, last.game.endsAt - 1) && BossBattle.done(last.game, last.game.endsAt));
 
-    const [hopped] = touch.game.crystals;
+    const hopped = touch.game.crystals.at(-1)!;
     const at = crystalAt(hopped, goAt, hopped.born);
     const early = simulate(touch.game, 5050, hopped.born - frame, (now) => ({ 0: crystalAt(hopped, goAt, now), 1: corner })).length;
     simulate(touch.game, hopped.born + 1, hopped.born + frame, (now) => ({ 0: crystalAt(hopped, goAt, now), 1: corner }));
@@ -76,10 +74,33 @@ const attackChecks = (check: Check) => {
     const beam = attackOf("beam", 6000, 0.4);
     const [arm, other] = armsOf(beam, 7000);
     const swept = catches(beam, around(arm, 600), 7000) && catches(beam, around(other, 300), 7000) && !catches(beam, around(arm + Math.PI / 2, 300), 7000) && !catches(beam, around(arm + 0.2, 400), 7000);
-    check("the beam is two arms that only burn once they turn, and a runner keeps ahead of them", swept && !catches(beam, around(armsOf(beam, 5900)[0], 400), 5900) && paces.raging.beam.speed * 500 < runnerSpeed && armsOf(beam, 5900)[0] === armsOf(beam, 6000)[0]);
+    const fastest = paces.at(-1)!;
+    check("the beam only burns once it turns, gains arms with the stages, and a runner keeps ahead of it", swept && !catches(beam, around(armsOf(beam, 5900)[0], 400), 5900) && armsOf({ ...beam, power: 2 }, 7000).length === 3 && moves.beam.speed * fastest.speeds * 400 < runnerSpeed && armsOf(beam, 5900)[0] === armsOf(beam, 6000)[0]);
 
-    const reachable = [paces.calm, paces.raging].every(({ stomp: pace }) => ((Math.PI / 3 - gapHalf) * 400) / runnerSpeed < pace.warning / 1000 && (rockRadius + runnerRadius) / runnerSpeed < paces.raging.falls / 1000);
-    check("every attack leaves time to get clear, furious too", reachable);
+    const twice = attackOf("stomp", 6000, 0.4, 2);
+    const second = waveAt(twice, 7300, 1);
+    const ring = gapsOf(twice, 1)[0] + Math.PI / 3;
+    check("a later stomp sends a second ring with lanes of its own", catches(twice, around(ring, second), 7300) && !catches(twice, around(gapsOf(twice, 1)[0], second), 7300) && !catches(stomp, around(ring, second), 7300) && gapsOf(twice, 1)[0] !== gapsOf(twice)[0]);
+
+    const cut = attackOf("slices", 6000);
+    const [odd, even] = [around(Math.PI / slices, 500), around((Math.PI * 3) / slices, 500)];
+    const struck = [6050, 6000 + sliceEvery + 50].map((now) => [catches(cut, odd, now), catches(cut, even, now)].join());
+    check("slices strike every other one, then the rest, for a moment only", struck.join("; ") === "true,false; false,true" && !catches(cut, odd, 6000 + strikeFor + 20) && !catches(cut, odd, 5990));
+
+    const slam = attackOf("slam", 6000);
+    check("a slam catches everyone near the golem, nobody further out", catches(slam, around(1, slamReach - 10), 6020) && !catches(slam, around(1, slamReach + 10), 6020) && !catches(slam, around(1, 300), 6000 + strikeFor + 20));
+
+    const hunted = calmGame(2);
+    hunted.hunters = [{ id: 5, until: 12000, legs: [{ x: 500, y: 300, at: 5000, alongX: 0, alongY: 0 }] }];
+    const prey = { x: 1300, y: 800 };
+    simulate(hunted, 5000, 9000, () => ({ 0: prey, 1: corner }));
+    const [hunter] = hunted.hunters;
+    const caughtAt = hunted.struck[0] ?? hunted.struck[1];
+    check("a boulder rolls after the nearest runner, slower than one runs, and is gone after a while", caughtAt !== undefined && moves.hunter.speed * fastest.speeds < runnerSpeed * 0.8 && hunter.legs.length === 2 && Math.hypot(hunterAt(hunter, 9000).x - hunterAt(hunter, 9016).x, hunterAt(hunter, 9000).y - hunterAt(hunter, 9016).y) < 12 && (simulate(hunted, 9000, 12100, () => ({ 0: prey, 1: corner })), !hunted.hunters.length));
+
+    const out = (degrees: number, reach: number) => (degrees * reach) / runnerSpeed;
+    const reachable = paces.every(({ warns, falls }) => out(Math.PI / 3 - gapHalf, 400) * 1000 < moves.stomp.warning * warns && out(Math.PI / slices, 600) * 1000 < Math.min(moves.slices.warning * warns, sliceEvery) && ((slamReach - bossRadius) / runnerSpeed) * 1000 < moves.slam.warning * warns && ((rockRadius + runnerRadius) / runnerSpeed) * 1000 < falls);
+    check("every attack leaves time to get clear, the last stage too", reachable);
 
     const rock = calmGame(2);
     rock.rocks.push({ id: 99, x: 500, y: 500, shows: 5000, lands: 5900 });
@@ -99,28 +120,38 @@ const attackChecks = (check: Check) => {
 };
 
 const scheduleChecks = (check: Check) => {
-    const attacksOf = (health: number) => {
-        const game = gameOf(4, 8);
-        game.health = Math.round(game.most * health);
-        game.raging = health <= rageShare;
-        const attacks: Attack[] = [];
-        let leastAhead = Infinity;
+    const attacksIn = (stage: number, seed = 8) => {
+        const game = gameOf(4, seed);
+        Object.assign(game, { stage, health: floorOf({ ...game, stage }) + 5 });
+        const seen = new Map<number, Attack>();
+        let [leastAhead, most] = [Infinity, 0];
         for (let now = goAt; now < game.endsAt; now += frame) {
             BossBattle.tick(game, now, { 0: corner }, {}, []);
-            if (!game.attack || attacks.at(-1) === game.attack) continue;
-            attacks.push(game.attack);
-            leastAhead = Math.min(leastAhead, game.attack.from - now);
+            most = Math.max(most, game.attacks.length);
+            for (const attack of game.attacks) {
+                if (!seen.has(attack.id)) leastAhead = Math.min(leastAhead, attack.from - now);
+                seen.set(attack.id, attack);
+            }
+            const broad = game.attacks.filter((attack) => attack.kind !== "rocks" && attack.kind !== "hunter");
+            if (broad.length > 1) most = Infinity;
         }
-        return { attacks, leastAhead };
+        return { attacks: [...seen.values()], leastAhead, most };
     };
-    const [calm, raging] = [attacksOf(1), attacksOf(0.3)];
-    const threes = calm.attacks.slice(0, 3).map((attack) => attack.kind);
-    check("the three attacks come in turns, each announced, and quicker once furious", new Set(threes).size === 3 && calm.attacks[0].from >= goAt + firstAfter && raging.attacks.length > calm.attacks.length && calm.leastAhead > 130 && raging.leastAhead > 130, `${calm.attacks.length} calm, ${raging.attacks.length} furious`);
+    const staged = [0, 1, 2, 3].map((stage) => attacksIn(stage));
+    const kinds = staged.map(({ attacks }) => new Set(attacks.map((attack) => attack.kind)).size);
+    check("each stage adds an attack and comes quicker, every one announced", kinds.join() === "2,3,4,5" && staged.every(({ leastAhead, attacks }) => leastAhead > 130 && attacks[0].from >= goAt + firstAfter) && staged[3].attacks.length > staged[0].attacks.length * 1.4, `${kinds.join()}, ${staged.map(({ attacks }) => attacks.length).join()}`);
+    check("one attack at a time, from stage 3 rocks along with it, then a boulder too, never two over the whole arena", staged.map(({ most }) => most).join() === "1,1,2,3", staged.map(({ most }) => most).join());
+    const fights = [...Array(60).keys()].map((seed) => gameOf(4, seed)).map(({ golem, kinds: order }) => `${golem} ${order.join()}`);
+    check("hardly two fights alike", new Set(fights).size > 45 && new Set(fights.map((fight) => fight[0])).size === 4, `${new Set(fights).size} of 60`);
 
     const angered = calmGame(3);
-    angered.health = Math.ceil(angered.most * rageShare) + 1;
-    BossBattle.tick(angered, 5000, { 0: crystalAt(angered.crystals[0], goAt, 5000), 1: crystalAt(angered.crystals[1], goAt, 5000) }, {}, []);
-    check("below a third of its health the golem is furious", angered.raging && !gameOf(3).raging);
+    const floor = floorOf(angered);
+    Object.assign(angered, { health: floor + 1, attacks: [attackOf("beam", 6000)], rocks: [{ id: 90, x: 1, y: 1, shows: 1, lands: 9000 }] });
+    const lit = angered.crystals.length;
+    const spot = crystalAt(angered.crystals[0], goAt, 5000);
+    const effects: Effect[] = [];
+    BossBattle.tick(angered, 5000, { 0: { ...spot, dashing: true }, 1: around(2, 400) }, {}, effects);
+    check("a quarter of its health gone it roars: attacks stop, everyone is pushed back, the crystals grow anew", angered.stage === 1 && angered.health === floor && !angered.attacks.length && !angered.rocks.length && angered.crystals.length === lit && angered.crystals.every((crystal) => crystal.born === 5000 + stageFor) && angered.nextAt === 5000 + stageFor && effects.filter((effect) => effect.kind === "push").length === 2 && angered.points[0] === smashWorth, JSON.stringify([angered.stage, angered.health, floor]));
 
     const away = gameOf(6, 4, new Set([2, 3, 4, 5]));
     simulate(away, goAt, goAt + length, () => ({ 0: corner, 1: { x: 1700, y: 300 }, 2: { x: 500, y: 500 }, 3: around(0, bossRadius + 20), 4: around(2, 400), 5: around(4, 300) }));
@@ -131,7 +162,7 @@ const scheduleChecks = (check: Check) => {
     Object.assign(ranked.smashes, { 0: 2, 1: 4, 2: 1, 3: 0 });
     const award = BossBattle.award(ranked);
     check("ranked by hits, Giant Slayer to the most smashes, 2 at least", BossBattle.standings(ranked).map((standing) => standing.score).join() === "9,14,9,1" && BossBattle.resultOf(ranked, 3) === "1 Point" && award.entries.map((entry) => `${entry.slot} ${entry.text}`).join() === "0 2 Smashes,1 4 Smashes" && BossBattle.scoreOf(BossBattle.view(ranked), 1) === "14");
-    check("a golem nobody beat goes home after 60 s", !BossBattle.done(ranked, goAt + length - 1) && BossBattle.done(ranked, goAt + length) && BossBattle.bonus(ranked) === 0);
+    check("a golem nobody beat goes home after 2 minutes", !BossBattle.done(ranked, goAt + length - 1) && BossBattle.done(ranked, goAt + length) && BossBattle.bonus(ranked) === 0);
 };
 
 const playWithBots = (count: number, seed: number, seen?: (game: BossBattleGame, now: number, positions: Positions) => void) => {
@@ -163,7 +194,7 @@ const botChecks = (check: Check) => {
         const seconds = games.map((game) => ((game.fell?.at ?? Infinity) - goAt) / 1000);
         const average = seconds.reduce((sum, value) => sum + value, 0) / seconds.length;
         const hits = games.flatMap((game) => Object.values(game.points));
-        check(`${count} bots beat the golem, in 28 to 50 s on average`, seconds.every((value) => value < 60) && average > 28 && average < 50 && hits.filter((points) => points > 0).length > hits.length * 0.9, `${seconds.map((value) => value.toFixed(0)).join(", ")} s`);
+        check(`${count} bots beat the golem, in 50 to 95 s on average`, seconds.every((value) => value < length / 1000) && average > 50 && average < 95 && hits.filter((points) => points > 0).length > hits.length * 0.9, `${seconds.map((value) => value.toFixed(0)).join(", ")} s`);
     }
 };
 
@@ -177,20 +208,23 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         const view = BossBattle.view(game);
         const marks = BossBattle.marks(game, now);
         largest = Math.max(largest, JSON.stringify(view).length);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view))) || !isDeepStrictEqual(marks, JSON.parse(JSON.stringify(marks)))) faults.push(`view at ${now.toFixed(0)}`);
+        if (!survivesJson(view) || !survivesJson(marks)) faults.push(`view at ${now.toFixed(0)}`);
         for (const you of [0, 9]) BossBattle.draw(fakeContext(), view, { now, positions, you });
-        kinds.add(game.fell ? "fell" : game.raging ? "raging" : "calm").add(game.attack?.kind ?? "rest");
+        kinds.add(game.fell ? "fell" : `stage ${game.stage}`);
+        for (const { kind } of game.attacks) kinds.add(kind);
     };
     try {
         drawAt(gameOf(10), goAt - 2000, {});
-        playWithBots(10, 3, (game, now, positions) => {
-            inside += Object.values(positions).filter((spot) => spot && Math.hypot(spot.x - middle.x, spot.y - middle.y) < bossRadius + runnerRadius - 1).length;
-            if (index++ % 10 === 0) drawAt(game, now, positions);
-        });
+        for (const seed of [1, 2, 3, 4]) {
+            playWithBots(10, seed, (game, now, positions) => {
+                inside += Object.values(positions).filter((spot) => spot && Math.hypot(spot.x - middle.x, spot.y - middle.y) < bossRadius + runnerRadius - 1).length;
+                if (index++ % 10 === 0) drawAt(game, now, positions);
+            });
+        }
     } catch (error) {
         faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));
     }
-    check("boss battle views survive JSON and stay small, every phase draws and nobody runs through the golem", !faults.length && largest < 8000 && inside === 0 && ["calm", "raging", "fell", "rest", "stomp", "beam", "rocks"].every((kind) => kinds.has(kind)), faults.length ? faults.slice(0, 3).join("; ") : `view ${largest} bytes, ${[...kinds].join(", ")}`);
+    check("boss battle views survive JSON and stay small, every phase draws and nobody runs through the golem", !faults.length && largest < 9000 && inside === 0 && ["stage 0", "stage 3", "fell", "stomp", "beam", "slices", "slam", "rocks", "hunter"].every((kind) => kinds.has(kind)), faults.length ? faults.slice(0, 3).join("; ") : `view ${largest} bytes, ${[...kinds].join(", ")}`);
 };
 
 export async function run({ check, fakeContext }: Harness) {

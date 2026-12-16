@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import SlideShot, {
     type End,
@@ -10,9 +10,7 @@ import SlideShot, {
     slowdown,
     ends,
     farFrom,
-    firstAfter,
     gainsOf,
-    lead,
     leastAim,
     lockFor,
     lockMost,
@@ -34,16 +32,12 @@ import SlideShot, {
 } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SlideShot.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { belowRound } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
+import { firstAfter, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
 const room = rink.radius - puckRadius;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed = 1): SlideShotGame => SlideShot.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
-const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 const beside = (spot: Point, x: number, y = 0): Point => ({ x: spot.x + x, y: spot.y + y });
 
 const toEnd = (game: SlideShotGame, from: number): { end: End; now: number } => {

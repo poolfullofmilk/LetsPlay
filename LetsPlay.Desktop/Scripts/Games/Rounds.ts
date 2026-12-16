@@ -1,5 +1,14 @@
-import type { Effect, Point } from "./Contract.ts";
+import type { BySlot, Effect, Point } from "./Contract.ts";
 import { countFrom } from "./Theme.ts";
+
+export const lead = 150;
+export const grace = 150;
+export const firstAfter = 600;
+export const answerFor = 600;
+export const answerSlack = 40;
+export const clickBehind = 2000 / 60;
+
+export const zeros = (slots: readonly number[]): BySlot => Object.fromEntries(slots.map((slot) => [slot, 0]));
 
 export const countdown = (goAt: number, effects: Effect[]): void => {
     for (let count = countFrom; count > 0; count--) effects.push({ kind: "sound", name: "count", at: goAt - count * 1000 });

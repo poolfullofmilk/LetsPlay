@@ -1,16 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import SketchIt, { type Sketch, type SketchItGame, drawFor, drawings, firstAfter, grace, holdLeast, lead, lineOf, mostShown, paper, penOf, percentOf, revealFor, rounds, showFor, thinned, vanishFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SketchIt.ts";
+import SketchIt, { type Sketch, type SketchItGame, drawFor, drawings, holdLeast, lineOf, mostShown, paper, penOf, percentOf, revealFor, rounds, showFor, thinned, vanishFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SketchIt.ts";
 import { extend, mostInk, spacing } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Drawings.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): SketchItGame => SketchIt.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 
 const clickAt = (game: SketchItGame, slot: number, spot: Point, now: number, lag = 0) => {
     const effects: Effect[] = [];
@@ -50,7 +48,7 @@ const drawingChecks = (check: Check) => {
             return evenly(lineOf({ round: index + 1, drawing, ...still })).length * spacing;
         }),
     );
-    check("nine rounds of four drawings or more, each on the paper however it is turned or mirrored", drawings.length === 9 && drawings.every((list) => list.length >= 4) && !faults.length, faults.slice(0, 3).join("; "));
+    check("eight rounds of four drawings or more, each on the paper however it is turned or mirrored", drawings.length === 8 && drawings.every((list) => list.length >= 4) && !faults.length, faults.slice(0, 3).join("; "));
     const knotsOf = drawings.map((list) => list.reduce((sum, knots) => sum + knots.length, 0) / list.length);
     check("drawings get harder, never easier, round by round and fit the ink and the time", knotsOf.every((count, index) => !index || count >= knotsOf[index - 1]) && lengths.flat().every((length) => length > 1000 && length < (mostInk * spacing) / 1.5), `${knotsOf.map((count) => count.toFixed(0)).join(", ")} knots, ${Math.min(...lengths.flat())} to ${Math.max(...lengths.flat())} px`);
 
@@ -68,7 +66,7 @@ const percentChecks = (check: Check) => {
     const backwards = all.map((line) => percentOf(line, evenly([...line].reverse())));
     const near = all.map((line) => percentOf(line, evenly(moved(line, 14, 14))));
     const off = all.map((line) => percentOf(line, evenly(moved(line, 40, 40))));
-    check("a perfect line is 100%, either way round, and less the further off it lies", perfect.every((percent) => percent >= 99) && backwards.every((percent) => percent >= 99) && near.every((percent, index) => percent < 97 && percent > off[index] + 10), `20 px off ${Math.min(...near)} to ${Math.max(...near)}%, 57 px off ${Math.min(...off)} to ${Math.max(...off)}%`);
+    check("a perfect line is 100%, either way round, and less the further off it lies", perfect.every((percent) => percent >= 99) && backwards.every((percent) => percent >= 99) && near.every((percent, index) => percent < 99 && percent > off[index] + 7), `20 px off ${Math.min(...near)} to ${Math.max(...near)}%, 57 px off ${Math.min(...off)} to ${Math.max(...off)}%`);
 
     const half = all.map((line) => percentOf(line, evenly(line.slice(0, line.length / 2))));
     const random = seeded(5);

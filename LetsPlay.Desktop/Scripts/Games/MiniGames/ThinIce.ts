@@ -1,11 +1,11 @@
 import type { Effect, Lags, Marks, MiniGame, MiniGameState, Pillar, Point, BySlot } from "../Contract.ts";
-import { endRound, lastStanding, startRound } from "../Rounds.ts";
+import { endRound, lastStanding, startRound, zeros } from "../Rounds.ts";
 import { apart, clamp } from "../Geometry.ts";
 import type { Corner } from "../Outline.ts";
 import { outlinesOf, traceSoft } from "../Outline.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
-import { block, disc, pine, shape } from "../Scenery.ts";
+import { block, disc, pine, shape, flood } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, ease, fadeOutFor, revealFor, strokes, terrain } from "../Theme.ts";
 
 interface Ice {
@@ -212,8 +212,7 @@ const fillIce = (context: CanvasRenderingContext2D) => {
 
 const paintLake = (context: CanvasRenderingContext2D) => {
     const random = seeded(11);
-    context.fillStyle = terrain.snow;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.snow);
     context.globalAlpha = alphas.tint;
     for (let drift = 0; drift < 70; drift++) disc(context, random() < 0.5 ? terrain.powder : terrain.shade, random() * boardWidth, random() * boardHeight, between(random, 50, 150), between(random, 14, 34));
     context.globalAlpha = 1;
@@ -421,8 +420,8 @@ export default {
         pauses: {},
         stood: {},
         wet: {},
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        opened: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        opened: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {

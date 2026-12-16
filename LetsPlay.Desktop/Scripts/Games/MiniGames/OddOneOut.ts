@@ -1,12 +1,13 @@
-import type { Control, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import type { Shape } from "../Players.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
-import { beam, block, disc, line, shadow, shape, vignette, wash } from "../Scenery.ts";
+import { beam, block, disc, line, shadow, shape, vignette, wash, flood, ring, shade } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight, terrain } from "../Theme.ts";
+import { firstAfter, lead, zeros } from "../Rounds.ts";
 
 type OddKind = "shape" | "shade" | "turn";
 
@@ -37,8 +38,6 @@ interface Find {
     slot: number;
     points: number;
 }
-
-type SomeSlots = { [slot: number]: number | undefined };
 
 export interface OddOneOutGame extends MiniGameState {
     random: Random;
@@ -85,10 +84,7 @@ export { revealFor };
 export const lockFor = 1000;
 const placePoints = [3, 2, 1];
 
-export const lead = 150;
 export const claimWindow = 150;
-
-export const firstAfter = 600;
 
 export const columns = 9;
 export const rows = 4;
@@ -101,7 +97,6 @@ const shapeSize = 40;
 export const reach = 64;
 const shadeAlpha = 0.7;
 const ringRadius = shapeSize + 24;
-const pointer: Control = { mode: "point" };
 const shapes: Shape[] = ["circle", "square", "triangle", "diamond", "star", "hexagon", "plus", "ring"];
 
 const turnable: Shape[] = ["square", "triangle", "diamond", "star", "hexagon", "plus"];
@@ -267,8 +262,7 @@ const paintTank = (context: Paint) => {
     disc(context, terrain.gold, 900, 1004, 30, 8);
     block(context, terrain.timber, 862, 982, 76, 16, 8);
     vignette(context, 0.36);
-    context.fillStyle = alpha(colours.chrome, 0.16);
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, alpha(colours.chrome, 0.16));
 };
 
 const weeds = [34, 70, 128, 176, 1448, 1560, 1786, 1832, 1890].map((x, index) => ({ x, high: 190 + ((index * 97) % 210), wide: 12 + (index % 3) * 3 }));
@@ -287,9 +281,8 @@ const drawWater = (context: Paint, now: number) => {
         const y = (fish < 7 ? 330 : 760) + Math.sin(fish * 2.3) * 46 + Math.sin(now / 900 + fish) * 8;
         context.moveTo(x + 17, y);
         context.ellipse(x, y, 17, 7, 0, 0, Math.PI * 2);
-        context.moveTo(x - ahead * 13, y);
-        context.lineTo(x - ahead * 27, y - 8);
-        context.lineTo(x - ahead * 27, y + 8);
+        context.moveTo(x - ahead * 21 + 6, y);
+        context.ellipse(x - ahead * 21, y, 6, 8, 0, 0, Math.PI * 2);
     }
     context.fill();
     for (const weed of weeds) {
@@ -312,16 +305,14 @@ const drawWater = (context: Paint, now: number) => {
 };
 
 const drawBubbles = (context: Paint, spots: readonly Point[]) => {
-    const ring = (radius: number, lift = 0) => {
+    const ring = (radius: number) => {
         context.beginPath();
         for (const { x, y } of spots) {
-            context.moveTo(x + radius, y + lift);
-            context.arc(x, y + lift, radius, 0, Math.PI * 2);
+            context.moveTo(x + radius, y);
+            context.arc(x, y, radius, 0, Math.PI * 2);
         }
     };
-    ring(reach + 2, 8);
-    context.fillStyle = alpha(colours.chrome, alphas.tint);
-    context.fill();
+    for (const { x, y } of spots) shade(context, x, y + 2, reach + 6, undefined, 0, 0.2);
     ring(reach);
     context.fillStyle = still;
     context.fill();
@@ -373,11 +364,7 @@ const drawField = (context: Paint, view: OddOneOutView, field: Field, now: numbe
     const mine = you !== undefined && view.found.includes(you);
     const found = ease(shownFor("oddOneOut", mine ? field.round : null, now) / fadeFor);
     context.globalAlpha = fade * (mine ? found : settled);
-    context.beginPath();
-    context.arc(odd.x, odd.y, ringRadius, 0, Math.PI * 2);
-    context.lineWidth = strokes.ring;
-    context.strokeStyle = mine ? colours.good : colours.accent;
-    context.stroke();
+    ring(context, mine ? colours.good : colours.accent, strokes.ring, odd.x, odd.y, ringRadius);
     context.globalAlpha = fade * settled;
     const below = odd.y + ringRadius + gap;
     if (settled > 0)
@@ -412,7 +399,7 @@ export default {
         finds: [],
         endedAt: null,
         nextAt: goAt + firstAfter,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         fastest: {},
         lockedUntil: {},
     }),
@@ -460,7 +447,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const field = view.field;

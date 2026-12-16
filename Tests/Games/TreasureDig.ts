@@ -1,23 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Harness, Check, FakeContext } from "../games.ts";
+import type { Harness, Check, FakeContext } from "../Shared.ts";
 import type { Effect, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import TreasureDig, { type TreasureDigGame, type TreasureDigView, cellSize, centreOf, columns, digFor, gapOf, gridLeft, gridTop, length, nearOf, refillAfter, rows, tileAt, treasureCount } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/TreasureDig.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, shove, shoveStun, startDash, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { average, frame, goAt, spotsOf, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
 const tiles = [...Array(columns * rows).keys()];
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-
-const spotsOf = (slots: number[]) =>
-    Object.fromEntries(
-        slots.map((slot, place) => {
-            const angle = Math.PI + (place * Math.PI * 2) / slots.length;
-            return [slot, { x: Math.round(960 + Math.cos(angle) * 760), y: Math.round(576 + Math.sin(angle) * 400) }];
-        }),
-    );
 
 const gameOf = (count: number, seed = 1): TreasureDigGame => {
     const slots = [...Array(count).keys()];
@@ -254,7 +244,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         const view = TreasureDig.view(game);
         const marks = TreasureDig.marks(game, now);
         largest = Math.max(largest, JSON.stringify(view).length);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view))) || !isDeepStrictEqual(marks, JSON.parse(JSON.stringify(marks)))) faults.push(`view at ${now.toFixed(0)}`);
+        if (!survivesJson(view) || !survivesJson(marks)) faults.push(`view at ${now.toFixed(0)}`);
         for (const you of [0, 3, 7]) {
             const context = fakeContext();
             TreasureDig.draw(context, view, { now, positions, you });

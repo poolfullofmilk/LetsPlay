@@ -7,19 +7,26 @@
     <DialogContent>
         <MudElement HtmlTag="div"
                     Class="guide">
-            <MudList T="string"
-                     @bind-SelectedValue="_picked"
-                     SelectionMode="SelectionMode.SingleSelection"
-                     Color="Color.Info"
-                     Class="guide-list">
-                @foreach (var game in s_games)
-                {
-                    <MudListItem T="string"
-                                 Value="game.Id"
-                                 Text="@game.Title"
-                                 Class="@(game.Mini ? "guide-mini" : null)" />
-                }
-            </MudList>
+            <MudStack Spacing="4"
+                      Class="guide-side">
+                <SearchField @bind-Value="_search"
+                             aria-label="Search Games" />
+                <MudList T="string"
+                         @bind-SelectedValue="_picked"
+                         SelectionMode="SelectionMode.SingleSelection"
+                         Color="Color.Info"
+                         Class="guide-list">
+                    @foreach (var game in Matching(s_games, _search))
+                    {
+                        <MudListItem T="string"
+                                     Value="game.Id"
+                                     Class="@(game.Mini ? "guide-mini" : null)">
+                            <MudHighlighter Text="@game.Title"
+                                            HighlightedText="@_search" />
+                        </MudListItem>
+                    }
+                </MudList>
+            </MudStack>
 
             <MudStack @key="Picked.Id"
                       Spacing="4"

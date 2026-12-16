@@ -6,11 +6,40 @@ import { alpha, boardHeight, boardWidth, colours, drawGlow, strokes, terrain } f
 export type Paint = CanvasRenderingContext2D;
 export type Spot = readonly [x: number, y: number];
 
+const fades = [[0, 1], [0.45, 0.85], [0.75, 0.35], [1, 0]] as const;
+export const shade = (context: Paint, x: number, y: number, radiusX: number, radiusY = radiusX, tilt = 0, strength = 0.3): void => {
+    context.save();
+    context.translate(x, y);
+    context.rotate(tilt);
+    context.scale(1, radiusY / radiusX);
+    const soft = context.createRadialGradient(0, 0, 0, 0, 0, radiusX * 1.3);
+    for (const [share, left] of fades) soft.addColorStop(share, `rgba(0, 0, 0, ${strength * left})`);
+    context.fillStyle = soft;
+    context.beginPath();
+    context.arc(0, 0, radiusX * 1.3, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+};
+
 export const disc = (context: Paint, colour: string | CanvasGradient, x: number, y: number, radiusX: number, radiusY = radiusX, tilt = 0): void => {
+    if (colour === terrain.shadow) return shade(context, x, y, radiusX, radiusY, tilt);
     context.fillStyle = colour;
     context.beginPath();
     context.ellipse(x, y, radiusX, radiusY, tilt, 0, Math.PI * 2);
     context.fill();
+};
+
+export const ring = (context: Paint, colour: string, width: number, x: number, y: number, radiusX: number, radiusY = radiusX, tilt = 0): void => {
+    context.strokeStyle = colour;
+    context.lineWidth = width;
+    context.beginPath();
+    context.ellipse(x, y, Math.max(0, radiusX), Math.max(0, radiusY), tilt, 0, Math.PI * 2);
+    context.stroke();
+};
+
+export const flood = (context: Paint, fill: Paint["fillStyle"]): void => {
+    context.fillStyle = fill;
+    context.fillRect(0, 0, boardWidth, boardHeight);
 };
 
 export const shape = (context: Paint, colour: string, corners: readonly Spot[], reach = 14): void => {
@@ -20,10 +49,10 @@ export const shape = (context: Paint, colour: string, corners: readonly Spot[], 
     context.fill();
 };
 
-export const block = (context: Paint, colour: string, x: number, y: number, width: number, height: number, radius = 2): void => {
+export const block = (context: Paint, colour: string, x: number, y: number, width: number, height: number, radius: number | number[] = 2): void => {
     context.fillStyle = colour;
     context.beginPath();
-    context.roundRect(x, y, width, height, radius && Math.max(radius, Math.min(Math.abs(width), Math.abs(height), 36) * 0.28));
+    context.roundRect(x, y, width, height, typeof radius === "number" ? radius && Math.max(radius, Math.min(Math.abs(width), Math.abs(height), 36) * 0.28) : radius);
     context.fill();
 };
 
@@ -65,11 +94,7 @@ export const pool = (context: Paint, colour: string, corners: readonly Spot[]): 
     context.fill();
 };
 
-export const shadow = (context: Paint, x: number, y: number, radius: number): void => {
-    disc(context, "rgba(0, 0, 0, 0.12)", x + radius * 1.15, y + radius * 0.36, radius * 1.7, radius * 0.4, 0.24);
-    disc(context, "rgba(0, 0, 0, 0.14)", x + radius * 0.7, y + radius * 0.2, radius * 1.25, radius * 0.36, 0.2);
-    disc(context, terrain.shadow, x + radius * 0.15, y, radius, radius * 0.3);
-};
+export const shadow = (context: Paint, x: number, y: number, radius: number): void => shade(context, x, y, radius * 1.25, radius * 0.42, 0, 0.4);
 
 export const road = (context: Paint, colour: string, width: number, corners: readonly Spot[]): void => {
     line(context, terrain.shadow, width + 6, corners, "butt");
@@ -313,9 +338,11 @@ export const crowd = (context: Paint, seed: number, left: number, top: number, w
         }
 };
 
+export const shares = Array.from({ length: 17 }, (_, step) => step / 16);
+
 export const bulbs = (context: Paint, from: Spot, to: Spot, sag: number, count: number, now = 0): void => {
     const at = (share: number): Spot => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share + Math.sin(share * Math.PI) * sag];
-    line(context, colours.chrome, strokes.hair, [0, 0.25, 0.5, 0.75, 1].map(at));
+    line(context, colours.chrome, strokes.hair, shares.map(at));
     for (let bulb = 1; bulb < count; bulb++) {
         const [x, y] = at(bulb / count);
         const light = 0.6 + 0.4 * Math.sin(now / 600 + bulb * 2.1);

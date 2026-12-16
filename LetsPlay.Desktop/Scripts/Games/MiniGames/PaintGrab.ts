@@ -7,8 +7,9 @@ import { lookOf, trace } from "../Players.ts";
 import { between, seeded, whole } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
-import { beam, block, disc, lamp, line, pool, shadow, shape, underfoot, vignette, wash } from "../Scenery.ts";
+import { beam, block, disc, lamp, line, pool, shadow, shape, underfoot, vignette, wash, shade } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, ease, edge, gap, hudHeight, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 interface Bucket extends Point {
     column: number;
@@ -186,7 +187,6 @@ const brush = (context: Paint, colour: string, x: number, y: number, turn: numbe
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    block(context, terrain.shadow, -36, 5, 84, 6, 3);
     block(context, terrain.plank, -40, -3, 58, 6, 3);
     block(context, terrain.rock, 16, -4, 12, 8, 1);
     block(context, colour, 28, -5, 17, 10, 5);
@@ -202,11 +202,6 @@ const rag = (context: Paint, colour: string, x: number, y: number, size: number)
         [10, 34],
         [-34, 24],
     ] as const;
-    pool(
-        context,
-        terrain.shadow,
-        folds.map(([alongX, alongY]) => [x + alongX * size + 5, y + alongY * size + 7]),
-    );
     pool(
         context,
         colour,
@@ -268,11 +263,6 @@ const paintLoft = (context: Paint) => {
     for (let y = 126; y < 1064; y += 94) rim.push([boardWidth - 18 - random() * 6, y]);
     for (let x = boardWidth - 20; x > 20; x -= 94) rim.push([x, 1064 + random() * 8]);
     for (let y = 1064; y > 126; y -= 94) rim.push([18 + random() * 6, y]);
-    pool(
-        context,
-        alpha(colours.chrome, 0.35),
-        rim.map(([x, y]) => [x + 4, y + 8]),
-    );
     pool(context, terrain.ruin, rim);
     pool(context, alpha(terrain.trunk, 0.22), rim);
     pool(context, alpha(colours.chrome, 0.2), rim);
@@ -375,7 +365,7 @@ const drawBucket = (context: Paint, bucket: Bucket, now: number) => {
     }
     context.stroke();
     drawGlow(context, bucket.x, bucket.y, 84 + 8 * Math.sin(now / 260), colours.accent);
-    disc(context, alpha(colours.chrome, 0.4), bucket.x + 5, bucket.y + 24, bucketRadius, 9);
+    shade(context, bucket.x, bucket.y + 22, bucketRadius, 12, 0, 0.5);
     const [x, lip] = [bucket.x, bucket.y - 11];
     const tin = (colour: string, from: number, to: number) =>
         shape(context, colour, [
@@ -476,7 +466,7 @@ export default {
         starts: spots,
         owners: new Array<number>(columns * rows).fill(-1),
         wetUntil: new Array<number>(columns * rows).fill(0),
-        counts: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        counts: zeros(slots),
         buckets: [],
         nextBucketAt: goAt + bucketEvery,
     }),

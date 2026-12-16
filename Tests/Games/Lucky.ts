@@ -1,11 +1,10 @@
-import type { Harness } from "../games.ts";
+import type { Harness } from "../Shared.ts";
 import type { Effect, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { isTurbo, luckyClear, luckyFor, luckyReach, newLuck, tickLuck, turboFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Lucky.ts";
 import party, { miniGames } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-
-const frame = 1000 / 60;
+import { frame } from "../Shared.ts";
 
 const walked = (seed: number, place: { runs: boolean; turbo: boolean }, reachFor: boolean) => {
     const luck = newLuck(seeded(seed), 0);
@@ -49,5 +48,5 @@ export const run = async ({ check }: Harness): Promise<void> => {
     check("in a party the star joins the taker's total and only the turbo's taker runs 30% faster", paid && Math.abs(fast / plain - 1.3) < 0.001, `${fast} and ${plain}`);
 
     const spots = miniGames.filter((miniGame) => "luckySpots" in miniGame).map((miniGame) => miniGame.id);
-    check("games with places a star must not land name their own spots", spots.join() === "lightTrails,slalom,thinIce,drawAndGuess,tugOfWar", spots.join());
+    check("games with places a star must not land name their own spots", spots.join() === "lightTrails,slalom,thinIce,headCount,drawAndGuess,tugOfWar", spots.join());
 };

@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Harness, Check, FakeContext } from "../games.ts";
-import type { Effect, GameModule, Marks, MiniGameState, Point, Positions, Lags, Rectangle, Seat, Tally } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import CashOut, { ceiling, ceilingFor, crashAfter, grace, growth, lead, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CashOut.ts";
+import type { Harness, Check, FakeContext } from "../Shared.ts";
+import type { Effect, GameModule, Marks, MiniGameState, Point, Positions, Lags, Rectangle, Tally } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import CashOut, { ceiling, ceilingFor, crashAfter, growth, lead, potAt, resultFor, safeFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CashOut.ts";
 import { boards } from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/Map.ts";
 import party, { type CursorPartyState, type CursorPartyView, chooseFor, miniGames, passedFor, podiumFor, readyFor, resultsFor, warmUpFor, winnerFor, boss, goldenFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import { newsFor, rankedBy, scoresOf } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/Scoreboard.ts";
@@ -29,6 +29,8 @@ import { trackNames } from "../../LetsPlay.Desktop/Scripts/Sound.ts";
 import { pitchOf, songs } from "../../LetsPlay.Desktop/Scripts/Songs.ts";
 import { bumpSpeed, runnerRadius, runnerSpeed, shoveSpeed, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, durationText, goFor, hudHeight, named, pillHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { average, frame, names, playersOf } from "../Shared.ts";
+import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 interface GameById {
     targetRush: TargetRushGame;
@@ -44,11 +46,6 @@ type PartyOf<Game extends MiniGameState> = Omit<CursorPartyState, "game"> & { ga
 type ViewOf<GameView> = Omit<CursorPartyView, "game"> & { game: GameView };
 type LooseEffect = Effect & { name?: string; until?: number; x?: number; y?: number; at?: number; now?: number };
 const partyModule: GameModule<CursorPartyState, CursorPartyView, unknown> = party;
-
-const frame = 1000 / 60;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
-const playersOf = (count: number): Seat[] => [...Array(count).keys()].map((slot) => ({ slot, name: names[slot] }));
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 const sameJson = (first: unknown, second: unknown): boolean => {
     if (typeof first !== typeof second) return false;
@@ -1391,7 +1388,7 @@ const seatNewsChecks = (check: Check, fakeContext: () => FakeContext) => {
     const said = (state: CursorPartyState, now: number, you: number) => {
         const texts: string[] = [];
         partyModule.drawOver!(recorderOf(texts), party.view(state, now), { now, you });
-        return texts.join("");
+        return texts.filter((text) => text !== "Tab").join("");
     };
     const state = party.start(playersOf(3), { seed: 9, now: 0 });
     state.players[2].score = 7;
@@ -1410,7 +1407,7 @@ const seatNewsChecks = (check: Check, fakeContext: () => FakeContext) => {
     const shown = pills.map((pill) => `${pill.name} ${pill.value} ${pill.note ?? ""}`).join("|") === "Sam 0 |Alex 0 Away|Robin 7 Left";
     party.join(state, { slot: 2, name: "Robin", returning: true }, 30000);
     const returned = said(state, 30200, 0) === "Robin is back" && state.players[2].score === 7;
-    party.draw(fakeContext(), view, null, { now: 20200, positions: {}, you: 0, scores: true });
+    party.draw(fakeContext(), view, null, { now: 20200, positions: {}, you: 0, scores: { x: 960, y: 400 } });
     check("everyone but them sees for a moment who lost connection, left or is back, and a leaver stays in the scores, greyed and last", lost && gone && back && quiet && left && shown && returned, JSON.stringify([lost, gone, back, quiet, left, shown, returned]));
 };
 

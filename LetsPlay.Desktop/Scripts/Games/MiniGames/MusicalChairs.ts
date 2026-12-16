@@ -4,8 +4,9 @@ import { apart } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { openFor, runnerRadius } from "../Runner.ts";
-import { block, disc, frame, line, shadow, shape, type Paint, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, frame, line, shadow, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, belowCue, boardHeight, boardWidth, colours, drawGlow, drawLayer, drawMusicCue, drawShadows, durationText, ease, edge, fadeFor, hudHeight, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 interface Chair extends Point {
     slot: number | null;
@@ -157,16 +158,7 @@ const statusOf = (view: MusicalChairsView, now: number, nameOf: (slot: number) =
 const gramophone: Spot = [452, 150];
 
 const paintPiano = (context: Paint, x: number, y: number) => {
-    for (const [offsetX, offsetY, colour] of [[6, 10, terrain.shadow], [0, 0, colours.chrome]] as const) {
-        context.fillStyle = colour;
-        context.beginPath();
-        context.moveTo(x - 62 + offsetX, y - 30 + offsetY);
-        context.lineTo(x + 44 + offsetX, y - 30 + offsetY);
-        context.bezierCurveTo(x + 84 + offsetX, y - 30 + offsetY, x + 74 + offsetX, y + 6 + offsetY, x + 34 + offsetX, y + 8 + offsetY);
-        context.bezierCurveTo(x + offsetX, y + 12 + offsetY, x - 6 + offsetX, y + 34 + offsetY, x - 40 + offsetX, y + 34 + offsetY);
-        context.lineTo(x - 62 + offsetX, y + 34 + offsetY);
-        context.fill();
-    }
+    shape(context, colours.chrome, [[x - 62, y - 30], [x + 44, y - 30], [x + 70, y - 22], [x + 64, y - 2], [x + 34, y + 8], [x - 2, y + 15], [x - 20, y + 31], [x - 62, y + 34]]);
     shape(context, terrain.gold, [[x - 34, y - 24], [x + 42, y - 24], [x + 54, y - 8], [x + 14, y + 2], [x - 34, y + 24]]);
     context.strokeStyle = terrain.timber;
     context.lineWidth = 1;
@@ -226,8 +218,7 @@ const paintPalm = (context: Paint, x: number, y: number) => {
 
 const paintBallroom = (context: Paint) => {
     const random = seeded(101);
-    context.fillStyle = terrain.timber;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.timber);
     const wide = 96;
     for (let column = 0; column < 20; column++) {
         for (let row = -2; row < 46; row++) {
@@ -236,8 +227,7 @@ const paintBallroom = (context: Paint) => {
             shape(context, alpha(random() < 0.6 ? terrain.trunk : terrain.plank, between(random, 0.16, 0.5)), [[left + 1, from], [left + wide - 1, from + lean], [left + wide - 1, from + lean + 24], [left + 1, from + 24]]);
         }
     }
-    context.fillStyle = "rgba(0, 0, 0, 0.2)";
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, "rgba(0, 0, 0, 0.2)");
     for (const [inset, width, colour] of [[20, 26, terrain.timber], [20, 3, terrain.gold], [34, 1.5, terrain.gold]] as const) {
         context.lineWidth = width;
         context.strokeStyle = alpha(colour, 0.55);
@@ -245,13 +235,7 @@ const paintBallroom = (context: Paint) => {
     }
     context.globalAlpha = 0.5;
     const centre: Spot = [boardWidth / 2, 590];
-    for (const [radius, width] of [[212, 4], [196, 2], [92, 3]]) {
-        context.lineWidth = width;
-        context.strokeStyle = terrain.gold;
-        context.beginPath();
-        context.arc(...centre, radius, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [radius, width] of [[212, 4], [196, 2], [92, 3]]) ring(context, terrain.gold, width, ...centre, radius);
     for (let ray = 0; ray < 8; ray++) {
         const at = (turn: number, reach: number): Spot => [centre[0] + Math.cos(((ray + turn) * Math.PI) / 4) * reach, centre[1] + Math.sin(((ray + turn) * Math.PI) / 4) * reach];
         const reach = ray % 2 ? 140 : 188;
@@ -282,13 +266,11 @@ const paintBallroom = (context: Paint) => {
         context.save();
         context.translate(x, y);
         context.rotate(turn);
-        block(context, terrain.shadow, -15, -18, 36, 44, 2);
         block(context, alpha(terrain.sail, 0.75), -18, -22, 36, 44, 2);
         for (let stave = 0; stave < 4; stave++) block(context, terrain.slate, -13, -15 + stave * 9, 26, 1.5, 0);
         for (const [alongX, alongY] of [[-8, -12], [2, -5], [8, 4], [-4, 12]]) disc(context, terrain.shade, alongX, alongY, 2.5, 2);
         context.restore();
     }
-    block(context, terrain.shadow, 0, 70, boardWidth, 34, 0);
     block(context, terrain.tile, 0, 0, boardWidth, 88, 0);
     block(context, "rgba(30, 8, 22, 0.42)", 0, 0, boardWidth, 88, 0);
     for (let fold = 0; fold < boardWidth / 24; fold++) {
@@ -302,7 +284,6 @@ const paintBallroom = (context: Paint) => {
         disc(context, terrain.gold, middle - 96, 54, 6, 8);
     }
     block(context, terrain.gold, 0, 85, boardWidth, 3, 0);
-    block(context, terrain.shadow, 1296, 86, 388, 82, 16);
     block(context, terrain.timber, 1290, 84, 388, 76, 14);
     block(context, terrain.trunk, 1290, 84, 388, 68, 14);
     block(context, alpha(terrain.timber, 0.6), 1298, 90, 372, 54, 10);
@@ -384,7 +365,7 @@ const drawChair = (context: Paint, chair: MusicalChairsView["chairs"][number]) =
     context.save();
     context.translate(chair.x, chair.y);
     context.rotate(Math.atan2(chair.y - 590, chair.x - boardWidth / 2));
-    block(context, terrain.shadow, -24, -23, 54, 52, 12);
+    drawShadows(context, [{ x: -27, y: -25, width: 50, height: 50, radius: 12 }]);
     block(context, terrain.trunk, -27, -25, 50, 50, 12);
     block(context, free ? terrain.drift : colours.chrome, -23, -21, 40, 42, 13);
     block(context, alpha(colour, 0.5), -23, -21, 40, 42, 13);
@@ -397,19 +378,14 @@ const drawChair = (context: Paint, chair: MusicalChairsView["chairs"][number]) =
     line(context, terrain.trunk, 10, [[24, -27], [40, 0], [24, 27]]);
     line(context, terrain.thatch, 6, [[24, -27], [40, 0], [24, 27]]);
     context.restore();
-    context.lineWidth = strokes.bold;
-    context.strokeStyle = colour;
-    context.beginPath();
-    context.arc(chair.x, chair.y, chairRadius - 3, 0, Math.PI * 2);
-    context.stroke();
+    ring(context, colour, strokes.bold, chair.x, chair.y, chairRadius - 3);
 };
 
 const drawChairs = (context: CanvasRenderingContext2D, view: MusicalChairsView, now: number) => {
     if (view.stopAt === null || now < view.stopAt) return;
     const shown = ease((now - view.stopAt) / fadeFor) * (view.nextAt === null ? 1 : 1 - ease((now - view.nextAt + fadeFor) / fadeFor));
     if (shown <= 0) return;
-    context.fillStyle = alpha("#000000", 0.24 * shown);
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, alpha("#000000", 0.24 * shown));
     context.globalAlpha = shown;
     drawShadows(
         context,
@@ -448,7 +424,7 @@ export default {
         starts: spots,
         round: 1,
         out: [],
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         quickest: {},
         ...setOf(random, goAt, goAt + length),
     }),

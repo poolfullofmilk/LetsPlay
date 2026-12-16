@@ -1,0 +1,47 @@
+@inherits PartyComponent
+
+<MudDialog>
+
+    <TitleContent>
+        <DialogTitle Text="Settings"
+                     Dialog="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        @foreach (var (title, value, changed) in Volumes)
+        {
+            <SettingRow Title="@title">
+                <MudSlider T="double"
+                           Value="value"
+                           ValueChanged="changed"
+                           Min="0"
+                           Max="1"
+                           Step="0.1"
+                           Color="Color.Info"
+                           Size="Size.Medium"
+                           Variant="Variant.Filled"
+                           Immediate
+                           Class="volume-slider"
+                           aria-label="@title" />
+                <MudText Typo="Typo.body2"
+                         Align="Align.Right"
+                         Class="mud-text-secondary tabular volume-value">
+                    @($"{value * 100:0}%")
+                </MudText>
+            </SettingRow>
+        }
+        @foreach (var action in Actions())
+        {
+            <MudDivider />
+            <SettingRow Title="@action.Title"
+                        Description="@action.About">
+                <MudButton Variant="Variant.Text"
+                           Color="@(action.Removes ? Color.Error : Color.Info)"
+                           OnClick="() => RunAsync(action)"
+                           @oncontextmenu="() => action.ForceAsync?.Invoke() ?? Task.CompletedTask">
+                    @action.Button
+                </MudButton>
+            </SettingRow>
+        }
+    </DialogContent>
+
+</MudDialog>

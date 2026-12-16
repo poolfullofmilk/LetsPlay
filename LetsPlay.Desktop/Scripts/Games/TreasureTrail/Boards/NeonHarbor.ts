@@ -1,5 +1,5 @@
 import { between, pick, seeded } from "../../Random.ts";
-import { block, bulbs, disc, lamp, line, luckAt, pool, shadow, shape, smoke } from "../../Scenery.ts";
+import { block, bulbs, disc, lamp, line, luckAt, pool, shadow, shape, smoke, shade, ring, beam } from "../../Scenery.ts";
 import type { Paint, Spot } from "../../Scenery.ts";
 import { alpha, boardWidth, colours, drawGlow, strokes, terrain } from "../../Theme.ts";
 import { bandWidth, landWidth, shoreWidth } from "./Board.ts";
@@ -247,13 +247,7 @@ const ferrisWheel = (context: Paint, now: number) => {
     };
     for (const side of [-1, 1]) line(context, "#6f719f", 6, [[x, y], [x + side * 34, y + 88]]);
     for (let cabin = 0; cabin < cabins; cabin++) line(context, alpha("#b9bce6", 0.5), 2, [[x, y], at(cabin)]);
-    for (const [reach, tone] of [[radius, neon.violet], [radius - 13, neon.blue]] as const) {
-        context.strokeStyle = tone;
-        context.lineWidth = strokes.thin;
-        context.beginPath();
-        context.arc(x, y, reach, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [reach, tone] of [[radius, neon.violet], [radius - 13, neon.blue]] as const) ring(context, tone, strokes.thin, x, y, reach);
     const tones = Object.values(neon);
     for (let cabin = 0; cabin < cabins; cabin++) {
         const [left, top] = at(cabin);
@@ -288,16 +282,7 @@ const lighthouseBeam = (context: Paint, x: number, y: number, now: number) => {
     for (const angle of [now / 1700, now / 1700 + Math.PI]) {
         const reach = 150 + Math.abs(Math.cos(angle)) * 90;
         const [farX, farY] = [x + Math.cos(angle) * reach, y + Math.sin(angle) * 34];
-        const light = context.createLinearGradient(x, y, farX, farY);
-        light.addColorStop(0, alpha(neon.gold, 0.5));
-        light.addColorStop(1, alpha(neon.gold, 0));
-        context.fillStyle = light;
-        context.beginPath();
-        context.moveTo(x, y - 3);
-        context.lineTo(farX, farY - 22);
-        context.lineTo(farX, farY + 22);
-        context.lineTo(x, y + 3);
-        context.fill();
+        beam(context, neon.gold, 1.2, [x, y], [farX, farY], 6, 44);
     }
     context.restore();
     drawGlow(context, x, y, 60, neon.gold);
@@ -517,7 +502,7 @@ export default {
         for (const [x, top, tone] of [[250, 600, dusk.pink], [420, 600, dusk.gold], [560, 560, dusk.violet], [690, 560, dusk.blue], [820, 560, dusk.mint], [60, 260, dusk.gold]] as const) {
             for (let dash = 0; dash < 11; dash++) block(context, alpha(tone, 0.34 - dash * 0.024), x + between(random, -26, 26), top + dash * 24, between(random, 18, 52), 5, 3);
         }
-        for (const [x, y, wide] of [[90, 180, 120], [300, 1040, 220], [790, 1040, 260], [330, 660, 90]]) disc(context, "rgba(0, 0, 0, 0.14)", x, y, wide, wide * 0.3);
+        for (const [x, y, wide] of [[90, 180, 120], [300, 1040, 220], [790, 1040, 260], [330, 660, 90]]) shade(context, x, y, wide, wide * 0.3);
         disc(context, "#1c1b33", 62, 262, 46, 26);
         disc(context, "#54557a", 62, 246, 46, 26);
     },

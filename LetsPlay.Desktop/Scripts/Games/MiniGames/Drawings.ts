@@ -7,7 +7,6 @@ export const spacing = 16;
 export const mostInk = 400;
 
 const near = spacing / 2;
-const far = 70;
 
 export const extend = (ink: Point[], to: Point): Point[] => {
     for (;;) {
@@ -18,7 +17,7 @@ export const extend = (ink: Point[], to: Point): Point[] => {
     }
 };
 
-export const closeness = (spots: readonly Point[], others: readonly Point[]) => {
+export const closeness = (spots: readonly Point[], others: readonly Point[], far = 70): number => {
     let sum = 0;
     for (const spot of spots) {
         let least = Infinity;

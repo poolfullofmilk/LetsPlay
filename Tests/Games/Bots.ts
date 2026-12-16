@@ -5,9 +5,9 @@ import cursorParty, { miniGames } from "../../LetsPlay.Desktop/Scripts/Games/Cur
 import type { CursorPartyState } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import { boards } from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/Map.ts";
 import treasureTrail from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/TreasureTrail.ts";
-import type { Harness } from "../games.ts";
+import type { Harness } from "../Shared.ts";
+import { frame } from "../Shared.ts";
 
-const frame = 1000 / 60;
 const longest = 200000;
 
 interface Played {

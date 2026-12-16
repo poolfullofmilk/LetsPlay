@@ -1,11 +1,11 @@
 import type { Effect, Marks, MiniGame, MiniGameState, Point, Positions, Rectangle } from "../Contract.ts";
-import { endRound, startRound } from "../Rounds.ts";
+import { endRound, startRound, zeros } from "../Rounds.ts";
 import { clamp, fenceOf } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawShape, lookOf } from "../Players.ts";
 import { between, seeded, whole } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { block, disc, fadeDown, flame, frame, glint, house, lamp, line, oak, pine, shape, smoke, rocks, tuft, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, fadeDown, flame, frame, glint, house, lamp, line, oak, pine, shape, smoke, rocks, tuft, type Spot, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawLayer, drawPop, drawText, ease, fadeFor, revealFor, sizes, strokes, terrain } from "../Theme.ts";
 
 interface Tried {
@@ -139,8 +139,7 @@ const cliffOf = (side: 1 | -1, out: number): Spot[] => {
 
 const paintDepth = (context: CanvasRenderingContext2D) => {
     const random = seeded(31);
-    context.fillStyle = terrain.snow;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.snow);
     for (let bank = 0; bank < 80; bank++) heap(context, 200 + bank, between(random, 260, 1660), bank * 14 - 20, between(random, 60, 170));
     for (const side of [1, -1] as const) {
         for (const [out, dark] of [[112, 0.6], [74, 0.42], [36, 0.24]]) {
@@ -154,8 +153,7 @@ const paintDepth = (context: CanvasRenderingContext2D) => {
     for (const [share, colour] of [[0, terrain.lava], [0.4, terrain.bloom], [1, terrain.water]] as const) sunset.addColorStop(share, colour);
     context.globalCompositeOperation = "color";
     context.globalAlpha = alphas.faded;
-    context.fillStyle = sunset;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, sunset);
     context.globalCompositeOperation = "soft-light";
     context.globalAlpha = 1;
     context.fillRect(0, 0, boardWidth, boardHeight);
@@ -201,7 +199,6 @@ const paintSteel = (context: CanvasRenderingContext2D, rows: number) => {
     for (let row = 1; row < rows; row++) block(context, terrain.cliff, deck.left, deck.top + (row * height) / rows - 3, length, 6, 0);
     for (let step = 1; step < steps; step++) {
         const x = deck.left + step * pitch - beamWidth;
-        block(context, terrain.shadow, x + 5, deck.top, beamWidth, height, 0);
         block(context, terrain.slate, x, deck.top, beamWidth, height, 0);
         block(context, terrain.shadow, x + 14, deck.top, beamWidth - 28, height, 0);
         block(context, alpha(terrain.capShade, alphas.soft), x, deck.top, strokes.thin, height, 0);
@@ -209,7 +206,6 @@ const paintSteel = (context: CanvasRenderingContext2D, rows: number) => {
         for (let y = deck.top + 18; y < deck.bottom; y += 47) for (const along of [8.5, beamWidth - 8.5]) disc(context, terrain.capShade, x + along, y, 2.8);
     }
     for (const y of [deck.top - 12, deck.bottom]) {
-        block(context, terrain.shadow, deck.left - 10, y + 5, length + 20, 12, 4);
         block(context, terrain.crag, deck.left - 10, y, length + 20, 12, 4);
         block(context, terrain.capShade, deck.left - 10, y, length + 20, 3, 2);
         for (let step = 0; step <= steps; step++) block(context, terrain.slate, deck.left + step * pitch - beamWidth / 2 - 9, y - 4, 18, 20, 4);
@@ -366,11 +362,7 @@ const drawReturns = (context: CanvasRenderingContext2D, view: GlassBridgeView, n
         const share = fall ? (now - fall.at - fallFor * 0.6) / (fallFor * 0.4) : 0;
         if (share <= 0 || share > 1) continue;
         const { x, y } = view.starts[Number(key)];
-        context.strokeStyle = alpha(lookOf(Number(key)).colour, share);
-        context.lineWidth = strokes.thin;
-        context.beginPath();
-        context.arc(x, y, runnerRadius + (1 - ease(share)) * 40, 0, Math.PI * 2);
-        context.stroke();
+        ring(context, alpha(lookOf(Number(key)).colour, share), strokes.thin, x, y, runnerRadius + (1 - ease(share)) * 40);
     }
 };
 
@@ -380,11 +372,7 @@ const drawLandings = (context: CanvasRenderingContext2D, view: GlassBridgeView, 
         disc(context, terrain.shadow, x + 3, y + 5, 34, 30);
         disc(context, terrain.crag, x, y, 33, 29);
         disc(context, terrain.slab, x, y - 3, 31, 27);
-        context.strokeStyle = tone;
-        context.lineWidth = strokes.thin;
-        context.beginPath();
-        context.ellipse(x, y - 3, 25, 21, 0, 0, Math.PI * 2);
-        context.stroke();
+        ring(context, tone, strokes.thin, x, y - 3, 25, 21);
         drawText(context, String(place + 1), x, y - 2, { size: sizes.title, weight: 700, colour: colours.chrome, align: "center" });
     }
     for (const [place, { slot, at }] of view.across.entries()) if (place < prizes.length) drawPop(context, `+${prizes[place]}`, landings[place].x, landings[place].y - 44, now - at - 400, lookOf(slot).colour);
@@ -419,8 +407,8 @@ export default {
             stood: {},
             knocked: {},
             pauses: {},
-            points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-            fallen: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            points: zeros(slots),
+            fallen: zeros(slots),
         };
     },
 

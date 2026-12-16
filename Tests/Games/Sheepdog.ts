@@ -1,16 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Harness, Check, FakeContext } from "../games.ts";
+import type { Harness, Check, FakeContext } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { BotPage, Effect, GameMessage, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import Sheepdog, { along, elbowRoom, bark, blackAfter, blackFirst, flockEvery, flockFor, kinds, length, nextAfter, onceWithin, outBy, paddock, penRadius, pensAt, type Sheep, type SheepdogGame, type SheepdogView, type SheepKind, strollSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Sheepdog.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { average, frame, goAt, survivesJson } from "../Shared.ts";
+import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
 const middle = { x: 960, y: 540 };
-const far = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y);
 const speedOf = (sheep: Sheep) => Math.hypot(sheep.velocityX, sheep.velocityY);
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 const gameOf = (count: number, seed = 1): SheepdogGame => {
     const slots = [...Array(count).keys()];
@@ -45,7 +43,7 @@ const fleeChecks = (check: Check) => {
         let quickest = 0;
         let before = new Map(game.flock.map((sheep) => [sheep.id, { x: sheep.x, y: sheep.y }]));
         simulate(game, goAt, game.endsAt, () => {
-            for (const sheep of game.flock) quickest = Math.max(quickest, (far(sheep, before.get(sheep.id)!) / frame) * 1000);
+            for (const sheep of game.flock) quickest = Math.max(quickest, (apart(sheep, before.get(sheep.id)!) / frame) * 1000);
             before = new Map(game.flock.map((sheep) => [sheep.id, { x: sheep.x, y: sheep.y }]));
             return {};
         });
@@ -82,7 +80,7 @@ const fleeChecks = (check: Check) => {
     const bunch = quietGame();
     for (let sheep = 0; sheep < 9; sheep++) place(bunch, { x: 880 + (sheep % 3) * 22, y: 500 + Math.floor(sheep / 3) * 22 });
     simulate(bunch, 5000, 6500, (now) => ({ 0: { x: 700 + (now - 5000) * 0.1, y: 520 } }));
-    const gaps = bunch.flock.flatMap((sheep) => bunch.flock.filter((other) => other !== sheep).map((other) => far(sheep, other)));
+    const gaps = bunch.flock.flatMap((sheep) => bunch.flock.filter((other) => other !== sheep).map((other) => apart(sheep, other)));
     check("a driven bunch runs together about 40 px apart", Math.min(...gaps) > elbowRoom * 0.6 && Math.max(...gaps) < 320 && bunch.flock.every((sheep) => sheep.x > 960), `${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)} px`);
 
     let held = 0;
@@ -99,7 +97,7 @@ const fleeChecks = (check: Check) => {
             const sheep = place(game, rail);
             const dog = { x: rail.x + Math.cos((side * Math.PI) / 4) * 60, y: rail.y + Math.sin((side * Math.PI) / 4) * 60 };
             simulate(game, 5000, 6500, () => ({ 0: dog }));
-            caught = Math.min(caught, far(sheep, dog));
+            caught = Math.min(caught, apart(sheep, dog));
             if (outBy(sheep) > paddock.reach + 0.5) held++;
         }
     }
@@ -143,13 +141,13 @@ const homeChecks = (check: Check) => {
     const uneven = [2, 3, 6, 10].map((count) => {
         const started = [...Array(20).keys()].map((seed) => gameOf(count, seed));
         const pens = Object.values(started[0].starts);
-        const nearer = started.flatMap(({ flock }) => flock.map((sheep, index) => far(sheep, pens[index % count]) - far(sheep, pens[(index + 1) % count])));
-        const least = Math.min(...started.flatMap(({ flock }) => flock.flatMap((sheep) => pens.map((spot) => far(sheep, spot)))));
+        const nearer = started.flatMap(({ flock }) => flock.map((sheep, index) => apart(sheep, pens[index % count]) - apart(sheep, pens[(index + 1) % count])));
+        const least = Math.min(...started.flatMap(({ flock }) => flock.flatMap((sheep) => pens.map((spot) => apart(sheep, spot)))));
         return least > penRadius + 60 ? Math.abs(average(nearer)) : Infinity;
     });
     const everyPen = [2, 3, 4, 5, 6, 7, 8, 9, 10].every((count) => {
         const pens = Object.values(gameOf(count).starts);
-        return pens.every((spot, index) => spot.y - penRadius >= 88 && spot.y + penRadius <= 1000 && spot.x - penRadius >= 48 && spot.x + penRadius <= 1872 && pens.every((other, place) => place === index || far(spot, other) > penRadius * 2 + 100));
+        return pens.every((spot, index) => spot.y - penRadius >= 88 && spot.y + penRadius <= 1000 && spot.x - penRadius >= 48 && spot.x + penRadius <= 1872 && pens.every((other, place) => place === index || apart(spot, other) > penRadius * 2 + 100));
     });
     const ring = Array.from({ length: 3600 }, (_, step) => {
         const angle = Math.PI * (1 + step / 1800);
@@ -159,8 +157,8 @@ const homeChecks = (check: Check) => {
         else high = (low + high) / 2;
         return out(low);
     });
-    const walked = ring.reduce<number[]>((sum, spot, step) => [...sum, step ? sum[step - 1] + far(spot, ring[step - 1]) : 0], []);
-    const stepsTo = (slots: number[]) => Object.values(Sheepdog.start(slots, seeded(1), goAt).starts).map((pen) => walked[ring.reduce((best, spot, step) => (far(spot, pen) < far(ring[best], pen) ? step : best), 0)]);
+    const walked = ring.reduce<number[]>((sum, spot, step) => [...sum, step ? sum[step - 1] + apart(spot, ring[step - 1]) : 0], []);
+    const stepsTo = (slots: number[]) => Object.values(Sheepdog.start(slots, seeded(1), goAt).starts).map((pen) => walked[ring.reduce((best, spot, step) => (apart(spot, pen) < apart(ring[best], pen) ? step : best), 0)]);
     const offs = [[0, 1], [0, 1, 2], [0, 1, 2, 3, 4], [0, 2, 3, 5, 1], [0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]].flatMap((slots) => stepsTo(slots).map((steps, place) => Math.abs(steps - (walked[3599] * place) / slots.length)));
     check("pens stand evenly round the rail in the order of their seats, a late joiner's too", Math.max(...offs) < 4, `${Math.max(...offs).toFixed(1)} px off at most`);
     check("each gap between two pens gets sheep in turn, as far to both, and every pen has room", uneven.every((difference) => difference < 30) && everyPen, `${uneven.map((difference) => difference.toFixed(0)).join(", ")} px nearer to one on average`);
@@ -187,7 +185,7 @@ const leaveChecks = (check: Check) => {
         simulate(game, 5000, 5400, () => ({ 1: middle }));
         const driven = place(game, { x: pen.x - 220, y: pen.y });
         simulate(game, 5400, 7000, () => ({ 0: { x: driven.x - 60, y: driven.y } }));
-        return { home: game.pens[1].length, shut: Sheepdog.view(game).shut.join(), aside: Math.min(far(inside, pen), far(driven, pen)) > penRadius - 0.01, calm: far(grazing, middle) < 1 };
+        return { home: game.pens[1].length, shut: Sheepdog.view(game).shut.join(), aside: Math.min(apart(inside, pen), apart(driven, pen)) > penRadius - 0.01, calm: apart(grazing, middle) < 1 };
     };
     const [present, away, left] = [drive({}), drive({ away: new Set([1]) }), drive({ slots: [0, 2] })];
     check("an away player's pen is shut and turns sheep aside, a leaver's too", present.home === 2 && !present.shut && !present.calm && [away, left].every(({ home, shut, aside, calm }) => !home && shut === "1" && aside && calm), JSON.stringify([present, away, left]));
@@ -226,7 +224,7 @@ const viewChecks = (check: Check) => {
         for (const [id, path] of Object.entries(view.flock)) {
             if (!path.every(Number.isInteger)) broken++;
             const earlier = last?.flock[id];
-            if (earlier && view.flockAt !== last!.flockAt) furthest = Math.max(furthest, far(along(earlier, view.flockAt - last!.flockAt), along(path, 0)));
+            if (earlier && view.flockAt !== last!.flockAt) furthest = Math.max(furthest, apart(along(earlier, view.flockAt - last!.flockAt), along(path, 0)));
         }
         last = view;
         return { 0: { x: 960 + Math.cos(now / 700) * 300, y: 540 + Math.sin(now / 700) * 200 } };
@@ -277,7 +275,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         const drawAt = (game: SheepdogGame, now: number, positions: Positions) => {
             const view = Sheepdog.view(game);
             largest = Math.max(largest, JSON.stringify(view).length);
-            if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${now.toFixed(0)}`);
+            if (!survivesJson(view)) faults.push(`view at ${now.toFixed(0)}`);
             for (const you of [0, count - 1, undefined]) {
                 const context = fakeContext();
                 Sheepdog.draw(context, view, { now, positions, you });

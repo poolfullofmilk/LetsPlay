@@ -1,18 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import OrderUp, { type OrderUpGame, changeEvery, fillings, grace, length, openAfter, runOf, slideFor, stationOn, stopFor, trayAt, trayCentre } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/OrderUp.ts";
+import OrderUp, { type OrderUpGame, changeEvery, fillings, length, openAfter, runOf, slideFor, stationOn, stopFor, trayAt, trayCentre } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/OrderUp.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, slotsOf, sounds, survivesJson } from "../Shared.ts";
+import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
 const openAt = goAt + openAfter;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): OrderUpGame => OrderUp.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? ""}`.trim()] : [])).join();
 
 const clickAt = (game: OrderUpGame, slot: number, spot: Point, now: number, lag = 0) => {
     const effects: Effect[] = [];

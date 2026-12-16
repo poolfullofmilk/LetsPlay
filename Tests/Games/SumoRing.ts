@@ -1,16 +1,11 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point, Positions, PushEffect, SnapEffect, SoundEffect, StunEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import SumoRing, { type SumoRingGame, breakFor, creditFor, largest, middle, radiusAt, roundFor, rounds, showFor, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SumoRing.ts";
 import { bumpSpeed, pushMilliseconds, shoveStun } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { fadeFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, names, survivesJson } from "../Shared.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const shrinkRate = (largest - smallest) / roundFor;
 
 const gameOf = (count: number): SumoRingGame => SumoRing.start([...Array(count).keys()], seeded(count), goAt);
@@ -176,7 +171,7 @@ const wholeGame = (count: number, check: Check, fakeContext: () => FakeContext) 
         try {
             const view = SumoRing.view(game, now);
             largestView = Math.max(largestView, JSON.stringify(view).length);
-            if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${now.toFixed(0)}`);
+            if (!survivesJson(view)) faults.push(`view at ${now.toFixed(0)}`);
             for (const you of [0, count - 1]) {
                 SumoRing.draw(fakeContext(), view, { now, positions, you, players });
                 const control = SumoRing.control(view, you, now);

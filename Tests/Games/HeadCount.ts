@@ -1,12 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, Harness } from "../games.ts";
+import type { Check, Harness } from "../Shared.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import HeadCount, { type HeadCountGame, animals, answerFor, apart, countOf, exactPays, firstAfter, grace, lead, numbers, padBoxes, paradeFor, paradeOf, placeOf, readFor, revealFor, rounds, settleFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/HeadCount.ts";
+import HeadCount, { type HeadCountGame, answerFor, apart, asks, countOf, exactPays, numbers, padBoxes, paradeFor, paradeOf, placeOf, readFor, revealFor, rounds, settleFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/HeadCount.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, goAt, slotsOf } from "../Shared.ts";
+import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed = 7): HeadCountGame => HeadCount.start(slotsOf(count), seeded(seed), goAt);
 
 const simulate = (game: HeadCountGame, from: number, to: number, act: (now: number) => void = () => {}) => {
@@ -32,12 +31,13 @@ const paradeChecks = (check: Check) => {
     const counted = new Map<number, number[]>();
     for (let seed = 1; seed <= 300; seed++) {
         for (let round = 1; round <= rounds; round++) {
-            const ask = round === rounds ? "hat" : animals[(seed + round) % 3];
+            const ask = asks[round - 1][seed % asks[round - 1].length];
             const parade = paradeOf(seeded(seed * 10 + round), round, ask, 1000);
             const count = countOf(parade);
             counted.set(round, [...(counted.get(round) ?? []), count]);
             if (count < 3 || count > numbers - 3) faults.add(`${count} in round ${round}`);
-            if (count >= parade.walkers.length) faults.add("nobody else walks");
+            if (count * 4 > parade.walkers.length * 3) faults.add(`${count} of ${parade.walkers.length} in round ${round}`);
+            if (parade.late !== (round === rounds) || !parade.ways.includes(1) || !parade.ways.includes(-1)) faults.add("no one comes the other way");
             for (const walker of parade.walkers) {
                 if (!placeOf(parade, walker, parade.at + readFor + walker.at + 1) || placeOf(parade, walker, parade.opensAt + 1)) faults.add("still walking when the numbers show");
                 if (placeOf(parade, walker, parade.at + readFor - 1)) faults.add("walks before it was read");
@@ -50,9 +50,10 @@ const paradeChecks = (check: Check) => {
     }
     check("every walker crosses in full sight after the ask was read, none hiding another, and the count always has a number", !faults.size, [...faults].slice(0, 3).join("; "));
     const means = [...counted.values()].map((each) => each.reduce((sum, count) => sum + count, 0) / each.length);
-    check("more to count each round, never the same number", means.every((mean, index) => !index || mean > means[index - 1]) && [...counted.values()].every((each) => new Set(each).size >= 4), means.map((mean) => mean.toFixed(1)).join(", "));
-    const asks = gameOf(3).asks;
-    check("every animal is asked for once, hats last", asks.length === rounds && asks.at(-1) === "hat" && new Set(asks).size === rounds, asks.join());
+    check("more to count each round, fewer when the ask comes after, never the same number", means.slice(0, -1).every((mean, index) => !index || mean >= means[index - 1] - 0.2) && means.at(-1)! < means.at(-2)! && [...counted.values()].every((each) => new Set(each).size >= 4), means.map((mean) => mean.toFixed(1)).join(", "));
+    const games = [...Array(40).keys()].map((seed) => gameOf(3, seed).asks);
+    const texts = asks.flat().map(({ text }) => text);
+    check("5 rounds, each asked from its own list, few games alike", rounds === 5 && games.every((game) => game.every((ask, index) => asks[index].includes(ask))) && new Set(games.map((game) => game.map(({ text }) => text).join())).size > 35 && new Set(texts).size >= 30, `${new Set(texts).size} asks`);
 };
 
 const roundChecks = (check: Check) => {
@@ -111,11 +112,11 @@ const wholeChecks = (check: Check, { fakeContext }: Harness) => {
             }
         });
         const points = game.slots.map((slot) => game.points[slot]);
-        check(`a whole game of ${count} bots runs and draws on every page, in 70 s at most`, !faults.length && game.round === rounds && now - goAt < 70000 && largest < 3000 && Math.max(...points) >= 12, `${points}, ${((now - goAt) / 1000).toFixed(0)} s, ${largest} bytes ${faults[0] ?? ""}`);
+        check(`a whole game of ${count} bots runs and draws on every page, in 92 s at most`, !faults.length && game.round === rounds && now - goAt < 92000 && largest < 3600 && Math.max(...points) >= 12, `${points}, ${((now - goAt) / 1000).toFixed(0)} s, ${largest} bytes ${faults[0] ?? ""}`);
     }
     const idle = gameOf(2, 5);
     const { now } = simulate(idle, goAt, goAt + 120000);
-    check("a game nobody plays still ends, within 72 s", idle.round === rounds && now - goAt < 72000 && now - goAt > rounds * (readFor + paradeFor + answerFor), `${((now - goAt) / 1000).toFixed(0)} s`);
+    check("a game nobody plays still ends, within 92 s", idle.round === rounds && now - goAt < 92000 && now - goAt > rounds * (readFor + paradeFor + answerFor), `${((now - goAt) / 1000).toFixed(0)} s`);
     Object.assign(idle, { exact: { 0: 1, 1: 3 } });
     check("the bean counter counted two rounds exactly or more", isDeepStrictEqual(HeadCount.award(idle).entries, [{ slot: 1, value: 3, text: "3 Exact" }]));
 };

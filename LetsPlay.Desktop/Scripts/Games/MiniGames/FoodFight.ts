@@ -4,8 +4,9 @@ import { apart, clamp } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
-import { block, disc, glint, line, type Paint, shape, smoke, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, glint, line, type Paint, shape, smoke, type Spot, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, drawZone, ease, fadeFor, hudHeight, popFor, ringGap, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 export interface Pie extends Point {
     slot: number;
@@ -214,7 +215,6 @@ const paintTray = (context: Paint, x: number, y: number, long: boolean, random: 
     const [along, across] = long ? [1, 0] : [0, 1];
     const at = (forth: number, aside: number): Spot => [x + along * forth - across * aside, y + across * forth + along * aside];
     const [wide, high] = long ? [56, 28] : [28, 56];
-    block(context, terrain.shadow, x - wide / 2 - 2, y - high / 2 + 3, wide, high, 5);
     block(context, pick(random, [terrain.slate, terrain.pack, terrain.tile]), x - wide / 2, y - high / 2, wide, high, 5);
     block(context, terrain.foam, x - wide / 2 + 3, y - high / 2 + 3, wide - 6, high - 6, 3);
     if (random() < 0.15) return;
@@ -229,7 +229,6 @@ const paintTray = (context: Paint, x: number, y: number, long: boolean, random: 
 };
 
 const paintTable = (context: Paint, { x, y, width, height }: Rectangle, random: Random) => {
-    for (const grown of [14, 8]) block(context, terrain.shadow, x - grown / 2, y + 8, width + grown, height + grown / 2, 16);
     block(context, terrain.timber, x, y, width, height, 12);
     block(context, terrain.trunk, x + 8, y + height - 10, width - 16, 3, 1);
     block(context, terrain.plank, x, y, width, height - 14, 12);
@@ -257,7 +256,6 @@ const paintDoors = (context: Paint, x: number) => {
 };
 
 const paintMachine = (context: Paint, x: number, random: Random) => {
-    block(context, terrain.shadow, x - 8, 30, 136, 126, 6);
     block(context, terrain.tile, x, 10, 120, 140, 6);
     block(context, terrain.shadow, x + 88, 10, 32, 140, 6);
     block(context, colours.chrome, x + 10, 20, 72, 98, 4);
@@ -273,7 +271,6 @@ const paintBoard = (context: Paint, x: number) => {
     block(context, terrain.timber, x, 40, 148, 96, 4);
     block(context, terrain.thatch, x + 5, 45, 138, 86, 2);
     for (const [across, down, wide, high, colour] of [[12, 52, 34, 44, terrain.cap], [54, 54, 30, 34, terrain.shallows], [52, 94, 36, 28, terrain.capShade], [16, 102, 26, 22, terrain.crop], [96, 56, 40, 60, terrain.sail]] as const) {
-        block(context, terrain.shadow, x + across - 2, down + 3, wide, high, 1);
         block(context, colour, x + across, down, wide, high, 1);
         disc(context, terrain.tile, x + across + wide / 2, down + 4, 2.5);
     }
@@ -301,8 +298,7 @@ const paintCounter = (context: Paint, random: Random) => {
 
 const paintRoom = (context: Paint, tables: readonly Rectangle[]) => {
     const random = seeded(29);
-    context.fillStyle = terrain.snow;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.snow);
     for (let row = 0; row < 12; row++) {
         for (let column = 0; column < 24; column++) {
             const tone = (row + column) % 2 ? alpha(terrain.pack, between(random, 0.26, 0.34)) : alpha(terrain.shade, between(random, 0.5, 0.65));
@@ -520,8 +516,8 @@ export default {
             touched: null,
             holding: {},
             struck: {},
-            points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-            taken: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            points: zeros(slots),
+            taken: zeros(slots),
         };
     },
 

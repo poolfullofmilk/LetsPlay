@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
-import type { FakeContext, Harness } from "../games.ts";
+import type { FakeContext, Harness } from "../Shared.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import BlindStop, { type BlindStopGame, type BlindStopView, ballAt, errorText, flagFrom, flagTo, fogEarly, fogLate, grace, lateFor, readyFor, resultFor, roundOf, rounds, startLead, startX, stopX, travelFrom, travelTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlindStop.ts";
+import BlindStop, { type BlindStopGame, type BlindStopView, ballAt, errorText, flagFrom, flagTo, fogEarly, fogLate, lateFor, readyFor, resultFor, roundOf, rounds, startLead, startX, stopX, travelFrom, travelTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlindStop.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, numbersIn, survivesJson } from "../Shared.ts";
+import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
 const goAt = 5000;
 
 const fresh = (count = 3, seed = 1): BlindStopGame => BlindStop.start([...Array(count).keys()], seeded(seed), goAt);
@@ -26,8 +27,6 @@ const click = (game: BlindStopGame, slot: number, now: number, lag = 0) => {
     BlindStop.click(game, slot, { kind: "click", x: 960, y: 540, lag }, now, effects);
     return effects;
 };
-
-const numbersIn = (value: unknown): number[] => (typeof value === "number" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(numbersIn) : []);
 
 const playersOf = (count: number) => [...Array(count).keys()].map((slot) => ({ slot, name: `Player ${slot}` }));
 
@@ -63,7 +62,7 @@ const playOut = (count: number, seed: number, context?: FakeContext) => {
         if (BlindStop.done(game, now)) doneAt = now;
         if (!context || Math.round((now - goAt) / frame) % 10) continue;
         const view = BlindStop.view(game);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${now.toFixed(0)}`);
+        if (!survivesJson(view)) faults.push(`view at ${now.toFixed(0)}`);
         try {
             for (const you of [0, 7, undefined]) BlindStop.draw(context, view, { now, you, players: playersOf(count) });
         } catch (error) {

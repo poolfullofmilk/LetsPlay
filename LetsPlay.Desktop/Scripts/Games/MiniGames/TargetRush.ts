@@ -1,12 +1,13 @@
-import type { Control, Effect, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { openFor } from "../Runner.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, bulbs, disc, fadeDown, house, lamp, line, pool, shadow, shape, stars, vignette } from "../Scenery.ts";
+import { block, bulbs, disc, fadeDown, house, lamp, line, pool, shadow, shape, stars, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 export const kinds = {
     big: { radius: 84, points: 1, life: 2600 },
@@ -68,8 +69,6 @@ export const spawnLead = 150;
 export const missLock = 250;
 const goldSpeed = 120;
 const spotTries = 16;
-const pointer: Control = { mode: "point" };
-
 const fold = (value: number, low: number, high: number) => {
     const span = high - low;
     const travelled = (((value - low) % (span * 2)) + span * 2) % (span * 2);
@@ -214,8 +213,7 @@ const drawStall = (context: Paint, x: number, y: number, width: number, cloth: s
 };
 
 const paintFair = (context: Paint) => {
-    context.fillStyle = terrain.water;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.water);
     context.fillStyle = fadeDown(context, 0, groundY, alpha(colours.chrome, 0.62), alpha(colours.chrome, 0.3), alpha(terrain.bloom, 0.24));
     context.fillRect(0, 0, boardWidth, groundY);
     stars(context, 31, 0, 0, boardWidth, 620, 170);
@@ -367,22 +365,14 @@ const drawBurst = (context: Paint, pop: Pop, now: number) => {
         for (let puff = 0; puff < 6; puff++) disc(context, colours.lifted, pop.x + Math.cos(puff * 1.05) * 110 * gone, pop.y + Math.sin(puff * 1.05) * 110 * gone, 26 * gone);
     } else if (points > 0) {
         const colour = points % 5 ? colours.accent : colours.warning;
-        context.strokeStyle = colour;
-        context.lineWidth = strokes.ring * (1 - share);
-        context.beginPath();
-        context.arc(pop.x, pop.y, 24 + 66 * gone, 0, Math.PI * 2);
-        context.stroke();
+        ring(context, colour, strokes.ring * (1 - share), pop.x, pop.y, 24 + 66 * gone);
         for (let shred = 0; shred < 10; shred++) {
             const angle = shred * 0.628 + (pop.at % 7);
             const reach = (46 + (shred % 3) * 22) * (0.4 + 0.6 * gone);
             disc(context, colour, pop.x + Math.cos(angle) * reach, pop.y + Math.sin(angle) * reach + 50 * share * share, 14 * (1 - share * 0.5), 6, angle + share * 3);
         }
     } else {
-        context.strokeStyle = colours.textSoft;
-        context.lineWidth = strokes.hair;
-        context.beginPath();
-        context.arc(pop.x, pop.y, 8 + 22 * gone, 0, Math.PI * 2);
-        context.stroke();
+        ring(context, colours.textSoft, strokes.hair, pop.x, pop.y, 8 + 22 * gone);
     }
     context.globalAlpha = 1;
 };
@@ -407,11 +397,11 @@ export default {
         nextId: 0,
         targets: [],
         pops: [],
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        hits: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        clicks: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        misses: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        streaks: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        hits: zeros(slots),
+        clicks: zeros(slots),
+        misses: zeros(slots),
+        streaks: zeros(slots),
         lockedUntil: {},
     }),
 
@@ -465,7 +455,7 @@ export default {
         points: game.points,
     }),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { at, now, luck }) => {
         const seen = view.targets.filter((target) => now > target.born + 500 + luck(`see ${target.id}`) * 1400 && (target.kind !== "bomb" || luck(`bomb ${target.id}`) < 0.08));
@@ -496,7 +486,7 @@ export default {
             } else drawBalloon(context, x, y, radius, colours.accent, tints[kind], now);
         }
         for (const pop of view.pops) drawBurst(context, pop, now);
-        for (const pop of view.pops) drawPop(context, pop.text, pop.x, pop.y, now - pop.at, lookOf(pop.slot ?? 0).colour);
+        for (const pop of view.pops) drawPop(context, pop.text, pop.x, pop.y, now - pop.at, lookOf(pop.slot).colour);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

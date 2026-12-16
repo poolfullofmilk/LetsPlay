@@ -1,11 +1,12 @@
-import type { Control, DrawPage, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
-import { endRound, lastStanding } from "../Rounds.ts";
+import type { DrawPage, MiniGame, MiniGameState, Random, BySlot, SomeSlots } from "../Contract.ts";
+import { endRound, lastStanding, grace, zeros } from "../Rounds.ts";
 import { clamp } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
-import { shape } from "../Scenery.ts";
+import { shape, disc, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawRim, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, revealFor, strokes, terrain } from "../Theme.ts";
+import { steady } from "../Toon.ts";
 
 export type Flap = [at: number, height: number];
 
@@ -15,8 +16,6 @@ export interface Cave {
     air: [middle: number, half: number][];
     spikes: Spike[];
 }
-
-type SomeSlots = { [slot: number]: number | undefined };
 
 export interface CaveFlightGame extends MiniGameState {
     random: Random;
@@ -46,8 +45,6 @@ interface CaveFlightView {
 
 export const rounds = 3;
 export const roundFor = 16000;
-
-export const grace = 150;
 
 export const showFor = revealFor;
 export const breakFor = showFor + countFrom * 1000;
@@ -214,11 +211,6 @@ const crashSeen = (cave: Cave, flaps: readonly Flap[], time: number): number | u
     return undefined;
 };
 
-export const scatter = (index: number): number => {
-    const wave = Math.sin(index * 127.1) * 43758.5453;
-    return wave - Math.floor(wave);
-};
-
 const crystalColours = [terrain.cascade, terrain.bloom, terrain.macaw];
 
 const looksOf = [
@@ -267,9 +259,8 @@ const drawFar = (context: CanvasRenderingContext2D, left: number, pace: number, 
 const drawCave = (context: CanvasRenderingContext2D, view: CaveFlightView, camera: number, now: number) => {
     const left = camera - flyerX;
     const look = looksOf[(view.round - 1) % looksOf.length];
-    const chance = (index: number) => scatter(index + view.round * 137);
-    context.fillStyle = look.air;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    const chance = (index: number) => steady(index + view.round * 137);
+    flood(context, look.air);
     drawFar(context, camera * 0.25, 0.25, 270, alpha(look.rock, alphas.tint));
     const farLeft = camera * 0.5;
     for (let index = Math.floor((farLeft - 200) / 430); index * 430 < farLeft + boardWidth + 200; index++) {
@@ -289,15 +280,14 @@ const drawCave = (context: CanvasRenderingContext2D, view: CaveFlightView, camer
         const light = context.createLinearGradient(exit - 500, 0, exit + 300, 0);
         light.addColorStop(0, alpha(terrain.cap, 0));
         light.addColorStop(1, alpha(terrain.cap, alphas.soft));
-        context.fillStyle = light;
-        context.fillRect(0, 0, boardWidth, boardHeight);
+        flood(context, light);
     }
     context.fillStyle = colours.textFaint;
     context.beginPath();
     for (let mote = 0; mote < 26; mote++) {
-        const x = boardWidth - ((camera * (0.7 + 0.2 * scatter(mote)) + scatter(mote + 0.5) * boardWidth + now * 0.02) % boardWidth);
-        const y = 200 + scatter(mote + 0.2) * 680 + 12 * Math.sin(now / 700 + mote);
-        const radius = 1 + scatter(mote + 0.7) * 1.5;
+        const x = boardWidth - ((camera * (0.7 + 0.2 * steady(mote)) + steady(mote + 0.5) * boardWidth + now * 0.02) % boardWidth);
+        const y = 200 + steady(mote + 0.2) * 680 + 12 * Math.sin(now / 700 + mote);
+        const radius = 1 + steady(mote + 0.7) * 1.5;
         context.moveTo(x + radius, y);
         context.arc(x, y, radius, 0, Math.PI * 2);
     }
@@ -382,24 +372,15 @@ const drawCrash = (context: CanvasRenderingContext2D, slot: number, x: number, y
     const seconds = age / 1000;
     context.globalAlpha = strength * (1 - ease(age / fadeOutFor));
     drawMarker(context, slot, x, y + 260 * seconds * seconds, flyerSize);
-    context.fillStyle = lookOf(slot).colour;
     for (let shard = 0; shard < 8; shard++) {
         const angle = (shard * Math.PI) / 4 + slot;
-        context.beginPath();
-        context.arc(x + Math.cos(angle) * 190 * ease(seconds), y + Math.sin(angle) * 190 * ease(seconds) + 500 * seconds * seconds, 4, 0, Math.PI * 2);
-        context.fill();
+        disc(context, lookOf(slot).colour, x + Math.cos(angle) * 190 * ease(seconds), y + Math.sin(angle) * 190 * ease(seconds) + 500 * seconds * seconds, 4);
     }
     if (age < hitFor) {
         context.globalAlpha = strength * (1 - ease(age / hitFor));
-        context.beginPath();
-        context.arc(x, y, flyerSize + hitGrowth * ease(age / hitFor), 0, Math.PI * 2);
-        context.lineWidth = strokes.ring;
-        context.strokeStyle = colours.warning;
-        context.stroke();
+        ring(context, colours.warning, strokes.ring, x, y, flyerSize + hitGrowth * ease(age / hitFor));
     }
 };
-
-const pointer: Control = { mode: "point" };
 
 export default {
     id: "caveFlight",
@@ -414,8 +395,8 @@ export default {
         slots,
         random,
         goAt,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        beats: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        beats: zeros(slots),
         ...freshRound(random, slots, 1),
     }),
 
@@ -477,7 +458,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const flaps = view.flaps[page.slot];
@@ -531,8 +512,7 @@ export default {
         const since = page.now - (view.goAt - countFrom * 1000);
         if (view.round > 1 && since < fadeFor) {
             context.globalAlpha = 1 - ease(since / fadeFor);
-            context.fillStyle = colours.chrome;
-            context.fillRect(0, 0, boardWidth, boardHeight);
+            flood(context, colours.chrome);
             context.globalAlpha = 1;
         }
         drawBetweenRounds(context, view, page, rounds);

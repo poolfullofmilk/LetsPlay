@@ -2,7 +2,7 @@ import { drawLook, playerColours, playerShapes } from "./Games/Players.ts";
 
 const paint = (canvas: HTMLCanvasElement) => {
     const [shape, colour, hat = 0] = (canvas.dataset.look ?? "").split(",").map(Number);
-    const size = Math.round(canvas.clientWidth * devicePixelRatio);
+    const size = Math.round(canvas.clientWidth * devicePixelRatio) * 2;
     const context = canvas.getContext("2d");
     if (!context || !size || !playerShapes[shape] || !playerColours[colour]) return;
     Object.assign(canvas, { width: size, height: size });

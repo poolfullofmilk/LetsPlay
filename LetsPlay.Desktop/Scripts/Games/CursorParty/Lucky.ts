@@ -5,7 +5,7 @@ import { between, pick } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { boardHeight, boardWidth, colours, drawGlow, drawPop, drawProgressRing, ease, popFor } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
-import { drawIcon } from "../Icons.ts";
+import { drawCoin } from "../Icons.ts";
 
 export interface Lucky extends Point {
     kind: "star" | "turbo";
@@ -80,13 +80,9 @@ export const drawLucky = (context: Paint, lucky: Lucky, positions: Positions, no
         drawGlow(context, x, y + bob, 74 + Math.sin(now / 260) * 8, colour);
         context.translate(x, y + bob);
         context.scale(grown, grown);
-        context.fillStyle = colours.popover;
-        context.beginPath();
-        context.arc(0, 0, 30, 0, Math.PI * 2);
-        context.fill();
         drawProgressRing(context, 0, 0, 30, Math.max(0, until - now) / (until - from), colour);
         context.rotate(Math.sin(now / 420) * 0.22);
-        drawIcon(context, kind === "turbo" ? "bolt" : "star", 0, 0, 22, colour);
+        drawCoin(context, kind === "turbo" ? "bolt" : "star", kind === "turbo" ? colours.accentBlue : colours.coin, 0, 0, 30);
     } else {
         drawBurst(context, x, y, 120, lookOf(by).colour, age / burstFor, 16);
         drawPop(context, kind === "turbo" ? "Turbo" : "+1 Star", x, y - 34, (age * popFor) / burstFor, colour);

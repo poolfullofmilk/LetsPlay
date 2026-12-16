@@ -9,6 +9,8 @@ export interface Point {
 
 export type BySlot = { [slot: number]: number };
 
+export type SomeSlots = { [slot: number]: number | undefined };
+
 export interface Position extends Point {
     dashing?: boolean;
     from?: Point;
@@ -119,6 +121,8 @@ export interface Click extends GameMessage, Point {
     lag: number;
 }
 
+export const pointing: Control = { mode: "point" };
+
 export const isClick = (message: GameMessage): message is Click => message.kind === "click" && typeof message.x === "number" && typeof message.y === "number" && typeof message.lag === "number";
 
 interface PanelItem {
@@ -152,7 +156,8 @@ export interface DrawPage {
     secret?: unknown;
     clickedAt?: number;
     pointer?: Point;
-    scores?: boolean;
+    scores?: Point | null;
+    pictureOf?: (name: string) => CanvasImageSource | null;
     records?: Records | null;
 }
 

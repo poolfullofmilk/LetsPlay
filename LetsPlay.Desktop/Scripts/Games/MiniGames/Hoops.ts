@@ -4,8 +4,9 @@ import type { BySlot } from "../Contract.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarker, drawMarkers, drawShape, lookOf } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
-import { beam, block, disc, frame, line, shadow, shape, type Paint, type Spot, vignette, wash } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawText, ease, fadeFor, pointerSize, sizes, strokes, terrain } from "../Theme.ts";
+import { beam, block, disc, frame, line, shadow, shape, type Paint, type Spot, vignette, wash, flood, ring } from "../Scenery.ts";
+import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawText, ease, fadeFor, pointerSize, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
+import { grace, lead } from "../Rounds.ts";
 
 export interface Shot {
     spot: number;
@@ -35,9 +36,7 @@ export interface HoopsGame extends MiniGameState, HoopsView {
 }
 
 export const playFor = 45000;
-const lead = 150;
 
-const grace = 150;
 const showFor = 700;
 
 export const pageAhead = 40;
@@ -235,8 +234,8 @@ const paintWall = (context: Paint, random: Random) => {
         context.arc(x, y, radius, from, to);
         context.stroke();
     }
-    line(context, alpha(terrain.timber, 0.9), 7, [[heart.x, heart.y - 136], [heart.x, heart.y + 136]], "butt");
-    line(context, alpha(terrain.timber, 0.9), 7, [[heart.x - 136, heart.y], [heart.x + 136, heart.y]], "butt");
+    line(context, alpha(terrain.timber, 0.9), 7, [[heart.x, heart.y - 136], [heart.x, heart.y + 136]]);
+    line(context, alpha(terrain.timber, 0.9), 7, [[heart.x - 136, heart.y], [heart.x + 136, heart.y]]);
     for (const [colour, lift, sway] of [[terrain.slate, 96, 0], [terrain.water, 54, 1.7], [terrain.jungle, 22, 3.1]] as const) {
         context.fillStyle = alpha(colour, 0.85);
         context.beginPath();
@@ -248,7 +247,6 @@ const paintWall = (context: Paint, random: Random) => {
     for (const [x, y, size] of [[236, 590, 1], [292, 560, 0.7], [960, 574, 0.9], [1014, 604, 0.6]]) line(context, alpha(terrain.sail, 0.5), 5 * size, [[x - 24 * size, y - 10 * size], [x - 8 * size, y - 14 * size], [x, y], [x + 8 * size, y - 14 * size], [x + 24 * size, y - 10 * size]]);
     context.restore();
     block(context, terrain.slab, -10, wallTop - 10, fenceFrom + 18, 12, 2);
-    block(context, terrain.shadow, 0, wallTop + 2, fenceFrom, 7, 0);
     block(context, terrain.crag, fenceFrom - 6, wallTop - 18, 18, backY - wallTop + 18, 2);
 };
 
@@ -287,21 +285,20 @@ const chalk = (context: Paint, x: number, y: number, paint: () => void) => {
 
 const paintCourt = (context: Paint) => {
     const random = seeded(37);
-    context.fillStyle = colours.chrome;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, colours.chrome);
     wash(context, [alpha(terrain.water, 0.75), alpha(terrain.slate, 0.85), alpha(terrain.tile, 0.85), alpha(terrain.lava, 0.75)], 0, 0, boardWidth, 620);
     drawGlow(context, 1010, 620, 620, terrain.lava);
     for (let streak = 0; streak < 30; streak++) disc(context, alpha(pick(random, [terrain.tile, terrain.bloom, terrain.slate]), 0.16), between(random, 0, boardWidth), 130 + (streak % 5) * 62 + between(random, -14, 14), between(random, 120, 320), between(random, 5, 15), between(random, -0.03, 0.03));
     for (const [place, { x, y, width, height }] of roofs.far.entries()) {
-        block(context, terrain.cliff, x, y, width, height, 0);
+        block(context, terrain.cliff, x, y, width, height, 8);
         if (place % 3 === 0) line(context, terrain.cliff, 3, [[x + width * 0.7, y], [x + width * 0.7, y - 46]]);
-        else block(context, terrain.cliff, x + width * 0.2, y - 18, width * 0.34, 20, 0);
+        else block(context, terrain.cliff, x + width * 0.2, y - 18, width * 0.34, 28, 6);
     }
     for (const place of [2, 10]) waterTower(context, terrain.cliff, roofs.far[place].x + roofs.far[place].width / 2, roofs.far[place].y + 4, 0.9);
     wash(context, [alpha(terrain.tile, 0), alpha(terrain.tile, 0.45)], 0, 320, boardWidth, backY - 320);
     for (const { x, y, width, height } of roofs.near) {
-        block(context, terrain.shade, x, y, width, height, 0);
-        block(context, terrain.shade, x + width * 0.18, y - 16, width * 0.3, 18, 0);
+        block(context, terrain.shade, x, y, width, height, 8);
+        block(context, terrain.shade, x + width * 0.18, y - 16, width * 0.3, 26, 6);
     }
     waterTower(context, terrain.shade, 1066, wallTop - 4, 1.2);
     for (const { x, y } of panes) block(context, alpha(colours.chrome, 0.5), x, y, 10, 14, 1);
@@ -311,14 +308,13 @@ const paintCourt = (context: Paint) => {
     wash(context, [terrain.shade, terrain.snow, colours.page], 0, backY, boardWidth, boardHeight - backY);
     for (let grain = 0; grain < 1400; grain++) disc(context, alpha(random() < 0.5 ? colours.chrome : terrain.drift, 0.22), random() * boardWidth, between(random, backY + 4, boardHeight), between(random, 0.8, 2.4));
     for (const x of [130, 520, 1130, 1500]) line(context, alpha(colours.chrome, 0.4), 2, [[x, backY + 10], [x + 26, backY + 46], [x + 8, backY + 78], [x + 44, backY + 120]]);
-    block(context, terrain.shadow, 0, backY - 6, boardWidth, 14, 0);
     shape(context, alpha(terrain.tile, 0.42), [[1296, backY + 8], [1700, backY + 8], [1742, 994], [1238, 994]]);
     context.strokeStyle = alpha(terrain.cap, 0.62);
     context.lineWidth = 4;
     context.beginPath();
     traceSoft(context, [[1296, backY + 8], [1700, backY + 8], [1742, 994], [1238, 994]], 14);
     context.stroke();
-    line(context, alpha(terrain.cap, 0.62), 9, [[threeFrom + 46, backY + 9], [threeFrom - 4, floorY - 6], [threeFrom - 16, 948], [threeFrom + 12, 996]], "butt");
+    line(context, alpha(terrain.cap, 0.62), 9, [[threeFrom + 46, backY + 9], [threeFrom - 4, floorY - 6], [threeFrom - 16, 948], [threeFrom + 12, 996]]);
     for (const [text, x] of [["3", 470], ["2", 975]] as const) chalk(context, x, 960, () => drawText(context, text, 0, 0, { size: sizes.huge, weight: 700, colour: terrain.cap, align: "center" }));
     chalk(context, 196, 958, () => {
         context.strokeStyle = terrain.cap;
@@ -394,7 +390,7 @@ const drawBoard = (context: Paint, ring: number) => {
     block(context, terrain.crag, board.x + board.width - 2, ring - 84, 1706 - board.x - board.width + 4, 10, 2);
     line(context, terrain.crag, 6, [[board.x + board.width, ring - 6], [1708, ring - 76]]);
     block(context, terrain.rock, 1698, ring - 104, 34, 48, 5);
-    block(context, terrain.shadow, board.x + 4, ring - board.up + 6, board.width, board.up + board.down, 4);
+    drawShadows(context, [{ x: board.x, y: ring - board.up, width: board.width, height: board.up + board.down, radius: 4 }]);
     block(context, terrain.cap, board.x, ring - board.up, board.width, board.up + board.down, 4);
     block(context, terrain.lava, board.x, ring - 74, 4, 52, 1);
     block(context, terrain.tile, hoop.x + hoop.half, ring - 4, board.x - hoop.x - hoop.half + 2, 10, 2);
@@ -482,13 +478,7 @@ const drawThrown = (context: Paint, path: Point[], steps: number, aside: number,
 
 const drawSpots = (context: Paint, view: HoopsView, at: number, tries: number) => {
     const x = view.spots[at];
-    for (const [spot, strength] of [[at + 1, 0.35], [at, 0.8]]) {
-        context.strokeStyle = alpha(view.golds.includes(spot) ? colours.warning : terrain.cap, strength);
-        context.lineWidth = strokes.thin;
-        context.beginPath();
-        context.ellipse(view.spots[spot], floorY + 2, 40, 13, 0, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [spot, strength] of [[at + 1, 0.35], [at, 0.8]]) ring(context, alpha(view.golds.includes(spot) ? colours.warning : terrain.cap, strength), strokes.thin, view.spots[spot], floorY + 2, 40, 13);
     for (let ball = 1; ball <= mostTries; ball++) disc(context, alpha(view.golds.includes(at) ? colours.warning : terrain.lava, ball < tries ? 0.2 : 1), x + (ball - 2) * 20, floorY + 30, 6);
 };
 

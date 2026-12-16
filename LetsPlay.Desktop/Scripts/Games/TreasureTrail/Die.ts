@@ -1,9 +1,10 @@
-import { alpha, ease } from "../Theme.ts";
+import { ease } from "../Theme.ts";
 import { clamp } from "../Geometry.ts";
+import { disc, shade } from "../Scenery.ts";
 
 type Vector = [x: number, y: number, z: number];
 
-const corner = 0.5;
+const corner = 0.47;
 const spots: [x: number, y: number][][] = [
     [],
     [[0, 0]],
@@ -20,10 +21,8 @@ const turnAbout = ([x, y, z]: Vector, [axisX, axisY, axisZ]: Vector, angle: numb
     return [x * cosine + (axisY * z - axisZ * y) * sine + axisX * along, y * cosine + (axisZ * x - axisX * z) * sine + axisY * along, z * cosine + (axisX * y - axisY * x) * sine + axisZ * along];
 };
 
-const ivoryOf = (light: number) => {
-    const share = clamp(light, 0, 1);
-    return `rgb(${[[138, 252], [128, 246], [112, 232]].map(([dark, bright]) => Math.round(dark + (bright - dark) * share)).join(", ")})`;
-};
+const ivory = [[138, 252], [128, 246], [112, 232]];
+const shadeOf = (share: number) => `rgb(${ivory.map(([dark, bright]) => Math.round(dark + (bright - dark) * Math.min(share, 1))).join(", ")})`;
 
 const outlineOf = (corners: Vector[]): Vector[] => {
     const sorted = corners.toSorted((first, second) => first[0] - second[0] || first[1] - second[1]);
@@ -52,59 +51,96 @@ const slant: Vector = [0.74, -0.58, 0.34];
 const cornerOn = 0.62;
 const above = 0.95;
 
+const light: Vector = [-0.3, -0.5, 0.81];
+const slope = Math.hypot(light[0], light[1]);
+const glow = 0.06;
+const litAt = ([x, y, z]: Vector) => shadeOf(light[0] * x + light[1] * y + light[2] * z + glow);
+const joined = (...parts: [share: number, vector: Vector][]): Vector => [0, 1, 2].map((axis) => parts.reduce((sum, [share, vector]) => sum + share * vector[axis], 0)) as Vector;
+
+const rounding = 0.15;
+
 export const drawDie = (context: CanvasRenderingContext2D, value: number, { x, y, size, spin, tilt, lift }: DiePose): void => {
     const half = size / 2;
+    const round = size * rounding;
+    const flat = half - round;
     const pose = (vector: Vector) => turnAbout(turnAbout(turnAbout(vector, slant, spin), [0, 1, 0], cornerOn * tilt), [1, 0, 0], -Math.PI / 2 + (Math.PI / 2 - above) * tilt);
     const height = Math.min(1, lift / size);
-    const reach = half * 1.7 * (1 + height * 0.3);
-    const shade = context.createRadialGradient(0, 0, 0.5, 0, 0, 1);
-    shade.addColorStop(0, alpha("#000000", 0.5 * (1 - height * 0.6)));
-    shade.addColorStop(1, alpha("#000000", 0));
-    context.save();
-    context.translate(x, y + half * 0.6 * tilt);
-    context.scale(reach, reach * (1 - 0.18 * tilt));
-    context.fillStyle = shade;
-    context.beginPath();
-    context.arc(0, 0, 1, 0, Math.PI * 2);
-    context.fill();
-    context.restore();
+    const reach = half * (1.9 + height * 0.5);
+    shade(context, x, y, reach / 1.3, undefined, 0, 0.7 * (1 - height * 0.6));
     const others = [1, 2, 3, 4, 5, 6].filter((other) => other !== value && other !== 7 - value);
-    const faces: [value: number, out: Vector, across: Vector, down: Vector][] = [
-        [value, [0, -1, 0], [1, 0, 0], [0, 0, 1]],
-        [7 - value, [0, 1, 0], [1, 0, 0], [0, 0, -1]],
-        [others[0], [1, 0, 0], [0, 0, -1], [0, 1, 0]],
-        [7 - others[0], [-1, 0, 0], [0, 0, 1], [0, 1, 0]],
-        [others[1], [0, 0, 1], [1, 0, 0], [0, 1, 0]],
-        [7 - others[1], [0, 0, -1], [-1, 0, 0], [0, 1, 0]],
-    ];
-    const shown = faces.map(([number, out, across, down]) => ({ number, out: pose(out), across: pose(across), down: pose(down) })).filter((face) => face.out[2] > 0.001);
-    const sides = [-half, half];
-    const outline = outlineOf(sides.flatMap((across) => sides.flatMap((down) => sides.map((out) => pose([across, down, out])))));
+    const faces = (
+        [
+            [value, [0, -1, 0], [1, 0, 0], [0, 0, 1]],
+            [7 - value, [0, 1, 0], [1, 0, 0], [0, 0, -1]],
+            [others[0], [1, 0, 0], [0, 0, -1], [0, 1, 0]],
+            [7 - others[0], [-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+            [others[1], [0, 0, 1], [1, 0, 0], [0, 1, 0]],
+            [7 - others[1], [0, 0, -1], [-1, 0, 0], [0, 1, 0]],
+        ] as [value: number, out: Vector, across: Vector, down: Vector][]
+    )
+        .map(([number, out, across, down]) => ({ number, out: pose(out), across: pose(across), down: pose(down) }))
+        .filter((face) => face.out[2] > 0.001);
+    const sides = [-flat, flat];
+    const corners = sides.flatMap((across) => sides.flatMap((down) => sides.map((out) => pose([across, down, out]))));
     context.save();
     context.translate(x, y - lift);
-    context.beginPath();
-    context.moveTo((outline.at(-1)![0] + outline[0][0]) / 2, (outline.at(-1)![1] + outline[0][1]) / 2);
-    outline.forEach(([cornerX, cornerY], index) => {
-        const [nextX, nextY] = outline[(index + 1) % outline.length];
-        context.arcTo(cornerX, cornerY, nextX, nextY, size * 0.09);
-    });
-    context.closePath();
-    context.clip();
-    for (const face of shown) {
+    context.lineJoin = "round";
+    const fill = (colour: string | CanvasGradient, spread: number, trace: () => void) => {
+        context.fillStyle = context.strokeStyle = colour;
+        context.lineWidth = spread;
+        context.beginPath();
+        trace();
+        context.closePath();
+        context.fill();
+        context.stroke();
+    };
+    const seam = size * 0.006;
+    fill(shadeOf(0.3), round * 2 - seam * 2, () => outlineOf(corners).forEach(([cornerX, cornerY]) => context.lineTo(cornerX, cornerY)));
+    for (const [cornerX, cornerY, deep] of corners) {
+        if (deep < -flat) continue;
+        const ball = () => context.arc(cornerX, cornerY, round - seam, 0, Math.PI * 2);
+        const dome = context.createRadialGradient(cornerX, cornerY, 0, cornerX, cornerY, round);
+        for (const share of [0, 0.4, 0.6, 0.75, 0.87, 0.95, 1]) dome.addColorStop(share, shadeOf(glow - slope + light[2] * Math.sqrt(1 - share * share)));
+        fill(dome, seam, ball);
+        const across = context.createLinearGradient(cornerX - (light[0] / slope) * round, cornerY - (light[1] / slope) * round, cornerX + (light[0] / slope) * round, cornerY + (light[1] / slope) * round);
+        across.addColorStop(0, "#000000");
+        across.addColorStop(1, `rgb(${ivory.map(([dark, bright]) => Math.round((bright - dark) * slope * 2)).join(", ")})`);
+        context.globalCompositeOperation = "lighter";
+        fill(across, seam, ball);
+        context.globalCompositeOperation = "source-over";
+    }
+    for (const { out, across, down } of faces) {
+        for (const [side, along] of [[across, down], [joined([-1, across]), down], [down, across], [joined([-1, down]), across]]) {
+            const bend = side[2] > 0 ? Math.PI / 4 : Math.atan2(out[2], -side[2]);
+            const normals = [0, 1, 2, 3, 4].map((step) => joined([Math.cos((bend * step) / 4), out], [Math.sin((bend * step) / 4), side]));
+            const long = Math.hypot(along[0], along[1]) || 1;
+            const [awayX, awayY] = [along[1] / long, -along[0] / long];
+            const offs = normals.map(([normalX, normalY]) => (normalX * awayX + normalY * awayY) * round);
+            const span = offs[4] - offs[0];
+            if (Math.abs(span) < 0.01) continue;
+            const middle = joined([flat, out], [flat, side]);
+            const shine = context.createLinearGradient(middle[0] + awayX * offs[0], middle[1] + awayY * offs[0], middle[0] + awayX * offs[4], middle[1] + awayY * offs[4]);
+            normals.forEach((normal, step) => shine.addColorStop(clamp((offs[step] - offs[0]) / span, 0, 1), litAt(normal)));
+            fill(shine, seam, () => {
+                for (const [end, ring] of [[-flat, normals], [flat, normals.toReversed()]] as const) {
+                    for (const normal of ring) {
+                        const [edgeX, edgeY] = joined([1, middle], [round, normal], [end, along]);
+                        context.lineTo(edgeX, edgeY);
+                    }
+                }
+            });
+        }
+    }
+    for (const { number, out, across, down } of faces) {
+        const square = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([alongX, alongY]) => joined([half, out], [alongX * flat, across], [alongY * flat, down]));
+        fill(litAt(out), seam, () => square.forEach(([cornerX, cornerY]) => context.lineTo(cornerX, cornerY)));
         context.save();
-        context.translate(face.out[0] * half, face.out[1] * half);
-        context.transform(face.across[0] * half, face.across[1] * half, face.down[0] * half, face.down[1] * half, 0, 0);
-        const lit = -0.3 * face.out[0] - 0.5 * face.out[1] + 0.8 * face.out[2];
-        const shine = context.createLinearGradient(-1, -1, 1, 1);
-        shine.addColorStop(0, ivoryOf(lit + 0.12));
-        shine.addColorStop(1, ivoryOf(lit - 0.14));
-        context.fillStyle = shine;
-        context.fillRect(-1.01, -1.01, 2.02, 2.02);
-        context.fillStyle = face.number === 1 ? "#a3182b" : "#17171b";
-        for (const [spotX, spotY] of spots[face.number]) {
-            context.beginPath();
-            context.arc(spotX, spotY, face.number === 1 ? 0.27 : 0.19, 0, Math.PI * 2);
-            context.fill();
+        context.transform(across[0] * half, across[1] * half, down[0] * half, down[1] * half, out[0] * half, out[1] * half);
+        const radius = number === 1 ? 0.26 : 0.18;
+        for (const [spotX, spotY] of spots[number]) {
+            const dip = context.createRadialGradient(spotX, spotY, radius * 0.2, spotX, spotY, radius);
+            for (const [share, colour] of number === 1 ? ([[0, "#c81e36"], [0.75, "#a3182b"], [1, "#7d1020"]] as const) : ([[0, "#2c2c34"], [0.75, "#1b1b21"], [1, "#0c0c0f"]] as const)) dip.addColorStop(share, colour);
+            disc(context, dip, spotX, spotY, radius);
         }
         context.restore();
     }

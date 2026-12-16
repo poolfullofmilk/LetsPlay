@@ -2,8 +2,9 @@ import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract
 import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { between, seeded } from "../Random.ts";
-import { block, disc, finishLine, fountain, frame, lamp, line, nightfall, shadow, shape, spray, type Paint, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, finishLine, fountain, frame, lamp, line, nightfall, shadow, shape, spray, type Paint, type Spot, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawMusicCue, drawRim, durationText, ease, fadeFor, hudHeight, terrain } from "../Theme.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 export interface StatuesGame extends MiniGameState {
     random: Random;
@@ -40,7 +41,6 @@ type CycleFields = Pick<StatuesGame, "stopAt" | "restartAt" | "stopSent" | "goSe
 export const length = 60000;
 export const playFor: [number, number] = [1500, 4000];
 export const stopFor: [number, number] = [1500, 3000];
-export const lead = 150;
 export const reaction = 300;
 export const rewindCap = 150;
 export const still = 12;
@@ -70,7 +70,6 @@ const figureFoot = 112;
 
 const hedge = (context: Paint, seed: number, left: number, top: number, width: number, height: number) => {
     const random = seeded(seed);
-    block(context, terrain.shadow, left - 4, top + 8, width + 12, height + 6, 10);
     block(context, terrain.pine, left, top, width, height, 10);
     for (let leaf = 0; leaf < (width * height) / 420; leaf++) disc(context, random() < 0.5 ? terrain.crown : terrain.frond, left + 6 + random() * (width - 12), top + 5 + random() * (height - 10), between(random, 4, 8), between(random, 3, 5));
     block(context, alpha(terrain.leaf, alphas.soft), left + 3, top, width - 6, 7, 4);
@@ -189,7 +188,6 @@ const starBeds = (context: Paint, x: number, y: number) => {
 
 const parterre = (context: Paint, kind: number, left: number, top: number, width: number, height: number) => {
     const [middleX, middleY] = [left + width / 2, top + height / 2];
-    block(context, terrain.shadow, left - 5, top - 2, width + 12, height + 10, 46);
     block(context, terrain.pine, left, top, width, height, 42);
     block(context, terrain.frond, left + 3, top + 2, width - 8, height - 8, 40);
     context.save();
@@ -239,8 +237,7 @@ const gate = (context: Paint) => {
 
 const paintGarden = (context: Paint) => {
     const random = seeded(19);
-    context.fillStyle = terrain.slab;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.slab);
     for (let pebble = 0; pebble < 1500; pebble++) disc(context, random() < 0.5 ? alpha(terrain.sail, alphas.faded) : alpha(terrain.stone, alphas.soft), random() * boardWidth, random() * boardHeight, between(random, 1.2, 2.8), between(random, 1, 2));
     for (const [kind, left, top] of [[0, 206, 138], [1, 1054, 138], [2, 206, 612], [3, 1054, 612]]) parterre(context, kind, left, top, 660, 362);
     disc(context, terrain.shadow, 960, 559, 118);
@@ -276,8 +273,7 @@ const paintWarmth = (context: Paint) => {
 };
 
 const paintCold = (context: Paint) => {
-    context.fillStyle = alpha(colours.accent, 0.11);
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, alpha(colours.accent, 0.11));
     for (const [x, width] of [[180, 150], [560, 260], [1010, 180], [1400, 300]]) shape(context, alpha(colours.accent, 0.07), [[x + 330, 0], [x + 330 + width, 0], [x + width * 1.2, boardHeight], [x - width * 0.2, boardHeight]]);
     for (const [x, y] of lanterns) {
         drawGlow(context, x, y - 54, 60, colours.accent);
@@ -323,10 +319,10 @@ export default {
         goAt,
         endsAt: goAt + length,
         starts: startsOf(slots),
-        caught: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        caught: zeros(slots),
         caughtAt: {},
         finished: {},
-        progress: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        progress: zeros(slots),
         wasAway: {},
         ...cycleOf(random, goAt),
     }),

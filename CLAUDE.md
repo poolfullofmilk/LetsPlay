@@ -11,7 +11,7 @@ Party games for 2 to 10 friends on Discord, each with their own mouse. One hosts
 | The board game | `Docs/TreasureTrail.md` |
 | Lobby, code, rejoin, updates, install, stats, data, logs, security | `Docs/App.md` |
 | Running any test, pictures, screenshots | `Docs/Verify.md` |
-| Publishing | `Docs/Release.md`, only when the owner says publish |
+| Publishing, patch notes | `Docs/Release.md`, only when the owner says publish |
 | The menus' look, dialogs, updater, installer | `../LetsShared/CLAUDE.md` |
 
 ## Map
@@ -23,7 +23,7 @@ Party games for 2 to 10 friends on Discord, each with their own mouse. One hosts
 | `LetsPlay.Desktop` | `App`, `MainWindow`, `Components` (`Layout/MainLayout`, `Pages/Home`, `Shared`), `wwwroot` (`Guide` pictures; `JS` is build output) |
 | `LetsPlay.Desktop/Scripts` | `Party.ts` links, lobby, seats; `Board.ts` the engine; `Beat.ts`, `Bot.ts`, `Faces.ts`, `Page.ts`, `Sound.ts`, `Songs.ts`; `Games` with `CursorParty`, `MiniGames`, `TreasureTrail` |
 | `LetsShared.*` | Copies pinned by `LetsShared.pin`, never edited here: change `../LetsShared`, commit there, then `powershell -File ..\LetsShared\Sync.ps1 -App .` |
-| `Tests` | `Party.cs` the session; `games.ts`, `Games/*.ts`, `Engine.ts` the games; `party.mjs`, `rejoin.mjs` the app on copies; `guide.mjs` the pictures |
+| `Tests` | `Party.cs` the session; `games.ts`, `Games/*.ts`, `Engine.ts` the games; `party.mjs`, `rejoin.mjs` the app on copies; `guide.mjs` the pictures; `Shared.ts` and `cdp.mjs` what several of them use |
 
 ## The Owner's Rules
 
@@ -33,7 +33,7 @@ They hold everywhere, menus and every game. A change to one place is checked and
 
 - Menus are calm, modern and flat like `LetsShared.Look`: nothing moves behind them, no button lifts or squashes, few things at once, no random icon pairs. Playful menus were tried and undone (`wayyy too playful`).
 - The games are the cartoon: bright daylight, bursts, bounces, random surprises, small rewards. Nothing jitters.
-- Everything is rounded, every corner and line end, in maps, games and menus.
+- Everything is rounded and smooth, every corner and line end, in maps, games and menus, with no jagged or stepped edge on a 1440p screen. Small things carry the dice's soft round light.
 - Shadows are soft and even all around, never below only. Text gets the same soft shadow, never a dark edge or glow.
 - Words are white or softer white. Colour belongs to shapes, lines, backgrounds, timers and points won.
 - A player's name is always in that player's colour, in sentences too, on a dark plate where the scenery is bright. The ten colours are red, blue, yellow, green, orange, purple, pink, cyan, brown and white.
@@ -60,7 +60,7 @@ They hold everywhere, menus and every game. A change to one place is checked and
 
 ### Working With The Owner
 
-- Test windows open on the left, small screen, behind everything, muted and without taking focus, never on the right one (`Docs/Verify.md`, Screens).
+- Test windows open on the screen the owner is not using, behind everything, muted and without taking focus: the right, vertical one on the gaming PC, the left, small one on the work laptop (`Docs/Verify.md`, Screens).
 - A change of look is shown first as before and after pictures. New feature ideas are listed for the owner to choose from. Questions come early, not at the end.
 - Docs are read by AI only: facts and rules, no history, no repeats. A new rule of the owner's goes in here the same day; what a change makes untrue is updated with it.
 - Commit, push and publish only when asked. Before a publish: the tests, then an audit for needless code (`/ponytail:ponytail-audit ultra`) with its findings fixed.
@@ -70,7 +70,7 @@ They hold everywhere, menus and every game. A change to one place is checked and
 - Friend input never reaches the host's PC: no `SendInput`, keyboard hook or `WebMessageReceived`. The page reaches .NET only through `Party`'s `[JSInvokable]` methods, and `Board.ts` checks every friend's message before a game sees it.
 - A game module is pure: no DOM, timers, `Date` or `Math.random`.
 - `protocol` in `Party.ts` (13) goes up with every changed wire message since the last release; the relay's `Latest` goes up after a release that changed the page, a board, a game or the protocol.
-- Never commit, upload or print `~/.letsplay/update-signing.pem` or the owner's key (`LetsPlay-Owner.pem`, `~/.letsplay/owner.pem`).
+- Never commit, upload or print `~/.letsplay/update-signing.pem` or the owner's key (`LetsPlay-Owner.pem`, `~/.letsplay/owner.pem`), nor the Discord webhook in `~/.letsplay/discord.json`.
 
 ## Build And Check
 
@@ -85,7 +85,7 @@ dotnet run --project LetsPlay.Desktop
 
 | Changed | Run |
 |---|---|
-| `Scripts`, game tests | `npm run check`, `npm test` (1293 of 1293; `node Tests/games.ts <part>` for one file) |
+| `Scripts`, game tests | `npm run check`, `npm test` (1304 of 1304; `node Tests/games.ts <part>` for one file) |
 | The session | `dotnet run Tests/Party.cs` (30 of 30) |
 | The party, page, board or a game | `party.mjs` on one game; both games and `rejoin.mjs` for a link, relay or protocol change |
 | A game's look or rules | Its Games Guide lines (`GuideDialog.razor.cs`) and picture (`node Tests/guide.mjs --only <id>`) |

@@ -1,12 +1,12 @@
 import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random, Wall, BySlot } from "../Contract.ts";
-import { countdown } from "../Rounds.ts";
+import { countdown, lead, zeros } from "../Rounds.ts";
 import { apart } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { bump, dashFactor, runnerRadius, shoveStun } from "../Runner.ts";
-import { beam, block, bulbs, disc, dust, house, lamp, line, nightfall, oak, type Paint, shadow, shape, tuft, vignette } from "../Scenery.ts";
+import { beam, block, bulbs, disc, dust, house, lamp, line, nightfall, oak, type Paint, shadow, shape, tuft, vignette, flood } from "../Scenery.ts";
 import { both, drawTeamBanner, drawTeams, squads, type Team } from "../Teams.ts";
-import { alpha, boardHeight, boardWidth, colours, countFrom, countText, drawCount, drawGlow, drawLayer, drawPop, drawText, ease, fadeFor, goFor, isWatching, named, revealFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, boardHeight, boardWidth, colours, countFrom, countText, drawCount, drawGlow, drawLayer, drawPop, drawText, ease, fadeFor, goFor, isWatching, named, revealFor, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
 
 export type Mouths = readonly [blue: number, amber: number];
 
@@ -73,7 +73,6 @@ export const breakFor = showFor + countFrom * 1000;
 export const dropAfter = 1500;
 export const twoFrom = 8;
 export const secondAfter = 3000;
-const lead = 150;
 
 export const pitch = { left: 162, right: 1758, top: 168, bottom: 912 };
 export const middle: Point = { x: boardWidth / 2, y: boardHeight / 2 };
@@ -397,7 +396,6 @@ const paintFan = (context: Paint, x: number, y: number, chance: number) => {
 };
 
 const paintDugout = (context: Paint, x: number, colour: string) => {
-    block(context, terrain.shadow, x - 84, 84, 172, 42, 10);
     block(context, terrain.shade, x - 84, 78, 168, 42, 8);
     block(context, terrain.plank, x - 74, 108, 148, 6, 2);
     for (let seat = 0; seat < 5; seat++) paintFan(context, x - 58 + seat * 29, 102, (seat * 0.37 + x / 900) % 1);
@@ -416,8 +414,7 @@ const paintMast = (context: Paint, x: number, y: number) => {
 
 const paintVillage = (context: Paint) => {
     const random = seeded(61);
-    context.fillStyle = terrain.canopy;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.canopy);
     for (let patch = 0; patch < 60; patch++) disc(context, alpha(pick(random, [terrain.grass, terrain.thicket, terrain.moss]), 0.4), random() * boardWidth, random() * boardHeight, between(random, 50, 150), between(random, 20, 50));
     block(context, terrain.floor, -20, 72, boardWidth + 40, boardHeight, 0);
     for (let pebble = 0; pebble < 900; pebble++) disc(context, alpha(random() < 0.5 ? terrain.slab : terrain.timber, 0.3), random() * boardWidth, between(random, 76, boardHeight), between(random, 1, 3));
@@ -462,7 +459,7 @@ const paintVillage = (context: Paint) => {
     context.fillStyle = alpha(colours.chrome, 0.2);
     context.fillRect(pitch.left, pitch.top, pitch.right - pitch.left, pitch.bottom - pitch.top);
     context.strokeStyle = alpha(terrain.cap, 0.42);
-    context.lineWidth = 4;
+    context.lineWidth = strokes.ring;
     context.beginPath();
     context.moveTo(middle.x, pitch.top);
     context.lineTo(middle.x, pitch.bottom);
@@ -553,7 +550,7 @@ const drawFlags = (context: Paint, now: number) => {
 const drawScoreboard = (context: Paint, view: GoldenGoalView, golden: boolean, now: number) => {
     const [left, top, width, high] = [middle.x - 146, 74, 292, 48];
     for (const post of [left + 30, left + width - 42]) block(context, terrain.timber, post, top - 20, 12, high + 26);
-    block(context, terrain.shadow, left - 4, top + 2, width + 14, high + 8, 10);
+    drawShadows(context, [{ x: left - 5, y: top - 5, width: width + 10, height: high + 10, radius: 10 }]);
     block(context, golden ? colours.warning : terrain.timber, left - 5, top - 5, width + 10, high + 10, 10);
     block(context, colours.chrome, left, top, width, high, 7);
     for (const team of both) {
@@ -601,7 +598,6 @@ const drawGoal = (context: Paint, view: GoldenGoalView, team: Team, golden: bool
     context.stroke();
     for (const side of [-1, 1]) {
         const y = middle.y + side * (half + 3);
-        block(context, terrain.shadow, Math.min(goalLine, goalLine + way * netDeep), y - 1, netDeep, 8, 3);
         block(context, colour, Math.min(goalLine, goalLine + way * netDeep), y - 3, netDeep, 6, 3);
         disc(context, terrain.shadow, goalLine + way * 4 + 2, y + side * 3 + 4, 10);
         disc(context, terrain.cap, goalLine + way * 4, y + side * 3, 9);
@@ -824,8 +820,7 @@ export default {
     noticeTop: 160,
 
     start: (slots, random, goAt, spots?, away?) => {
-        const none = () => Object.fromEntries(slots.map((slot) => [slot, 0]));
-        const game: GoldenGoalGame = { slots, random, half: 1, goAt, endedAt: null, teams: [[], []], mouths: [mouth, mouth], score: [0, 0], balls: [newBall(goAt)], goal: null, starts: {}, trails: {}, knocked: {}, pauses: {}, told: false, points: none(), scored: none(), outnumbered: {}, together: {}, seen: {}, away };
+        const game: GoldenGoalGame = { slots, random, half: 1, goAt, endedAt: null, teams: [[], []], mouths: [mouth, mouth], score: [0, 0], balls: [newBall(goAt)], goal: null, starts: {}, trails: {}, knocked: {}, pauses: {}, told: false, points: zeros(slots), scored: zeros(slots), outnumbered: {}, together: {}, seen: {}, away };
         newTeams(game);
         return game;
     },

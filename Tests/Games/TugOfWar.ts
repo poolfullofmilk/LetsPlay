@@ -1,17 +1,13 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import TugOfWar, { type TugOfWarGame, beatAt, beats, breakFor, crossAt, pulls, quickest, rounds, settleAfter, showFor, teamPays } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/TugOfWar.ts";
 import { goodWithin, perfectWithin, soundLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BeatDrop.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed = 1, away = new Set<number>()): TugOfWarGame => TugOfWar.start(slotsOf(count), seeded(seed), goAt, {}, away);
 const sideOf = (blue: number[], amber: number[]): TugOfWarGame => Object.assign(gameOf(blue.length + amber.length), { teams: [blue, amber] });
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 
 const clickAt = (game: TugOfWarGame, slot: number, seen: number, lag = 0) => {
     const effects: Effect[] = [];

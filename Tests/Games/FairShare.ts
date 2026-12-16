@@ -1,16 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import FairShare, { type Cake, type FairShareGame, aimLeast, cutFor, firstAfter, grace, halvingOf, lead, middle, missOf, outlineOf, pinOf, reach, revealFor, rounds, shareOf, slip, slipCosts, swingLeast, swingOf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FairShare.ts";
+import FairShare, { type Cake, type FairShareGame, aimLeast, cutFor, halvingOf, middle, missOf, outlineOf, pinOf, reach, revealFor, rounds, shareOf, slip, slipCosts, swingLeast, swingOf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FairShare.ts";
 import { treats } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Treats.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): FairShareGame => FairShare.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const everyTreat = treats.flatMap((pair, index) => pair.map((treat, place) => ({ round: index + 1, treat: place, turn: 0, mirrored: false })));
 
 const clickAt = (game: FairShareGame, slot: number, spot: Point, now: number, lag = 0) => {
@@ -155,14 +153,14 @@ const pageChecks = (check: Check, fakeContext: () => FakeContext) => {
     const after = pageAt(cake.at + 1200, 1, spot, cake.at + 1080);
     const cut = pageAt(cake.at + 1300, 1, spot, cake.at + 1290);
     const moved = pageAt(cake.at + 1400, 1, spotAt(cake, 1), cake.at + 1290);
-    check("nothing shows before its moment, then a dashed line runs through the pin and your pointer", !early.dashed && !early.texts.includes("Click to Cut") && aiming.dashed && aiming.texts.includes("Click to Cut"));
+    check("nothing shows before its moment, then a dashed line runs through the pin and your pointer", !early.dashed && !early.texts.includes("Click to cut") && aiming.dashed && aiming.texts.includes("Click to cut"));
     check("your own cut shows at once, before the host answers, and a click on the pin cuts nothing", !onPin.dashed && after.dashed && !cut.dashed && cut.texts.includes("Done") && !moved.dashed);
     const refused = pageAt(cake.at + 1290 + 650, 1, spot, cake.at + 1290);
     const tried = pageAt(cake.at + 2000, 1, spot, cake.at + 1990);
-    check("a click the host never took lets you cut again", refused.dashed && refused.texts.includes("Click to Cut") && !tried.dashed && tried.texts.includes("Done"));
+    check("a click the host never took lets you cut again", refused.dashed && refused.texts.includes("Click to cut") && !tried.dashed && tried.texts.includes("Done"));
     const other = pageAt(cake.at + 1500, 2, spot);
     const watching = pageAt(cake.at + 1500, 9);
-    check("another page still aims, a watcher sees no line", other.dashed && !watching.dashed && !watching.texts.includes("Click to Cut"));
+    check("another page still aims, a watcher sees no line", other.dashed && !watching.dashed && !watching.texts.includes("Click to cut"));
 
     for (const [slot, off] of [[0, 0.02], [1, 0.3]]) clickAt(game, slot, spotAt(cake, off), cake.at + 2000);
     for (let now = cake.at + 2000; game.endedAt === null; now += frame) FairShare.tick(game, now, {}, {}, []);

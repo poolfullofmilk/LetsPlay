@@ -1,5 +1,5 @@
 import type { Point } from "../../Contract.ts";
-import { block, church, disc, flame, glint, house, line, mountain, pine, pool, road, rocks, shadow, shape, smoke, tent } from "../../Scenery.ts";
+import { block, church, disc, flame, glint, house, line, mountain, pine, pool, road, rocks, shadow, shape, smoke, tent, flood } from "../../Scenery.ts";
 import type { Paint, Spot } from "../../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, ease, strokes, terrain } from "../../Theme.ts";
 import { landWidth, shoreWidth } from "./Board.ts";
@@ -56,8 +56,7 @@ const lift = { from: [1570, 300], to: [1850, 96] } as const;
 const aurora = (context: Paint, now: number, age: number) => {
     context.save();
     context.globalAlpha *= ease(age / 2600);
-    context.fillStyle = "rgba(12, 16, 48, 0.28)";
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, "rgba(12, 16, 48, 0.28)");
     context.globalCompositeOperation = "screen";
     for (const [colour, base, tall, pace] of [
         ["52, 211, 153", 190, 190, 2600],
@@ -263,10 +262,7 @@ export default {
             room: 30,
             paint: (context, x, y) => {
                 shadow(context, x, y, 30);
-                context.fillStyle = terrain.cap;
-                context.beginPath();
-                context.arc(x, y, 27, Math.PI, 0);
-                context.fill();
+                block(context, terrain.cap, x - 27, y - 27, 54, 30, [27, 27, 6, 6]);
                 context.strokeStyle = terrain.capShade;
                 context.lineWidth = strokes.hair;
                 context.beginPath();
@@ -274,10 +270,7 @@ export default {
                 context.moveTo(x - 24, y - 12);
                 context.lineTo(x + 24, y - 12);
                 context.stroke();
-                context.fillStyle = colours.chrome;
-                context.beginPath();
-                context.arc(x, y, 9, Math.PI, 0);
-                context.fill();
+                block(context, colours.chrome, x - 9, y - 9, 18, 12, [9, 9, 3, 3]);
             },
         },
         {

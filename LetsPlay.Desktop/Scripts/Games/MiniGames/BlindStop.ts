@@ -1,12 +1,13 @@
-import type { Control, Effect, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, cloud, disc, fadeDown, house, line, oak, pool, shadow, shape, smoke, rocks, vignette } from "../Scenery.ts";
+import { block, cloud, disc, fadeDown, house, line, oak, pool, shadow, shape, smoke, rocks, vignette, shade, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
+import { grace, zeros } from "../Rounds.ts";
 
 export interface BlindStopGame extends MiniGameState {
     random: Random;
@@ -50,7 +51,6 @@ export const fogEarly: [number, number] = [0.45, 0.55];
 export const fogLate: [number, number] = [0.3, 0.4];
 
 export const lateFor = 2000;
-export const grace = 150;
 export const resultFor = revealFor;
 
 export const startX = 240;
@@ -64,7 +64,6 @@ const laneTop = trackY - laneHeight / 2;
 const ballRadius = 24;
 const fogEdge = 160;
 const flagHeight = 104;
-const pointer: Control = { mode: "point" };
 const middle = boardWidth / 2;
 const statusY = 680;
 
@@ -128,8 +127,7 @@ const paintGorse = (context: Paint, random: Random, x: number, y: number, size: 
 
 const paintMoor = (context: Paint) => {
     const random = seeded(14);
-    context.fillStyle = terrain.snow;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.snow);
     context.fillStyle = fadeDown(context, 0, 400, alpha(colours.chrome, 0.5), alpha(terrain.slate, 0.6), alpha(terrain.bloom, 0.35), alpha(terrain.thatch, 0.75));
     context.fillRect(0, 0, boardWidth, 420);
     drawGlow(context, 560, 330, 520, terrain.sail);
@@ -160,7 +158,6 @@ const paintMoor = (context: Paint) => {
         block(context, pick(random, [terrain.stone, terrain.crag, terrain.ruin]), x, 410 + between(random, -2, 2), 27, 14, 5);
         block(context, pick(random, [terrain.stone, terrain.ruin, terrain.slab]), x + 10, 399 + between(random, -2, 2), 24, 13, 5);
     }
-    block(context, terrain.shadow, 0, 422, boardWidth, 8, 0);
     for (let drift = 0; drift < 46; drift++) disc(context, alpha(terrain.bloom, 0.12), random() * boardWidth, between(random, 690, 1000), between(random, 30, 90), between(random, 8, 18));
     paintTufts(context, random, 260, 436, 1000);
     pool(context, terrain.water, [[1360, 1130], [1420, 1000], [1560, 930], [1740, 900], [1990, 876], [1990, 950], [1800, 980], [1640, 1030], [1560, 1130]]);
@@ -227,17 +224,13 @@ const drawFlag = (context: Paint, x: number, now: number) => {
     disc(context, alpha(colours.chrome, alphas.soft), x, trackY + 3, 17, 7);
     line(context, terrain.cap, 5, [[x, trackY + 2], [x, top]]);
     const wave = (along: number) => Math.sin(now / 210 - along / 15) * (along / 16);
-    context.fillStyle = colours.accent;
-    context.beginPath();
-    context.moveTo(x + 2, top + 1);
-    for (let along = 0; along <= 66; along += 11) context.lineTo(x + 2 + along, top + 3 + along * 0.17 + wave(along));
-    for (let along = 66; along >= 0; along -= 11) context.lineTo(x + 2 + along, top + 42 - along * 0.2 + wave(along));
-    context.fill();
+    const steps = [0, 11, 22, 33, 44, 55, 66];
+    shape(context, colours.accent, [...steps.map((along): Spot => [x + 2 + along, top + 3 + along * 0.17 + wave(along)]), ...steps.toReversed().map((along): Spot => [x + 2 + along, top + 42 - along * 0.2 + wave(along)])], 6);
     disc(context, terrain.cap, x, top - 2, 5);
 };
 
 const drawBall = (context: Paint, x: number) => {
-    disc(context, "rgba(0, 0, 0, 0.35)", x + 5, trackY + ballRadius - 1, ballRadius * 0.95, 7);
+    shade(context, x, trackY + ballRadius - 1, ballRadius, 7);
     disc(context, terrain.cap, x, trackY, ballRadius);
     disc(context, "#ffffff", x - 3, trackY - 3, ballRadius - 5);
     const turned = (x - startX) / ballRadius;
@@ -304,7 +297,7 @@ export default {
     air: "leaves",
     noticeTop: belowRound,
 
-    start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundOf(random, 1, goAt), nextAt: goAt, totals: Object.fromEntries(slots.map((slot) => [slot, 0])), best: {} }),
+    start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundOf(random, 1, goAt), nextAt: goAt, totals: zeros(slots), best: {} }),
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
@@ -342,7 +335,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         if (view.endedAt !== null || view.arriveAt === null || page.slot in view.stops) return null;

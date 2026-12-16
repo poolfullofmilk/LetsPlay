@@ -1,11 +1,10 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Harness } from "../games.ts";
+import type { Harness } from "../Shared.ts";
 import type { Effect, Lags, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import SteadyHand, { type SteadyHandGame, bounds, fastest, largest, length, mostRewind, ringAt, slowest, smallest, surgeonFrom, tightest } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SteadyHand.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, gap, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
 const goAt = 5000;
 const corner = { x: 20, y: 1060 };
 
@@ -95,7 +94,7 @@ export async function run({ check, fakeContext }: Harness) {
 
     const views = [goAt - 1000, goAt + 3000, goAt + 9000, goAt + length].map((time) => SteadyHand.view(time < goAt + 9000 ? scoring : whole));
     const largestView = Math.max(...views.map((view) => JSON.stringify(view).length));
-    check("the view survives JSON and stays small", views.every((view) => isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) && largestView < 1500 && views[1].insideSince[0] !== undefined, `${largestView} bytes`);
+    check("the view survives JSON and stays small", views.every(survivesJson) && largestView < 1500 && views[1].insideSince[0] !== undefined, `${largestView} bytes`);
 
     const ranked = fresh(3, 7);
     Object.assign(ranked.points, { 0: 20.2, 1: 20.9, 2: 31 });

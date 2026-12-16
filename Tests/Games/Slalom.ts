@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import Slalom, {
     type Course,
@@ -31,12 +31,9 @@ import Slalom, {
 } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Slalom.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed = 1): SlalomGame => Slalom.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 
 const lineOf = (course: Course, now: number) => {
     const gates = course.gates;

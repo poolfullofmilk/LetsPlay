@@ -1,9 +1,12 @@
-import type { Control, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
-import { type Paint, type Spot, block, disc, house, lamp, line, nightfall, oak, pool, road, shadow, shape, smoke, vignette } from "../Scenery.ts";
+import { type Paint, type Spot, block, disc, house, lamp, line, nightfall, oak, pool, road, shadow, shape, smoke, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawText, drawZone, durationText, ease, edge, fadeFor, gap, hudHeight, sizes, strokes, terrain } from "../Theme.ts";
+import { pointing } from "../Contract.ts";
+import { zeros } from "../Rounds.ts";
+import { behindHost } from "../Lag.ts";
 
 type Arc = [radius: number, turn: number];
 
@@ -48,8 +51,6 @@ export const mostRewind = 150;
 export const tightest = 150;
 const widest = 360;
 const arcTries = 24;
-const pointer: Control = { mode: "point" };
-
 export const bounds = { left: edge + largest, right: boardWidth - edge - largest, top: hudHeight + gap + largest, bottom: boardHeight - hudHeight - gap - largest };
 
 const distanceAt = (played: number) => (slowest * played + ((fastest - slowest) * played * played) / (2 * length)) / 1000;
@@ -172,8 +173,7 @@ const barn = (context: Paint, x: number, y: number) => {
 
 const paintFarm = (context: Paint) => {
     const random = seeded(31);
-    context.fillStyle = terrain.grass;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.grass);
     field(context, terrain.crop, [[-60, -60], [650, -60], [712, 372], [380, 424], [-60, 388]], { colour: alpha(terrain.thatch, alphas.soft), apart: 26, slope: 260 });
     field(context, terrain.meadow, [[-60, 486], [330, 520], [300, 1140], [-60, 1140]]);
     field(context, terrain.lane, [[360, 520], [752, 488], [856, 700], [800, 1140], [330, 1140]], { colour: alpha(terrain.timber, alphas.soft), apart: 30, slope: -220 });
@@ -181,13 +181,7 @@ const paintFarm = (context: Paint) => {
     field(context, terrain.tuft, [[1262, -60], [1980, -60], [1980, 566], [1290, 500]]);
     field(context, terrain.field, [[904, 1140], [948, 700], [930, 650], [1290, 596], [1420, 600], [1400, 1140]], { colour: alpha(terrain.meadow, alphas.soft), apart: 34, slope: 90 });
     field(context, terrain.meadow, [[1430, 606], [1980, 668], [1980, 1140], [1420, 1140]]);
-    for (const [x, y, size] of [[330, 214, 62], [330, 214, 34], [432, 180, 22], [236, 256, 22], [300, 118, 16], [364, 312, 16]]) {
-        context.strokeStyle = alpha(terrain.timber, alphas.faded);
-        context.lineWidth = 9;
-        context.beginPath();
-        context.arc(x, y, size, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [x, y, size] of [[330, 214, 62], [330, 214, 34], [432, 180, 22], [236, 256, 22], [300, 118, 16], [364, 312, 16]]) ring(context, alpha(terrain.timber, alphas.faded), 9, x, y, size);
     road(context, terrain.sand, 34, [[690, -20], [740, 260], [770, 440], [900, 640], [880, 860], [846, 1100]]);
     road(context, terrain.sand, 26, [[-20, 440], [240, 452], [520, 466], [776, 440]]);
     road(context, terrain.sand, 26, [[888, 606], [1120, 566], [1400, 552], [1660, 580], [1940, 620]]);
@@ -342,13 +336,13 @@ export default {
         path: pathOf(random),
         judgedAt: Object.fromEntries(slots.map((slot) => [slot, goAt])),
         insideSince: {},
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        longest: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        longest: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {
         for (const slot of game.slots) {
-            const seen = Math.min(now - clamp((lags[slot] ?? 0) - (lags[0] ?? 0), 0, mostRewind), game.endsAt);
+            const seen = Math.min(now - behindHost(lags, slot, mostRewind), game.endsAt);
             const from = game.judgedAt[slot];
             if (seen <= from) continue;
             game.judgedAt[slot] = seen;
@@ -373,7 +367,7 @@ export default {
         insideSince: Object.fromEntries(game.slots.filter((slot) => game.insideSince[slot] !== undefined).map((slot) => [slot, Math.round(game.insideSince[slot]!)])),
     }),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { now, luck }) => {
         const ring = ringAt(view, now - 80 - luck(`lag ${Math.floor(now / 1000)}`) * 150);

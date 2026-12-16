@@ -199,7 +199,7 @@ const built = (listed: BoardSpec): Board => {
 
 export const boards: Board[] = [pirateCove, frostPeak, lostTemple, lavaLagoon, neonHarbor].map(built);
 
-export const mapChoices: Choice[] = boards.map(({ id, title, about }) => ({ id, title, about }));
+export const mapChoices: Choice[] = boards.toSorted((one, other) => other.spaces.length - one.spaces.length).map(({ id, title, about }) => ({ id, title, about }));
 
 export const boardOf = (id: string | undefined): Board => boards.find((each) => each.id === id) ?? boards[0];
 

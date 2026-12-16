@@ -1,11 +1,12 @@
 import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
-import { apart, clamp, inBand } from "../Geometry.ts";
+import { apart, clamp, inBand, roomiest } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun, nearestTo } from "../Runner.ts";
-import { block, disc, flame, glint, line, type Paint, shadow, shape, type Spot, torch, vignette } from "../Scenery.ts";
+import { block, disc, flame, glint, line, type Paint, shadow, shape, type Spot, torch, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, fadeFor, fadeOutFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 export const kinds = {
     silver: { radius: 18, points: 1, life: 12000 },
@@ -74,16 +75,7 @@ const spawn = (game: CoinRushGame, now: number, positions: Positions) => {
     const kind: CoinKind = game.random() < goldShare ? "gold" : "silver";
     const { radius, life } = kinds[kind];
     const others = [...game.slots.flatMap((slot) => positions[slot] ?? []), ...game.coins.filter((coin) => onBoard(coin, now))];
-    let best = { x: boardWidth / 2, y: boardHeight / 2 };
-    let bestRoom = -1;
-    for (let attempt = 0; attempt < spotTries; attempt++) {
-        const spot = { x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) };
-        const room = Math.min(Infinity, ...others.map((other) => apart(other, spot)));
-        if (room > bestRoom) {
-            best = spot;
-            bestRoom = room;
-        }
-    }
+    const best = roomiest(spotTries, others, () => ({ x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) }));
     const born = Math.round(now) + spawnLead;
     game.coins.push({ id: game.nextId++, kind, ...inBand(best, radius), born, ends: born + life });
 };
@@ -172,8 +164,7 @@ const torches: Spot[] = [[330, 112], [540, 112], [1380, 112], [1690, 112], [40, 
 
 const paintVault = (context: Paint) => {
     const random = seeded(61);
-    context.fillStyle = terrain.floor;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.floor);
     for (let row = 0; row < 11; row++) {
         for (let left = -60 - (row % 2) * 70; left < boardWidth; ) {
             const width = between(random, 110, 190);
@@ -189,13 +180,7 @@ const paintVault = (context: Paint) => {
     }
     context.globalAlpha = 0.5;
     disc(context, terrain.floor, 960, 540, 262);
-    for (const [radius, width] of [[262, 5], [236, 2], [128, 3], [84, 2]]) {
-        context.strokeStyle = terrain.slab;
-        context.lineWidth = width;
-        context.beginPath();
-        context.arc(960, 540, radius, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [radius, width] of [[262, 5], [236, 2], [128, 3], [84, 2]]) ring(context, terrain.slab, width, 960, 540, radius);
     for (let ray = 0; ray < 16; ray++) {
         const at = (turn: number, reach: number): Spot => [960 + Math.cos(((ray + turn) * Math.PI) / 8) * reach, 540 + Math.sin(((ray + turn) * Math.PI) / 8) * reach];
         shape(context, ray % 2 ? terrain.ruin : terrain.stone, [at(-0.36, 134), at(0, ray % 2 ? 206 : 230), at(0, 134)]);
@@ -244,8 +229,7 @@ const paintVault = (context: Paint) => {
     const shaft = context.createRadialGradient(960, 540, 60, 960, 540, 620);
     shaft.addColorStop(0, alpha(colours.accent, 0.13));
     shaft.addColorStop(1, alpha(colours.accent, 0));
-    context.fillStyle = shaft;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, shaft);
     for (let tuft = 0; tuft < 90; tuft++) {
         const side = random() < 0.5 ? random() * 150 : boardWidth - random() * 150;
         disc(context, alpha(random() < 0.5 ? terrain.moss : terrain.lichen, 0.3), side, between(random, 100, 1070), between(random, 8, 34), between(random, 5, 15));
@@ -254,9 +238,7 @@ const paintVault = (context: Paint) => {
     block(context, terrain.wall, 0, 0, boardWidth, 92, 0);
     for (let course = 0; course < 3; course++) for (let left = -40 - course * 35; left < boardWidth; left += 124) block(context, alpha(random() < 0.5 ? terrain.stone : terrain.floor, 0.8), left + 2, course * 31 - 2, 120, 28, 3);
     block(context, terrain.ruin, 0, 84, boardWidth, 9, 0);
-    block(context, terrain.shadow, 0, 93, boardWidth, 16, 0);
     for (const x of [26, 440, 640, 1290, 1480, 1600, 1894]) {
-        block(context, terrain.shadow, x - 14, 0, 40, 96, 0);
         block(context, terrain.slab, x - 17, 0, 34, 92, 0);
         block(context, terrain.shadow, x + 5, 0, 12, 92, 0);
         for (const groove of [-9, -2]) block(context, terrain.shadow, x + groove, 8, 2.5, 78, 0);
@@ -337,8 +319,8 @@ export default {
         nextAt: goAt,
         nextId: 0,
         coins: [],
-        held: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        loosened: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        held: zeros(slots),
+        loosened: zeros(slots),
         knocked: {},
         pauses: {},
     }),

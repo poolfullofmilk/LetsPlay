@@ -229,19 +229,25 @@ const send = (peer: Peer | null | undefined, message: WireMessage, fast = false)
     if (channel?.readyState === "open") channel.send(JSON.stringify(message));
 };
 
-const signalOut = (peer: Peer, message: Signal) => party?.dotnet.invokeMethodAsync("Signal", peer.id, JSON.stringify(message)).catch(() => {});
+const tell = (method: string, ...details: unknown[]) => party?.dotnet.invokeMethodAsync(method, ...details).catch(() => null);
 
-const playerOf = (peer: Peer) => [...(party?.players.values() ?? [])].find((player) => player.peerId === peer.id);
+const signalOut = (peer: Peer, message: Signal) => tell("Signal", peer.id, JSON.stringify(message));
+
+const everyone = () => [...(party?.players.values() ?? [])];
+
+const gameOf = (id: string | undefined) => games.find((game) => game.id === id);
+
+const playerOf = (peer: Peer) => everyone().find((player) => player.peerId === peer.id);
 
 const peerOf = (slot: number) => party?.peers.get(party.players.get(slot)?.peerId as number);
 
 const nameOf = (slot: number) => (party?.isHost ? party.players.get(slot) : party?.lobby?.players?.find((player) => player.slot === slot))?.name;
 
-const titleOf = (id: string) => games.find((game) => game.id === id)?.title ?? id;
+const titleOf = (id: string) => gameOf(id)?.title ?? id;
 
-const note = (text: string) => party?.dotnet.invokeMethodAsync("Note", text).catch(() => {});
+const note = (text: string) => tell("Note", text);
 
-const lost = (reason: string) => party?.dotnet.invokeMethodAsync("Lost", reason).catch(() => {});
+const lost = (reason: string) => tell("Lost", reason);
 
 const titled = (text: string) => text[0].toUpperCase() + text.slice(1);
 
@@ -392,7 +398,7 @@ const turnAway = (peer: Peer, message: WireMessage) => {
     party!.peers.delete(peer.id);
     setTimeout(() => {
         peer.connection?.close();
-        party?.dotnet.invokeMethodAsync("Drop", peer.id).catch(() => {});
+        tell("Drop", peer.id);
     }, 500);
 };
 
@@ -424,7 +430,7 @@ const lobbyOf = (): Lobby => ({
     map: party!.map,
     games: games.map(({ id, title, fewest, most, lengths, maps, lastsFor }) => ({ id, title, fewest, most, lengths: (lengths ?? []).map((length) => ({ ...length, about: lastsFor?.(length.id, party!.players.size) ?? length.about })), maps: maps ?? [] })),
     startsIn: party!.startsAt ? Math.max(0, (party!.startsAt - now()) / 1000) : null,
-    players: [...party!.players.values()]
+    players: everyone()
         .sort((first, second) => first.slot - second.slot)
         .map(({ slot, name, bot, shape, colour, hat, ready, away, watching, reconnecting, ping, route }) => ({ slot, name, bot, shape, colour, hat, ready, away, watching, reconnecting, ping: party!.phase === "lobby" ? ping : null, route })),
 });
@@ -435,17 +441,17 @@ const show = (lobby: Lobby | undefined) => {
     if (json === party!.shown) return;
     party!.shown = json;
     useLooks(Object.fromEntries(lobby.players.map((player) => [player.slot, { shape: player.shape, colour: player.colour, hat: player.hat }])));
-    party!.dotnet.invokeMethodAsync("Show", JSON.stringify({ ...lobby, you: party!.you, shapes: playerShapes, colours: playerColours, hats })).catch(() => {});
+    tell("Show", JSON.stringify({ ...lobby, you: party!.you, shapes: playerShapes, colours: playerColours, hats }));
 };
 
 const freeOf = (key: "shape" | "colour", slot: number) => {
-    const taken = new Set([...party!.players.values()].map((player) => player[key]));
+    const taken = new Set(everyone().map((player) => player[key]));
     return taken.has(slot % looks.length) ? looks.findIndex((look, index) => !taken.has(index)) : slot % looks.length;
 };
 
 const claim = (player: Player | undefined, key: "shape" | "colour", index: unknown) => {
     if (!player || party!.phase !== "lobby" || !Number.isInteger(index) || !looks[index as number]) return;
-    if ([...party!.players.values()].some((other) => other !== player && other[key] === index)) return;
+    if (everyone().some((other) => other !== player && other[key] === index)) return;
     player[key] = index as number;
     changed();
 };
@@ -463,7 +469,7 @@ const dress = (player: Player | undefined, look: HeardMessage) => {
 };
 
 const freeName = (name: string) => {
-    const taken = new Set([...party!.players.values()].map((other) => other.name));
+    const taken = new Set(everyone().map((other) => other.name));
     let seatName = name;
     for (let count = 2; taken.has(seatName); count++) seatName = `${name} ${count}`;
     return seatName;
@@ -471,7 +477,7 @@ const freeName = (name: string) => {
 
 const freeSeats = () => Array.from({ length: mostPlayers - 1 }, (_, index) => index + 1).filter((seat) => !party!.players.has(seat));
 
-const botSeat = () => [...party!.players.values()].find((player) => player.bot);
+const botSeat = () => everyone().find((player) => player.bot);
 
 const seatBot = (plays: boolean) => {
     if (!party?.isHost || party.phase !== "lobby" || plays === Boolean(botSeat())) return;
@@ -503,7 +509,7 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
     const installId = typeof hello.id === "string" ? hello.id.slice(0, 64) : "";
     let player = playerOf(peer);
 
-    const held = player ?? [...party!.players.values()].find((other) => other.slot !== 0 && installId !== "" && other.installId === installId);
+    const held = player ?? everyone().find((other) => other.slot !== 0 && installId !== "" && other.installId === installId);
     if (held) {
         if (held.peerId !== peer.id) drop(held.peerId!, true, false);
         player = held;
@@ -524,7 +530,7 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
         const returning = installId !== "" && was?.installId === installId;
         player = newPlayer(slot, seatName, peer.id, installId);
         if (returning) player.hat = was!.hat;
-        if (returning) for (const key of ["shape", "colour"] as const) if (![...party!.players.values()].some((other) => other[key] === was![key])) player[key] = was![key];
+        if (returning) for (const key of ["shape", "colour"] as const) if (!everyone().some((other) => other[key] === was![key])) player[key] = was![key];
         party!.players.set(slot, player);
         party!.freed.delete(slot);
         party!.board?.join({ slot, name: seatName, returning });
@@ -551,7 +557,7 @@ const drop = (id: number, tellApp: boolean, freeSeat = true, why = "") => {
         party!.board?.leave(player.slot);
     }
 
-    if (tellApp) party!.dotnet.invokeMethodAsync("Drop", id).catch(() => {});
+    if (tellApp) tell("Drop", id);
     checkStart();
     changed();
 };
@@ -578,22 +584,22 @@ const setAway = (player: Player, away: boolean) => {
 };
 
 const checkStart = () => {
-    const game = games.find((candidate) => candidate.id === party!.game);
-    const playing = [...party!.players.values()].filter((player) => !player.away);
+    const game = gameOf(party!.game);
+    const playing = everyone().filter((player) => !player.away);
     const fits = game && playing.length >= game.fewest && party!.players.size <= game.most;
     const ready = playing.every((player) => player.ready && !player.reconnecting);
     party!.startsAt = party!.phase === "lobby" && fits && ready ? (party!.startsAt ?? now() + startDelay) : null;
 };
 
 const startGame = () => {
-    const module = games.find((candidate) => candidate.id === party!.game)!;
+    const module = gameOf(party!.game)!;
     party!.phase = "game";
     party!.startsAt = null;
     party!.startedAt = now();
     party!.freed.clear();
-    for (const player of party!.players.values()) if (player.ready && !player.reconnecting) Object.assign(player, { away: false, lastInput: now() });
-    for (const player of party!.players.values()) Object.assign(player, { ready: player.bot, watching: false });
-    const players = [...party!.players.values()].sort((first, second) => first.slot - second.slot).map(({ slot, name, bot, away, reconnecting }) => ({ slot, name, bot, away: away || reconnecting }));
+    for (const player of everyone()) if (player.ready && !player.reconnecting) Object.assign(player, { away: false, lastInput: now() });
+    for (const player of everyone()) Object.assign(player, { ready: player.bot, watching: false });
+    const players = everyone().sort((first, second) => first.slot - second.slot).map(({ slot, name, bot, away, reconnecting }) => ({ slot, name, bot, away: away || reconnecting }));
     party!.board = createBoard({
         host: true,
         module,
@@ -608,7 +614,7 @@ const startGame = () => {
         surprises: party!.surprises && !party!.practice,
         tally: tallyOf(),
         remember,
-        lags: Object.fromEntries([...party!.players.values()].map((player) => [player.slot, player.lag])),
+        lags: Object.fromEntries(everyone().map((player) => [player.slot, player.lag])),
         send: (slot, message, fast) => send(peerOf(slot), message, fast),
         over: endGame,
         note,
@@ -623,8 +629,8 @@ const endGame = () => {
     party!.board?.stop();
     party!.board = null;
     party!.phase = "lobby";
-    for (const player of party!.players.values()) player.watching = false;
-    if (party!.practice) return void party!.dotnet.invokeMethodAsync("Practised").catch(() => {});
+    for (const player of everyone()) player.watching = false;
+    if (party!.practice) return void tell("Practised");
     checkStart();
     changed();
 };
@@ -632,7 +638,7 @@ const endGame = () => {
 const countStats = async () => {
     const seen = party!.board?.seen() as Partial<CursorPartyView> | null | undefined;
     if (!seen || party!.practice || !Array.isArray(seen.players)) return;
-    const bots = new Set((party!.isHost ? [...party!.players.values()] : (party!.lobby?.players ?? [])).filter((player) => player.bot).map((player) => player.slot));
+    const bots = new Set((party!.isHost ? everyone() : (party!.lobby?.players ?? [])).filter((player) => player.bot).map((player) => player.slot));
     const people = seen.players.filter((player) => !bots.has(player.slot) && !player.gone);
     const results = seen.phase === "results" ? seen.results : null;
     const key = `${party!.startedAt} ${results ? seen.played?.length : seen.phase}`;
@@ -642,7 +648,7 @@ const countStats = async () => {
     const standings = people.filter((player) => !player.watching).map((player) => ({ name: player.name, rank: (seen.treasure?.held[player.slot] ?? 0) * 1000 + player.score }));
     const best = Math.max(...standings.map((player) => player.rank));
     const rows = results ? results.rows.filter((row) => nameAt(row.slot)).map((row) => ({ name: nameAt(row.slot)!, won: row.place === 1, result: row.result, score: row.score })) : standings.map((player) => ({ name: player.name, won: player.rank === best, result: "", score: null }));
-    const beaten = (await party!.dotnet.invokeMethodAsync("Count", JSON.stringify({ game: results?.game ?? "", rows })).catch(() => null)) as string[] | null;
+    const beaten = (await tell("Count", JSON.stringify({ game: results?.game ?? "", rows }))) as string[] | null;
     if (results && beaten?.length) party?.board?.celebrate({ game: results.game, names: beaten });
 };
 
@@ -662,7 +668,7 @@ const tick = async () => {
     }
 
     for (const peer of party.peers.values()) if (!peer.upOnce && !peer.retried && now() - peer.since > retryAfter) retry(peer);
-    for (const player of party.players.values()) {
+    for (const player of everyone()) {
         const peer = party.peers.get(player.peerId!);
         if (player.reconnecting && now() > player.heldUntil) drop(player.peerId!, true, true, "Not Back Within 30s");
         else if (!player.away && !player.bot && now() - player.lastInput > awayAfter) setAway(player, true);
@@ -682,7 +688,7 @@ const minute = () => {
     if (now() - party!.minuteAt < 60000) return;
     party!.minuteAt = now();
     const links = party!.isHost
-        ? [...party!.players.values()].filter((player) => player.peerId !== null).map((player) => `${player.name} ${player.route ?? "Unlinked"} ${pingsText(player.pings)}`)
+        ? everyone().filter((player) => player.peerId !== null).map((player) => `${player.name} ${player.route ?? "Unlinked"} ${pingsText(player.pings)}`)
         : [`The Host ${party!.route ?? "Unlinked"} ${pingsText(party!.pings)}`];
     const parts = [...links, party!.board?.measure()].filter(Boolean);
     if (parts.length) note(`Measured A Minute, ${parts.join(", ")}`);
@@ -767,7 +773,7 @@ const fromHost = (peer: Peer, message: HeardMessage, label: string) => {
 
 const followPhase = (lobby: Lobby) => {
     if (lobby.phase === "game" && !party!.board) {
-        const module = games.find((candidate) => candidate.id === lobby.game);
+        const module = gameOf(lobby.game);
         const canvas = document.getElementById("board") as HTMLCanvasElement | null;
 
         if (!module || party!.you == null || !canvas) return;
@@ -784,15 +790,20 @@ const followPhase = (lobby: Lobby) => {
 };
 
 const firstLength = "10";
+const firstMap = "pirateCove";
 
 const offered = (choices: Choice[] | undefined, id: string) => (choices?.some((choice) => choice.id === id) ? id : (choices?.[0]?.id ?? ""));
 
+const unready = () => {
+    for (const player of everyone()) player.ready = player.bot;
+    party!.startsAt = null;
+};
+
 const pick = (field: "length" | "map", id: string) => {
-    const game = games.find((candidate) => candidate.id === party?.game);
+    const game = gameOf(party?.game);
     const choices = field === "length" ? game?.lengths : game?.maps;
     if (!party?.isHost || party.phase !== "lobby" || party[field] === id || !choices?.some((choice) => choice.id === id)) return;
-    for (const player of party.players.values()) player.ready = player.bot;
-    party.startsAt = null;
+    unready();
     party[field] = id;
     checkStart();
     changed();
@@ -830,7 +841,7 @@ queueMicrotask(() => window.letsPlayLoaded?.());
 window.letsPlay = {
     start: (dotnet, isHost, name, version, installId) => {
         stopAll();
-        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", length: offered(games[0]?.lengths, firstLength), map: offered(games[0]?.maps, ""), startsAt: null, skip: [], surprises: false, practice: null, nonce: crypto.randomUUID(), counted: "", board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
+        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", length: offered(games[0]?.lengths, firstLength), map: offered(games[0]?.maps, firstMap), startsAt: null, skip: [], surprises: false, practice: null, nonce: crypto.randomUUID(), counted: "", board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
         if (isHost) party.players.set(0, newPlayer(0, party.name, null, party.installId));
         party.timer = setInterval(tick, 1000);
         void measurePage();
@@ -878,16 +889,12 @@ window.letsPlay = {
         else send(party.host, { t: "ready", ready });
     },
     choose: (id) => {
-        if (!party?.isHost || party.phase !== "lobby" || !games.some((game) => game.id === id)) return;
-        if (party.game !== id) {
-            for (const player of party.players.values()) player.ready = player.bot;
-            party.startsAt = null;
-        }
-
+        if (!party?.isHost || party.phase !== "lobby" || !gameOf(id)) return;
+        if (party.game !== id) unready();
         party.game = id;
-        const game = games.find((candidate) => candidate.id === id);
+        const game = gameOf(id);
         party.length = offered(game?.lengths, party.length);
-        party.map = offered(game?.maps, party.map);
+        party.map = offered(game?.maps, party.map || firstMap);
         checkStart();
         changed();
     },

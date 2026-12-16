@@ -1,11 +1,12 @@
-import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded, freshOf } from "../Random.ts";
 import { closeness, curveOf, extend, mostInk, outlines } from "./Drawings.ts";
-import { type Paint, block, disc, line, nightfall, shadow, shape, smoke, vignette } from "../Scenery.ts";
+import { type Paint, block, disc, line, nightfall, shadow, shape, smoke, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, pointerSize, radii, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { firstAfter, grace, lead, clickBehind, zeros } from "../Rounds.ts";
 
 export interface Sketch {
     round: number;
@@ -58,7 +59,7 @@ const levels = ([
     ["dinosaur", "castle", "butterfly", "snail", "robot", "octopus"],
 ] satisfies (keyof typeof outlines)[][]).map((names) => names.map((name) => outlines[name]));
 
-export const drawings = [0, 1, 1, 2, 2, 3, 3, 4, 4].map((level) => levels[level]);
+export const drawings = [0, 1, 1, 2, 2, 3, 3, 4].map((level) => levels[level]);
 export const rounds = drawings.length;
 
 export const showFor = 2000;
@@ -67,11 +68,6 @@ export const drawFor = 8000;
 export const revealFor = 4500;
 
 const traceFor = 1200;
-
-export const lead = 150;
-export const grace = 150;
-
-export const firstAfter = 600;
 
 export const holdLeast = 400;
 
@@ -86,8 +82,6 @@ const inkWidth = strokes.bold * 2;
 const frameSize = 740;
 const captionHeight = 56;
 const widestCard = 600;
-const pointer: Control = { mode: "point" };
-
 const onPaper = (spot: Point): Point => ({ x: clamp(spot.x, paper.x, paper.x + paper.width), y: clamp(spot.y, paper.y, paper.y + paper.height) });
 
 export const lineOf = (sketch: Pick<Sketch, "round" | "drawing" | "mirrored" | "turn">): Point[] => {
@@ -99,10 +93,26 @@ export const lineOf = (sketch: Pick<Sketch, "round" | "drawing" | "mirrored" | "
     });
 };
 
+const frameOf = (spots: readonly Point[]) => {
+    const [x, y] = [spots.reduce((sum, spot) => sum + spot.x, 0) / spots.length, spots.reduce((sum, spot) => sum + spot.y, 0) / spots.length];
+    return { x, y, size: spots.reduce((sum, spot) => sum + apart(spot, { x, y }), 0) / spots.length };
+};
+
+const laidOver = (ink: readonly Point[], line: readonly Point[]): Point[] => {
+    const [from, to] = [frameOf(ink), frameOf(line)];
+    const size = clamp(to.size / Math.max(1, from.size), 0.7, 1.4);
+    return ink.map(({ x, y }) => ({ x: to.x + (x - from.x) * size, y: to.y + (y - from.y) * size }));
+};
+
+const shapeShare = 0.6;
+const shapeFar = 50;
+
 export const percentOf = (line: readonly Point[], ink: readonly Point[]): number => {
     if (ink.length < 2) return 0;
     const even = line.reduce(extend, [line[0]]);
-    return Math.round(100 * Math.min(closeness(ink, even), closeness(even, ink)));
+    const alike = (spots: readonly Point[], far?: number) => Math.min(closeness(spots, even, far), closeness(even, spots, far));
+    const spared = clamp(1.8 - (ink.length / even.length) * 0.5, 0.3, 1);
+    return Math.round(100 * spared * Math.max(alike(ink), shapeShare * alike(laidOver(ink, even), shapeFar) + (1 - shapeShare) * alike(ink)));
 };
 
 export const thinned = (ink: readonly Point[]): number[] => {
@@ -170,7 +180,6 @@ interface Step extends Point {
     at: number;
 }
 let trail: { key: string; steps: Step[] } = { key: "", steps: [] };
-const clickBehind = 2000 / 60;
 
 const drawOwn = (context: CanvasRenderingContext2D, sketch: Sketch, page: DrawPage, you: number, spot: Point) => {
     const key = `${you} ${sketch.at}`;
@@ -191,7 +200,6 @@ const pencil = (context: Paint, x: number, y: number, length: number, turn: numb
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    block(context, terrain.shadow, -length / 2 + 4, 0, length, 15, 4);
     block(context, paint, -length / 2, -8, length - 26, 15, 2);
     block(context, alpha(terrain.cap, alphas.faded), -length / 2, -8, length - 26, 4, 1);
     block(context, terrain.shadow, -length / 2, 2, length - 26, 5, 1);
@@ -206,7 +214,6 @@ const scrap = (context: Paint, x: number, y: number, turn: number, width: number
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    block(context, terrain.shadow, -width / 2 + 5, -height / 2 + 7, width, height, 3);
     block(context, terrain.plaster, -width / 2, -height / 2, width, height, 2);
     block(context, alpha(terrain.sail, alphas.faded), -width / 2, -height / 2, width, height * 0.4, 2);
     doodle();
@@ -235,8 +242,7 @@ const jar = (context: Paint, x: number, y: number) => {
 
 const paintDesk = (context: Paint) => {
     const random = seeded(101);
-    context.fillStyle = terrain.timber;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.timber);
     const high = 135;
     for (let board = 0; board < boardHeight / high; board++) {
         const top = board * high;
@@ -271,7 +277,6 @@ const paintDesk = (context: Paint) => {
     context.save();
     context.translate(316, 640);
     context.rotate(-0.3);
-    block(context, terrain.shadow, -44, -18, 96, 48, 8);
     block(context, terrain.bloom, -48, -24, 96, 46, 8);
     block(context, terrain.sail, -48, -24, 56, 46, 8);
     block(context, terrain.slate, -20, -24, 34, 46, 0);
@@ -292,7 +297,6 @@ const paintDesk = (context: Paint) => {
     context.save();
     context.translate(1770, 280);
     context.rotate(0.1);
-    block(context, terrain.shadow, -114, -70, 240, 158, 12);
     block(context, terrain.cliff, -120, -78, 240, 156, 12);
     block(context, terrain.shade, -108, -66, 216, 132, 8);
     for (const [place, paint] of [terrain.tile, terrain.lava, terrain.gold, terrain.moss, terrain.macaw, terrain.slate, terrain.bloom, terrain.sail].entries()) {
@@ -346,7 +350,6 @@ const drawPaper = (context: CanvasRenderingContext2D) =>
         layer.save();
         layer.translate(middle.x, middle.y);
         layer.rotate(-0.012);
-        block(layer, terrain.shadow, -paper.width / 2 - 2, -paper.height / 2 + 8, paper.width + 14, paper.height + 10, 6);
         block(layer, terrain.ruin, -paper.width / 2 - 6, -paper.height / 2 - 2, paper.width + 12, paper.height + 8, 5);
         layer.restore();
         drawBoxes(layer, [{ ...paper, radius: radii.small }], { fill: colours.surface });
@@ -442,7 +445,7 @@ export default {
         sheets: null,
         endedAt: null,
         nextAt: goAt + firstAfter,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         best: {},
     }),
 
@@ -495,7 +498,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const sketch = view.sketch;

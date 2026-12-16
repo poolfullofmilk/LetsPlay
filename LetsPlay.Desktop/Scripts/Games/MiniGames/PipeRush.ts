@@ -1,10 +1,11 @@
-import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
-import { isClick } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
-import { type Paint, block, disc, line, nightfall, shape, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawNotice, drawResultCards, drawRound, drawShadowOf, drawText, durationText, ease, edge, fadeFor, gap, hudHeight, markers, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain, tileGap } from "../Theme.ts";
+import { type Paint, block, disc, line, nightfall, shape, vignette, flood } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawNotice, drawResultCards, drawRound, drawShadowOf, drawText, durationText, ease, edge, fadeFor, gap, hudHeight, markers, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain, tileGap, tagHeight } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
+import { firstAfter, grace, lead, answerFor, answerSlack, clickBehind, zeros } from "../Rounds.ts";
 
 export interface Field {
     round: number;
@@ -57,23 +58,15 @@ export const rounds = plan.length;
 const runFor = 900;
 export const revealFor = 3500;
 
-export const lead = 150;
-export const grace = 150;
-
-export const firstAfter = 600;
 export const places = 3;
 
-const answerFor = 600;
 
-const answerSlack = 40;
 
 const largestTile = 176;
 const boardRoom = { width: 1040, height: boardHeight - hudHeight - gap * 3 - belowRound };
 const middle = { x: boardWidth / 2, y: belowRound + gap + boardRoom.height / 2 };
 const wellRadius = 40;
 const tank = { width: 34, height: 360, gap: 18 };
-const pointer: Control = { mode: "point" };
-
 const sides = [
     { x: 0, y: -1 },
     { x: 1, y: 0 },
@@ -310,32 +303,18 @@ const drawWell = (context: CanvasRenderingContext2D, field: Field, side: -1 | 1,
     const y = centreOf(field, (side < 0 ? field.source : field.drain) * field.columns).y;
     const wall = side < 0 ? left - gap : left + size * field.columns + gap;
     const x = wall + side * (wellRadius + gap * 2);
-    const line = (width: number, colour: string) => {
-        context.beginPath();
-        context.moveTo(x, y);
-        context.lineTo(wall - side * gap, y);
-        context.lineWidth = width;
-        context.lineCap = "butt";
-        context.strokeStyle = colour;
-        context.stroke();
-    };
+    const pipe = (width: number, colour: string) => line(context, colour, width, [[x, y], [wall - side * gap, y]], "butt");
     drawShadowOf(context, depths.slight, () => context.arc(x, y, wellRadius, 0, Math.PI * 2));
-    line(size * 0.36, terrain.crag);
-    line(size * 0.2, colours.chrome);
+    pipe(size * 0.36, terrain.crag);
+    pipe(size * 0.2, colours.chrome);
     const base = context.globalAlpha;
     context.globalAlpha = base * filled;
-    line(size * 0.2, colours.accent);
+    pipe(size * 0.2, colours.accent);
     context.globalAlpha = base;
-    const disc = (radius: number, colour: string) => {
-        context.beginPath();
-        context.arc(x, y, radius, 0, Math.PI * 2);
-        context.fillStyle = colour;
-        context.fill();
-    };
-    disc(wellRadius, terrain.crag);
-    disc(wellRadius - strokes.bold, colours.chrome);
+    disc(context, terrain.crag, x, y, wellRadius);
+    disc(context, colours.chrome, x, y, wellRadius - strokes.bold);
     context.globalAlpha = base * filled;
-    disc(wellRadius - strokes.bold, side < 0 ? colours.accent : colours.good);
+    disc(context, side < 0 ? colours.accent : colours.good, x, y, wellRadius - strokes.bold);
     context.globalAlpha = base * (side < 0 ? 1 : filled);
     context.beginPath();
     if (side < 0) {
@@ -383,7 +362,7 @@ const wallPipe = (context: Paint, colour: string, width: number, corners: readon
         }
     };
     context.lineCap = "butt";
-    for (const [shade, share, drop] of [[terrain.shadow, 1, 9], [terrain.crag, 1.08, 0], [colour, 1, 0], [terrain.shadow, 0.4, width * 0.28], [alpha(terrain.cap, 0.22), 0.16, width * -0.26]] as const) {
+    for (const [shade, share, drop] of [[terrain.crag, 1.08, 0], [colour, 1, 0], [terrain.shadow, 0.4, width * 0.28], [alpha(terrain.cap, 0.22), 0.16, width * -0.26]] as const) {
         trace(drop);
         context.lineWidth = width * share;
         context.strokeStyle = shade;
@@ -406,7 +385,6 @@ const valve = (context: Paint, x: number, y: number, size: number, paint: string
 };
 
 const boiler = (context: Paint, x: number, y: number) => {
-    block(context, terrain.shadow, x - 120, y - 168, 256, 260, 60);
     block(context, terrain.cliff, x - 128, y - 176, 256, 270, 64);
     context.save();
     context.clip();
@@ -433,8 +411,7 @@ const cageLamp = (context: Paint, x: number, y: number) => {
 
 const paintRoom = (context: Paint) => {
     const random = seeded(113);
-    context.fillStyle = terrain.timber;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.timber);
     for (let row = 0; row < 34; row++) for (let x = (row % 2) * -36; x < boardWidth; x += 72) block(context, alpha(random() < 0.72 ? terrain.tile : random() < 0.5 ? terrain.lane : terrain.trunk, between(random, 0.45, 0.8)), x + 2, row * 32 + 2, 68, 28, 3);
     for (let stain = 0; stain < 26; stain++) {
         const [x, y, tall] = [random() * boardWidth, random() * 700, between(random, 90, 320)];
@@ -489,7 +466,7 @@ const drawTanks = (context: CanvasRenderingContext2D, view: PipeRushView, field:
     drawBoxes(context, boxes);
     drawBoxes(
         context,
-        slots.map((slot, place) => ({ x: boxes[place].x + tank.width / 2 - 19, y: boxes[place].y - gap - markers.small - 19, width: 38, height: 38, radius: radii.pill })),
+        slots.map((slot, place) => ({ x: boxes[place].x + tank.width / 2 - tagHeight / 2, y: boxes[place].y - gap - markers.small - tagHeight / 2, width: tagHeight, height: tagHeight, radius: radii.pill })),
     );
     drawMarkers(
         context,
@@ -571,7 +548,7 @@ const drawBench = (context: CanvasRenderingContext2D, field: Field, tiles: strin
             drawBoxes(context, [{ x: -size / 2 + tileGap / 4, y: -size / 2 + tileGap / 4, width: size - tileGap / 2, height: size - tileGap / 2, radius: radii.small }], { fill: colours.tonal, depth: null });
             context.globalAlpha = base;
         }
-        const swing = taps.list.filter((tap) => tap.tile === tile).reduce((sum, tap) => sum + 1 - ease((now - tap.at - 2000 / 60) / pressFor), 0);
+        const swing = taps.list.filter((tap) => tap.tile === tile).reduce((sum, tap) => sum + 1 - ease((now - tap.at - clickBehind) / pressFor), 0);
         context.rotate((-swing * Math.PI) / 2);
         drawPipe(context, maskOf(tiles, tile), size, wet.get(tile) ?? 0);
         context.restore();
@@ -605,7 +582,7 @@ export default {
         reach: {},
         endedAt: null,
         nextAt: goAt + firstAfter,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         fastest: {},
     }),
 
@@ -648,7 +625,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const { field } = view;

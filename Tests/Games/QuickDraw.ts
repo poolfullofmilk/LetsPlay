@@ -1,12 +1,12 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Harness } from "../games.ts";
+import type { Harness } from "../Shared.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import QuickDraw, { type QuickDrawGame, type QuickDrawView, clickFor, fakeClear, fakeFor, fakeFrom, grace, guessUnder, lampRadius, lampY, pointsOf, resultFor, rounds, signalLead, waitFrom, waitTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/QuickDraw.ts";
+import QuickDraw, { type QuickDrawGame, type QuickDrawView, clickFor, fakeClear, fakeFor, fakeFrom, guessUnder, lampRadius, lampY, pointsOf, resultFor, rounds, signalLead, waitFrom, waitTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/QuickDraw.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { keepOut } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { pointerSize, ringGap } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, numbersIn, survivesJson } from "../Shared.ts";
+import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
 const goAt = 5000;
 
 const fresh = (count = 3, seed = 1): QuickDrawGame => QuickDraw.start([...Array(count).keys()], seeded(seed), goAt);
@@ -28,8 +28,6 @@ const click = (game: QuickDrawGame, slot: number, now: number, lag = 0) => {
     QuickDraw.click(game, slot, { kind: "click", x: 960, y: 540, lag }, now, effects);
     return effects;
 };
-
-const numbersIn = (value: unknown): number[] => (typeof value === "number" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(numbersIn) : []);
 
 const lampFor = (view: QuickDrawView, you: number | undefined, now: number) => {
     const texts: string[] = [];
@@ -170,7 +168,7 @@ export async function run({ check, fakeContext }: Harness) {
         if (QuickDraw.done(party, now)) doneAt = now;
         if (Math.round((now - goAt) / frame) % 10) continue;
         const view = QuickDraw.view(party);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${now.toFixed(0)}`);
+        if (!survivesJson(view)) faults.push(`view at ${now.toFixed(0)}`);
         try {
             for (const you of [0, 2, 9, undefined]) QuickDraw.draw(context, view, { now, you, players: [0, 1, 2].map((slot) => ({ slot, name: `Player ${slot}` })) });
         } catch (error) {

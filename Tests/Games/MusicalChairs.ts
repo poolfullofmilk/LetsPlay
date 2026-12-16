@@ -1,18 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import MusicalChairs, { type MusicalChairsGame, chairClear, chairGap, chairRadius, chairsFor, claimFor, lastStopRoom, length, musicFor, outFor, outOf, stopLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MusicalChairs.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, edge, gap, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { average, frame, names, spotsOf, toward } from "../Shared.ts";
+import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
 
 type Stamped = Effect & { name?: string; x?: number; y?: number; at?: number; now: number };
 
-const frame = 1000 / 60;
 const goAt = 5000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 
 const rim: Point[] = [
     { x: 20, y: 90 },
@@ -26,14 +24,6 @@ const rim: Point[] = [
 ];
 
 const idle = (count: number, moved: Positions = {}): Positions => ({ ...Object.fromEntries([...Array(count).keys()].map((slot) => [slot, rim[slot]])), ...moved });
-
-const spotsOf = (slots: number[]) =>
-    Object.fromEntries(
-        slots.map((slot, place) => {
-            const angle = Math.PI + (place * Math.PI * 2) / slots.length;
-            return [slot, { x: Math.round(960 + Math.cos(angle) * 760), y: Math.round(576 + Math.sin(angle) * 400) }];
-        }),
-    );
 
 const fresh = (count: number, seed: number): MusicalChairsGame => {
     const slots = [...Array(count).keys()];
@@ -49,11 +39,6 @@ const simulate = (game: MusicalChairsGame, from: number, to: number, positionsAt
         effects.push(...made.map((effect) => ({ ...effect, now })));
     }
     return effects;
-};
-
-const toward = (from: Point, to: Point, distance: number): Point => {
-    const left = apart(from, to);
-    return left <= distance ? { x: to.x, y: to.y } : { x: from.x + ((to.x - from.x) / left) * distance, y: from.y + ((to.y - from.y) / left) * distance };
 };
 
 const play = (count: number, seed: number, watch: (game: MusicalChairsGame, now: number, positions: { [slot: number]: Point }) => void = () => {}) => {

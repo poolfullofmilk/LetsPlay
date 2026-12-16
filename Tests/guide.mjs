@@ -74,7 +74,7 @@ const shots = {
     orderUp: { waitMs: 36960, seed: 11 },
     drawAndGuess: { waitMs: 7500, seed: 8 },
     tugOfWar: { waitMs: 10150, seed: 7 },
-    bossBattle: { waitMs: 12000, seed: 7 },
+    bossBattle: { waitMs: 38000, seed: 7 },
 };
 
 execSync("npx tsc -p tsconfig.json", { cwd: root, stdio: "inherit" });

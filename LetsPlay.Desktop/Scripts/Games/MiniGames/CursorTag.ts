@@ -3,8 +3,9 @@ import { lagOf } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { between, seeded, shuffle, whole } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
-import { block, disc, frame, lamp, line, pool, shadow, shape, type Paint, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, frame, lamp, line, pool, shadow, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, durationText, hudHeight, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 interface It {
     slot: number;
@@ -129,7 +130,6 @@ const paintBench = (context: Paint, x: number, y: number, turn: number) => {
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    block(context, terrain.shadow, -32, -8, 70, 28, 4);
     for (const side of [-28, 24]) block(context, colours.chrome, side, -12, 4, 26, 1);
     for (const slat of [-12, -3, 5, 13]) block(context, slat === -12 ? terrain.trunk : terrain.plank, -34, slat - 4, 68, 6.5, 2);
     context.restore();
@@ -151,8 +151,7 @@ const pond: Spot[] = [[1560, 1120], [1580, 980], [1700, 930], [1800, 860], [1980
 
 const paintPark = (context: Paint, pillars: readonly Pillar[]) => {
     const random = seeded(47);
-    context.fillStyle = terrain.grass;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.grass);
     context.save();
     context.rotate(-0.16);
     context.fillStyle = alpha(terrain.meadow, 0.45);
@@ -185,7 +184,6 @@ const paintPark = (context: Paint, pillars: readonly Pillar[]) => {
     context.save();
     context.translate(1500, 800);
     context.rotate(0.3);
-    block(context, terrain.shadow, -66, -42, 140, 96, 4);
     block(context, terrain.sail, -70, -48, 140, 96, 4);
     for (let square = 0; square < 24; square++) if ((square + Math.floor(square / 6)) % 2) block(context, terrain.tile, -66 + (square % 6) * 22, -44 + Math.floor(square / 6) * 22, 22, 22, 0);
     block(context, terrain.trunk, 22, -30, 40, 28, 6);
@@ -193,7 +191,6 @@ const paintPark = (context: Paint, pillars: readonly Pillar[]) => {
     disc(context, terrain.cap, -30, 12, 13);
     disc(context, terrain.leaf, -30, 12, 5);
     context.restore();
-    block(context, terrain.shadow, 226, 764, 190, 136, 10);
     block(context, terrain.plank, 220, 756, 190, 136, 10);
     block(context, terrain.sand, 230, 766, 170, 116, 6);
     for (const [x, y] of [[268, 800], [350, 850], [320, 792]]) disc(context, alpha(terrain.lane, 0.7), x, y, 24, 11);
@@ -238,8 +235,7 @@ const paintPark = (context: Paint, pillars: readonly Pillar[]) => {
     const dusk = context.createLinearGradient(0, 0, boardWidth * 0.7, boardHeight);
     dusk.addColorStop(0, "rgba(58, 40, 66, 0.3)");
     dusk.addColorStop(1, "rgba(10, 20, 46, 0.46)");
-    context.fillStyle = dusk;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, dusk);
     block(context, terrain.shadow, 0, 0, boardWidth, 96, 0);
     bushes(context, 3, -10, 4, 1940, 46, 120);
     context.strokeStyle = colours.chrome;
@@ -284,13 +280,9 @@ const drawDucks = (context: Paint, now: number) => {
     for (const [index, y] of [1030, 962].entries()) {
         const swum = now / 5200 + index * 2;
         const [x, faces] = [1790 + Math.sin(swum) * 80, Math.cos(swum) > 0 ? 1 : -1];
-        for (const ring of [0, 0.5]) {
-            const share = (now / 2600 + ring + index * 0.3) % 1;
-            context.strokeStyle = alpha("#ffffff", 0.16 * (1 - share));
-            context.lineWidth = strokes.hair;
-            context.beginPath();
-            context.ellipse(x - faces * share * 14, y + 4, 12 + share * 26, 5 + share * 10, 0, 0, Math.PI * 2);
-            context.stroke();
+        for (const late of [0, 0.5]) {
+            const share = (now / 2600 + late + index * 0.3) % 1;
+            ring(context, alpha("#ffffff", 0.16 * (1 - share)), strokes.hair, x - faces * share * 14, y + 4, 12 + share * 26, 5 + share * 10);
         }
         disc(context, terrain.trunk, x, y, 12, 6.5);
         disc(context, terrain.thatch, x - faces * 3, y - 2, 7, 3.6);
@@ -334,7 +326,7 @@ export default {
         starts: spots,
         pillars: placePillars(random, spots),
         its: [],
-        itTime: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        itTime: zeros(slots),
         trails: {},
         seen: {},
     }),

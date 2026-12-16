@@ -1,10 +1,11 @@
-import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf, trace } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
-import { type Paint, type Spot, beam, block, church, disc, fadeDown, house, line, shape, stars, traceCurve, vignette, wash } from "../Scenery.ts";
+import { type Paint, type Spot, beam, block, church, disc, fadeDown, house, line, shape, stars, traceCurve, vignette, wash, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawZone, ease, fadeFor, markers, pointerSize, strokes, terrain } from "../Theme.ts";
+import { grace, lead, answerFor, zeros } from "../Rounds.ts";
 
 export type Lantern = [x: number, y: number, driftX: number, driftY: number];
 
@@ -69,16 +70,11 @@ export const openFor = 350;
 export const holdFor = 900;
 export const burstFor = openFor + holdFor + 250;
 
-export const lead = 150;
 export const riseFor = 700;
-export const grace = 150;
 export const revealFor = 2000;
 const chainLeast = 3;
 
 const step = 20;
-
-const answerFor = 600;
-const pointer: Control = { mode: "point" };
 
 const mirrored = (way: number, low: number, high: number) => {
     if (way >= low && way <= high) return way;
@@ -238,8 +234,7 @@ const paintHeadland = (context: Paint) => {
 
 const paintHarbour = (context: Paint) => {
     const random = seeded(71);
-    context.fillStyle = colours.chrome;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, colours.chrome);
     wash(context, [alpha(colours.accentBlue, 0.08), alpha(colours.accentBlue, 0.2), alpha(colours.accentBlue, 0.26)], 0, 0, boardWidth, waterline);
     stars(context, 12, 0, 60, boardWidth, 720, 320);
     wash(context, [alpha(terrain.lava, 0), alpha(terrain.lava, 0.26)], 0, 500, boardWidth, waterline - 500);
@@ -414,7 +409,7 @@ export default {
         heard: {},
         endedAt: null,
         nextAt: Math.round(goAt) + lead,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         longest: {},
     }),
 
@@ -457,7 +452,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, luck }) => {
         const { sky, sparks, round } = view;

@@ -1,19 +1,18 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import Statues, { type StatuesGame, caughtFor, finishX, lead, length, playFor, reaction, rewindCap, speed, startX, still, stopFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Statues.ts";
+import Statues, { type StatuesGame, caughtFor, finishX, length, playFor, reaction, rewindCap, speed, startX, still, stopFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Statues.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { type Runner, newRunner, runnerRadius, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { average, frame, names } from "../Shared.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 type Stamped = Effect & { name?: string; x?: number; y?: number; at?: number; now: number };
 type Mover = (slot: number, now: number, at: Point) => Point;
 
-const frame = 1000 / 60;
 const goAt = 5000;
 const stride = (speed * frame) / 1000;
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 
 const fresh = (count: number, seed: number): StatuesGame => Statues.start([...Array(count).keys()], seeded(seed), goAt);
 

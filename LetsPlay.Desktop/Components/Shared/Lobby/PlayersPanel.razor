@@ -74,10 +74,15 @@ else
                                     <Tooltip Text="@choice.Text">
                                         <MudIconButton aria-label="@choice.Text"
                                                        aria-pressed="@(choice.Picked ? "true" : "false")"
-                                                       Disabled="choice.Taken"
+                                                       Disabled="@(choice.Holder is not null)"
                                                        OnClick="choice.TakeAsync">
                                             <MudElement HtmlTag="canvas"
                                                         data-look="@choice.Look" />
+                                            @if (choice.Holder is not null)
+                                            {
+                                                <MudIcon Icon="@Icons.Material.Rounded.Lock"
+                                                         Class="look-lock" />
+                                            }
                                         </MudIconButton>
                                     </Tooltip>
                                 }

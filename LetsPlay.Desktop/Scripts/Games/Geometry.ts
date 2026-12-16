@@ -5,6 +5,18 @@ export const apart = (one: Point, other: Point): number => Math.hypot(one.x - ot
 
 export const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), high);
 
+export const nearestOn = (from: Point, to: Point, spot: Point): Point => {
+    const [alongX, alongY] = [to.x - from.x, to.y - from.y];
+    const span = alongX ** 2 + alongY ** 2;
+    const share = span > 0 ? clamp(((spot.x - from.x) * alongX + (spot.y - from.y) * alongY) / span, 0, 1) : 1;
+    return { x: from.x + alongX * share, y: from.y + alongY * share };
+};
+
+export const roomiest = (tries: number, others: readonly Point[], make: () => Point): Point => {
+    const roomAt = (spot: Point) => Math.min(Infinity, ...others.map((other) => apart(other, spot)));
+    return Array.from({ length: tries }, make).reduce((best, spot) => (roomAt(spot) > roomAt(best) ? spot : best));
+};
+
 export const fenceOf = (top: number, bottom: number, left = 0, right: number = boardWidth): Rectangle[] =>
     [
         { x: 0, y: 0, width: boardWidth, height: top },

@@ -1,18 +1,17 @@
-import type { Control, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, drawShape, looks } from "../Players.ts";
 import { between as amid, seeded, whole } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
-import { beam, block, disc, oak, pool, shadow, shape, rocks, tuft, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawRound, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain, timerWidth } from "../Theme.ts";
+import { beam, block, disc, oak, pool, shadow, shape, rocks, tuft, vignette, wash, flood, shade } from "../Scenery.ts";
+import { alpha, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawRound, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain, timerWidth } from "../Theme.ts";
+import { grace, lead, zeros } from "../Rounds.ts";
 
 export interface Light {
     pad: number;
     at: number;
 }
-
-type SomeSlots = { [slot: number]: number | undefined };
 
 export interface MemoryLightsGame extends MiniGameState {
     random: Random;
@@ -53,7 +52,6 @@ interface MemoryLightsView {
 
 interface Status {
     text: string;
-    colour: string;
     hint?: string;
     steps?: number;
 }
@@ -76,14 +74,9 @@ export const restFor = 1000;
 
 export const briskFor = 500;
 
-export const lead = 150;
-
-export const grace = 150;
 const doubleFor = 300;
 const flashFor = 300;
 const shapeSize = 34;
-const pointer: Control = { mode: "point" };
-
 export const middle: Point = { x: boardWidth / 2, y: 600 };
 
 export const padSpots: Point[] = [...Array(pads).keys()].map((pad) => {
@@ -121,7 +114,7 @@ const startRound = (game: MemoryLightsGame, now: number, effects: Effect[]) => {
     game.playFrom = Math.round(now + showFor(game.round));
     game.playUntil = game.playFrom + game.lights.length * stepFor + spareFor;
     game.endedAt = null;
-    game.steps = Object.fromEntries(game.slots.map((slot) => [slot, 0]));
+    game.steps = zeros(game.slots);
     game.stepAt = {};
     effects.push({ kind: "note", text: `Started Round ${game.round}, ${game.lights.length} Lights` });
 };
@@ -131,10 +124,10 @@ const litAt = (age: number, span: number) => (age < 0 || age > span ? 0 : Math.m
 const statusOf = (view: MemoryLightsView, now: number, you: number | undefined): Status | null => {
     if (!view.round) return null;
     const steps = you === undefined ? undefined : view.steps[you];
-    if (you !== undefined && view.out[you] !== undefined) return { text: "Out", colour: colours.danger, hint: "Watching the others" };
-    if (steps === undefined || now < view.playFrom || (view.endedAt !== null && steps < view.lights.length)) return { text: "Watch", colour: colours.accent };
-    if (steps >= view.lights.length) return { text: "Done", colour: colours.good, hint: view.endedAt === null ? "Waiting for the others" : undefined };
-    return { text: "Your Turn", colour: colours.accent, steps };
+    if (you !== undefined && view.out[you] !== undefined) return { text: "Out", hint: "Watching the others" };
+    if (steps === undefined || now < view.playFrom || (view.endedAt !== null && steps < view.lights.length)) return { text: "Watch" };
+    if (steps >= view.lights.length) return { text: "Done", hint: view.endedAt === null ? "Waiting for the others" : undefined };
+    return { text: "Your Turn", steps };
 };
 
 const night = "#0b1233";
@@ -307,8 +300,7 @@ const paintForest = (context: Paint) => {
         [420, 850, 0.9],
     ]) toadstool(context, x, y, size);
 
-    context.fillStyle = alpha(night, 0.52);
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, alpha(night, 0.52));
     for (const [from, to] of [
         [700, 560],
         [1020, 960],
@@ -351,7 +343,7 @@ const warts = padSpots.map(() => Array.from({ length: 7 }, (_, wart) => ({ angle
 const drawPad = (context: Paint, pad: number, lit: number, hover: number) => {
     const { x, y } = padSpots[pad];
     const look = looks[pad];
-    disc(context, alpha(colours.chrome, alphas.faded), x + 8, y + 112, 74, 18);
+    shadow(context, x, y + 118, 70);
     shape(context, terrain.capShade, [
         [x - 24, y + 60],
         [x + 24, y + 60],
@@ -365,7 +357,7 @@ const drawPad = (context: Paint, pad: number, lit: number, hover: number) => {
         [x - 33, y + 123],
     ]);
     for (const side of [-34, -8, 22, 42]) tuft(context, terrain.pine, x + side, y + 126, 1.1);
-    disc(context, alpha(colours.chrome, 0.3), x + 4, y + 9, padRadius, padRadius);
+    shade(context, x, y + 3, padRadius + 12, undefined, 0, 0.5);
     if (lit > 0) {
         context.globalAlpha = lit;
         for (const reach of [padRadius * 2.7, padRadius * 1.9]) drawGlow(context, x, y, reach, look.colour);
@@ -417,14 +409,11 @@ const drawMiddle = (context: Paint, view: MemoryLightsView, now: number, status:
     drawRound(context, view.round);
     const steps = status.steps;
     context.globalAlpha = steps === undefined ? 1 : ease((now - view.playFrom) / fadeFor);
-    drawText(context, status.text, middle.x, middle.y - 56, { size: sizes.heading, weight: 700, colour: status.colour, align: "center" });
+    drawText(context, status.text, middle.x, middle.y - 56, { size: sizes.heading, weight: 700, align: "center" });
     if (status.hint) drawText(context, status.hint, middle.x, middle.y, { size: sizes.body, colour: colours.textSoft, align: "center" });
     if (steps === undefined) return;
     view.lights.forEach((light, index) => {
-        context.beginPath();
-        context.arc(middle.x + (index - (view.lights.length - 1) / 2) * 28, middle.y, 7, 0, Math.PI * 2);
-        context.fillStyle = index < steps ? colours.accent : colours.lineStrong;
-        context.fill();
+        disc(context, index < steps ? colours.accent : colours.lineStrong, middle.x + (index - (view.lights.length - 1) / 2) * 28, middle.y, 7);
     });
     const width = timerWidth(context);
     const box = { x: middle.x - width / 2, y: middle.y + 32, width, height: pillHeight, radius: radii.pill };
@@ -459,9 +448,9 @@ export default {
         nextAt: goAt,
         steps: {},
         stepAt: {},
-        rounds: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        taken: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        longest: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        rounds: zeros(slots),
+        taken: zeros(slots),
+        longest: zeros(slots),
         out: {},
     }),
 
@@ -519,7 +508,7 @@ export default {
 
     marks: (game, now) => (hiding(game, now) ? Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])) : {}),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, luck }) => {
         const step = view.steps[slot] ?? 0;

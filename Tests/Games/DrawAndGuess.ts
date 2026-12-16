@@ -1,16 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import DrawAndGuess, { type DrawAndGuessGame, chunkSize, clearBox, drawFor, firstAfter, grace, holdLeast, inkOf, lead, likeness, ownStrokes, padBoxes, revealFor, sheetOf, strokesOf, turnOf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/DrawAndGuess.ts";
+import DrawAndGuess, { type DrawAndGuessGame, chunkSize, clearBox, drawFor, holdLeast, inkOf, likeness, ownStrokes, padBoxes, revealFor, sheetOf, strokesOf, turnOf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/DrawAndGuess.ts";
 import { curveOf, doodles, extend, mostInk, spacing } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Drawings.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): DrawAndGuessGame => DrawAndGuess.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const middleOf = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 
 const clickAt = (game: DrawAndGuessGame, slot: number, spot: Point, now: number, lag = 0) => {
@@ -62,9 +60,17 @@ const teamChecks = (check: Check) => {
     const faults: string[] = [];
     for (let count = 2; count <= 10; count++) {
         const { teams } = gameOf(count, count);
-        if (teams.flat().toSorted((one, other) => one - other).join() !== slotsOf(count).join() || teams.length > 5 || teams.some((team) => team.length > (count > 5 ? 2 : 1))) faults.push(`${count}: ${JSON.stringify(teams)}`);
+        const times = count < 3 ? 3 : 2;
+        const fair = slotsOf(count).every((slot) => teams.flat().filter((artist) => artist === slot).length === times);
+        if (!fair || teams.some((team) => team.length !== (count > 4 ? 2 : 1) || new Set(team).size < team.length) || teams.length > 10) faults.push(`${count}: ${JSON.stringify(teams)}`);
     }
-    check("everyone draws once, alone up to 5 players and two at a time from 6, in 5 rounds at most", !faults.length, faults.join());
+    check("everyone draws twice, three times with 2 players, two at a time from 5", !faults.length, faults.join());
+    const long = gameOf(10, 6);
+    for (let now = goAt; now < goAt + 250000 && !DrawAndGuess.done(long, now); now += frame) {
+        DrawAndGuess.tick(long, now, {}, {}, []);
+        if (long.turn && (long.turn.answers.length !== 4 || !long.turn.answers.includes(long.word))) faults.push(long.word);
+    }
+    check("no word is drawn twice in 10 rounds, each among four", !faults.length && long.drawn.length === 10 && new Set(long.drawn).size === 10, long.drawn.join());
     const game = gameOf(4, 3);
     const [first, second] = game.teams.flat();
     game.away = new Set([first]);
@@ -167,7 +173,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
             else if (message.kind === "click") clickAt(game, slot, { x: Number(message.x), y: Number(message.y) }, now, slot * 15);
         }),
     );
-    for (; now < goAt + 150000 && !DrawAndGuess.done(game, now); now += frame) {
+    for (; now < goAt + 250000 && !DrawAndGuess.done(game, now); now += frame) {
         if (count > 3) game.away = new Set(now > goAt + 8000 && now < goAt + 14000 ? [1] : []);
         if (count > 3 && now > goAt + 30000) game.slots = game.slots.filter((slot) => slot !== 2);
         const effects: Effect[] = [];
@@ -192,7 +198,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
         }
     }
     const seconds = (now - goAt) / 1000;
-    check(`${count} bots draw and guess a whole game on every page, the view small and its changes smaller`, !faults.size && DrawAndGuess.done(game, now) && seconds < 100 && largest < 8000 && busiest < 400 && rights > 0, `${seconds.toFixed(0)} s, ${rights} of ${guesses} right, points ${slotsOf(count).map((slot) => game.points[slot])}, view ${largest} bytes, ink ${busiest} at most and ${(sent / seconds / 1024).toFixed(1)} KB a second ${[...faults].join()}`);
+    check(`${count} bots draw and guess a whole game on every page, the view small and its changes smaller`, !faults.size && DrawAndGuess.done(game, now) && seconds < 200 && largest < 8000 && busiest < 400 && rights > 0, `${seconds.toFixed(0)} s, ${rights} of ${guesses} right, points ${slotsOf(count).map((slot) => game.points[slot])}, view ${largest} bytes, ink ${busiest} at most and ${(sent / seconds / 1024).toFixed(1)} KB a second ${[...faults].join()}`);
 };
 
 export async function run({ check, fakeContext }: Harness) {
@@ -203,6 +209,6 @@ export async function run({ check, fakeContext }: Harness) {
     for (const count of [2, 3, 6, 10]) wholeGame(check, fakeContext, count);
     const idle = gameOf(10, 2);
     let now = goAt;
-    for (; now < goAt + 200000 && !DrawAndGuess.done(idle, now); now += frame) DrawAndGuess.tick(idle, now, {}, {}, []);
-    check("a game nobody plays still ends, the first round announced 150 ms ahead", now - goAt < firstAfter + 5 * (drawFor + grace + revealFor) + 500 && now - goAt > lead, `${((now - goAt) / 1000).toFixed(0)} s`);
+    for (; now < goAt + 250000 && !DrawAndGuess.done(idle, now); now += frame) DrawAndGuess.tick(idle, now, {}, {}, []);
+    check("a game nobody plays still ends, the first round announced 150 ms ahead", now - goAt < firstAfter + 10 * (drawFor + grace + revealFor) + 500 && now - goAt > lead, `${((now - goAt) / 1000).toFixed(0)} s`);
 }

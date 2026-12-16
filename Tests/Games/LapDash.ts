@@ -1,15 +1,12 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import LapDash, { type Item, type LapDashGame, behindFull, boxRest, bubbleAt, bubbleFor, bubbleRadius, bubbleSpeed, caughtFor, caughtSpeed, gapAlong, lagMost, lapsText, length, nudge, padBehindFor, padFor, padSpeed, placeOf, placeText, roadHalf, shieldFor, slickBack, slickFor, slickLead, slickOwn, slipAfter, slipFor, slipReach, slipSpeed, speed, spinFor, spinRest, spinSpeed, spotAt, tracks, turboFor, turn, turboSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LapDash.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, newRunner, pushMilliseconds, runnerRadius, shove, startDash, step, sweep, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, names, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gameOf = (count: number, seed = 1): LapDashGame => LapDash.start([...Array(count).keys()], seeded(seed), goAt);
 
 const harbour = tracks.findIndex((track) => track.id === "harbour");
@@ -327,7 +324,7 @@ const wholeGame = (count: number, seed: number, check: Check, fakeContext: () =>
         if (tick % 60) continue;
         largest = Math.max(largest, JSON.stringify(view).length);
         try {
-            if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${now.toFixed(0)}`);
+            if (!survivesJson(view)) faults.push(`view at ${now.toFixed(0)}`);
             for (const you of [0, count - 1]) LapDash.draw(fakeContext(), view, { now, positions, you, players });
         } catch (error) {
             faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));

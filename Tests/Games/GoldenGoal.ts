@@ -1,16 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Lags, Point, Positions, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import GoldenGoal, { type GoldenGoalGame, type Leg, type Mouths, ballAt, ballMost, ballRadius, breakFor, cut, dropAfter, goldenFor, halfFor, halves, kicked, middle, mouth, newBall, pitch, secondAfter, seeBall, shoveWith, showFor, speed, touchReach, twoFrom } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GoldenGoal.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { bumpSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import { type Timed, frame, goAt, names, survivesJson } from "../Shared.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const open: Mouths = [mouth, mouth];
 
 const gameOf = (count: number, seed = count): GoldenGoalGame => GoldenGoal.start([...Array(count).keys()], seeded(seed), goAt);
@@ -303,7 +299,7 @@ const wholeGame = (count: number, seed: number, fakeContext?: () => FakeContext)
         try {
             const sent = GoldenGoal.view(game, now);
             size = Math.max(size, JSON.stringify(sent).length);
-            if (!isDeepStrictEqual(sent, JSON.parse(JSON.stringify(sent)))) faults.push(`view at ${now.toFixed(0)}`);
+            if (!survivesJson(sent)) faults.push(`view at ${now.toFixed(0)}`);
             for (const you of [0, count - 1, undefined]) GoldenGoal.draw(fakeContext(), sent, { now: now + 16, positions, you, players: game.slots.map((slot) => ({ slot, name: names[slot] })) });
         } catch (error) {
             faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));

@@ -1,5 +1,5 @@
-import type { Control, Effect, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
-import { isClick } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Random, BySlot, SomeSlots } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import type { Shape } from "../Players.ts";
 import { drawIcon } from "../Icons.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
@@ -7,7 +7,8 @@ import { between, pick, seeded, shuffle } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { beam, block, crowd, disc, line, shape, stars, vignette, wash } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawRound, drawShadows, drawText, ease, fadeFor, gap, pointerSize, radii, revealFor, ringGap, shownFor, sizes, strokes, terrain, textWidth } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawRound, drawShadows, drawText, ease, fadeFor, gap, pointerSize, radii, revealFor, ringGap, shownFor, sizes, strokes, terrain, textWidth, depths, drawOutline } from "../Theme.ts";
+import { firstAfter, lead, zeros } from "../Rounds.ts";
 
 type Task = "see" | "says";
 
@@ -31,8 +32,6 @@ interface Find {
     slot: number;
     points: number;
 }
-
-type SomeSlots = { [slot: number]: number | undefined };
 
 export interface WordTrapGame extends MiniGameState {
     random: Random;
@@ -70,10 +69,7 @@ export const roundFor = 5000;
 export { revealFor };
 const placePoints = [3, 2, 1];
 
-export const lead = 150;
 export const claimWindow = 150;
-
-export const firstAfter = 600;
 
 const padWidth = 260;
 const padHeight = 150;
@@ -85,8 +81,6 @@ export const padBoxes: Box[] = shapes.map((_, index) => ({ x: padsLeft + index *
 const shapeY = 520;
 const shapeSize = 140;
 const iconSize = 26;
-const pointer: Control = { mode: "point" };
-
 export const answerOf = (field: Field): Shape => (field.task === "see" ? field.shape : field.word);
 
 export const fieldOf = (random: Random, round: number, at: number): Field => {
@@ -194,7 +188,7 @@ const paintStage = (context: Paint) => {
         block(context, colours.chrome, x, screen.y + 20, 60, 270, 12);
         for (let hole = 0; hole < 33; hole++) disc(context, colours.lifted, x + 14 + (hole % 3) * 16, screen.y + 42 + Math.floor(hole / 3) * 23, 5);
     }
-    drawShadows(context, [{ ...screen, radius: 26 }], { blur: 40, alpha: 0.5 });
+    drawShadows(context, [{ ...screen, radius: 26 }], depths.panel);
     block(context, terrain.slate, screen.x, screen.y, screen.width, screen.height, 26);
     block(context, colours.chrome, screen.x + 4, screen.y + 4, screen.width - 8, screen.height - 8, 23);
     wash(context, ["#1a1d27", "#12141b"], screen.x + 18, screen.y + 16, screen.width - 36, screen.height - 32, 14);
@@ -220,10 +214,6 @@ const drawSpots = (context: Paint, now: number) => {
     }
 };
 
-const drawTaskIcon = (context: Paint, task: Task, x: number, y: number) => {
-    drawIcon(context, task === "see" ? "eye" : "abc", x, y, task === "see" ? 30 : 38, colours.chrome);
-};
-
 const drawTask = (context: Paint, task: Task, age: number, now: number) => {
     const base = context.globalAlpha;
     drawShadows(context, [{ ...sign, radius: radii.panel }]);
@@ -237,9 +227,9 @@ const drawTask = (context: Paint, task: Task, age: number, now: number) => {
         }
     }
     const [start, key] = task === "see" ? ["Click what you", "see"] : ["Click what it", "says"];
-    const style = { size: 64, weight: 700 };
+    const style = { size: sizes.display, weight: 700 };
     const [startWide, keyWide] = [textWidth(context, start, style.size, style.weight), textWidth(context, key, style.size, style.weight)];
-    const keyBox = { width: keyWide + 130, height: 78 };
+    const keyBox = { width: keyWide + 130, height: 84 };
     const left = boardWidth / 2 - (startWide + 22 + keyBox.width) / 2;
     const middle = sign.y + sign.height / 2;
     drawText(context, start, left, middle, style);
@@ -250,7 +240,7 @@ const drawTask = (context: Paint, task: Task, age: number, now: number) => {
     context.scale(size, size);
     drawGlow(context, 0, 0, keyBox.width * 0.6, colours.accent);
     block(context, colours.accent, -keyBox.width / 2, -keyBox.height / 2, keyBox.width, keyBox.height, radii.pill);
-    drawTaskIcon(context, task, -keyBox.width / 2 + 50, 0);
+    drawIcon(context, task === "see" ? "eye" : "abc", -keyBox.width / 2 + 50, 0, task === "see" ? 30 : 38, colours.chrome);
     drawText(context, key, -keyBox.width / 2 + 94, 1, { ...style, colour: colours.chrome });
     context.restore();
     context.globalAlpha = base;
@@ -258,7 +248,7 @@ const drawTask = (context: Paint, task: Task, age: number, now: number) => {
 
 const drawBuzzers = (context: Paint, pads: readonly Shape[]) => {
     for (const pad of padBoxes) disc(context, alpha("#ffffff", 0.06), pad.x + pad.width / 2, pad.y + pad.height + 4, pad.width * 0.62, 26);
-    drawShadows(context, padBoxes, { blur: 26, alpha: 0.5 });
+    drawShadows(context, padBoxes, depths.panel);
     pads.forEach((answer, index) => {
         const pad = padBoxes[index];
         block(context, colours.chrome, pad.x, pad.y, pad.width, pad.height, pad.radius);
@@ -306,11 +296,7 @@ const drawField = (context: Paint, view: WordTrapView, field: Field, now: number
     const found = ease(shownFor("wordTrap", mine ? field.round : null, now) / fadeFor);
     context.globalAlpha = fade * (mine ? found : settled);
     drawGlow(context, right.x + right.width / 2, right.y + right.height / 2, 270, colours.good);
-    context.beginPath();
-    context.roundRect(right.x - ringGap, right.y - ringGap, right.width + ringGap * 2, right.height + ringGap * 2, right.radius + ringGap);
-    context.lineWidth = strokes.ring;
-    context.strokeStyle = colours.good;
-    context.stroke();
+    drawOutline(context, right, colours.good);
     context.globalAlpha = fade * settled;
     if (settled > 0)
         drawFinds(
@@ -344,7 +330,7 @@ export default {
         finds: [],
         endedAt: null,
         nextAt: goAt + firstAfter,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         fastest: {},
     }),
 
@@ -387,7 +373,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const field = view.field;

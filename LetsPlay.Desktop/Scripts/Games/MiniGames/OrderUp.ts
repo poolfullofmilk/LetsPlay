@@ -1,10 +1,11 @@
-import type { Control, DrawPage, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
-import { type Paint, block, disc, line, shape, vignette, wash } from "../Scenery.ts";
+import { type Paint, block, disc, line, shape, vignette, wash, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawPop, drawProgressRing, drawShadowOf, drawText, ease, edge, fadeFor, font, gap, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { grace, answerFor, answerSlack, clickBehind, zeros } from "../Rounds.ts";
 
 export const fillings = ["Patty", "Cheese", "Lettuce", "Tomato", "Onion", "Pickles", "Bacon", "Egg"];
 
@@ -47,7 +48,6 @@ interface OrderUpView {
 }
 
 export const length = 45000;
-export const grace = 150;
 
 export const openAfter = 600;
 export const fewest = 3;
@@ -60,10 +60,6 @@ const streakLeast = 10;
 
 const mostTip = 3;
 
-const answerFor = 600;
-
-const answerSlack = 40;
-const pointer: Control = { mode: "point" };
 
 const tray = { width: 196, height: 160, top: 792 };
 const trayLeft = (place: number) => (boardWidth - (tray.width + gap) * fillings.length + gap) / 2 + place * (tray.width + gap);
@@ -183,13 +179,7 @@ const drawFilling = (context: Paint, filling: number, y: number) => {
         }
     } else if (filling === 4) {
         for (const [colour, width, inset] of [[terrain.bloom, 8, 0], [terrain.sail, 3, 13]] as const)
-            for (const middle of [-78, 0, 78]) {
-                context.beginPath();
-                context.ellipse(middle, y - 10, 41 - inset, 9.5 - inset / 2.8, 0, 0, Math.PI * 2);
-                context.lineWidth = width;
-                context.strokeStyle = colour;
-                context.stroke();
-            }
+            for (const middle of [-78, 0, 78]) ring(context, colour, width, middle, y - 10, 41 - inset, 9.5 - inset / 2.8);
     } else if (filling === 5) {
         for (const middle of [-87, -29, 29, 87]) {
             block(context, terrain.field, middle - 26, y - 17, 52, 17, 7);
@@ -274,7 +264,7 @@ const paintGrill = (context: Paint) => {
     shape(context, terrain.cliff, [[104, 104], [400, 104], [446, 190], [58, 190]]);
     shape(context, terrain.shadow, [[320, 104], [400, 104], [446, 190], [340, 190]]);
     block(context, terrain.drift, 52, 186, 400, 13, 4);
-    block(context, terrain.snow, 66, 199, 372, 200, 0);
+    block(context, terrain.snow, 66, 190, 372, 209, 8);
     for (let sheen = 0; sheen < 5; sheen++) shape(context, alpha(terrain.cap, 0.05), [[100 + sheen * 70, 199], [130 + sheen * 70, 199], [90 + sheen * 70, 399], [60 + sheen * 70, 399]]);
     line(context, terrain.drift, 4, [[90, 224], [414, 224]]);
     for (const [x, long, wide, high] of [[130, 62, 30, 34], [196, 74, 18, 30], [262, 58, 34, 22], [328, 70, 24, 36], [384, 60, 16, 28]]) {
@@ -334,8 +324,7 @@ const paintWindow = (context: Paint) => {
 
 const paintDiner = (context: Paint) => {
     const random = seeded(88);
-    context.fillStyle = terrain.pool;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.pool);
     wash(context, [alpha(colours.chrome, 0.76), alpha(colours.chrome, 0.5), alpha(colours.chrome, 0.66)], 0, 0, boardWidth, counter);
     for (let row = 0; row < 16; row++) for (let x = (row % 2) * -40; x < boardWidth; x += 80) block(context, alpha("#ffffff", between(random, 0.012, 0.04)), x + 1.5, 72 + row * 36, 77, 33, 3);
     drawGlow(context, plate.x, 480, 560, terrain.slate);
@@ -466,7 +455,7 @@ const drawTrays = (context: Paint, view: OrderUpView, station: Station | null, s
     for (const [place, filling] of [...to].entries()) {
         const left = trayLeft(from.indexOf(filling)) + (trayLeft(place) - trayLeft(from.indexOf(filling))) * share;
         const wrong = stopped && station.wrong === place;
-        const pushed = last && last.place === place && share >= 1 ? 1 - ease((now - last.at - 2000 / 60) / pressFor) : 0;
+        const pushed = last && last.place === place && share >= 1 ? 1 - ease((now - last.at - clickBehind) / pressFor) : 0;
         const base = context.globalAlpha;
         context.globalAlpha = base * (stopped && !wrong ? alphas.faded : 1);
         drawTray(context, Number(filling), left, 1 - 0.06 * pushed, wrong ? colours.dangerTonal : place === hovered ? alpha(colours.accentBlue, alphas.tint * hover) : null, open);
@@ -543,16 +532,15 @@ export default {
     start: (slots, random, goAt) => {
         const run = runOf(random);
         const openAt = Math.round(goAt) + openAfter;
-        const zeros = (): BySlot => Object.fromEntries(slots.map((slot) => [slot, 0]));
         return {
             slots,
             run,
             openAt,
             endsAt: openAt + length,
             stations: Object.fromEntries(slots.map((slot) => [slot, { ...around(run, 0), stack: 0, servedAt: openAt, heard: openAt, stopped: 0, wrong: -1, slipped: false, perfect: 0, tip: 0, tips: 0 }])),
-            points: zeros(),
-            streaks: zeros(),
-            longest: zeros(),
+            points: zeros(slots),
+            streaks: zeros(slots),
+            longest: zeros(slots),
         };
     },
 
@@ -591,7 +579,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, luck, secret }) => {
         if (!isStation(secret) || now < view.openAt || now >= view.endsAt) return null;

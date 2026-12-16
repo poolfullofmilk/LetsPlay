@@ -94,7 +94,7 @@ public partial class PlayersPanel
                                 hat,
                                 FaceOf(me with { Hat = index }),
                                 me.Hat == index,
-                                false,
+                                null,
                                 () => WearHatAsync(index)
                             )
                     ),
@@ -108,14 +108,19 @@ public partial class PlayersPanel
         PlayerView shown,
         PlayerView? holder,
         Func<Task> take
-    ) =>
-        new(
-            holder == me ? $"Your {what}" : $"Take This {what}",
+    )
+    {
+        var rival = holder == me ? null : holder?.Name;
+        return new(
+            rival is not null ? $"Taken by {rival}"
+                : holder == me ? $"Your {what}"
+                : $"Take This {what}",
             FaceOf(shown),
             holder == me,
-            holder is not null && holder != me,
+            rival,
             take
         );
+    }
 
     private Task WearHatAsync(int hat)
     {
@@ -127,7 +132,7 @@ public partial class PlayersPanel
         string Text,
         string Look,
         bool Picked,
-        bool Taken,
+        string? Holder,
         Func<Task> TakeAsync
     );
 }

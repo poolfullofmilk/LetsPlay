@@ -1,6 +1,6 @@
 import type { Point } from "../../Contract.ts";
 import { countText, drawGlow, ease, strokes } from "../../Theme.ts";
-import { block, disc, line, shape } from "../../Scenery.ts";
+import { block, disc, line, shape, shade } from "../../Scenery.ts";
 import type { Paint, Spot } from "../../Scenery.ts";
 import { drawBurst } from "../../Toon.ts";
 
@@ -97,7 +97,7 @@ export const crackingIce: Trick = {
 
 const door = (context: Paint, from: Point, to: Point, shut: number) => {
     const [x, y] = [from.x + (to.x - from.x) * 0.5, from.y + (to.y - from.y) * 0.5];
-    disc(context, "rgba(0, 0, 0, 0.3)", x + 4, y + 13, 34, 10);
+    shade(context, x, y + 13, 34, 10);
     block(context, "#6b5f45", x - 31, y + 4, 62, 13, 6);
     const high = 50 * shut;
     if (high < 3) return;

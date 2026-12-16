@@ -1,8 +1,8 @@
 import type { Standing } from "./Contract.ts";
 import type { Corner } from "./Outline.ts";
 import { traceSoft } from "./Outline.ts";
-import { depths, drawShadowOf, strokes } from "./Theme.ts";
-import { drawHat, hats } from "./Toon.ts";
+import { depths, domed, drawShadowOf, softLines, strokes } from "./Theme.ts";
+import { drawHat, hats, traceHat } from "./Toon.ts";
 
 export type Shape = "circle" | "square" | "triangle" | "diamond" | "star" | "hexagon" | "plus" | "ring" | "heart" | "moon";
 
@@ -119,12 +119,11 @@ export const drawShape = (context: CanvasRenderingContext2D, shape: Shape, x: nu
     context.globalAlpha = before * alpha;
     context.beginPath();
     trace(context, shape, x, y, size);
-    context.fillStyle = colour;
+    context.fillStyle = context.strokeStyle = domed(context, colour, x, y, size);
     context.fill();
     if (shape !== "circle" && shape !== "ring") {
-        context.lineJoin = "round";
+        softLines(context);
         context.lineWidth = size * 0.3;
-        context.strokeStyle = colour;
         context.stroke();
     }
     context.globalAlpha = before;
@@ -154,14 +153,17 @@ const hatLeast = 11;
 let crowned: number | null = null;
 export const crown = (slot: number | null): void => void (crowned = slot);
 
-export const drawMarker = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, size: number, alpha = 1): void => drawLook(context, slot === crowned ? { ...lookOf(slot), hat: hats.length } : lookOf(slot), x, y, size, alpha);
+const hatShare = 0.82;
+const wornBy = (slot: number): Look => (slot === crowned ? { ...lookOf(slot), hat: hats.length } : lookOf(slot));
+
+export const drawMarker = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, size: number, alpha = 1): void => drawLook(context, wornBy(slot), x, y, size, alpha);
 
 export const drawLook = (context: CanvasRenderingContext2D, look: Look, x: number, y: number, size: number, alpha = 1): void => {
     drawShape(context, look.shape, x, y, size, look.colour, alpha);
     if (size < hatLeast) return;
     const before = context.globalAlpha;
     context.globalAlpha = before * alpha;
-    drawHat(context, look.hat ?? 0, x, y - size * 0.82, size * 0.82);
+    drawHat(context, look.hat ?? 0, x, y - hatShare * size, hatShare * size);
     context.globalAlpha = before;
 };
 
@@ -169,7 +171,11 @@ export const drawMarkerShadows = (context: CanvasRenderingContext2D, markers: re
     const solid = markers.filter((marker) => (marker.alpha ?? 1) >= 1);
     if (!solid.length) return;
     drawShadowOf(context, depths.slight, () => {
-        for (const marker of solid) trace(context, lookOf(marker.slot).shape, marker.x, marker.y, marker.size);
+        for (const { slot, x, y, size } of solid) {
+            const look = wornBy(slot);
+            trace(context, look.shape, x, y, size);
+            if (size >= hatLeast) traceHat(context, look.hat ?? 0, x, y - hatShare * size, hatShare * size);
+        }
     });
 };
 

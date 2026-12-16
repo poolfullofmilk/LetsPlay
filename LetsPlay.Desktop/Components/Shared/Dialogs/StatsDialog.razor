@@ -1,3 +1,8 @@
+@{
+    var players = _players.Where(player => Matches(player.Name)).ToArray();
+    var records = _records.Where(record => Matches(record.Game.Title)).ToArray();
+}
+
 <MudDialog>
 
     <TitleContent>
@@ -12,51 +17,107 @@
         }
         else
         {
-            <MudTable T="Row"
-                      Items="_players"
-                      Elevation="0"
-                      Dense
-                      Hover>
+            <MudStack Spacing="4">
+                <MudStack Row
+                          Spacing="4">
+                    <SegmentedButtonGroup Options="s_views"
+                                          @bind-Value="_showRecords" />
+                    <SearchField @bind-Value="_search"
+                                 aria-label="Search Stats" />
+                </MudStack>
+                @if ((_showRecords ? records.Length : players.Length) == 0)
+                {
+                    <EmptyState Icon="@Icons.Material.Rounded.SearchOff"
+                                Text="@(_showRecords ? "No Games Found" : "No Players Found")" />
+                }
+                else if (_showRecords)
+                {
+                    <MudTable @key="_showRecords"
+                              T="Record"
+                              Items="records"
+                              Dense
+                              Hover
+                              Elevation="0"
+                              FixedHeader
+                              Class="fit-table fade-in">
 
-                <HeaderContent>
-                    <MudTh>Player</MudTh>
-                    <MudTh>Parties Won</MudTh>
-                    <MudTh>Games Won</MudTh>
-                    <MudTh>Most Played</MudTh>
-                    <MudTh>Best At</MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd>@context.Name</MudTd>
-                    <MudTd Class="tabular">@context.Parties</MudTd>
-                    <MudTd Class="tabular">@context.Games</MudTd>
-                    <MudTd>@context.MostPlayed</MudTd>
-                    <MudTd>@context.BestAt</MudTd>
-                </RowTemplate>
+                        <HeaderContent>
+                            <MudTh>Mini Game</MudTh>
+                            <MudTh>Best Score</MudTh>
+                            <MudTh>Held By</MudTh>
+                            <MudTh>Played</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>
+                                <GameLabel Game="context.Game"
+                                           Search="@_search" />
+                            </MudTd>
+                            <MudTd Class="tabular mud-info-text">@context.Result</MudTd>
+                            <MudTd>@context.Name</MudTd>
+                            <MudTd Class="tabular">@context.Played</MudTd>
+                        </RowTemplate>
 
-            </MudTable>
-            <MudTable T="Record"
-                      Items="_records"
-                      Elevation="0"
-                      Dense
-                      Hover
-                      FixedHeader
-                      Height="320px"
-                      Class="mt-4">
+                    </MudTable>
+                }
+                else
+                {
+                    <MudTable @key="_showRecords"
+                              T="Row"
+                              Items="players"
+                              Dense
+                              Hover
+                              Elevation="0"
+                              FixedHeader
+                              Class="fit-table fade-in">
 
-                <HeaderContent>
-                    <MudTh>Mini Game</MudTh>
-                    <MudTh>Best Score</MudTh>
-                    <MudTh>Held By</MudTh>
-                    <MudTh>Played</MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd>@context.Title</MudTd>
-                    <MudTd Class="tabular">@context.Result</MudTd>
-                    <MudTd>@context.Name</MudTd>
-                    <MudTd Class="tabular">@context.Played</MudTd>
-                </RowTemplate>
+                        <HeaderContent>
+                            <MudTh>Player</MudTh>
+                            <MudTh>Parties Won</MudTh>
+                            <MudTh>Games Won</MudTh>
+                            <MudTh>Most Played</MudTh>
+                            <MudTh>Best At</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>
+                                <MudText Typo="Typo.subtitle2">
+                                    <MudHighlighter Text="@context.Name"
+                                                    HighlightedText="@_search" />
+                                </MudText>
+                            </MudTd>
+                            @foreach (var (won, played) in context.Wins)
+                            {
+                                <MudTd>
+                                    <MudStack Spacing="1">
+                                        <MudText Typo="Typo.body2"
+                                                 Class="tabular">
+                                            @won of @played
+                                        </MudText>
+                                        <MudProgressLinear Color="Color.Info"
+                                                           Size="Size.Small"
+                                                           Max="@Math.Max(1, played)"
+                                                           Value="won"
+                                                           Class="win-share" />
+                                    </MudStack>
+                                </MudTd>
+                            }
+                            @foreach (var game in context.Favourites)
+                            {
+                                <MudTd>
+                                    @if (game is null)
+                                    {
+                                        @("-")
+                                    }
+                                    else
+                                    {
+                                        <GameLabel Game="game" />
+                                    }
+                                </MudTd>
+                            }
+                        </RowTemplate>
 
-            </MudTable>
+                    </MudTable>
+                }
+            </MudStack>
         }
     </DialogContent>
 

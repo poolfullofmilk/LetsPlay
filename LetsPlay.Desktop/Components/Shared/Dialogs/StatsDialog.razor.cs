@@ -1,4 +1,5 @@
 using LetsPlay.Services.Storage;
+using LetsShared.Look.Components;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -6,8 +7,16 @@ namespace LetsPlay.Desktop.Components.Shared.Dialogs;
 
 public partial class StatsDialog
 {
+    private static readonly SegmentedButtonOption<bool>[] s_views =
+    [
+        new(false, "Players"),
+        new(true, "Mini Games"),
+    ];
+
     private Row[] _players = [];
     private Record[] _records = [];
+    private bool _showRecords;
+    private string? _search;
 
     [CascadingParameter]
     public required IMudDialogInstance MudDialog { get; set; }
@@ -24,9 +33,7 @@ public partial class StatsDialog
         ];
         _records =
         [
-            .. GuideDialog
-                .MiniGames.Select(game => RecordOf(game.Id, game.Title, players))
-                .OfType<Record>(),
+            .. GuideDialog.MiniGames.Select(game => RecordOf(game, players)).OfType<Record>(),
         ];
     }
 
@@ -35,51 +42,49 @@ public partial class StatsDialog
         var games = player.Games.Values;
         return new Row(
             name,
-            $"{player.PartiesWon} of {player.Parties}",
-            $"{games.Sum(game => game.Won)} of {games.Sum(game => game.Played)}",
-            MostOf(player, game => game.Played),
-            MostOf(player, game => game.Won)
+            [
+                (player.PartiesWon, player.Parties),
+                (games.Sum(game => game.Won), games.Sum(game => game.Played)),
+            ],
+            [MostOf(player, game => game.Played), MostOf(player, game => game.Won)]
         );
     }
 
-    private static Record? RecordOf(
-        string id,
-        string title,
-        Dictionary<string, PlayerStats> players
-    )
+    private static Record? RecordOf(GuideDialog.Game game, Dictionary<string, PlayerStats> players)
     {
         var holders = players
-            .Where(player => player.Value.Games.ContainsKey(id))
-            .Select(player => (Name: player.Key, Stats: player.Value.Games[id]))
+            .Where(player => player.Value.Games.ContainsKey(game.Id))
+            .Select(player => (Name: player.Key, Stats: player.Value.Games[game.Id]))
             .OrderByDescending(holder => holder.Stats.BestScore)
             .ToArray();
         return holders.Length == 0
             ? null
             : new Record(
-                title,
+                game,
                 holders[0].Stats.BestResult,
                 holders[0].Name,
                 holders.Max(holder => holder.Stats.Played)
             );
     }
 
-    private static string MostOf(PlayerStats player, Func<GameStats, int> count)
+    private static GuideDialog.Game? MostOf(PlayerStats player, Func<GameStats, int> count)
     {
         var most = player
             .Games.Where(game => count(game.Value) > 0)
             .OrderByDescending(game => count(game.Value))
             .FirstOrDefault()
             .Key;
-        return GuideDialog.MiniGames.FirstOrDefault(game => game.Id == most).Title ?? "-";
+        return GuideDialog.MiniGames.FirstOrDefault(game => game.Id == most);
     }
+
+    private bool Matches(string name) =>
+        name.Contains(_search?.Trim() ?? "", StringComparison.OrdinalIgnoreCase);
 
     private sealed record Row(
         string Name,
-        string Parties,
-        string Games,
-        string MostPlayed,
-        string BestAt
+        (int Won, int Played)[] Wins,
+        GuideDialog.Game?[] Favourites
     );
 
-    private sealed record Record(string Title, string Result, string Name, int Played);
+    private sealed record Record(GuideDialog.Game Game, string Result, string Name, int Played);
 }

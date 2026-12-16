@@ -1,15 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, MiniGame, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import BlendIn, { type BlendInGame, type BlendInView, type Crowd, botAt, botCost, botsAt, catchPoints, caughtReveal, caughtStun, crowdOf, firstPause, immuneFor, length, levelMost, missReveal, missStun, pauses, pedestalCount, pedestalDrift, pedestalGap, pedestalInset, pedestalShare, relightAfter, room, spawnLead, starCount, starReach, startGap, tacklePause, tackleReach, walkSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlendIn.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, runnerRadius, startDash, step, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { hitFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, names, survivesJson } from "../Shared.ts";
+import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
-const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 const inRoom = (spot: Point) => spot.x >= room.left && spot.x <= room.right && spot.y >= room.top && spot.y <= room.bottom;
 
 const elsewhere: Point = { x: room.left, y: room.top };
@@ -389,7 +387,7 @@ const wholeChecks = (check: Check, fakeContext: () => FakeContext) => {
             const marks = BlendIn.marks(game);
             const text = JSON.stringify(view);
             largest = Math.max(largest, text.length);
-            if (!isDeepStrictEqual(view, JSON.parse(text)) || !isDeepStrictEqual(marks, JSON.parse(JSON.stringify(marks)))) faults.push(`view at ${now.toFixed(0)}`);
+            if (!isDeepStrictEqual(view, JSON.parse(text)) || !survivesJson(marks)) faults.push(`view at ${now.toFixed(0)}`);
             if (!game.slots.every((slot) => marks[slot]?.hidden)) faults.push(`marks at ${now.toFixed(0)}`);
             if (now < goAt) seen.warm++;
             if (Object.values(view.stars).some((lit) => now >= lit)) seen.lit++;

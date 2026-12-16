@@ -1,18 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import PairUp, { type PairUpGame, type PairUpView, cardAt, columnsOf, dealAfter, dealLeft, lead, length, missFor, pairFor, rows } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/PairUp.ts";
+import PairUp, { type PairUpGame, type PairUpView, cardAt, columnsOf, dealAfter, dealLeft, length, missFor, pairFor, rows } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/PairUp.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, slotsOf, sounds, survivesJson } from "../Shared.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): PairUpGame => PairUp.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? ""}`.trim()] : [])).join();
 
 const spotOf = (columns: number, card: number): Point => {
     const box = cardAt(columns, card);

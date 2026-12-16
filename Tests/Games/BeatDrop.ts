@@ -1,16 +1,14 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
-import BeatDrop, { type BeatDropGame, barSteps, bars, beatFrom, beatTo, doubleFrom, goodWithin, grace, noteAt, perfectWithin, songOf, soundLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BeatDrop.ts";
+import BeatDrop, { type BeatDropGame, barSteps, bars, beatFrom, beatTo, doubleFrom, goodWithin, noteAt, perfectWithin, songOf, soundLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BeatDrop.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed = 1): BeatDropGame => BeatDrop.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 
 const clickAt = (game: BeatDropGame, slot: number, now: number, lag = 0) => {
     const effects: Effect[] = [];

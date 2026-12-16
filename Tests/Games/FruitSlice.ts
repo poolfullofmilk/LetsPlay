@@ -1,15 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import FruitSlice, { type Flight, type FruitSliceGame, type Kind, type Step, bluntFor, bombsFrom, clearOf, crossed, flightsOf, gainOf, kinds, lead, length, mostRewind, placeOf, sliceSpeed, spare, swipeGap } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FruitSlice.ts";
+import FruitSlice, { type Flight, type FruitSliceGame, type Kind, type Step, bluntFor, bombsFrom, clearOf, crossed, flightsOf, gainOf, kinds, length, mostRewind, placeOf, sliceSpeed, spare, swipeGap } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FruitSlice.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const hanging = (kind: Kind, x: number, top: number, moment: number): Flight => ({ kind, at: moment - 30000, lasts: 60000, x, to: x, top });
 

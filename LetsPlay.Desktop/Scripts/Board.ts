@@ -1,4 +1,4 @@
-import { alphas, boardHeight, boardWidth, colours, depths, drawBoxes, drawCross, drawNotice, drawProgressRing, drawRim, drawShadows, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, markers, named, noticeLog, overLayer, padding, pillHeight, pointerSize, pressFor, radii, ringGap, scoresAt, sizes, softLines, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
+import { alphas, boardHeight, boardWidth, colours, depths, drawBoxes, drawCross, drawNotice, drawPicture, drawProgressRing, drawRim, drawShadows, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, markers, named, noticeLog, overLayer, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, softLines, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
 import { apart, clamp } from "./Games/Geometry.ts";
 import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
 import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, dashSlack, pushMilliseconds, keepOut } from "./Games/Runner.ts";
@@ -10,6 +10,7 @@ import type { Bot } from "./Bot.ts";
 import type { Box } from "./Games/Theme.ts";
 import type { Marker } from "./Games/Players.ts";
 import type { Runner } from "./Games/Runner.ts";
+import { flood, ring } from "./Games/Scenery.ts";
 
 export interface BoardView {
     phase?: unknown;
@@ -185,11 +186,14 @@ const catchUp = 5;
 const drawEvery = 4;
 const snapDistance = 20;
 
-const sharpness = [1, 0.8, 0.65, 0.5];
+const sharpness = [2, 1.4, 1, 0.8, 0.65, 0.5];
+const finest = 3840 / boardWidth;
 const slowFrame = 20;
 const watched = 120;
+const easyFrame = 17.5;
+const easyFor = 20000;
 
-const sharp = { level: 0, before: Infinity, worthIt: true };
+const sharp = { level: 0, before: Infinity, worthIt: true, easySince: 0, retries: 3 };
 
 export const glide = 50;
 
@@ -331,15 +335,14 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         return onBoard({ x: (event.clientX - box.left) / box.scale, y: (event.clientY - box.top) / box.scale });
     };
 
-    const onMove = (event: PointerEvent) => {
-        if (document.pointerLockElement === canvas) {
-            const { scale } = fit();
-            const way = page.control.reversed ? -scale : scale;
-            page.pointer = onBoard({ x: page.pointer.x + event.movementX / way, y: page.pointer.y + event.movementY / way });
-        } else {
-            page.pointer = toBoard(event);
-        }
+    let scores: Point | null = null;
 
+    const onMove = (event: PointerEvent) => {
+        const locked = document.pointerLockElement === canvas;
+        const movedFrom = ({ x, y }: Point, way: number) => (locked ? onBoard({ x: x + event.movementX / way, y: y + event.movementY / way }) : toBoard(event));
+        const { scale } = fit();
+        if (scores) return void (scores = movedFrom(scores, scale));
+        page.pointer = movedFrom(page.pointer, page.control.reversed ? -scale : scale);
         page.moved = true;
     };
 
@@ -358,7 +361,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             return;
         }
 
-        if (event.button !== 0) return;
+        if (event.button !== 0 || scores) return;
         const at = document.pointerLockElement === canvas ? page.pointer : toBoard(event);
         const hit = page.hits.find((box) => at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height);
         if (hit) {
@@ -376,20 +379,19 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
     const noMenu = (event: Event) => event.preventDefault();
 
-    let scores = false;
     const onKey = (event: KeyboardEvent) => {
         const digit = Number(/^(?:Digit|Numpad)([1-6])$/.exec(event.code)?.[1]);
         if (digit && event.type === "keydown" && !event.repeat && !event.ctrlKey && emotes[digit - 1]) return send({ kind: "emote", emote: digit - 1 });
         if (event.key !== "Tab") return;
         event.preventDefault();
-        scores = event.type === "keydown";
+        scores = event.type === "keydown" ? (scores ?? page.pointer) : null;
     };
-    const onBlur = () => (scores = false);
+    const onVisibility = () => {
+        page.paused = true;
+        scores = null;
+    };
     document.addEventListener("keydown", onKey);
     document.addEventListener("keyup", onKey);
-    document.addEventListener("visibilitychange", onBlur);
-
-    const onVisibility = () => (page.paused = true);
     document.addEventListener("visibilitychange", onVisibility);
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerdown", onDown);
@@ -401,9 +403,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         const target = page.runner;
         if (!target) return;
         if (effect.kind === "snap") {
-            Object.assign(target, { x: effect.x, y: effect.y });
-            delete target.heading;
-
+            Object.assign(target, { x: effect.x, y: effect.y, heading: undefined });
             if (!effect.correction) page.pointer = { x: effect.x, y: effect.y };
         } else if (effect.kind === "push") shove(target, effect.x, effect.y, page.now());
         else if (effect.kind === "stun") target.stunUntil = effect.until;
@@ -443,41 +443,36 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
     const draw = () => {
         const { scale } = fit();
-        const pixels = scale * devicePixelRatio * sharpness[sharp.level];
+        const own = scale * devicePixelRatio;
+        const pixels = Math.min(own * sharpness[sharp.level], Math.max(own, finest));
         const width = Math.max(1, Math.round(boardWidth * pixels));
         const height = Math.max(1, Math.round(boardHeight * pixels));
         if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
         const shake = shakeNow();
         context.setTransform(width / boardWidth, 0, 0, height / boardHeight, (shake.x * width) / boardWidth, (shake.y * height) / boardHeight);
         softLines(context);
-        context.fillStyle = colours.surface;
-        context.fillRect(0, 0, boardWidth, boardHeight);
+        context.imageSmoothingQuality = "high";
+        flood(context, colours.surface);
         if (!page.view) return drawText(context, "Starting", boardWidth / 2, boardHeight / 2, { size: sizes.heading, weight: 700, colour: colours.textSoft, align: "center" });
         const positions = { ...page.dots };
         if (page.runner) positions[you] = { x: page.runner.x, y: page.runner.y, dashing: page.now() < page.runner.dashUntil };
         if (page.control.mode === "point") positions[you] = { ...page.pointer };
         noticeLog.bottom = 0;
         overLayer.first = true;
-        scoresAt.open = false;
-        module.draw(context, page.view, page.secret, { now: page.now(), positions, you, clickedAt: page.clickedAt, pointer: page.pointer, scores });
+        const shown = { now: page.now(), positions, you, clickedAt: page.clickedAt, pointer: page.pointer, scores, pictureOf, records: page.records };
+        module.draw(context, page.view, page.secret, shown);
         drawPlayers(positions, headingsOf(positions));
         const hitAge = page.now() - (hitSince.get(you) ?? -Infinity);
         if (hitAge < hitFor) drawRim(context, colours.danger, 1 - ease(hitAge / hitFor));
-        if (page.runner) {
-            context.beginPath();
-            context.arc(page.pointer.x, page.pointer.y, 8, 0, Math.PI * 2);
-            context.lineWidth = strokes.thin;
-            context.strokeStyle = colours.textSoft;
-            context.stroke();
-        }
+        if (page.runner) ring(context, colours.textSoft, strokes.thin, page.pointer.x, page.pointer.y, 8);
 
         if (page.control.mode === "run" && document.pointerLockElement !== canvas) drawNotice(context, { text: "Click to capture your mouse", top: Math.max(hudHeight + gap * 2 + pillHeight, noticeLog.bottom + gap) });
 
         page.hits = [];
         const panel = module.panel(page.view, page.secret, you, page.now());
-        if (panel && !scoresAt.open) drawPanel(panel);
+        if (panel) drawPanel(panel);
         else page.panelTitle = null;
-        module.drawOver?.(context, page.view, { now: page.now(), you, records: page.records });
+        module.drawOver?.(context, page.view, shown);
     };
 
     const moves = new Map<string, (Point & { at: number })[]>();
@@ -529,11 +524,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
                 rings.push(() => {
                     const before = context.globalAlpha;
                     context.globalAlpha = before * seen * (1 - ease(hitAge / hitFor));
-                    context.beginPath();
-                    context.arc(position.x, position.y, size + ringGap + hitGrowth * ease(hitAge / hitFor), 0, Math.PI * 2);
-                    context.lineWidth = strokes.ring;
-                    context.strokeStyle = colours.warning;
-                    context.stroke();
+                    ring(context, colours.warning, strokes.ring, position.x, position.y, size + ringGap + hitGrowth * ease(hitAge / hitFor));
                     context.globalAlpha = before;
                 });
             }
@@ -550,21 +541,13 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             }
             if (mark.it) {
                 rings.push(() => {
-                    context.beginPath();
-                    context.arc(position.x, position.y, size + ringGap, 0, Math.PI * 2);
-                    context.lineWidth = strokes.ring;
-                    context.strokeStyle = colours.danger;
-                    context.stroke();
+                    ring(context, colours.danger, strokes.ring, position.x, position.y, size + ringGap);
                 });
             }
 
             if (mark.ring) {
                 rings.push(() => {
-                    context.beginPath();
-                    context.arc(position.x, position.y, size + ringGap / 2, 0, Math.PI * 2);
-                    context.lineWidth = strokes.thin;
-                    context.strokeStyle = mark.ring!;
-                    context.stroke();
+                    ring(context, mark.ring!, strokes.thin, position.x, position.y, size + ringGap / 2);
                 });
             }
 
@@ -689,16 +672,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             context.roundRect(box.x, box.y, box.width, box.height, radii.inner);
             context.fill();
             if (item.picture) {
-                const image = pictureOf(item.picture);
-                if (image) {
-                    context.save();
-                    context.beginPath();
-                    context.roundRect(box.x, box.y, box.width, picture.height, [radii.inner, radii.inner, 0, 0]);
-                    context.clip();
-                    context.drawImage(image, box.x, box.y, box.width, picture.height);
-                    context.restore();
-                }
-
+                drawPicture(context, pictureOf(item.picture), box.x, box.y, box.width, picture.height, [radii.inner, radii.inner, 0, 0]);
                 shade(box, item.message ? `item ${item.id}` : null);
                 const textTop = box.y + picture.height;
                 drawText(context, item.label, box.x + padding, textTop + 30, { size: sizes.body, weight: 500, colour: ink });
@@ -759,17 +733,22 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
     };
 
     const paces: number[] = [];
-    const watchPace = (milliseconds: number) => {
+    const watchPace = (milliseconds: number, time: number) => {
         paces.push(milliseconds);
         if (paces.length < watched || !sharp.worthIt) return;
         const pace = paces.splice(0).toSorted((one, other) => one - other)[Math.floor(watched * 0.7)];
+        if (pace > easyFrame) sharp.easySince = time;
         if (sharp.level && sharp.before < Infinity && pace > sharp.before * 0.9) {
             sharp.level--;
             sharp.worthIt = false;
         } else if (pace > slowFrame && sharp.level < sharpness.length - 1) {
             sharp.level++;
             sharp.before = pace;
-        } else sharp.before = Infinity;
+        } else {
+            sharp.before = Infinity;
+            if (!sharp.level || !sharp.retries || time - sharp.easySince < easyFor) return;
+            Object.assign(sharp, { level: sharp.level - 1, retries: sharp.retries - 1, easySince: time });
+        }
     };
 
     const refreshes: number[] = [];
@@ -790,7 +769,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         if (page.paused) paces.length = 0;
         else {
             page.slowestFrame = Math.max(page.slowestFrame, milliseconds);
-            watchPace(milliseconds);
+            watchPace(milliseconds, time);
         }
         page.paused = false;
         page.place();
@@ -815,7 +794,6 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         cancelAnimationFrame(frame);
         page.control = { mode: "none" };
         document.removeEventListener("visibilitychange", onVisibility);
-        document.removeEventListener("visibilitychange", onBlur);
         document.removeEventListener("keydown", onKey);
         document.removeEventListener("keyup", onKey);
         canvas.removeEventListener("pointermove", onMove);
@@ -1009,8 +987,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
                 const runner = runners[effect.slot];
                 if (effect.kind === "snap") {
                     effect.number = snaps[effect.slot] = (snaps[effect.slot] ?? 0) + 1;
-                    if (runner) Object.assign(runner, { x: effect.x, y: effect.y, at: time });
-                    if (runner) delete runner.heading;
+                    if (runner) Object.assign(runner, { x: effect.x, y: effect.y, at: time, heading: undefined });
                 }
                 if (runner && effect.kind === "push") shove(runner, effect.x, effect.y, time);
                 if (runner && effect.kind === "stun") runner.stunUntil = effect.until;

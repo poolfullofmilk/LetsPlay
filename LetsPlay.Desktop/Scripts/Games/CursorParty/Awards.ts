@@ -83,7 +83,7 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
                 const places = placesOf(player.slot);
                 if (places.length < 3) return null;
                 const [best, worst] = [Math.min(...places), Math.max(...places)];
-                return worst - best <= 1 ? { value: worst - best, weight: places.length, text: worst === best ? `Always ${ordinal(best)}` : `${ordinal(best)} Or ${ordinal(worst)}` } : null;
+                return worst - best <= 1 ? { value: worst - best, weight: places.length, text: worst === best ? `Always ${ordinal(best)}` : `${ordinal(best)} or ${ordinal(worst)}` } : null;
             }),
         },
         {
@@ -162,8 +162,6 @@ export const drawAwards = (context: CanvasRenderingContext2D, view: CursorPartyV
     const height = 104;
     const top = middle - (rows * (height + gap) - gap) / 2;
     const left = columns === 1 ? 360 : edge;
-    const markerAt = columns === 1 ? 540 : 400;
-    const nameWidth = columns === 1 ? 400 : 200;
     view.awards.forEach((award, place) => {
         const shown = ease((now - award.at) / fadeFor);
         if (shown <= 0) return;
@@ -171,14 +169,16 @@ export const drawAwards = (context: CanvasRenderingContext2D, view: CursorPartyV
         const name = award.name ?? view.players.find((player) => player.slot === award.slot)?.name ?? "";
         const upper = box.y + height / 2 - 18;
         const lower = box.y + height / 2 + 22;
+        const textLeft = box.x + height;
         const textRight = box.x + width - 40;
+        const room = (textRight - textLeft) * 0.55;
         context.globalAlpha = shown;
         drawBoxes(context, [box]);
-        drawMarkers(context, [{ slot: award.slot, x: box.x + markerAt, y: upper, size: 18 }]);
-        drawText(context, fitText(context, award.title, markerAt - 40 - gap - 18, sizes.heading, 700), box.x + 40, upper, { size: sizes.heading, weight: 700 });
-        drawText(context, fitText(context, name, Math.min(nameWidth, textRight - textWidth(context, award.text, sizes.title) - gap - (box.x + markerAt + 40)), sizes.title, 700), box.x + markerAt + 40, upper, { size: sizes.title, weight: 700 });
-        drawText(context, award.text, textRight, upper, { size: sizes.title, colour: colours.textSoft, align: "right" });
-        drawText(context, fitText(context, award.line, width - 80, sizes.label), box.x + 40, lower, { size: sizes.label, colour: colours.textSoft });
+        drawMarkers(context, [{ slot: award.slot, x: box.x + height / 2 + gap / 4, y: box.y + height / 2 + gap / 4, size: 26 }]);
+        drawText(context, fitText(context, award.title, room, sizes.title, 700), textLeft, upper, { size: sizes.title, weight: 700 });
+        drawText(context, fitText(context, award.line, textRight - textLeft - textWidth(context, award.text, sizes.label, 700) - gap, sizes.label), textLeft, lower, { size: sizes.label, colour: colours.textSoft });
+        drawText(context, fitText(context, name, textRight - textLeft - room - gap, sizes.title, 700), textRight, upper, { size: sizes.title, weight: 700, align: "right" });
+        drawText(context, award.text, textRight, lower, { size: sizes.label, weight: 700, colour: colours.warning, align: "right" });
         context.globalAlpha = 1;
     });
 };

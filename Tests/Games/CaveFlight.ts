@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import CaveFlight, {
@@ -11,7 +11,6 @@ import CaveFlight, {
     edgesAt,
     exitAt,
     flapped,
-    grace,
     gravity,
     heightAt,
     lift,
@@ -25,12 +24,10 @@ import CaveFlight, {
     travelled,
 } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CaveFlight.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed = 1): CaveFlightGame => CaveFlight.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const clickAt = (game: CaveFlightGame, slot: number, now: number, lag = 0) => CaveFlight.click(game, slot, { kind: "click", x: 960, y: 540, lag }, now, []);
 
 const simulate = (game: CaveFlightGame, from: number, to: number, act: (now: number) => void = () => {}) => {

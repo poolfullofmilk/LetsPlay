@@ -1,11 +1,12 @@
-import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, Wall, BySlot } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, Wall, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { clamp } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
 import { block, disc, fadeDown, line, shape as softShape } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawText, ease, gap, hudHeight, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawText, ease, gap, hudHeight, sizes, strokes, terrain, fadeFor } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 export interface Gate {
     at: number;
@@ -23,8 +24,6 @@ export interface Course {
     gates: Gate[];
     trees: Tree[];
 }
-
-type SomeSlots = { [slot: number]: number | undefined };
 
 export interface SlalomGame extends MiniGameState {
     goAt: number;
@@ -94,7 +93,6 @@ export const stunFor = 700;
 const lagMost = 100;
 
 const seenFor = 4000;
-const fadeInFor = 300;
 export const passedFor = 250;
 const horizon = 190;
 
@@ -196,7 +194,7 @@ const judgeTrees = (game: SlalomGame, slot: number, position: Point | undefined,
 
 const awayOf = (at: number, time: number) => (at - time) / 1000;
 const inSight = (at: number, time: number) => at - time <= seenFor && time - at < passedFor;
-const fadeOf = (at: number, time: number) => ease((seenFor - (at - time)) / fadeInFor);
+const fadeOf = (at: number, time: number) => ease((seenFor - (at - time)) / fadeFor);
 
 type Paint = CanvasRenderingContext2D;
 type Spot = readonly [x: number, y: number];
@@ -718,12 +716,12 @@ export default {
         endsAt: goAt + length,
         starts: startsOf(slots),
         course: courseOf(random, goAt),
-        nextGate: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        nextTree: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        nextGate: zeros(slots),
+        nextTree: zeros(slots),
         runs: Object.fromEntries(slots.map((slot) => [slot, ""])),
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        streak: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        best: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        streak: zeros(slots),
+        best: zeros(slots),
         stunnedAt: {},
     }),
 

@@ -1,10 +1,11 @@
-import type { Control, DrawPage, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
-import { isClick } from "../Contract.ts";
+import type { DrawPage, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
-import { block, cloud, disc, fadeDown, line, moon, shadow, shape, stars, vignette } from "../Scenery.ts";
+import { block, cloud, disc, fadeDown, line, moon, shadow, shape, stars, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawCross, drawLayer, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, namedPills, radii, sizes, strokes, terrain, textWidth } from "../Theme.ts";
+import { grace, zeros } from "../Rounds.ts";
 
 export type Block = [centre: number, width: number];
 
@@ -50,8 +51,6 @@ interface TowerStackView {
 
 export const length = 40000;
 
-export const grace = 150;
-
 export const armFor = 150;
 export const nextAfter = 250;
 const perfectWithin = 5;
@@ -81,8 +80,6 @@ const fallBy = 200;
 export const fallenFor = 1200;
 
 const holdFor = 1000;
-const pointer: Control = { mode: "point" };
-
 export const laneOf = (count: number, index: number): Lane => {
     const width = Math.min(laneMost, (boardWidth - edge * 2 - gap * (count - 1)) / count);
     return { left: (boardWidth - (count * width + (count - 1) * gap)) / 2 + index * (width + gap), width };
@@ -124,10 +121,8 @@ const paintSkyline = (context: Paint, random: Random, colour: string, foot: numb
 
 const paintCity = (context: Paint) => {
     const random = seeded(33);
-    context.fillStyle = terrain.water;
-    context.fillRect(0, 0, boardWidth, boardHeight);
-    context.fillStyle = fadeDown(context, 0, baseTop, alpha(colours.chrome, 0.78), alpha(colours.chrome, 0.4), alpha(terrain.slate, 0.5));
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.water);
+    flood(context, fadeDown(context, 0, baseTop, alpha(colours.chrome, 0.78), alpha(colours.chrome, 0.4), alpha(terrain.slate, 0.5)));
     stars(context, 41, 0, 0, boardWidth, 560, 200);
     moon(context, 1510, 270, 58);
     paintSkyline(context, random, terrain.snow, baseBottom, 230, 450, 0.05);
@@ -275,7 +270,7 @@ const drawTower = (context: Paint, tower: Tower, lane: Lane, slot: number, page:
     const clickedAt = page.clickedAt;
     if (!slide) {
         context.globalAlpha = ease((now - drop!.at - fallFor) / fadeFor);
-        drawText(context, "Fell", baseCentre, topOf(tower.height + 1) - gap, { size: sizes.label, weight: 700, colour: colours.danger, align: "center" });
+        drawText(context, "Fell", baseCentre, topOf(tower.height + 1) - gap, { size: sizes.label, weight: 700, align: "center" });
         context.globalAlpha = 1;
         context.restore();
         return;
@@ -306,7 +301,7 @@ export default {
         endsAt: goAt + length,
         order: [...slots],
         towers: Object.fromEntries(slots.map((slot, index) => [slot, { blocks: [], height: 0, slide: { spawnAt: goAt, width: baseOf(laneOf(slots.length, index))[1], height: 0 }, drop: null }])),
-        perfects: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        perfects: zeros(slots),
     }),
 
     tick: () => {},
@@ -345,7 +340,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, luck }) => {
         const tower = view.towers[slot];

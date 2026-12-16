@@ -1,17 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MemoryLights, { type Light, type MemoryLightsGame, briskFor, grace, lead, length, middle, padRadius, padSpots, restFor, showFor, spareFor, stepFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MemoryLights.ts";
+import MemoryLights, { type Light, type MemoryLightsGame, briskFor, length, middle, padRadius, padSpots, restFor, showFor, spareFor, stepFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MemoryLights.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): MemoryLightsGame => MemoryLights.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const soundsOf = (effects: Timed[]) => effects.filter((effect): effect is Extract<Timed, { kind: "sound" }> => effect.kind === "sound");
 
 const clickAt = (game: MemoryLightsGame, slot: number, spot: Point, now: number, lag = 0) => {

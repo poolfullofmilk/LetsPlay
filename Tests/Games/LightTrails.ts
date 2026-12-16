@@ -1,17 +1,12 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point, Positions, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import LightTrails, { type LightTrailsGame, breakFor, brush, cellSize, columns, forgiveFor, gridTop, ownFor, rimGap, roundFor, rounds, rows, showFor, speed, stallFor, turn } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LightTrails.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, runnerRadius, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import type { Runner } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, names, survivesJson } from "../Shared.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gridBottom = gridTop + rows * cellSize;
 
 const gameOf = (count: number): LightTrailsGame => LightTrails.start([...Array(count).keys()], seeded(1), goAt);
@@ -278,7 +273,7 @@ const wholeGame = (count: number, check: Check, fakeContext: () => FakeContext) 
         try {
             const view = LightTrails.view(game, now);
             largestView = Math.max(largestView, JSON.stringify(view).length);
-            if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${now.toFixed(0)}`);
+            if (!survivesJson(view)) faults.push(`view at ${now.toFixed(0)}`);
             for (const you of [0, count - 1]) {
                 LightTrails.draw(fakeContext(), view, { now, positions, you, players });
                 const control = LightTrails.control(view, you, now);

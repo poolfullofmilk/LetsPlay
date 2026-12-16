@@ -1,19 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import LoneWolf, { type LoneWolfGame, type Prizes, firstAfter, grace, lead, padAt, padCountOf, padRadius, padX, pickFor, prizesOf, reach, rounds, rowY, showFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LoneWolf.ts";
+import LoneWolf, { type LoneWolfGame, type Prizes, padAt, padCountOf, padRadius, padX, pickFor, prizesOf, reach, rounds, rowY, showFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LoneWolf.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardWidth, edge } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, slotsOf, sounds, survivesJson } from "../Shared.ts";
+import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): LoneWolfGame => LoneWolf.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const padOf = (prizes: Prizes, pad: number): Point => ({ x: padX(prizes.values.length, pad), y: rowY });
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? ""}`.trim()] : [])).join();
 
 const clickAt = (game: LoneWolfGame, slot: number, spot: Point, now: number, lag = 0) => {
     const effects: Effect[] = [];

@@ -1,8 +1,9 @@
 import { drawIcon } from "../Icons.ts";
 import type { Icon } from "../Icons.ts";
-import { alpha, colours, font } from "../Theme.ts";
+import { depths, domed, drawShadowOf, font, strokes, colours } from "../Theme.ts";
 import { balloonReach, bombReach, bootSteps, harms, healItem, magnetReach, mapReach, purseStars, reaches, rushSteps } from "./Turn.ts";
 import type { Item } from "./Turn.ts";
+import { disc, block, shape } from "../Scenery.ts";
 
 const heartsText = (item: Item) => (harms[item] === 1 ? "1 heart" : `${harms[item]} hearts`);
 
@@ -34,7 +35,7 @@ export const itemTexts: { [item in Item]: { title: string; short: string; about:
     whistle: { title: "Ghost Whistle", short: "Sends the ghost after a rival", about: [`The ghost hunts a rival you pick this round`, `It comes up to ${rushSteps} steps`] },
 };
 
-const tones = { move: "#3b82f6", gather: "#d97706", safe: "#059669", hurt: "#dc2626", rob: "#9333ea" };
+const tones = { move: "#3b82f6", gather: colours.coin, safe: "#059669", hurt: "#dc2626", rob: "#9333ea" };
 
 const looks: { [item in Item]: { tone: keyof typeof tones; icon: Icon | null; count?: string } } = {
     twice: { tone: "move", icon: "dice", count: "2" },
@@ -67,11 +68,6 @@ const looks: { [item in Item]: { tone: keyof typeof tones; icon: Icon | null; co
 const drawGlyph = (context: CanvasRenderingContext2D, item: Item, x: number, y: number, size: number) => {
     context.strokeStyle = "#ffffff";
     context.fillStyle = "#ffffff";
-    const slab = (left: number, top: number, width: number, height: number) => {
-        context.beginPath();
-        context.roundRect(left, top, width, height, height * 0.3);
-        context.fill();
-    };
     if (item === "whistle") {
         context.beginPath();
         context.moveTo(x - size * 0.7, y + size * 0.8);
@@ -80,24 +76,17 @@ const drawGlyph = (context: CanvasRenderingContext2D, item: Item, x: number, y: 
         context.lineTo(x + size * 0.7, y + size * 0.8);
         for (const wave of [0.35, 0, -0.35, -0.7]) context.quadraticCurveTo(x + size * (wave + 0.17), y + size * 0.4, x + size * wave, y + size * 0.8);
         context.fill();
-        context.fillStyle = tones.rob;
-        for (const side of [-1, 1]) {
-            context.beginPath();
-            context.ellipse(x + side * size * 0.27, y - size * 0.15, size * 0.13, size * 0.19, 0, 0, Math.PI * 2);
-            context.fill();
-        }
+        for (const side of [-1, 1]) disc(context, tones.rob, x + side * size * 0.27, y - size * 0.15, size * 0.13, size * 0.19);
     } else if (item === "balloon") {
         context.lineWidth = size * 0.12;
-        context.beginPath();
-        context.arc(x, y - size * 0.28, size * 0.62, 0, Math.PI * 2);
-        context.fill();
+        disc(context, "#ffffff", x, y - size * 0.28, size * 0.62);
         context.beginPath();
         for (const side of [-1, 1]) {
             context.moveTo(x + side * size * 0.48, y + size * 0.1);
             context.lineTo(x + side * size * 0.18, y + size * 0.6);
         }
         context.stroke();
-        slab(x - size * 0.24, y + size * 0.56, size * 0.48, size * 0.34);
+        block(context, "#ffffff", x - size * 0.24, y + size * 0.56, size * 0.48, size * 0.34, size * 0.1);
     } else if (item === "magnet") {
         context.lineCap = "butt";
         context.lineWidth = size * 0.42;
@@ -107,11 +96,9 @@ const drawGlyph = (context: CanvasRenderingContext2D, item: Item, x: number, y: 
         context.arc(x, y - size * 0.18, size * 0.52, Math.PI, Math.PI * 2);
         context.lineTo(x + size * 0.52, y + size * 0.36);
         context.stroke();
-        for (const side of [-1, 1]) slab(x + side * size * 0.52 - size * 0.21, y + size * 0.5, size * 0.42, size * 0.3);
+        for (const side of [-1, 1]) block(context, "#ffffff", x + side * size * 0.52 - size * 0.21, y + size * 0.5, size * 0.42, size * 0.3, size * 0.1);
     } else if (item === "bomb") {
-        context.beginPath();
-        context.arc(x - size * 0.1, y + size * 0.16, size * 0.62, 0, Math.PI * 2);
-        context.fill();
+        disc(context, "#ffffff", x - size * 0.1, y + size * 0.16, size * 0.62);
         context.lineWidth = size * 0.16;
         context.beginPath();
         context.moveTo(x + size * 0.26, y - size * 0.34);
@@ -127,12 +114,7 @@ const drawGlyph = (context: CanvasRenderingContext2D, item: Item, x: number, y: 
             context.fill();
             for (const tooth of [-0.42, 0, 0.42]) {
                 const root = y + side * size * (tooth ? 0.48 : 0.62);
-                context.beginPath();
-                context.moveTo(x + size * (tooth - 0.16), root);
-                context.lineTo(x + size * (tooth + 0.16), root);
-                context.lineTo(x + size * tooth * 0.9, y + side * size * 0.1);
-                context.closePath();
-                context.fill();
+                shape(context, "#ffffff", [[x + size * (tooth - 0.18), root], [x + size * (tooth + 0.18), root], [x + size * tooth * 0.9, y + side * size * 0.06]], size * 0.12);
             }
         }
     }
@@ -143,22 +125,13 @@ export const drawItem = (context: CanvasRenderingContext2D, item: Item, x: numbe
     context.save();
     context.lineJoin = "round";
     context.lineCap = "round";
-    const face = context.createLinearGradient(0, y - size, 0, y + size);
-    face.addColorStop(0, tones[tone]);
-    face.addColorStop(1, alpha(tones[tone], 0.72));
-    for (const [reach, fill] of [[size + 2, owner ?? colours.chrome], [size, colours.chrome], [size, face]] as const) {
-        context.beginPath();
-        context.arc(x, y, reach, 0, Math.PI * 2);
-        context.fillStyle = fill;
-        context.fill();
-    }
+    const reach = owner ? size + strokes.thin : size;
+    drawShadowOf(context, depths.slight, () => context.arc(x, y, reach, 0, Math.PI * 2));
+    for (const [radius, fill] of [[reach, owner ?? tones[tone]], [size, domed(context, tones[tone], x, y, size)]] as const) disc(context, fill, x, y, radius);
     if (icon) drawIcon(context, icon, x, y, size * 0.72, "#ffffff");
     else drawGlyph(context, item, x, y, size * 0.62);
     if (count) {
-        context.beginPath();
-        context.arc(x + size * 0.72, y + size * 0.66, size * 0.46, 0, Math.PI * 2);
-        context.fillStyle = colours.chrome;
-        context.fill();
+        disc(context, `color-mix(in srgb, ${tones[tone]} 45%, black)`, x + size * 0.72, y + size * 0.66, size * 0.46);
         context.font = font(size * 0.7, 700);
         context.textAlign = "center";
         context.textBaseline = "middle";

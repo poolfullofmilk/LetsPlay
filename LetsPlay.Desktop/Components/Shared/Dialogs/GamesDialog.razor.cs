@@ -10,7 +10,8 @@ public partial class GamesDialog
     // The same number as fewestGames in CursorParty.ts
     private const int Fewest = 5;
 
-    private readonly HashSet<string> _skipped = [.. UserSettings.Load().SkippedGames ?? []];
+    private readonly HashSet<string> _skipped = Skipped();
+    private string? _search;
 
     [Inject]
     public required Party Party { get; set; }
@@ -18,13 +19,23 @@ public partial class GamesDialog
     [CascadingParameter]
     public required IMudDialogInstance MudDialog { get; set; }
 
-    private int Left => GuideDialog.MiniGames.Count(game => !_skipped.Contains(game.Id));
+    private int Left => GuideDialog.MiniGames.Count(IsOn);
 
-    private Task ToggleAsync(string id)
+    internal static string Summary()
     {
-        if (!_skipped.Remove(id))
+        var skipped = Skipped();
+        return $"{GuideDialog.MiniGames.Count(game => !skipped.Contains(game.Id))} On";
+    }
+
+    private static HashSet<string> Skipped() => [.. UserSettings.Load().SkippedGames ?? []];
+
+    private bool IsOn(GuideDialog.Game game) => !_skipped.Contains(game.Id);
+
+    private Task ToggleAsync(GuideDialog.Game game)
+    {
+        if (!_skipped.Remove(game.Id))
         {
-            _skipped.Add(id);
+            _skipped.Add(game.Id);
         }
 
         return KeepAsync();

@@ -1,11 +1,12 @@
-import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
-import { isClick } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarkers } from "../Players.ts";
 import { shuffle, whole } from "../Random.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawText, ease, fadeFor, hudHeight, markers, popFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
-import { beam, block, disc, line } from "../Scenery.ts";
-import { scatter } from "./CaveFlight.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawText, ease, fadeFor, hudHeight, markers, popFor, ringGap, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
+import { beam, block, disc, line, ring, shade, flood } from "../Scenery.ts";
+import { steady } from "../Toon.ts";
+import { grace, zeros } from "../Rounds.ts";
 
 type Note = [step: number, pad: number];
 
@@ -50,8 +51,6 @@ export const beatTo = 500;
 
 export const perfectWithin = 75;
 export const goodWithin = 150;
-
-export const grace = 150;
 
 const worth = { perfect: 2, good: 1 };
 export const doubleFrom = 10;
@@ -122,8 +121,6 @@ const burstFor = 450;
 const floorTop = 770;
 const floorBottom = boardHeight - hudHeight + 8;
 const dancersY = 880;
-const pointer: Control = { mode: "point" };
-
 const lastOf = (view: BeatDropView, slot: number, page: DrawPage): Last | undefined => {
     const held = view.last[slot];
     const clickedAt = page.clickedAt;
@@ -132,16 +129,8 @@ const lastOf = (view: BeatDropView, slot: number, page: DrawPage): Last | undefi
     return note < 0 ? { verdict: "wild", note: held?.note ?? -1, at: clickedAt } : { verdict: verdictOf(clickedAt - noteAt(view, note)), note, at: clickedAt };
 };
 
-const strokeCircle = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, width: number, colour: string) => {
-    context.beginPath();
-    context.arc(x, y, Math.max(0, radius), 0, Math.PI * 2);
-    context.lineWidth = width;
-    context.strokeStyle = colour;
-    context.stroke();
-};
-
 const drawStack = (context: CanvasRenderingContext2D, x: number, pulse: number) => {
-    block(context, terrain.shadow, x - 84, floorTop - 366, 184, 380, 12);
+    drawShadows(context, [{ x: x - 92, y: floorTop - 372, width: 184, height: 378, radius: 12 }]);
     block(context, "#d6457f", x - 92, floorTop - 372, 184, 378, 12);
     for (const [up, radius] of [[322, 26], [226, 58], [84, 70]]) {
         disc(context, colours.lifted, x, floorTop - up, radius);
@@ -165,14 +154,13 @@ const drawRig = (context: CanvasRenderingContext2D, beats: number, pulse: number
         for (let facet = 0; facet < 40; facet++) {
             const [turn, up] = [((facet % 8) / 8 + beats / 32) % 1, Math.floor(facet / 8) - 2];
             const wide = Math.sqrt(1 - (up / 2.8) ** 2) * 44;
-            block(context, alpha(terrain.cap, 0.2 + 0.7 * scatter(facet + Math.floor(beats * 2))), x - Math.cos(turn * Math.PI) * wide - 4, 190 + up * 17 - 6, 9, 12, 2);
+            block(context, alpha(terrain.cap, 0.2 + 0.7 * steady(facet + Math.floor(beats * 2))), x - Math.cos(turn * Math.PI) * wide - 4, 190 + up * 17 - 6, 9, 12, 2);
         }
     }
 };
 
 const drawHall = (context: CanvasRenderingContext2D, beats: number, pulse: number, tone: string) => {
-    context.fillStyle = "#4a2f96";
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, "#4a2f96");
     context.globalAlpha = 0.45 + 0.4 * pulse;
     drawGlow(context, boardWidth / 2, floorTop, 1100, colours.accentBlue);
     context.globalAlpha = 1;
@@ -184,7 +172,7 @@ const drawHall = (context: CanvasRenderingContext2D, beats: number, pulse: numbe
     context.beginPath();
     for (let bar = 0; bar < count; bar++) {
         const middle = 1 - Math.abs(bar + 0.5 - count / 2) / (count / 2);
-        const height = 24 + (30 + 80 * middle) * (0.35 * scatter(bar + beat * 7) + 0.65 * scatter(bar + beat * 7) * pulse) + 10 * Math.sin(beats * 3 + bar);
+        const height = 24 + (30 + 80 * middle) * (0.35 * steady(bar + beat * 7) + 0.65 * steady(bar + beat * 7) * pulse) + 10 * Math.sin(beats * 3 + bar);
         context.roundRect(bar * width + 5, floorTop - height, width - 10, height + 20, 8);
     }
     context.fill();
@@ -217,18 +205,10 @@ const drawSpeaker = (context: CanvasRenderingContext2D, x: number, y: number, ki
         [padRadius * 0.76 + 3 * kick, colours.chrome],
         [padRadius * 0.7 + 5 * kick, colours.surface],
         [padRadius * 0.3 + 9 * kick, colours.lifted],
-    ] as const) {
-        context.beginPath();
-        context.arc(x, y, radius, 0, Math.PI * 2);
-        context.fillStyle = colour;
-        context.fill();
-    }
-    context.beginPath();
-    context.arc(x, y, padRadius * 0.3 + 9 * kick, 0, Math.PI * 2);
-    context.fillStyle = alpha(colours.accent, alphas.tint + alphas.soft * kick);
-    context.fill();
-    strokeCircle(context, x, y, padRadius * 0.5 + 7 * kick, strokes.hair, colours.line);
-    strokeCircle(context, x, y, padRadius, strokes.bold, colours.textSoft);
+    ] as const) disc(context, colour, x, y, radius);
+    disc(context, alpha(colours.accent, alphas.tint + alphas.soft * kick), x, y, padRadius * 0.3 + 9 * kick);
+    ring(context, colours.line, strokes.hair, x, y, padRadius * 0.5 + 7 * kick);
+    ring(context, colours.textSoft, strokes.bold, x, y, padRadius);
 };
 
 export default {
@@ -242,8 +222,7 @@ export default {
 
     start: (slots, random, goAt) => {
         const song = songOf(random);
-        const none = () => Object.fromEntries(slots.map((slot) => [slot, 0]));
-        return { slots, goAt, ...song, endsAt: goAt + (bars * 4 + 1) * song.beat, step: 0, next: none(), points: none(), combos: none(), longest: none(), last: {} };
+        return { slots, goAt, ...song, endsAt: goAt + (bars * 4 + 1) * song.beat, step: 0, next: zeros(slots), points: zeros(slots), combos: zeros(slots), longest: zeros(slots), last: {} };
     },
 
     tick: (game, now, positions, lags, effects) => {
@@ -288,7 +267,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const judged = view.last[page.slot]?.note ?? -1;
@@ -312,7 +291,7 @@ export default {
         const approach = view.beat * 4;
 
         const lane = { x: target.x - padRadius - 40, y: padTop - laneHalf, width: laneEnd - target.x + padRadius + 40, height: laneHalf * 2, radius: laneHalf };
-        drawBoxes(context, [lane], { fill: "rgba(12, 12, 16, 0.82)", depth: depths.panel });
+        drawBoxes(context, [lane], { fill: colours.glass, depth: depths.panel });
         const xAt = (at: number) => target.x + ((laneEnd - target.x) * (at - now)) / approach;
         context.fillStyle = colours.lineStrong;
         for (let beat = Math.max(0, Math.ceil(beats)); xAt(view.goAt + beat * view.beat) < laneEnd - laneHalf; beat++) {
@@ -333,7 +312,7 @@ export default {
             context.globalAlpha = hit * alphas.soft;
             disc(context, toned[yours.verdict], target.x, target.y, padRadius);
             context.globalAlpha = hit;
-            strokeCircle(context, target.x, target.y, padRadius + 70 * (1 - hit), strokes.bold, toned[yours.verdict]);
+            ring(context, toned[yours.verdict], strokes.bold, target.x, target.y, padRadius + 70 * (1 - hit));
             context.globalAlpha = 1;
         }
         const first = view.notes.findIndex((_, index) => index > (yours?.note ?? -1) && now <= noteAt(view, index) + goodWithin);
@@ -344,7 +323,7 @@ export default {
             const next = note === first;
             context.globalAlpha = Math.min(1, (approach - left) / fadeFor) * (left >= 0 ? 1 : 1 + left / goodWithin);
             if (next) drawGlow(context, x, target.y, noteReach * 2.2, colours.warning);
-            disc(context, colours.chrome, x, target.y + 4, noteReach + 3);
+            shade(context, x, target.y, noteReach, undefined, 0, 0.6);
             disc(context, next ? colours.warning : colours.accent, x, target.y, noteReach);
             disc(context, alpha("#ffffff", 0.4), x - 9, target.y - 12, 11, 7);
             context.globalAlpha = 1;
@@ -359,7 +338,7 @@ export default {
         if (combo > 1) {
             const bump = Math.max(0, 1 - age / fadeFor);
             drawText(context, String(combo), boardWidth / 2, 590, { size: sizes.display + Math.round(10 * bump), weight: 700, colour: doubled ? colours.warning : colours.text, align: "center" });
-            drawText(context, doubled ? "Combo, Double Points" : "Combo", boardWidth / 2, 645, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
+            drawText(context, doubled ? "Double Combo" : "Combo", boardWidth / 2, 645, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
         }
 
         const dancers = Object.keys(view.points).map(Number);
@@ -371,16 +350,9 @@ export default {
             return { slot, last, since, x: boardWidth / 2 + (place - (dancers.length - 1) / 2) * space, up: jump + 12 * Math.abs(Math.sin(Math.PI * beats)) };
         });
         for (const { slot, x, up } of row) {
-            context.beginPath();
-            context.ellipse(x, dancersY + 26, 26 - up * 0.25, 8 - up * 0.06, 0, 0, Math.PI * 2);
-            context.fillStyle = alpha(colours.chrome, alphas.soft);
-            context.fill();
+            disc(context, alpha(colours.chrome, alphas.soft), x, dancersY + 26, 26 - up * 0.25, 8 - up * 0.06);
             if (slot !== page.you) continue;
-            context.beginPath();
-            context.ellipse(x, dancersY + 26, 26 + ringGap, 8 + ringGap / 2, 0, 0, Math.PI * 2);
-            context.lineWidth = strokes.thin;
-            context.strokeStyle = colours.accent;
-            context.stroke();
+            ring(context, colours.accent, strokes.thin, x, dancersY + 26, 26 + ringGap, 8 + ringGap / 2);
         }
         drawMarkers(
             context,

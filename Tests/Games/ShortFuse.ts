@@ -1,15 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { BotMove, Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ShortFuse, { type ShortFuseGame, type ShortFuseView, beside, bombRadius, planOf, blastOf, cellAt, cellSize, cellsOf, chainFor, columnsFor, droppingFor, fieldAt, flameFor, fuseFor, isPillar, judgeMost, length, middleOf, pillarRadius, reachAt, rows, safeFor, speed, startLives, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ShortFuse.ts";
+import ShortFuse, { type ShortFuseGame, type ShortFuseView, beside, bombRadius, planOf, blastOf, cellAt, cellSize, cellsOf, chainFor, columnsFor, droppingFor, fieldAt, flameFor, fuseFor, isPillar, judgeMost, length, middleOf, pillarRadius, reachAt, rows, safeFor, speed, startLives, stunFor, boostMost, speedStep } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ShortFuse.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, dashMilliseconds, newRunner, runnerRadius, startDash, sweep, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, names } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gameOf = (count: number, seed = count): ShortFuseGame => ShortFuse.start([...Array(count).keys()], seeded(seed), goAt);
 
 const openGame = (count: number): ShortFuseGame => {
@@ -29,7 +27,7 @@ const viewOf = (game: ShortFuseGame): ShortFuseView => JSON.parse(JSON.stringify
 
 const lay = (game: ShortFuseGame, slot: number, column: number, row: number, boomAt: number) => {
     const id = game.nextId++;
-    game.bombs[id] = { id, slot, cell: row * (game.crates.length / rows) + column, at: boomAt, on: [] };
+    game.bombs[id] = { id, slot, cell: row * (game.crates.length / rows) + column, at: boomAt, on: [], longer: 0 };
     return id;
 };
 
@@ -44,7 +42,7 @@ const gridChecks = (check: Check) => {
             if ([...crates].some((kind, cell) => kind === "#" && isPillar(cell, columns))) faults.push(`crate on a pillar, ${count} players, seed ${seed}`);
             shares.push([...crates].filter((kind) => kind === "#").length / (crates.length - Math.floor(columns / 2) * Math.floor(rows / 2)));
             for (const home of homes) {
-                const burnt = new Set(cellsOf(blastOf(crates, { id: 0, slot: 0, cell: home, at: 0, on: [] }, 2), columns));
+                const burnt = new Set(cellsOf(blastOf(crates, { id: 0, slot: 0, cell: home, at: 0, on: [], longer: 0 }, 2), columns));
                 const seen = new Set([home]);
                 let edge = [home];
                 let steps = 0;
@@ -79,10 +77,10 @@ const gridChecks = (check: Check) => {
 
 const blastChecks = (check: Check) => {
     const open = ".".repeat(rows * 13);
-    const armsAt = (crates: string, column: number, row: number, reach: number) => blastOf(crates, { id: 0, slot: 0, cell: row * 13 + column, at: 0, on: [] }, reach).arms.join();
+    const armsAt = (crates: string, column: number, row: number, reach: number) => blastOf(crates, { id: 0, slot: 0, cell: row * 13 + column, at: 0, on: [], longer: 0 }, reach).arms.join();
     check("a blast runs to its reach, the edge or a pillar", armsAt(open, 0, 0, 2) === "0,2,2,0" && armsAt(open, 3, 0, 2) === "0,2,0,2" && armsAt(open, 4, 4, 3) === "3,3,3,3");
     const crates = `${open.slice(0, 2)}##${open.slice(4)}`;
-    const blast = blastOf(crates, { id: 0, slot: 0, cell: 0, at: 0, on: [] }, 5);
+    const blast = blastOf(crates, { id: 0, slot: 0, cell: 0, at: 0, on: [], longer: 0 }, 5);
     check("it takes the first crate it meets and stops there", blast.broken.join() === "2" && blast.arms.join() === "0,2,5,0");
     check("it reaches 2 cells, one more every 10 s", [0, 9999, 10000, 35000, 59999].map((age) => reachAt(goAt, goAt + age)).join() === "2,2,3,5,7");
 };
@@ -210,6 +208,44 @@ const outChecks = (check: Check) => {
     check("an Away runner is never judged nor waited for, and a leaver's bomb still goes off", leaving.lives[1] === 3 && leaving.lives[0] === 2 && leaving.endsAt < boomAt + 1000 && ShortFuse.standings(leaving).length === 2);
 };
 
+const boostChecks = (check: Check) => {
+    const shares: number[] = [];
+    for (let seed = 1; seed <= 20; seed++) {
+        const game = gameOf(6, seed);
+        for (let column = 0; column < 17; column += 2) lay(game, 0, column, 4, goAt + 100);
+        play(game, goAt + 90, goAt + 120, () => ({}));
+        shares.push(Object.keys(game.finds).length);
+    }
+    check("broken crates hide power-ups, not all of them", shares.every((share) => share > 0) && new Set(shares).size > 3, shares.join());
+
+    const game = openGame(4);
+    const cell = cellAt(at(game, 4, 2), 17);
+    const here = () => ({ 0: at(game, 4, 2), 1: at(game, 12, 10) });
+    game.finds[cell] = { kind: "speed", at: goAt + 100 };
+    play(game, goAt, goAt + 90, here);
+    const early = game.held[0].speed;
+    const effects = play(game, goAt + 90, goAt + 200, here);
+    const view = viewOf(game);
+    check("walking over one takes it, once its flames are out", !early && game.held[0].speed === 1 && !game.held[1].speed && !(cell in game.finds) && sounds(effects, "lucky") === 1 && ShortFuse.control(view, 0, goAt + 200).speed === speed + speedStep && ShortFuse.control(view, 1, goAt + 200).speed === speed);
+    game.held[0].reach = boostMost.reach;
+    game.finds[cell] = { kind: "reach", at: goAt };
+    play(game, goAt + 200, goAt + 300, () => ({ 0: { ...at(game, 4, 2), dashing: true }, 1: at(game, 12, 10) }));
+    const [bomb] = Object.values(game.bombs);
+    const blast = fieldAt(game, bomb.at).blasts[bomb.id];
+    check("a longer blast goes with the bomb, 3 cells more at most", game.held[0].reach === boostMost.reach && bomb.longer === boostMost.reach && Math.max(...blast.arms) === Math.min(12, reachAt(goAt, bomb.at) + boostMost.reach), blast.arms.join());
+
+    const guarded = openGame(4);
+    const boomAt = goAt + 1000;
+    guarded.held[1].shield = 1;
+    lay(guarded, 0, 4, 2, boomAt);
+    const stood = () => ({ 0: at(guarded, 12, 10), 1: at(guarded, 4, 2) });
+    const hit = play(guarded, boomAt - 50, boomAt + 500, stood);
+    const spared = guarded.lives[1] === startLives && guarded.held[1].shield === 0 && !hit.some((effect) => effect.kind === "stun") && guarded.hits[1]?.blocked === true && !guarded.blasted[0];
+    lay(guarded, 0, 4, 2, guarded.hits[1]!.at + safeFor + 200);
+    play(guarded, boomAt + 500, guarded.hits[1]!.at + safeFor + 300, stood);
+    check("a shield takes one blast, then is gone", spared && guarded.lives[1] === startLives - 1);
+};
+
 const rankChecks = (check: Check) => {
     const game = gameOf(5);
     Object.assign(game, { lives: { 0: 2, 1: 0, 2: 2, 3: 0, 4: 1 }, blasted: { 0: 1, 1: 9, 2: 3, 3: 0, 4: 8 }, out: { 1: goAt + 45200, 3: goAt + 12000 }, backfires: { 0: 0, 1: 2, 2: 1, 3: 0, 4: 0 } });
@@ -287,7 +323,7 @@ const drawnGame = (count: number, check: Check, fakeContext: () => FakeContext) 
             faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));
         }
     });
-    check(`bots play a whole game with ${count} players, drawn on every page, no page ahead or behind`, !faults.length && game.nextId > 40 && largest < 4000, faults.length ? faults.slice(0, 2).join("; ") : `${game.nextId} bombs, largest view ${largest} bytes`);
+    check(`bots play a whole game with ${count} players, drawn on every page, no page ahead or behind`, !faults.length && game.nextId > 40 && largest < 6000, faults.length ? faults.slice(0, 2).join("; ") : `${game.nextId} bombs, largest view ${largest} bytes`);
 };
 
 const pageChecks = (check: Check, fakeContext: () => FakeContext) => {
@@ -314,6 +350,7 @@ export async function run({ check, fakeContext }: Harness) {
     chainChecks(check);
     burnChecks(check);
     outChecks(check);
+    boostChecks(check);
     rankChecks(check);
     pageChecks(check, fakeContext);
     botChecks(check);

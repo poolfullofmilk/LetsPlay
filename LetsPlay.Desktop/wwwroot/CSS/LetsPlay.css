@@ -12,7 +12,7 @@
     z-index: -1;
     background-position: center;
     background-size: cover;
-    filter: blur(16px) brightness(0.4);
+    filter: blur(10px) brightness(0.45);
     transition: background-image var(--fade);
 }
 
@@ -41,11 +41,12 @@
             padding-block: 0;
         }
 
-.volume-popover {
-    display: grid;
-    grid-template-columns: 56px minmax(0, 1fr) 40px;
-    align-items: center;
-    gap: 8px;
+.volume-slider {
+    flex: 0 1 240px;
+}
+
+.volume-value {
+    width: 40px;
 }
 
 .guide {
@@ -55,6 +56,10 @@
     gap: 24px;
     height: var(--guide-height);
 }
+
+    .guide-side {
+        min-height: 0;
+    }
 
     .guide-list {
         overflow-y: auto;
@@ -114,12 +119,33 @@
     box-shadow: var(--mud-elevation-1);
 }
 
+.game-picture {
+    flex-shrink: 0;
+    width: 80px;
+    height: 45px;
+    margin-block: 4px;
+    border-radius: var(--radius-thumb);
+    box-shadow: var(--mud-elevation-1);
+}
+
+.fit-table .mud-table-container {
+    max-height: 50vh;
+}
+
+.win-share {
+    width: 96px;
+}
+
 .home-control {
     width: 360px;
 }
 
 .field-button {
     height: var(--field-height);
+}
+
+.lobby .mud-typography {
+    text-shadow: 0 0 12px rgb(0 0 0 / 50%);
 }
 
 .player-list {
@@ -146,6 +172,7 @@
         margin-bottom: 8px;
         border-radius: 50%;
         background-color: color-mix(in srgb, currentColor 20%, transparent);
+        box-shadow: var(--mud-elevation-4);
     }
 
         .player-face {
@@ -193,13 +220,29 @@
         display: block;
         width: 36px;
         height: 36px;
-        transition: opacity var(--fade), filter var(--fade);
+        transition: opacity var(--fade);
     }
 
     .look-choices :disabled canvas {
-        filter: grayscale(1);
         opacity: 0.3;
     }
+
+    .look-lock {
+        position: absolute;
+        right: 2px;
+        bottom: 2px;
+        width: 18px;
+        height: 18px;
+        padding: 2px;
+        border-radius: 50%;
+        background-color: var(--lifted-surface);
+        color: var(--mud-palette-text-primary);
+        box-shadow: var(--mud-elevation-1);
+    }
+
+canvas[data-look] {
+    filter: drop-shadow(0 0 3px rgb(0 0 0 / 40%));
+}
 
 .form-popover:has(.look-choices) {
     width: max-content;

@@ -1,15 +1,12 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import ThinIce, { type ThinIceGame, banks, breakBetween, breakFor, crackPause, graceFor, holdFor, iceShove, leap, middle, nudge, openAt, roundFor, rounds, showFor, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ThinIce.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bumpSpeed, dashMilliseconds, newRunner, pushMilliseconds, runnerRadius, shove, startDash, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, names, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 const gameOf = (count: number): ThinIceGame => ThinIce.start([...Array(count).keys()], seeded(count), goAt);
 
 const play = (game: ThinIceGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
@@ -168,7 +165,7 @@ const wholeGame = (count: number, check: Check, fakeContext: () => FakeContext) 
         if (tick % 10) continue;
         largest = Math.max(largest, JSON.stringify(view).length);
         try {
-            if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${now.toFixed(0)}`);
+            if (!survivesJson(view)) faults.push(`view at ${now.toFixed(0)}`);
             for (const you of [0, count - 1]) ThinIce.draw(fakeContext(), view, { now, positions, you, players });
         } catch (error) {
             faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));

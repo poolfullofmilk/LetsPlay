@@ -1,7 +1,7 @@
-import { beam, block, bulbs, disc, house, lamp, line, oak, pool, shadow, shape, tuft, vignette, wash } from "../Scenery.ts";
+import { beam, block, bulbs, shares, disc, house, lamp, line, oak, pool, shadow, shape, tuft, vignette, wash } from "../Scenery.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { seeded } from "../Random.ts";
-import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, terrain } from "../Theme.ts";
+import { alpha, boardHeight, boardWidth, colours, depths, domed, drawGlow, drawLayer, drawShadows, radii, terrain } from "../Theme.ts";
 
 const lawnTop = 560;
 const stage = { x: boardWidth / 2, y: 960, radiusX: 900, radiusY: 250 };
@@ -13,8 +13,7 @@ const wood = { floor: "#86623d", edge: "#5d3f24", seam: "rgba(0, 0, 0, 0.18)", l
 
 const cloths = ["#f0476b", "#f5a524", "#2fbf71", "#2f9bea", "#9b5de5"];
 
-const posts = [70, 660, 1260, 1850];
-const postTop = 250;
+const posts: Spot[] = [[70, 250], [1850, 250]];
 
 const table = (context: Paint, x: number, y: number, width: number) => {
     shadow(context, x + width / 2, y + 74, width * 0.55);
@@ -46,7 +45,7 @@ const cake = (context: Paint, x: number, y: number) => {
 
 const bunting = (context: Paint, from: Spot, to: Spot, sag: number, count: number) => {
     const at = (share: number): Spot => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share + Math.sin(share * Math.PI) * sag];
-    line(context, colours.chrome, 2, [0, 0.25, 0.5, 0.75, 1].map(at));
+    line(context, colours.chrome, 2, shares.map(at));
     for (let flag = 1; flag < count; flag++) {
         const [x, y] = at(flag / count);
         shape(context, cloths[flag % cloths.length], [
@@ -64,14 +63,9 @@ const drawSky = (context: Paint, now: number) => {
     context.save();
     context.translate(1560, 190);
     context.rotate(now / 9000);
-    context.fillStyle = "rgba(255, 236, 150, 0.35)";
     for (let ray = 0; ray < 12; ray++) {
         context.rotate(Math.PI / 6);
-        context.beginPath();
-        context.moveTo(-14, 84);
-        context.lineTo(14, 84);
-        context.lineTo(0, 150 + Math.sin(now / 500 + ray) * 12);
-        context.fill();
+        shape(context, "rgba(255, 236, 150, 0.35)", [[-14, 84], [14, 84], [0, 158 + Math.sin(now / 500 + ray) * 12]], 10);
     }
     context.restore();
     disc(context, "#ffd84d", 1560, 190, 70, 70);
@@ -125,12 +119,12 @@ const paintStill = (context: Paint) => {
     for (const [x, tone] of [[1672, 0], [1692, 1], [1712, 2], [1730, 4]]) disc(context, cloths[tone], x, 654, 11, 10);
     for (const [x, y, size, tone] of [[78, 812, 58, 4], [140, 830, 44, 1], [1800, 820, 54, 0], [1862, 842, 40, 2]]) present(context, x, y, size, cloths[tone]);
 
-    for (const x of posts) {
-        lamp(context, x, 640, 640 - postTop, false);
-        disc(context, colours.warning, x, postTop - 8, 6, 7);
-        drawGlow(context, x, postTop - 8, 110, colours.warning);
+    for (const [x, y] of posts) {
+        lamp(context, x, 640, 640 - y, false);
+        disc(context, colours.warning, x, y - 8, 6, 7);
+        drawGlow(context, x, y - 8, 110, colours.warning);
     }
-    for (let span = 0; span < posts.length - 1; span++) bunting(context, [posts[span], postTop + 40], [posts[span + 1], postTop + 40], 62, 15);
+    bunting(context, [posts[0][0], posts[0][1] + 40], [posts[1][0], posts[1][1] + 40], 190, 44);
     vignette(context, 0.12);
 };
 
@@ -171,7 +165,7 @@ export const drawParty = (context: Paint, now: number): void => {
     drawLayer(context, "partySky", "", paintSky);
     drawSky(context, now);
     drawLayer(context, "party", "", paintStill);
-    for (let span = 0; span < posts.length - 1; span++) bulbs(context, [posts[span], postTop], [posts[span + 1], postTop], 92, 11, now);
+    bulbs(context, posts[0], posts[1], 190, 32, now);
     drawBunches(context, now);
 };
 
@@ -196,9 +190,18 @@ export const drawCelebration = (context: Paint, now: number): void => {
 const medals = [colours.warning, terrain.capShade, "#a8714c"];
 
 export const drawStep = (context: Paint, x: number, top: number, width: number, height: number, place: number): void => {
-    shadow(context, x + width / 2, top + height, width * 0.62);
-    block(context, "#5546a8", x, top, width, height, 10);
-    block(context, terrain.shadow, x + width * 0.72, top, width * 0.28, height, 10);
-    block(context, medals[place], x - 8, top - 8, width + 16, 20, 6);
-    block(context, "rgba(255, 255, 255, 0.25)", x - 8, top - 8, width + 16, 5, 3);
+    const front = context.createLinearGradient(x, top, x + width, top + height);
+    front.addColorStop(0, "#7565d6");
+    front.addColorStop(1, "#43368c");
+    drawShadows(context, [{ x, y: top, width, height, radius: radii.inner }], depths.panel);
+    context.fillStyle = front;
+    context.beginPath();
+    context.roundRect(x, top, width, height, radii.inner);
+    context.fill();
+    const lid = { x: x - 8, y: top - 10, width: width + 16, height: 24, radius: radii.inner };
+    drawShadows(context, [lid]);
+    context.fillStyle = domed(context, medals[place], x + width / 2, top, width * 0.6);
+    context.beginPath();
+    context.roundRect(lid.x, lid.y, lid.width, lid.height, lid.radius);
+    context.fill();
 };

@@ -1,11 +1,12 @@
-import type { Control, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
+import type { MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, cloud, disc, fadeDown, line, moon, palm, pool, shadow, shape, stars, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { block, cloud, disc, fadeDown, line, moon, palm, pool, shadow, shape, stars, vignette, beam, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardWidth, colours, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { grace, zeros } from "../Rounds.ts";
 
 interface Bank {
     slot: number;
@@ -49,11 +50,8 @@ const startPot = 100;
 export const ceiling = 1000;
 export const ceilingFor = doubling * Math.log(ceiling / startPot);
 export const lead = 200;
-export const grace = 150;
 export const bonus = 0.5;
 export const resultFor = revealFor;
-const pointer: Control = { mode: "point" };
-
 const potX = 1080;
 const potY = 400;
 const noteY = 496;
@@ -97,8 +95,7 @@ const climbOut = 620;
 
 const paintSite = (context: Paint) => {
     const random = seeded(19);
-    context.fillStyle = terrain.water;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.water);
     context.fillStyle = fadeDown(context, 0, padY, alpha(colours.chrome, 0.8), alpha(colours.chrome, 0.42), alpha(terrain.bloom, 0.18), alpha(terrain.lava, 0.5));
     context.fillRect(0, 0, boardWidth, padY);
     stars(context, 12, 0, 0, boardWidth, 480, 190);
@@ -150,7 +147,7 @@ const paintSite = (context: Paint) => {
     shape(context, terrain.shadow, [[540, padY + 46], [560, padY + 34], [880, padY + 34], [900, padY + 46]]);
     block(context, terrain.crag, 600, padY - 2, 240, 12, 3);
     for (let stripe = 0; stripe < 12; stripe++) block(context, stripe % 2 ? colours.chrome : terrain.gold, 602 + stripe * 20, padY + 2, 18, 5, 0);
-    for (const x of [tower.left, tower.right]) block(context, terrain.slate, x - 4, ceilingY - 34, 8, padY - ceilingY + 34, 0);
+    for (const x of [tower.left, tower.right]) block(context, terrain.slate, x - 4, ceilingY - 34, 8, padY - ceilingY + 34);
     for (let y = ceilingY - 26; y < padY - 30; y += 34) {
         line(context, terrain.cliff, strokes.thin, [[tower.left, y], [tower.right, y + 34]]);
         line(context, terrain.cliff, strokes.thin, [[tower.right, y], [tower.left, y + 34]]);
@@ -178,13 +175,7 @@ const drawLights = (context: Paint, now: number) => {
     for (const [x, side] of [[474, 1], [858, -1]]) {
         const lean = side * (0.3 + 0.06 * Math.sin(now / 2300 + x));
         const [tipX, tipY] = [x + Math.sin(lean) * 640, padY + 20 - Math.cos(lean) * 640];
-        context.fillStyle = fadeDown(context, padY + 20, tipY, alpha(terrain.cap, 0.16), alpha(terrain.cap, 0));
-        context.beginPath();
-        context.moveTo(x - 8, padY + 20);
-        context.lineTo(tipX - 74, tipY);
-        context.lineTo(tipX + 74, tipY);
-        context.lineTo(x + 8, padY + 20);
-        context.fill();
+        beam(context, terrain.cap, 0.15, [x, padY + 20], [tipX, tipY], 16, 148);
         block(context, terrain.crag, x - 13, padY + 12, 26, 18, 5);
         disc(context, terrain.cap, x, padY + 14, 9, 5);
     }
@@ -267,10 +258,7 @@ const drawBlast = (context: Paint, y: number, age: number) => {
     const share = age / blastFor;
     if (share < 0 || share >= 1) return;
     const burst = ease(share * 1.8);
-    if (age < 260) {
-        context.fillStyle = alpha("#ffffff", 0.4 * (1 - age / 260));
-        context.fillRect(0, 0, boardWidth, boardHeight);
-    }
+    if (age < 260) flood(context, alpha("#ffffff", 0.4 * (1 - age / 260)));
     context.globalAlpha = Math.min(1, (1 - share) * 1.6);
     drawGlow(context, rocketX, y, 420, colours.danger);
     for (let puff = 0; puff < 11; puff++) {
@@ -284,11 +272,7 @@ const drawBlast = (context: Paint, y: number, age: number) => {
             const far = reach * (0.3 + 0.7 * burst) * (corner % 2 ? 0.62 : 1 + (corner % 3) * 0.1);
             return [rocketX + Math.cos(turn + (corner * Math.PI) / 11) * far, y + Math.sin(turn + (corner * Math.PI) / 11) * far];
         }));
-    context.strokeStyle = colours.warning;
-    context.lineWidth = strokes.bold * (1 - share);
-    context.beginPath();
-    context.arc(rocketX, y, 60 + 330 * burst, 0, Math.PI * 2);
-    context.stroke();
+    ring(context, colours.warning, strokes.bold * (1 - share), rocketX, y, 60 + 330 * burst);
     context.globalAlpha = Math.min(1, (1 - share) * 3);
     for (let piece = 0; piece < 14; piece++) {
         const angle = -Math.PI * (0.06 + (piece / 13) * 0.88);
@@ -353,8 +337,8 @@ export default {
         banks: [],
         endedAt: null,
         nextAt: goAt,
-        totals: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        biggest: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        totals: zeros(slots),
+        biggest: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -388,7 +372,7 @@ export default {
         totals: game.totals,
     }),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, luck }) => {
         if (view.roundStart === null || view.endedAt !== null || now < view.roundStart || view.banks.some((bank) => bank.slot === slot)) return null;

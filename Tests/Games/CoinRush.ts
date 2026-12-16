@@ -1,24 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Harness, Check, FakeContext } from "../games.ts";
+import type { Harness, Check, FakeContext } from "../Shared.ts";
 import type { Effect, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import CoinRush, { type Coin, type CoinKind, type CoinRushGame, coinAt, dropMost, fadeOutFor, flyFor, goldShare, kinds, length, most, rateOf, scatter, spawnLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CoinRush.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { bumpSpeed, newRunner, shove, shoveSpeed, shoveStun, startDash, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { average, frame, goAt, near, spotsOf, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const near = (value: number, wanted: number, share: number) => Math.abs(value - wanted) <= wanted * share;
 const inBand = (coin: Coin) => coin.x - kinds[coin.kind].radius >= 0 && coin.x + kinds[coin.kind].radius <= boardWidth && coin.y - kinds[coin.kind].radius >= hudHeight && coin.y + kinds[coin.kind].radius <= boardHeight - hudHeight;
-
-const spotsOf = (slots: number[]) =>
-    Object.fromEntries(
-        slots.map((slot, place) => {
-            const angle = Math.PI + (place * Math.PI * 2) / slots.length;
-            return [slot, { x: Math.round(960 + Math.cos(angle) * 760), y: Math.round(576 + Math.sin(angle) * 400) }];
-        }),
-    );
 
 const gameOf = (count: number, seed = 1): CoinRushGame => {
     const slots = [...Array(count).keys()];
@@ -218,7 +207,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         const view = CoinRush.view(game);
         const marks = CoinRush.marks(game, now);
         largest = Math.max(largest, JSON.stringify(view).length);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view))) || !isDeepStrictEqual(marks, JSON.parse(JSON.stringify(marks)))) faults.push(`view at ${now.toFixed(0)}`);
+        if (!survivesJson(view) || !survivesJson(marks)) faults.push(`view at ${now.toFixed(0)}`);
         if (!game.coins.every(inBand)) faults.push(`a coin off the band at ${now.toFixed(0)}`);
         for (const you of [0, 3, 7]) {
             const context = fakeContext();

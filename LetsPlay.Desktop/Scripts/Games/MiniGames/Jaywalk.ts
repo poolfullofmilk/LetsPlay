@@ -3,8 +3,9 @@ import { behindHost } from "../Lag.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded, whole } from "../Random.ts";
 import { runnerRadius, touches } from "../Runner.ts";
-import { type Paint, block, disc, lamp, line, nightfall, oak, pool, shadow, shape, smoke, vignette } from "../Scenery.ts";
+import { type Paint, block, disc, lamp, line, nightfall, oak, pool, shadow, shape, smoke, vignette, flood } from "../Scenery.ts";
 import { type Box, alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawPop, drawShadowOf, drawShield, ease, fadeFor, gap, popFor, radii, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 interface Car {
     offset: number;
@@ -165,8 +166,7 @@ const outline = (context: CanvasRenderingContext2D, cars: readonly CarBody[]) =>
 
 const shop = (context: Paint, left: number, width: number, wall: string, cloth: string, lit: boolean) => {
     const glass = width - 78;
-    block(context, wall, left, -10, width, 112, 0);
-    block(context, terrain.shadow, left + width - 10, -10, 10, 112, 0);
+    block(context, wall, left, -10, width, 112, 8);
     block(context, terrain.timber, left + 10, 30, glass + 8, 66, 3);
     block(context, lit ? colours.warning : terrain.water, left + 14, 34, glass, 58, 2);
     for (let shelf = 0; shelf < glass / 22 - 1; shelf++) block(context, alpha(colours.chrome, lit ? 0.5 : alphas.tint), left + 20 + shelf * 22, 92 - (14 + ((shelf * 7 + left) % 17)), 14, 14 + ((shelf * 7 + left) % 17), 4);
@@ -212,8 +212,7 @@ const puddles: readonly (readonly [x: number, y: number, size: number])[] = [[33
 
 const paintStreet = (context: Paint) => {
     const random = seeded(37);
-    context.fillStyle = terrain.cliff;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.cliff);
     for (const { y, height } of [{ ...kerbBox.top, height: 160 }, { ...kerbBox.bottom, height: 230 }]) {
         context.fillStyle = terrain.slab;
         context.fillRect(0, y, boardWidth, height);
@@ -368,8 +367,8 @@ export default {
         starts: startsOf(slots),
         lanes: lanesOf(random),
         goal: Object.fromEntries(slots.map((slot): [number, Kerb] => [slot, "top"])),
-        crossings: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        hits: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        crossings: zeros(slots),
+        hits: zeros(slots),
         knocked: {},
         scored: [],
     }),

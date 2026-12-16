@@ -1,15 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, GameMessage, Point, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import Hoops, { type HoopsGame, apart, armFor, ballRadius, board, flightMost, flightOf, furthest, goldsOf, gravity, handsY, hoop, leastFor, mostTries, nearest, pageAhead, playFor, pull, quickest, ringAt, shotOf, slideBy, slideFor, spotsOf, standing, threeFrom, yourThrow } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Hoops.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import { frame, goAt, names, survivesJson } from "../Shared.ts";
 
-const frame = 1000 / 60;
 const stepFor = 1000 / 120;
-const goAt = 4000;
 const endsAt = goAt + playFor;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
 
 const gameOf = (count: number, seed = count): HoopsGame => Hoops.start([...Array(count).keys()], seeded(seed), goAt);
 const clickAt = ({ x, y }: Point, lag = 0): GameMessage => ({ kind: "click", x, y, lag });
@@ -223,7 +221,7 @@ const wholeGame = (count: number, seed: number, fakeContext?: () => FakeContext)
     const drawAt = (time: number) => {
         const view = Hoops.view(game);
         size = Math.max(size, JSON.stringify(view).length);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view)))) faults.push(`view at ${time.toFixed(0)}`);
+        if (!survivesJson(view)) faults.push(`view at ${time.toFixed(0)}`);
         for (const you of [0, count - 1, undefined]) Hoops.draw(fakeContext!(), view, { now: time, positions: {}, you, players, ...aims[you ?? -1] });
     };
     try {

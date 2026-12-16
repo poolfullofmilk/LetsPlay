@@ -19,15 +19,15 @@ The party, the lobby, installing, data and security.
 ## The Lobby And Menus
 
 - The picked game or board fills the window blurred and dark (`.backdrop`), the code big in the middle (a friend reads `Hosted by` and the host's name), the players in a row under it and one panel with the choices and Ready. The countdown takes the line above the code, so nothing moves.
-- The host's code has Copy Code, New Code and Lock beside it, and moves to the centre of the app bar once a game begins, with Copy Picture (the board as a picture on the clipboard) beside it for everyone. Full screen hides the bar.
-- Ready stays disabled and says `Need 1 More Player` until the game has enough. The lists show what each choice means on the right of its row, the board picked as a picture.
-- A player is their shape on a disc, yours the button that picks shape, color and hat in three lines of ten. Shapes and colors are unique, taken ones grey out; hats are not, and are kept in the settings. Ten players fit a 720p window (`max-height: 800px` shrinks the discs).
+- The host's code has Copy Code, New Code and Lock beside it, and moves to the centre of the app bar once a game begins. Full screen hides the bar.
+- Ready stays disabled and says `Need 1 More Player` until the game has enough. The lists show what each choice means on the right of its row, the boards from most to fewest spaces and the one picked as a picture. Play with a Bot, Surprise Rounds and Pick Mini Games sit in the panel's 3 dot menu, and the mini games are a list with small pictures and a search.
+- A player is their shape on a disc, yours the button that picks shape, color and hat in three lines of ten. Shapes and colors are unique, taken ones grey out with a line through them; hats are not, and are kept in the settings. Ten players fit a 720p window (`max-height: 800px` shrinks the discs).
 - Leaving asks first: `End the Party` with a friend in, `Leave the Party` during a game, Back to Lobby. Closing the window asks the same, leaving full screen and the captured mouse; a second close ends anyway, so a stuck page never keeps the window. An update, a newer install or the uninstall closes without asking (`MainWindow.EndNow`).
 - A `transform` on a button's hover also moves a switch's thumb, which then looks switched.
 - Panels and rows fade in with the shared `fade-in` (220 ms). `--row-height` (48 px) is LetsPlay's one token.
 - Stats (the cup) count finished mini games and parties on this PC by name, bots and practice left out (`countStats`, `Stats.cs`). `Count` answers with who just beat their own earlier best, shown as `New Record by Tom`, never for a first game.
 - The Games Guide (the book) shows every game in lineup order with one picture, two facts and a list of short lines, fitting without scrolling from 1536 by 864 up. `games.ts` checks the order and the pictures.
-- Volume (Effects 60%, Music 30%) always sits in the app bar. Every sound is synthesised, no files.
+- The app bar holds only what a moment needs (the owner's `Pause and a settings dialog`): the cup, the book and the gear at the start, Pause and the gear in a game. The gear opens Settings: Effects (60%) and Music (30%), and during a game what the bar left out (Copy Picture puts the board on the clipboard, Stats, Games Guide, End Game, leaving and Back to Lobby), each with a line where its name does not say it. Every sound is synthesised, no files.
 
 ## Installing And Updating
 

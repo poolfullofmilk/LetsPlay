@@ -3,8 +3,9 @@ import { behindHost } from "../Lag.ts";
 import { apart, clamp, inBand } from "../Geometry.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { block, disc, dust, line, type Paint, shape, type Spot, stars, vignette } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawProgressRing, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes, terrain } from "../Theme.ts";
+import { block, disc, dust, line, type Paint, shape, type Spot, stars, vignette, shade, flood } from "../Scenery.ts";
+import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawProgressRing, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes, terrain, drawZone } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 export const kinds = {
     normal: { radius: 90, warning: 950 },
@@ -189,8 +190,7 @@ const mast: Spot = [152, 118];
 
 const paintPlain = (context: Paint) => {
     const random = seeded(83);
-    context.fillStyle = terrain.bank;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.bank);
     for (let patch = 0; patch < 60; patch++) disc(context, alpha(random() < 0.5 ? terrain.snow : terrain.pack, 0.2), random() * boardWidth, between(random, 80, boardHeight), between(random, 80, 260), between(random, 24, 70), between(random, -0.2, 0.2));
     for (const ridge of [[[-20, 360], [240, 320], [460, 380], [700, 350], [860, 390]], [[1120, 480], [1400, 440], [1640, 500], [1940, 450]], [[300, 820], [620, 780], [900, 850], [1180, 810]], [[1300, 900], [1560, 860], [1940, 910]]] as Spot[][]) {
         line(context, alpha(terrain.snow, 0.5), 20, ridge.map(([x, y]): Spot => [x, y + 8]));
@@ -232,8 +232,7 @@ const paintPlain = (context: Paint) => {
     light.addColorStop(0, alpha(colours.accent, 0.2));
     light.addColorStop(0.4, alpha(colours.accent, 0.04));
     light.addColorStop(1, "rgba(6, 10, 26, 0.42)");
-    context.fillStyle = light;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, light);
     for (const side of [-9, 9]) {
         context.setLineDash([5, 6]);
         line(context, alpha(terrain.shade, 0.6), 6, [[190, 190 + side], [420, 230 + side], [560, 480 + side], [780, 640 + side], [1250, 700 + side], [1500, 840 + side], [1786, 820 + side]], "butt");
@@ -252,7 +251,7 @@ const paintPlain = (context: Paint) => {
     context.arc(planet.x, planet.y, planet.radius, 0, Math.PI * 2);
     context.clip();
     for (const [y, high, colour] of [[-68, 12, terrain.cap], [-44, 6, terrain.shallows], [-28, 5, terrain.capShade]] as const) disc(context, alpha(colour, 0.5), planet.x, planet.y + y, planet.radius * 1.1, high, -0.12);
-    disc(context, "rgba(0, 0, 0, 0.34)", planet.x - 46, planet.y + 14, planet.radius, planet.radius * 1.1);
+    shade(context, planet.x - 46, planet.y + 14, planet.radius, planet.radius * 1.1);
     context.restore();
     context.strokeStyle = alpha(terrain.cap, 0.5);
     for (const [reach, width] of [[1.75, 7], [1.5, 3]]) {
@@ -331,7 +330,7 @@ const drawStar = (context: Paint, star: Star, now: number) => {
     const left = Math.max(0, 1 - fallen) ** 1.6;
     const [x, y] = [star.x - 300 * left, star.y - 620 * left];
     context.globalAlpha = Math.min(1, fallen * 4, (star.until - now) / 300);
-    disc(context, alpha("#000000", 0.3), star.x, star.y + 26, 26 * (1 - left), 8 * (1 - left));
+    shade(context, star.x, star.y + 26, 30 * (1 - left), 10 * (1 - left), 0, 0.4);
     drawGlow(context, x, y, 84 + Math.sin(now / 130) * 8, colours.warning);
     if (left > 0) shape(context, alpha(colours.warning, 0.5), [[x - 12, y + 8], [x - 70, y - 145], [x + 12, y - 8]]);
     const beat = 1 + Math.sin(now / 160) * 0.08;
@@ -361,7 +360,7 @@ export default {
         nextAt: goAt,
         nextId: 0,
         meteors: [],
-        hits: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        hits: zeros(slots),
         struck: {},
         star: null,
         nextStar: goAt + starEvery[0],
@@ -456,11 +455,8 @@ export default {
             const { x, y, radius } = meteor;
             const nearing = (now - meteor.shows) / (meteor.lands - meteor.shows);
             context.globalAlpha = ease((now - meteor.shows) / fadeFor);
-            disc(context, "rgba(0, 0, 0, 0.2)", x, y, radius);
-            disc(context, colours.dangerTonal, x, y, radius);
-            context.lineWidth = strokes.ring;
-            context.strokeStyle = colours.danger;
-            context.stroke();
+            shade(context, x, y, radius);
+            drawZone(context, x, y, radius, colours.danger, colours.dangerTonal, strokes.ring);
             disc(context, alpha(colours.danger, 0.36), x, y, radius * nearing);
         }
         for (const meteor of meteors) {

@@ -1,7 +1,7 @@
 import type { Effect, Point, Positions } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
 import { between, seeded } from "../Random.ts";
-import { disc } from "../Scenery.ts";
+import { disc, shade } from "../Scenery.ts";
 import type { Paint } from "../Scenery.ts";
 import { boardHeight, ease } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
@@ -43,7 +43,7 @@ export const drawSnow = (context: Paint, balls: readonly Snowball[], fromOf: (sl
         if (share < 1) {
             const from = fromOf(slot);
             const [along, up] = [from.x + (x - from.x) * share, from.y + (y - from.y) * share - Math.sin(share * Math.PI) * 190];
-            disc(context, "rgba(0, 0, 0, 0.2)", along, Math.min(boardHeight, up + 70 + 60 * (1 - share)), 16, 6);
+            shade(context, along, Math.min(boardHeight, up + 70 + 60 * (1 - share)), 16, 6);
             disc(context, "#c9e4f5", along, up + 2, 20);
             disc(context, "#ffffff", along - 2, up - 2, 18);
             continue;

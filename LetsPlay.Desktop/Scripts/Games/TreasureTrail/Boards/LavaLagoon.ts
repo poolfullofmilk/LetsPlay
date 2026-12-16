@@ -1,7 +1,7 @@
-import { block, coveTree, disc, flame, glint, jungleTree, line, palm, pool, rocks, shadow, shape, smoke } from "../../Scenery.ts";
+import { block, coveTree, disc, flame, glint, jungleTree, line, palm, pool, rocks, shadow, shape, smoke, shade } from "../../Scenery.ts";
 import { clamp } from "../../Geometry.ts";
 import type { Paint, Spot } from "../../Scenery.ts";
-import { alpha, colours, drawGlow, strokes, terrain } from "../../Theme.ts";
+import { alpha, colours, drawGlow, terrain } from "../../Theme.ts";
 import { bandWidth, landWidth, shoreWidth } from "./Board.ts";
 import type { BoardSpec } from "./Board.ts";
 import { campfire, cloudShadows, spotsAlong, petals } from "./Pieces.ts";
@@ -33,7 +33,7 @@ const steppingStones: BoardSpec["bridge"] = (context, from, to) => {
 
 const volcano = (context: Paint, x: number, y: number) => {
     const at = (alongX: number, up: number): Spot => [x + alongX, y - up];
-    disc(context, "rgba(0, 0, 0, 0.18)", x + 26, y + 8, 150, 30);
+    shade(context, x + 26, y + 8, 150, 30);
     shape(context, "#4d3f46", [at(-128, 0), at(-74, 62), at(-34, 152), at(28, 152), at(62, 84), at(124, 0)], 30);
     shape(context, "#5f4d52", [at(-128, 0), at(-74, 62), at(-34, 152), at(-8, 150), at(-22, 78), at(-46, 0)], 26);
     shape(context, terrain.shadow, [at(20, 0), at(34, 70), at(28, 152), at(62, 84), at(124, 0)], 26);
@@ -299,7 +299,6 @@ export default {
     moving: (context, now) => {
         const breath = 0.5 + 0.5 * Math.sin(now / 1500);
         drawGlow(context, 945, 605, 210 + breath * 24, molten);
-        context.lineWidth = strokes.thin;
         for (let flow = 0; flow < 5; flow++) {
             const [x, y] = [850 + ((flow * 67) % 220), 450 + flow * 68];
             const sway = Math.sin(now / 1900 + flow * 1.7) * 14;

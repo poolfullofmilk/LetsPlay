@@ -1,3 +1,7 @@
+@{
+    var shown = GuideDialog.Matching(_search).ToArray();
+}
+
 <MudDialog>
 
     <TitleContent>
@@ -6,26 +10,52 @@
     </TitleContent>
     <DialogContent>
         <MudStack Spacing="4">
-            <MudText Typo="Typo.body1">
-                At least @Fewest games stay on
-            </MudText>
-            <MudGrid Spacing="0">
-                @foreach (var (id, title) in GuideDialog.MiniGames)
-                {
-                    var isOn = !_skipped.Contains(id);
-                    <MudItem @key="id"
-                             xs="3">
-                        <FilterRow Text="@title"
-                                   Value="isOn"
-                                   ValueChanged="() => ToggleAsync(id)"
-                                   Disabled="@(isOn && Left <= Fewest)" />
-                    </MudItem>
-                }
-            </MudGrid>
+            <SearchField @bind-Value="_search"
+                         aria-label="Search Mini Games" />
+            @if (shown.Length == 0)
+            {
+                <EmptyState Icon="@Icons.Material.Rounded.SearchOff"
+                            Text="No Games Found" />
+            }
+            else
+            {
+                <MudTable T="GuideDialog.Game"
+                          Items="shown"
+                          Dense
+                          Hover
+                          Elevation="0"
+                          Class="fit-table">
+
+                    <RowTemplate>
+                        <MudTd>
+                            <GameLabel Game="context"
+                                       Search="@_search"
+                                       ShowsRule />
+                        </MudTd>
+                        <MudTd>@context.Facts[0]</MudTd>
+                        <MudTd Style="text-align:right">
+                            <MudSwitch T="bool"
+                                       Value="IsOn(context)"
+                                       ValueChanged="() => ToggleAsync(context)"
+                                       Color="Color.Info"
+                                       Disabled="@(IsOn(context) && Left <= Fewest)"
+                                       aria-label="@($"Play {context.Title}")"
+                                       Class="ma-0" />
+                        </MudTd>
+                    </RowTemplate>
+
+                </MudTable>
+            }
         </MudStack>
     </DialogContent>
     <DialogActions>
+        <MudText Typo="Typo.body2"
+                 Class="mud-text-secondary">
+            At least @Fewest games stay on
+        </MudText>
+        <MudSpacer />
         <MudButton Variant="Variant.Text"
+                   Color="Color.Info"
                    Disabled="@(_skipped.Count == 0)"
                    OnClick="SwitchAllOnAsync">
             Switch All On

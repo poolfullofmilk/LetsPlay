@@ -1,17 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import ColorCall, { type ColorCallGame, type Task, callFor, notFrom, shownOf, stays, trickyFrom, trickyShare, callLead, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ColorCall.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, names, spotsOf, toward } from "../Shared.ts";
+import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
 
 type Stamped = Effect & { now: number };
 
-const frame = 1000 / 60;
 const goAt = 5000;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
-const apart = (first: Point, second: Point) => Math.hypot(first.x - second.x, first.y - second.y);
 const near = (value: number | undefined, target: number) => value !== undefined && Math.abs(value - target) < 1;
 
 const quick = 450;
@@ -19,14 +18,6 @@ const quick = 450;
 const onTick = (now: number, at: number) => now >= at && now - at < frame + 0.001;
 
 const offGrid: Point = { x: gridLeft - 100, y: gridTop + 300 };
-
-const spotsOf = (slots: number[]) =>
-    Object.fromEntries(
-        slots.map((slot, place) => {
-            const angle = Math.PI + (place * Math.PI * 2) / slots.length;
-            return [slot, { x: Math.round(960 + Math.cos(angle) * 760), y: Math.round(576 + Math.sin(angle) * 400) }];
-        }),
-    );
 
 const fresh = (count: number, seed: number): ColorCallGame => {
     const slots = [...Array(count).keys()];
@@ -56,11 +47,6 @@ const toTile = (point: Point, tile: number) => {
     const left = gridLeft + (tile % columns) * tileSize;
     const top = gridTop + Math.floor(tile / columns) * tileSize;
     return Math.hypot(Math.max(left - point.x, 0, point.x - left - tileSize), Math.max(top - point.y, 0, point.y - top - tileSize));
-};
-
-const toward = (from: Point, to: Point, distance: number): Point => {
-    const left = apart(from, to);
-    return left <= distance ? { x: to.x, y: to.y } : { x: from.x + ((to.x - from.x) / left) * distance, y: from.y + ((to.y - from.y) / left) * distance };
 };
 
 const called = (count: number, seed: number) => {

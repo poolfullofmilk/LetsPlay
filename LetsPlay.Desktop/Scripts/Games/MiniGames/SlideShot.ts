@@ -1,11 +1,13 @@
-import type { Control, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
+import type { Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
-import { type Paint, block, disc, line, shape, stands, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, markers, pillHeight, pointerSize, radii, roundTop, sizes, strokes, terrain, tileGap } from "../Theme.ts";
+import { type Paint, block, disc, line, shape, stands, vignette, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, belowRound, cardsTop, colours, countText, depths, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, ease, fadeFor, markers, pillHeight, pointerSize, radii, roundTop, sizes, strokes, terrain, tileGap, drawShadows, drawPlate } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
+import { pointing } from "../Contract.ts";
+import { firstAfter, lead, zeros } from "../Rounds.ts";
 
 export interface Shot {
     speedX: number;
@@ -70,13 +72,7 @@ export const puckKept = 0.92;
 export const wallKept = 0.6;
 export const resultFor = 1800;
 
-export const lead = 150;
-
-export const firstAfter = 600;
-
 export const lockMost = 150;
-const pointer: Control = { mode: "point" };
-
 const slack = 0.001;
 const touching = puckRadius * 2;
 const room = rink.radius - puckRadius;
@@ -266,8 +262,7 @@ const boards = 24;
 const paintHall = (context: Paint) => {
     const random = seeded(83);
     stands(context, 89, rink.x, rink.y, () => rink.radius + 84, 15, 18);
-    context.fillStyle = alpha(terrain.timber, alphas.faded);
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, alpha(terrain.timber, alphas.faded));
     for (const turn of [-0.42, 0.42, Math.PI - 0.42, Math.PI + 0.42]) {
         const [awayX, awayY] = [Math.cos(turn), Math.sin(turn)];
         line(context, terrain.shade, 40, [[rink.x + awayX * 520, rink.y + awayY * 520], [rink.x + awayX * 1300, rink.y + awayY * 1300]], "butt");
@@ -281,26 +276,16 @@ const paintHall = (context: Paint) => {
         const at = (away: number, aside: number) => [rink.x + Math.cos(turn) * away - Math.sin(turn) * aside, rink.y + Math.sin(turn) * away + Math.cos(turn) * aside] as const;
         shape(context, alpha([terrain.tile, terrain.sail, terrain.slate, terrain.gold][pennant % 4], alphas.others), [at(rink.radius + 70, -13), at(rink.radius + 70, 13), at(rink.radius + 44, 0)]);
     }
-    context.strokeStyle = terrain.capShade;
-    context.lineWidth = strokes.hair;
-    context.beginPath();
-    context.arc(rink.x, rink.y, rink.radius + 70, 0, Math.PI * 2);
-    context.stroke();
+    ring(context, terrain.capShade, strokes.hair, rink.x, rink.y, rink.radius + 70);
     for (let length = 0; length < 24; length++) {
         context.strokeStyle = length % 3 === 1 ? terrain.slate : length % 6 === 0 ? terrain.tile : terrain.sail;
         context.lineWidth = boards;
         context.lineCap = "butt";
         context.beginPath();
-        context.arc(rink.x, rink.y, rink.radius + boards / 2, (length * Math.PI) / 12, ((length + 0.985) * Math.PI) / 12);
+        context.arc(rink.x, rink.y, rink.radius + boards / 2, (length * Math.PI) / 12, ((length + 1.01) * Math.PI) / 12);
         context.stroke();
     }
-    for (const [reach, width, colour] of [[boards - 2, 5, terrain.cap], [3, strokes.bold, terrain.cliff]] as const) {
-        context.strokeStyle = colour;
-        context.lineWidth = width;
-        context.beginPath();
-        context.arc(rink.x, rink.y, rink.radius + reach, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [reach, width, colour] of [[boards - 2, 5, terrain.cap], [3, strokes.bold, terrain.cliff]] as const) ring(context, colour, width, rink.x, rink.y, rink.radius + reach);
     disc(context, terrain.pack, rink.x, rink.y, rink.radius);
     disc(context, alpha(colours.accent, 0.24), rink.x, rink.y, rink.radius);
     context.save();
@@ -308,7 +293,7 @@ const paintHall = (context: Paint) => {
     for (const [x, y, wide] of [[700, 360, 250], [1210, 470, 290], [820, 760, 270]]) for (const size of [1, 0.75, 0.5]) disc(context, alpha(terrain.cap, 0.05), x, y, wide * size, wide * 0.3 * size, -0.35);
     for (let pebble = 0; pebble < 3600; pebble++) disc(context, alpha(random() < 0.6 ? terrain.cap : terrain.water, between(random, 0.1, 0.3)), rink.x + between(random, -440, 440), rink.y + between(random, -440, 440), between(random, 1, 2.2));
     context.strokeStyle = alpha(terrain.cap, 0.14);
-    context.lineWidth = 5;
+    context.lineWidth = strokes.ring;
     context.beginPath();
     for (let track = 0; track < 16; track++) {
         const [x, y, radius, from] = [rink.x + between(random, -420, 420), rink.y + between(random, -420, 420), between(random, 380, 900), random() * Math.PI * 2];
@@ -317,32 +302,20 @@ const paintHall = (context: Paint) => {
     }
     context.stroke();
     context.restore();
-    for (const [inside, strength] of [[5, 0.2], [13, 0.12], [24, 0.06]]) {
-        context.strokeStyle = alpha(colours.chrome, strength);
-        context.lineWidth = inside * 2;
-        context.beginPath();
-        context.arc(rink.x, rink.y, rink.radius - inside, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [inside, strength] of [[5, 0.2], [13, 0.12], [24, 0.06]]) ring(context, alpha(colours.chrome, strength), inside * 2, rink.x, rink.y, rink.radius - inside);
     vignette(context, 0.45);
 };
 
 const drawBoard = (context: Paint) => {
-    for (const side of [-90, 90]) line(context, colours.chrome, 4, [[rink.x + side, 0], [rink.x + side, roundTop]]);
-    block(context, terrain.shadow, rink.x - plateWidth / 2 - 4, roundTop - 24, plateWidth + 12, 60, radii.inner);
+    for (const side of [-90, 90]) line(context, colours.chrome, strokes.thin, [[rink.x + side, 0], [rink.x + side, roundTop]]);
+    drawShadows(context, [{ x: rink.x - plateWidth / 2 - 6, y: roundTop - 30, width: plateWidth + 12, height: 58, radius: radii.inner }]);
     block(context, terrain.cliff, rink.x - plateWidth / 2 - 6, roundTop - 30, plateWidth + 12, 58, radii.inner);
     block(context, colours.chrome, rink.x - plateWidth / 2, roundTop - 24, plateWidth, 46, radii.small);
 };
 
 const drawAiming = (context: CanvasRenderingContext2D, aiming: number) => {
     if (aiming <= 0) return;
-    for (const [width, strength] of [[22, 0.14], [12, 0.24], [strokes.thin, 1]]) {
-        context.lineWidth = width;
-        context.strokeStyle = alpha(colours.accent, strength * aiming);
-        context.beginPath();
-        context.arc(rink.x, rink.y, rink.radius, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [width, strength] of [[22, 0.14], [12, 0.24], [strokes.thin, 1]]) ring(context, alpha(colours.accent, strength * aiming), width, rink.x, rink.y, rink.radius);
 };
 
 const drawHouse = (context: CanvasRenderingContext2D, target: Point) => {
@@ -422,8 +395,8 @@ export default {
         gains: null,
         restAt: null,
         nextAt: goAt + firstAfter,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        bullseyes: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        bullseyes: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -440,7 +413,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { now, luck }) => {
         const end = view.end;
@@ -494,12 +467,7 @@ export default {
             const restAt = view.restAt;
             if (gains && restAt !== null) {
                 context.globalAlpha = fade * ease((now - restAt) / fadeFor);
-                const scored = slots.flatMap((slot, index) => (gains[slot] > 0 ? [{ text: `+${gains[slot]}`, x: spots[index].x, y: spots[index].y + puckRadius + sizes.label }] : []));
-                drawBoxes(
-                    context,
-                    scored.map(({ x, y }) => ({ x: x - 26, y: y - 16, width: 52, height: 32, radius: radii.inner })),
-                );
-                for (const { text, x, y } of scored) drawText(context, text, x, y, { size: sizes.label, weight: 700, colour: colours.good, align: "center" });
+                for (const [index, slot] of slots.entries()) if (gains[slot] > 0) drawPlate(context, `+${gains[slot]}`, spots[index].x, spots[index].y + puckRadius + sizes.label, sizes.label, colours.goodTonal);
                 context.globalAlpha = fade;
                 const cards = slots
                     .filter((slot) => slot in gains)

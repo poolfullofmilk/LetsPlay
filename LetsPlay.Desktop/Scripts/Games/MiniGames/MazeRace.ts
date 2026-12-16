@@ -2,8 +2,8 @@ import type { MiniGame, MiniGameState, Point, Random, Rectangle } from "../Contr
 import { apart, clamp } from "../Geometry.ts";
 import { between, seeded, shuffle, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
-import { type Paint, type Spot, block, finishLine as chequers, disc, flame, line, nightfall, pillar, shadow, shape, torch, tuft, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, drawGlow, drawLayer, durationText, hudHeight, radii, strokes, terrain } from "../Theme.ts";
+import { type Paint, type Spot, block, finishLine as chequers, disc, flame, line, nightfall, pillar, shadow, shape, torch, tuft, vignette, flood } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, drawGlow, drawLayer, durationText, hudHeight, radii, strokes, terrain, strokeGlow } from "../Theme.ts";
 
 interface Bar extends Point {
     length: number;
@@ -354,7 +354,6 @@ export const build = (random: Random): Maze => {
 
 const known = new WeakMap<Rectangle[], Int32Array>();
 
-const dark = "#0d0d0d";
 
 const progressOf = (game: MazeRaceGame, point: Point) => {
     const middle = gridIndexOf(point);
@@ -394,8 +393,7 @@ const paintGate = (context: Paint, y: number) => {
 
 const paintMaze = (context: Paint, view: MazeRaceView) => {
     const random = seeded(view.bars[0].phase + 7);
-    context.fillStyle = terrain.wall;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.wall);
     const size = cell / 2;
     for (let row = -1; row < boardHeight / size; row++)
         for (let x = mazeLeft - size * 4 - (row % 2 ? size / 2 : 0); x < boardWidth; x += size) {
@@ -425,11 +423,7 @@ const paintMaze = (context: Paint, view: MazeRaceView) => {
     vignette(context, 0.3);
     traceWalls(context, view.walls);
     context.lineJoin = "round";
-    for (const [width, strength] of [[36, 0.05], [20, 0.07], [9, 0.1]]) {
-        context.strokeStyle = alpha(colours.danger, strength);
-        context.lineWidth = width;
-        context.stroke();
-    }
+    strokeGlow(context, colours.danger, [[36, 0.05], [20, 0.07], [9, 0.1]]);
     for (const [inset, shades] of [
         [0, [colours.danger]],
         [2.5, [colours.chrome, alpha(colours.danger, 0.46)]],
@@ -475,11 +469,7 @@ const drawSparks = (context: Paint, walls: readonly Rectangle[], now: number) =>
 const drawBars = (context: Paint, bars: readonly Bar[], now: number) => {
     const rects = bars.map((bar) => barRect(bar, now)).filter(Boolean) as Rectangle[];
     traceWalls(context, rects);
-    for (const [width, strength] of [[22, 0.12], [10, 0.22]]) {
-        context.strokeStyle = alpha(colours.danger, strength);
-        context.lineWidth = width;
-        context.stroke();
-    }
+    strokeGlow(context, colours.danger, [[22, 0.12], [10, 0.22]]);
     context.fillStyle = colours.danger;
     context.fill();
     context.fillStyle = alpha(colours.warning, alphas.others);
@@ -601,18 +591,14 @@ export default {
             context.moveTo(checkpoint.line, checkpoint.y - cell / 2 + wall / 2 + 3);
             context.lineTo(checkpoint.line, checkpoint.y + cell / 2 - wall / 2 - 3);
         }
-        for (const [width, strength] of [[24, 0.1], [14, 0.2], [strokes.bold, 1]]) {
-            context.lineWidth = width;
-            context.strokeStyle = alpha(colours.accent, strength);
-            context.stroke();
-        }
+        strokeGlow(context, colours.accent, [[24, 0.1], [14, 0.2], [strokes.bold, 1]]);
         const you = page.you ?? page.slot ?? -1;
         const own = view.starts[you] && view.finished[you] === undefined ? (page.positions?.[you] ?? view.starts[you]) : null;
         if (own) {
             const flicker = sight + Math.sin(page.now / 170) * 3 + Math.sin(page.now / 97) * 2;
             const night = context.createRadialGradient(own.x, own.y, flicker * 0.55, own.x, own.y, flicker);
-            night.addColorStop(0, alpha(dark, 0));
-            night.addColorStop(1, dark);
+            night.addColorStop(0, alpha(colours.chrome, 0));
+            night.addColorStop(1, colours.chrome);
             context.save();
             context.beginPath();
             context.roundRect(mazeLeft + thirdColumns * cell + wall / 2, hudHeight, thirdColumns * cell - wall, rows * cell + wall / 2, radii.panel);

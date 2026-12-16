@@ -1,13 +1,14 @@
-import type { BotMove, BotPage, BySlot, Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
-import { isClick } from "../Contract.ts";
+import type { BotMove, BotPage, BySlot, DrawPage, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { behindHost } from "../Lag.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { type Paint, beam, block, disc, line, shadow, vignette, wash } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, durationText, ease, fadeFor, fitText, gap, named, padding, pointerSize, radii, ringGap, shownFor, sizes, strokes, tagHeight, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, durationText, ease, fadeFor, fitText, gap, named, padding, pointerSize, radii, ringGap, shownFor, sizes, tagHeight, terrain, drawOutline } from "../Theme.ts";
 import { closeness, curveOf, doodles, extend, mostInk } from "./Drawings.ts";
+import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
 
 interface Turn {
     artists: number[];
@@ -51,6 +52,7 @@ export interface DrawAndGuessGame extends MiniGameState {
     random: Random;
     teams: number[][];
     kinds: string[];
+    drawn: string[];
     round: number;
     turn: Turn | null;
     word: string;
@@ -75,14 +77,11 @@ interface DrawAndGuessView {
     points: BySlot;
 }
 
-const aloneUpTo = 5;
+const aloneUpTo = 4;
 export const drawFor = 15000;
 export const revealFor = 4000;
 const placePoints = [3, 2, 1];
 
-export const lead = 150;
-export const grace = 150;
-export const firstAfter = 600;
 export const holdLeast = 80;
 
 export const chunkSize = 10;
@@ -101,15 +100,20 @@ const padGap = gap * 1.5;
 const findsTop = padTop + padHeight + ringGap;
 export const padBoxes: Box[] = [0, 1, 2, 3].map((index) => ({ x: boardWidth / 2 + (index - 2) * (padWidth + padGap) + padGap / 2, y: padTop, width: padWidth, height: padHeight, radius: radii.panel }));
 export const clearBox: Box = { x: 1330, y: padTop, width: 180, height: padHeight, radius: radii.panel };
-const pointer: Control = { mode: "point" };
-
 const inside = (box: Box, { x, y }: Point) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
 const onSheet = (sheet: Box, { x, y }: Point): Point => ({ x: Math.round(clamp(x - sheet.x, 0, sheet.width)), y: Math.round(clamp(y - sheet.y, 0, sheet.height)) });
 const pressOf = (sheet: Box, spot: Point, down: boolean) => (inside(clearBox, spot) ? "clear" : down ? "up" : inside(sheet, spot) ? "down" : null);
 const spotsIn = (strokes: readonly Point[][]) => strokes.reduce((sum, stroke) => sum + stroke.length, 0);
 
-export const turnOf = (random: Random, artists: number[], kind: string, at: number): Turn & { word: string } => {
-    const answers = shuffle(random, Object.keys(doodles[kind])).slice(0, padBoxes.length);
+export const teamsOf = (order: readonly number[]): number[][] => {
+    const size = order.length > aloneUpTo ? 2 : 1;
+    const turns = Array.from({ length: order.length < 3 ? 3 : 2 }, (_, time) => (order.length % 2 ? order : [...order.slice(time), ...order.slice(0, time)])).flat();
+    return Array.from({ length: Math.ceil(turns.length / size) }, (_, round) => turns.slice(round * size, (round + 1) * size));
+};
+
+export const turnOf = (random: Random, artists: number[], kind: string, at: number, drawn: readonly string[] = []): Turn & { word: string } => {
+    const fresh = Object.keys(doodles[kind]).filter((word) => !drawn.includes(word));
+    const answers = shuffle(random, fresh).slice(0, padBoxes.length);
     return { artists, answers, word: pick(random, answers), at, until: at + drawFor };
 };
 
@@ -127,7 +131,8 @@ const startRound = (game: DrawAndGuessGame, now: number, effects: Effect[]) => {
         game.endedAt = game.nextAt = Math.round(now);
         return;
     }
-    const { word, ...turn } = turnOf(game.random, artists, game.kinds[game.round - 1], game.nextAt);
+    const { word, ...turn } = turnOf(game.random, artists, game.kinds[(game.round - 1) % game.kinds.length], game.nextAt, game.drawn);
+    game.drawn.push(word);
     game.turn = turn;
     game.word = word;
     effects.push({ kind: "sound", name: "ready", at: turn.at }, { kind: "note", text: `Started Round ${game.round}, ${word} out of ${turn.answers.join(", ")}` });
@@ -237,7 +242,6 @@ const poster = (context: Paint, x: number, y: number, turn: number, paint: strin
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    block(context, terrain.shadow, -82, -98, 176, 216, 10);
     block(context, terrain.plaster, -88, -108, 176, 216, 10);
     block(context, alpha(paint, alphas.faded), -76, -96, 152, 192, 8);
     for (const stroke of doodleOf(doodle)) line(context, paint, 7, stroke.map((spot) => [(spot.x - 50) * 1.25, (spot.y - 50) * 1.25]));
@@ -257,14 +261,12 @@ const paintClassroom = (context: Paint, sheets: readonly Box[]) => {
         line(context, alpha(random() < 0.5 ? colours.chrome : terrain.plank, 0.16), 2.5, [[x - wide / 2, y], [x, y + between(random, -5, 5)], [x + wide / 2, y]]);
     }
     block(context, terrain.trunk, 0, floorTop - 8, boardWidth, 20, 0);
-    block(context, terrain.shadow, 0, floorTop + 12, boardWidth, 10, 0);
     if (sheets.length === 1) {
         poster(context, 190, 330, -0.05, terrain.macaw, "Rocket");
         poster(context, 178, 590, 0.04, terrain.tile, "Snail");
         poster(context, 1738, 590, -0.04, terrain.moss, "Cactus");
     }
     for (const { x, y, width, height } of sheets) {
-        block(context, terrain.shadow, x - 20, y - 12, width + 48, height + 46, 24);
         block(context, terrain.plank, x - 24, y - 24, width + 48, height + 48, 24);
         block(context, terrain.trunk, x - 16, y - 16, width + 32, height + 32, 18);
         wash(context, ["#12211b", "#182b22"], x, y, width, height, radii.inner);
@@ -358,14 +360,6 @@ const slate = (context: Paint, box: Box) => {
     drawBoxes(context, [{ x: box.x + 8, y: box.y + 8, width: box.width - 16, height: box.height - 16, radius: box.radius - 8 }], { fill: "#1d4634", depth: null });
 };
 
-const ring = (context: Paint, box: Box, colour: string) => {
-    context.beginPath();
-    context.roundRect(box.x - ringGap / 2, box.y - ringGap / 2, box.width + ringGap, box.height + ringGap, box.radius + ringGap / 2);
-    context.lineWidth = strokes.ring;
-    context.strokeStyle = colour;
-    context.stroke();
-};
-
 const drawAnswers = (context: Paint, view: DrawAndGuessView, turn: Turn, page: DrawPage) => {
     const { reveal } = view;
     const base = context.globalAlpha;
@@ -380,7 +374,7 @@ const drawAnswers = (context: Paint, view: DrawAndGuessView, turn: Turn, page: D
         slate(context, box);
         drawText(context, fitText(context, word, box.width - padding * 2, sizes.title, 700), middle.x, middle.y + 1, { size: sizes.title, weight: 700, align: "center" });
         context.globalAlpha = base * shown;
-        if (chosen === index) ring(context, box, reveal ? colours.good : colours.accent);
+        if (chosen === index) drawOutline(context, box, reveal ? colours.good : colours.accent);
         if (!reveal) return;
         const finds = Object.keys(reveal.picks).map(Number).filter((slot) => reveal.picks[slot] === index).sort((first, second) => (reveal.gains[second] ?? 0) - (reveal.gains[first] ?? 0));
         drawFinds(context, finds.map((slot) => ({ slot, text: reveal.gains[slot] ? `+${reveal.gains[slot]}` : undefined })), middle.x, findsTop);
@@ -394,7 +388,7 @@ const drawWord = (context: Paint, view: DrawAndGuessView, { word }: ArtistSecret
     drawBoxes(context, [box], { fill: colours.popover });
     drawText(context, "Draw This", box.x + padding * 1.5, padTop + padHeight / 2, { size: sizes.body, weight: 700, colour: colours.textSoft });
     drawText(context, word, box.x + box.width / 2, padTop + padHeight / 2 + 2, { size: sizes.heading, weight: 700, align: "center" });
-    drawText(context, full ? "Out of Chalk" : hand.down ? "Click to Lift" : "Click to Draw", box.x + box.width - padding * 1.5, padTop + padHeight / 2, { size: sizes.body, weight: 700, colour: hand.down && !full ? colours.textSoft : colours.text, align: "right" });
+    drawText(context, full ? "Out of Chalk" : hand.down ? "Click to lift" : "Click to draw", box.x + box.width - padding * 1.5, padTop + padHeight / 2, { size: sizes.body, weight: 700, colour: hand.down && !full ? colours.textSoft : colours.text, align: "right" });
     slate(context, clearBox);
     drawText(context, "Clear", clearBox.x + clearBox.width / 2, padTop + padHeight / 2 + 1, { size: sizes.title, weight: 700, align: "center" });
 };
@@ -411,13 +405,12 @@ export default {
     luckySpots: () => [],
 
     start: (slots, random, goAt) => {
-        const order = shuffle(random, slots);
-        const size = slots.length > aloneUpTo ? 2 : 1;
         return {
             random,
             slots,
-            teams: Array.from({ length: Math.ceil(slots.length / size) }, (_, round) => order.slice(round * size, (round + 1) * size)),
+            teams: teamsOf(shuffle(random, slots)),
             kinds: shuffle(random, Object.keys(doodles)),
+            drawn: [],
             round: 0,
             turn: null,
             word: "",
@@ -426,7 +419,7 @@ export default {
             reveal: null,
             endedAt: null,
             nextAt: goAt + firstAfter,
-            points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            points: zeros(slots),
             fastest: {},
         };
     },
@@ -491,7 +484,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, page) => {
         const { turn } = view;

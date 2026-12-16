@@ -1,11 +1,13 @@
 import type { DrawPage, Effect, Marks, MiniGame, MiniGameState, Point, Random, Wall, BySlot } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp, fenceOf } from "../Geometry.ts";
+import { drawCoin } from "../Icons.ts";
 import { drawMarker } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { type Spot, beam, block, disc, glint, line, pool, shape, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, durationText, ease, gap, markers, popFor, popRise, ringGap, strokes, terrain } from "../Theme.ts";
+import { type Spot, beam, block, disc, glint, line, pool, shape, vignette, flood, ring, shade } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, durationText, ease, gap, markers, popFor, popRise, ringGap, strokes, terrain, drawShadows } from "../Theme.ts";
+import { lead } from "../Rounds.ts";
 
 interface Bomb {
     id: number;
@@ -13,11 +15,25 @@ interface Bomb {
     cell: number;
     at: number;
     on: number[];
+    longer: number;
 }
 
 export interface Blast extends Bomb {
     arms: number[];
     broken: number[];
+}
+
+const boosts = {
+    reach: { name: "Longer Blast", icon: "aim", colour: colours.coin },
+    speed: { name: "Faster Feet", icon: "bolt", colour: colours.accentBlue },
+    shield: { name: "Shield", icon: "shield", colour: colours.good },
+} as const;
+type Boost = keyof typeof boosts;
+const boostKinds = Object.keys(boosts) as Boost[];
+
+interface Find {
+    kind: Boost;
+    at: number;
 }
 
 interface Field {
@@ -32,19 +48,26 @@ export interface ShortFuseGame extends MiniGameState, Field {
     starts: { [slot: number]: Point };
     nextId: number;
     lives: BySlot;
-    hits: { [slot: number]: { at: number; by: number } | undefined };
+    hits: { [slot: number]: { at: number; by: number; blocked: boolean } | undefined };
     out: { [slot: number]: number | undefined };
+    finds: { [cell: number]: Find };
+    held: { [slot: number]: { [boost in Boost]: number } };
+    found: { [slot: number]: Find | undefined };
+    random: Random;
     blasted: BySlot;
     backfires: BySlot;
     signalled: { [slot: number]: boolean | undefined };
     sounded: { [id: number]: boolean | undefined };
 }
 
-export interface ShortFuseView extends Field, Pick<ShortFuseGame, "starts" | "lives" | "hits" | "out"> {}
+export interface ShortFuseView extends Field, Pick<ShortFuseGame, "starts" | "lives" | "hits" | "out" | "finds" | "held" | "found"> {}
 
 export const length = 60000;
 export const speed = 430;
 export const startLives = 3;
+export const findShare = 0.35;
+export const boostMost = { reach: 3, speed: 3, shield: 1 };
+export const speedStep = 45;
 export const fuseFor = 2000;
 
 export const chainFor = 150;
@@ -58,8 +81,6 @@ export const droppingFor = (columns: number): { factor: number; cooldown: number
 
 export const judgeMost = 100;
 const endRest = 1000;
-
-const lead = 150;
 
 const coolFor = 1200;
 
@@ -177,7 +198,7 @@ export const fieldAt = (field: Field, now: number): Field => {
     const after = { ...field, bombs: { ...field.bombs }, blasts: { ...field.blasts } };
     for (; due; due = nextOf(after.bombs)) {
         const { id, at } = due;
-        const blast = blastOf(after.crates, due, reachAt(field.goAt, at));
+        const blast = blastOf(after.crates, due, reachAt(field.goAt, at) + due.longer);
         const burnt = cellsOf(blast, columnsOf(field.crates));
         after.blasts[id] = blast;
         delete after.bombs[id];
@@ -215,8 +236,13 @@ const judge = (game: ShortFuseGame, slot: number, cell: number, seenAt: number, 
     if (seenAt >= game.endsAt || now < (game.hits[slot]?.at ?? -Infinity) + safeFor) return;
     const blast = Object.values(game.blasts).find((each) => seenAt >= each.at && seenAt < each.at + flameFor && cellsOf(each, columnsOf(game.crates)).includes(cell));
     if (!blast) return;
+    const blocked = game.held[slot].shield > 0;
+    game.hits[slot] = { at: Math.round(now), by: blast.slot, blocked };
+    if (blocked) {
+        game.held[slot].shield = 0;
+        return effects.push({ kind: "sound", name: "shield", slot });
+    }
     game.lives[slot] -= 1;
-    game.hits[slot] = { at: Math.round(now), by: blast.slot };
     if (blast.slot === slot) game.backfires[slot] += 1;
     else game.blasted[blast.slot] += 1;
     effects.push({ kind: "stun", slot, until: now + stunFor }, { kind: "sound", name: "crash", slot });
@@ -227,7 +253,6 @@ const judge = (game: ShortFuseGame, slot: number, cell: number, seenAt: number, 
 
 const container = (context: CanvasRenderingContext2D, colour: string, x: number, y: number, long: number) => {
     const wide = 80;
-    block(context, terrain.shadow, x + 6, y + 8, wide, long, 4);
     block(context, colour, x, y, wide, long, 4);
     block(context, alpha(colours.chrome, 0.42), x, y, wide, long, 4);
     for (let rib = 12; rib < long - 8; rib += 13) block(context, rib % 2 ? alpha(colours.chrome, alphas.tint) : alpha(terrain.cap, 0.06), x + 6, y + rib, wide - 12, 5, 0);
@@ -235,7 +260,6 @@ const container = (context: CanvasRenderingContext2D, colour: string, x: number,
 };
 
 const forklift = (context: CanvasRenderingContext2D, x: number, y: number) => {
-    block(context, terrain.shadow, x - 30, y - 44, 76, 116, 8);
     for (const side of [-16, 12]) block(context, terrain.drift, x + side, y - 104, 6, 70, 1);
     block(context, terrain.plank, x - 34, y - 112, 68, 46, 2);
     for (let board = 0; board < 4; board++) block(context, alpha(colours.chrome, 0.35), x - 34, y - 102 + board * 11, 68, 3, 0);
@@ -257,7 +281,6 @@ const barrel = (context: CanvasRenderingContext2D, colour: string, x: number, y:
 };
 
 const sacks = (context: CanvasRenderingContext2D, x: number, y: number) => {
-    block(context, terrain.shadow, x - 42, y - 36, 92, 84, 4);
     block(context, terrain.timber, x - 46, y - 42, 92, 84, 3);
     for (const [along, down, tilt] of [[-22, -20, 0.1], [22, -22, -0.08], [-23, 18, -0.06], [21, 19, 0.12], [0, -2, 0.7]]) {
         disc(context, terrain.shadow, x + along + 2, y + down + 3, 24, 17, tilt);
@@ -287,7 +310,6 @@ const rack = (context: CanvasRenderingContext2D, x: number, y: number, upright: 
     context.save();
     context.translate(x, y);
     if (upright) context.rotate(Math.PI / 2);
-    block(context, alpha("#000000", 0.35), -half + (upright ? 9 : 6), -half + (upright ? -6 : 9), cellSize, cellSize, 4);
     block(context, terrain.slate, -half, -half + 2, cellSize, cellSize - 4, 3);
     block(context, terrain.shade, -half + 4, -half + 8, cellSize - 8, cellSize - 16, 2);
     const goods = [terrain.tile, terrain.gold, terrain.moss, terrain.sail, terrain.plank];
@@ -359,8 +381,7 @@ const paintWarehouse = (context: CanvasRenderingContext2D, columns: number) => {
     const left = leftOf(columns);
     const right = boardWidth - left;
     const bottom = top + rows * cellSize;
-    context.fillStyle = terrain.shade;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.shade);
     for (let patch = 0; patch < 90; patch++) disc(context, alpha(random() < 0.5 ? terrain.cliff : colours.chrome, 0.1), random() * boardWidth, random() * boardHeight, between(random, 60, 200), between(random, 30, 90), random() * 3);
     for (let crack = 0; crack < 16; crack++) {
         const [x, y, turn] = [random() * boardWidth, random() * boardHeight, random() * 6];
@@ -397,7 +418,6 @@ const paintWarehouse = (context: CanvasRenderingContext2D, columns: number) => {
         const { x, y } = middleOf(cell, columns);
         if (planOf(columns).racks.has(cell)) rack(context, x, y, Math.floor(cell / columns) % 2 === 0, random);
         if (!planOf(columns).pillars.has(cell)) continue;
-        disc(context, alpha("#000000", 0.35), x + 7, y + 10, pillarRadius);
         pillar(context, x, y);
     }
     for (const [index, tone] of [terrain.tile, terrain.slate, terrain.moss, terrain.lane].entries()) container(context, tone, 1, 92 + index * 232, 222);
@@ -427,7 +447,7 @@ const drawHarbour = (context: CanvasRenderingContext2D, now: number) => {
     }
     context.globalAlpha = 1;
     const sway = Math.sin(now / 1300) * 3;
-    block(context, terrain.shadow, hoist.x - 12 + sway, hoist.y - 4, 46, 46, 6);
+    drawShadows(context, [{ x: hoist.x - 23 + sway / 2, y: hoist.y - 23, width: 46, height: 46, radius: 6 }]);
     context.save();
     context.translate(hoist.x + sway / 2, hoist.y);
     context.rotate(Math.sin(now / 2100) * 0.3);
@@ -498,12 +518,8 @@ const paintCrate = (context: CanvasRenderingContext2D, x: number, y: number, ran
 
 const paintCrates = (context: CanvasRenderingContext2D, crates: string) => {
     const columns = columnsOf(crates);
-    const standing = [...crates].flatMap((kind, cell) => (kind === "#" ? [cell] : []));
-    for (const cell of standing) {
-        const { x, y } = middleOf(cell, columns);
-        block(context, alpha("#000000", 0.35), x - cellSize / 2 + 6, y - cellSize / 2 + 9, cellSize, cellSize, 5);
-    }
-    for (const cell of standing) {
+    for (const [cell, kind] of [...crates].entries()) {
+        if (kind !== "#") continue;
         const { x, y } = middleOf(cell, columns);
         paintCrate(context, x, y, seeded(cell * 31 + columns));
     }
@@ -514,7 +530,7 @@ const drawBomb = (context: CanvasRenderingContext2D, bomb: Pick<Bomb, "slot" | "
     const left = Math.max(0, bomb.at - now);
     const last = Math.max(0, 1 - left / 500);
     const size = 28 * (0.7 + 0.3 * ease((fuseFor - left) / 140)) * (1 + last * 0.3 + Math.sin(now / (last ? 26 : 110)) * (0.02 + last * 0.04));
-    disc(context, alpha("#000000", 0.4), x + 5, y + 8, size, size * 0.92);
+    shade(context, x, y + 2, size * 1.1, undefined, 0, 0.6);
     disc(context, colours.chrome, x, y, size);
     if (last) disc(context, alpha(colours.danger, last * alphas.soft), x, y, size);
     disc(context, alpha(terrain.cap, 0.28), x - size * 0.4, y - size * 0.45, size * 0.26, size * 0.18, -0.7);
@@ -524,6 +540,17 @@ const drawBomb = (context: CanvasRenderingContext2D, bomb: Pick<Bomb, "slot" | "
     drawGlow(context, tip[0], tip[1], 26 + 8 * Math.sin(now / 37 + x), colours.warning);
     glint(context, terrain.cap, tip[0], tip[1], 8 + 4 * Math.sin(now / 29 + y));
     drawMarker(context, bomb.slot, x, y + 1, size * 0.42);
+};
+
+const findRadius = 25;
+const drawFind = (context: CanvasRenderingContext2D, { kind, at }: Find, cell: number, columns: number, now: number) => {
+    const { x, y } = middleOf(cell, columns);
+    const grown = ease((now - at) / 260);
+    if (grown <= 0) return;
+    const { icon, colour } = boosts[kind];
+    const high = y + Math.sin(now / 300 + cell) * 3;
+    drawGlow(context, x, high, 48 * grown, colour);
+    drawCoin(context, icon, colour, x, high, findRadius * grown);
 };
 
 const thinAt = (age: number) => Math.min(1, (flameFor - age) / 130);
@@ -560,11 +587,7 @@ const drawBlast = (context: CanvasRenderingContext2D, blast: Blast, columns: num
         }
         const share = age / flameFor;
         context.globalAlpha = (1 - share) ** 1.5;
-        context.strokeStyle = terrain.cap;
-        context.lineWidth = 10 * (1 - share) + 1;
-        context.beginPath();
-        context.arc(x, y, 24 + 110 * ease(share), 0, Math.PI * 2);
-        context.stroke();
+        ring(context, terrain.cap, 10 * (1 - share) + 1, x, y, 24 + 110 * ease(share));
         const random = seeded(blast.cell + 11);
         for (let spark = 0; spark < 14; spark++) {
             const [angle, far] = [random() * Math.PI * 2, between(random, 60, 170) * ease(share)];
@@ -639,7 +662,7 @@ const wayTo = (crates: string, burns: number[][], here: number, now: number, fit
 export default {
     id: "shortFuse",
     title: "Short Fuse",
-    rules: ["Right click drops a bomb", "Bombs block your way", "They set each other off"],
+    rules: ["Right click drops a bomb", "Bombs block your way", "Crates can hide power-ups"],
     blurb: "Drop a bomb and run",
     track: "arcade",
     mouse: "run",
@@ -660,6 +683,10 @@ export default {
             blasts: {},
             nextId: 0,
             lives: every(startLives),
+            finds: {},
+            held: Object.fromEntries(slots.map((slot) => [slot, { reach: 0, speed: 0, shield: 0 }])),
+            found: {},
+            random,
             hits: {},
             out: {},
             blasted: every(0),
@@ -670,7 +697,10 @@ export default {
     },
 
     tick: (game, now, positions, lags, effects) => {
+        const before = game.blasts;
         Object.assign(game, fieldAt(game, now));
+        const fresh = Object.values(game.blasts).filter((blast) => !(blast.id in before));
+        for (const { at, broken } of fresh) for (const cell of broken) if (game.random() < findShare) game.finds[cell] = { kind: pick(game.random, boostKinds), at: at + flameFor };
         for (const blast of Object.values(game.blasts)) if (now >= blast.at + coolFor) delete game.blasts[blast.id];
         const columns = columnsOf(game.crates);
         for (const slot of playing(game)) {
@@ -681,11 +711,17 @@ export default {
             if (spot.dashing && !game.signalled[slot] && seenAt < game.endsAt && !Object.values(game.bombs).some((bomb) => bomb.cell === cell)) {
                 const middle = middleOf(cell, columns);
                 const on = game.slots.filter((each) => each === slot || (positions[each] && apart(positions[each], middle) < nearBy));
-                game.bombs[game.nextId] = { id: game.nextId, slot, cell, at: Math.round(seenAt + fuseFor), on };
+                game.bombs[game.nextId] = { id: game.nextId, slot, cell, at: Math.round(seenAt + fuseFor), on, longer: game.held[slot].reach };
                 game.nextId += 1;
             }
             game.signalled[slot] = Boolean(spot.dashing);
             judge(game, slot, cell, seenAt, now, effects);
+            const find = game.finds[cell];
+            if (!find || now < find.at || now >= game.endsAt || game.out[slot] !== undefined) continue;
+            delete game.finds[cell];
+            game.held[slot][find.kind] = Math.min(boostMost[find.kind], game.held[slot][find.kind] + 1);
+            game.found[slot] = { kind: find.kind, at: Math.round(now) };
+            effects.push({ kind: "sound", name: "lucky", slot });
         }
         for (const bomb of Object.values(game.bombs)) {
             const middle = middleOf(bomb.cell, columns);
@@ -698,7 +734,7 @@ export default {
         if (playing(game).length <= 1) game.endsAt = Math.min(game.endsAt, Math.round(now) + endRest);
     },
 
-    view: ({ endsAt, goAt, starts, crates, bombs, blasts, lives, hits, out }) => ({ endsAt, goAt, starts, crates, bombs, blasts, lives, hits, out }),
+    view: ({ endsAt, goAt, starts, crates, bombs, blasts, lives, hits, out, finds, held, found }) => ({ endsAt, goAt, starts, crates, bombs, blasts, lives, hits, out, finds, held, found }),
 
     marks: (game, now) => {
         const marks: Marks = {};
@@ -706,7 +742,7 @@ export default {
         return marks;
     },
 
-    control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], speed, walls: wallsFor(fieldAt(view, now), slot), dash: droppingFor(columnsOf(view.crates)) }),
+    control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], speed: speed + view.held[slot].speed * speedStep, walls: wallsFor(fieldAt(view, now), slot), dash: droppingFor(columnsOf(view.crates)) }),
 
     draw: (context, view, page) => {
         const { now } = page;
@@ -718,6 +754,7 @@ export default {
         drawLayer(context, "shortFuseCrates", field.crates, (layer) => paintCrates(layer, field.crates));
         for (const blast of blasts) drawBurnt(context, blast, columns, now);
         for (const blast of blasts) drawBlast(context, blast, columns, now);
+        for (const [cell, find] of Object.entries(view.finds)) drawFind(context, find, Number(cell), columns, now);
         for (const bomb of Object.values(field.bombs)) drawBomb(context, bomb, columns, Math.min(now, view.endsAt));
         drawLaid(context, view, field, page);
         for (const { cell, at } of blasts) {
@@ -728,12 +765,17 @@ export default {
             drawGlow(context, x, y, 360, colours.warning);
             context.globalAlpha = 1;
         }
-        for (const [key, hit] of Object.entries(view.hits)) {
-            const spot = page.positions?.[Number(key)];
-            if (!spot || !hit) continue;
-            if (view.out[Number(key)] === undefined && now < hit.at + safeFor) drawShield(context, spot.x, spot.y, runnerRadius + ringGap);
-            const [popY, age] = [Math.max(top + popRise, spot.y - runnerRadius - gap), now - hit.at];
-            drawPop(context, "-1 Life", spot.x, popY, age, colours.danger);
+        for (const [key, held] of Object.entries(view.held)) {
+            const slot = Number(key);
+            const spot = page.positions?.[slot];
+            if (!spot) continue;
+            const [hit, found] = [view.hits[slot], view.found[slot]];
+            const popY = Math.max(top + popRise, spot.y - runnerRadius - gap);
+            if (view.out[slot] === undefined && (held.shield || (hit && now < hit.at + safeFor))) drawShield(context, spot.x, spot.y, runnerRadius + ringGap);
+            if (found) drawPop(context, boosts[found.kind].name, spot.x, popY, now - found.at, colours.good);
+            if (!hit) continue;
+            const age = now - hit.at;
+            drawPop(context, hit.blocked ? "Blocked" : "-1 Life", spot.x, popY, age, hit.blocked ? colours.accent : colours.danger);
             const share = ease(age / popFor);
             if (share < 1) drawMarker(context, hit.by, spot.x - 64, popY - 9 - share * popRise, markers.small, 1 - share);
         }
@@ -753,17 +795,19 @@ export default {
         const paths = Object.values(field.bombs).reduce((crates, { cell }) => `${crates.slice(0, cell)}#${crates.slice(cell + 1)}`, field.crates);
         const toward = (cell: number | null) => middleOf(cell ?? here, columns);
         if (!calm(here, page.now)) return toward(wayTo(paths, burns, here, page.now, calm));
-        const reach = reachAt(view.goAt, page.now + fuseFor);
+        const reach = reachAt(view.goAt, page.now + fuseFor) + view.held[page.slot].reach;
         const rivals = new Set(Object.entries(page.positions).flatMap(([key, spot]) => (spot && Number(key) !== page.slot && view.out[Number(key)] === undefined ? [cellAt(spot, columns)] : [])));
         const pays = (cell: number, hunting: boolean) => {
-            const blast = blastOf(field.crates, { id: -1, slot: page.slot, cell, at: page.now + fuseFor, on: [] }, reach);
+            const blast = blastOf(field.crates, { id: -1, slot: page.slot, cell, at: page.now + fuseFor, on: [], longer: 0 }, reach);
             return (!hunting && blast.broken.length > 0) || cellsOf(blast, columns).some((burnt) => rivals.has(burnt));
         };
         const loaded = !Object.values(field.bombs).some((bomb) => bomb.cell === here || (bomb.slot === page.slot && page.now < bomb.at - fuseFor + droppingFor(columns).cooldown));
         if (loaded && pays(here, false)) {
-            const after = burnsOf({ ...field, goAt, bombs: { ...noticed, [-1]: { id: -1, slot: page.slot, cell: here, at: page.now + fuseFor, on: [] } } });
+            const after = burnsOf({ ...field, goAt, bombs: { ...noticed, [-1]: { id: -1, slot: page.slot, cell: here, at: page.now + fuseFor, on: [], longer: view.held[page.slot].reach } } });
             if (page.luck(`blunder ${beat}`) < 0.04 || wayTo(paths, after, here, page.now, calmFrom(after)) !== null) return { ...toward(here), dash: true };
         }
+        const find = wayTo(paths, burns, here, page.now, (cell, at) => cell !== here && cell in view.finds && calm(cell, at) && page.luck(`want ${beat} ${cell}`) < 0.7 && apart(middleOf(cell, columns), page.at) < cellSize * 5);
+        if (find !== null) return toward(find);
         const seek = (hunting: boolean) => wayTo(paths, burns, here, page.now, (cell, at) => cell !== here && calm(cell, at) && page.luck(`taste ${beat} ${cell}`) < 0.6 && pays(cell, hunting));
         return toward((page.luck(`hunt ${beat}`) < (rivals.size > 1 ? 0.5 : 0.85) ? seek(true) : null) ?? seek(false));
     },

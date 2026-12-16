@@ -3,8 +3,9 @@ import { apart, clamp } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
-import { block, disc, house, line, pine, pool, shadow, shape, smoke, type Paint, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, house, line, pine, pool, shadow, shape, smoke, type Paint, type Spot, vignette, flood, shade } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, hudHeight, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 type Wave = [period: number, start: number];
 
@@ -96,7 +97,6 @@ const watchShove = (game: KingOfTheHillGame, by: number, victim: number, now: nu
 
 const stoneWall = (context: Paint, seed: number, corners: readonly Spot[]) => {
     const random = seeded(seed);
-    line(context, terrain.shadow, 20, corners.map(([x, y]): Spot => [x + 4, y + 5]));
     for (const [lift, colour] of [[3, terrain.cliff], [-5, terrain.crag], [-12, terrain.rock]] as const) {
         for (let index = 1; index < corners.length; index++) {
             const [[fromX, fromY], [toX, toY]] = [corners[index - 1], corners[index]];
@@ -134,8 +134,7 @@ const chimney: Spot = [1512, 40];
 
 const paintMeadow = (context: Paint) => {
     const random = seeded(23);
-    context.fillStyle = terrain.grass;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.grass);
     for (let patch = 0; patch < 70; patch++) disc(context, alpha(random() < 0.6 ? terrain.meadow : terrain.canopy, 0.2), between(random, 0, boardWidth), between(random, 0, boardHeight), between(random, 70, 220), between(random, 26, 70), between(random, -0.3, 0.3));
     const paths: Spot[][] = [
         [[-20, 420], [260, 470], [520, 330], [900, 300], [1180, 210], [1330, 60]],
@@ -176,8 +175,7 @@ const paintMeadow = (context: Paint) => {
     evening.addColorStop(0, alpha(colours.warning, 0.13));
     evening.addColorStop(0.45, alpha(colours.warning, 0.03));
     evening.addColorStop(1, "rgba(8, 14, 34, 0.34)");
-    context.fillStyle = evening;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, evening);
     pool(context, terrain.canopy, [[-40, -40], [960, -60], [1960, -40], [1960, 60], [1500, 44], [960, 50], [400, 40], [-40, 70]]);
     for (let tree = 0; tree < 46; tree++) pine(context, tree * 42 + between(random, -12, 12), between(random, 42, 74), between(random, 0.75, 1.1));
     house(context, 1492, 84, 1.25, terrain.plaster, terrain.slate, true);
@@ -195,7 +193,6 @@ const paintMeadow = (context: Paint) => {
     context.save();
     context.translate(120, 958);
     context.rotate(0.86);
-    block(context, terrain.shadow, -20, -44, 46, 92);
     for (let plank = 0; plank < 9; plank++) block(context, plank % 2 ? terrain.plank : terrain.trunk, -22, -46 + plank * 10, 44, 9, 1);
     for (const side of [-22, 22]) block(context, terrain.timber, side - 2, -50, 4, 98);
     context.restore();
@@ -203,17 +200,7 @@ const paintMeadow = (context: Paint) => {
 };
 
 const drawClouds = (context: Paint, now: number) => {
-    for (const [speed, y, width, height, start] of [[0.016, 360, 520, 190, 300], [0.011, 800, 640, 210, 1500]]) {
-        context.save();
-        context.translate(((start + now * speed) % (boardWidth + width * 2)) - width, y);
-        context.scale(width, height);
-        const shade = context.createRadialGradient(0, 0, 0.2, 0, 0, 1);
-        shade.addColorStop(0, "rgba(0, 0, 0, 0.16)");
-        shade.addColorStop(1, "rgba(0, 0, 0, 0)");
-        context.fillStyle = shade;
-        context.fillRect(-1, -1, 2, 2);
-        context.restore();
-    }
+    for (const [speed, y, width, height, start] of [[0.016, 360, 400, 146, 300], [0.011, 800, 492, 162, 1500]]) shade(context, ((start + now * speed) % (boardWidth + width * 2.6)) - width * 1.3, y, width, height, 0, 0.16);
 };
 
 const terraces = [
@@ -225,8 +212,7 @@ const terraces = [
 const drawHill = (context: Paint, { x, y, radius }: Hill, page: DrawPage) => {
     const holders = Object.entries(page.positions ?? {}).filter(([, spot]) => spot && within(spot, { x, y, radius }));
     const banner = holders.length === 1 ? lookOf(Number(holders[0][0])).colour : colours.accent;
-    disc(context, terrain.shadow, x + 12, y + 14, radius + 4);
-    disc(context, terrain.shadow, x + 5, y + 7, radius + 3);
+    shade(context, x, y + 2, radius + 10, undefined, 0, 0.5);
     disc(context, terrain.frond, x, y, radius);
     let below = 0;
     for (const [share, high, bank, top] of terraces) {
@@ -246,16 +232,11 @@ const drawHill = (context: Paint, { x, y, radius }: Hill, page: DrawPage) => {
     context.strokeStyle = colours.accent;
     context.stroke();
     const foot = y - radius * 0.2;
-    disc(context, terrain.shadow, x + 9, foot + 1, 12, 4);
+    disc(context, terrain.shadow, x, foot, 14, 5);
     block(context, terrain.sail, x - 2, foot - 64, 4, 64);
     const wave = (along: number) => Math.sin(page.now / 210 - along / 11) * (along / 11);
-    context.fillStyle = banner;
-    context.beginPath();
-    context.moveTo(x + 2, foot - 63);
-    for (let along = 8; along <= 44; along += 6) context.lineTo(x + 2 + along, foot - 63 + along * 0.16 + wave(along));
-    for (let along = 44; along >= 8; along -= 6) context.lineTo(x + 2 + along, foot - 35 - along * 0.16 + wave(along));
-    context.lineTo(x + 2, foot - 35);
-    context.fill();
+    const steps = [0, 8, 16, 24, 32, 40];
+    shape(context, banner, [...steps.map((along): Spot => [x + 2 + along, foot - 63 + along * 0.16 + wave(along)]), ...steps.toReversed().map((along): Spot => [x + 2 + along, foot - 35 - along * 0.16 + wave(along)])], 5);
     disc(context, terrain.gold, x, foot - 66, 4);
 };
 
@@ -280,8 +261,8 @@ export default {
         wander: wanderOf(random),
         knocked: {},
         lastAt: goAt,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        pushes: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        pushes: zeros(slots),
         pauses: {},
         shoves: [],
         shoveAt: {},

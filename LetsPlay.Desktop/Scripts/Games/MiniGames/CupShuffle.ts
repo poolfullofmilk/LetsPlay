@@ -1,11 +1,12 @@
-import type { Control, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
-import { isClick } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, disc, flame, line, shape, vignette } from "../Scenery.ts";
+import { block, disc, flame, line, shape, vignette, shade, ring } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawRound, ease, fadeFor, gap, pointerSize, pressFor, radii, revealFor, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
 import { drawDie } from "../TreasureTrail/Die.ts";
+import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
 
 export interface Shuffle {
     round: number;
@@ -23,8 +24,6 @@ interface Guess {
     place: number;
     seen: number;
 }
-
-type SomeSlots = { [slot: number]: number | undefined };
 
 export interface CupShuffleGame extends MiniGameState {
     random: Random;
@@ -63,11 +62,6 @@ export { revealFor };
 const rightPoints = 2;
 const firstBonus = 1;
 
-export const lead = 150;
-export const grace = 150;
-
-export const firstAfter = 600;
-
 export const rowY = 600;
 const spacing = 300;
 export const cupWidth = 150;
@@ -78,8 +72,6 @@ const rimHeight = 18;
 const liftBy = 110;
 const ballRadius = 24;
 const reach = 16;
-const pointer: Control = { mode: "point" };
-
 export const xOf = (cups: number, place: number): number => boardWidth / 2 + (place - (cups - 1) / 2) * spacing;
 
 const swapsFrom = (shuffle: Shuffle): number => shuffle.at + showFor + liftFor;
@@ -199,10 +191,7 @@ const paintSoftDisc = (context: Paint, colour: string, x: number, y: number, rad
     const soft = context.createRadialGradient(x, y, radius * core, x, y, radius);
     soft.addColorStop(0, colour);
     soft.addColorStop(1, alpha(colour, 0));
-    context.fillStyle = soft;
-    context.beginPath();
-    context.arc(x, y, radius, 0, Math.PI * 2);
-    context.fill();
+    disc(context, soft, x, y, radius);
 };
 
 const paintGuest = (context: Paint, x: number, coat: string, hat: string) => {
@@ -242,7 +231,6 @@ const paintCard = (context: Paint, x: number, y: number, turn: number, colour: s
     context.translate(x, y);
     context.scale(1, 0.72);
     context.rotate(turn);
-    block(context, terrain.shadow, -26, -38, 60, 86, 7);
     block(context, terrain.plaster, -30, -43, 60, 86, 7);
     for (const [pipX, pipY] of [[-14, -24], [14, 24], [0, 0]]) shape(context, colour, [[pipX, pipY - 10], [pipX + 7, pipY], [pipX, pipY + 10], [pipX - 7, pipY]]);
     context.restore();
@@ -308,13 +296,7 @@ const paintTavern = (context: Paint) => {
         block(context, "rgba(255, 255, 255, 0.05)", 0, top + 2, boardWidth, 2, 0);
     }
     block(context, terrain.plank, 0, tableTop - 5, boardWidth, 8, 0);
-    for (const [x, y] of [[392, 862], [1330, 388], [1560, 872]]) {
-        context.strokeStyle = "rgba(0, 0, 0, 0.16)";
-        context.lineWidth = strokes.bold;
-        context.beginPath();
-        context.ellipse(x, y, 46, 25, 0, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [x, y] of [[392, 862], [1330, 388], [1560, 872]]) ring(context, "rgba(0, 0, 0, 0.16)", strokes.bold, x, y, 46, 25);
     paintCoins(context, random, 560, 958, 7);
     paintCoins(context, random, 1150, 972, 4);
     paintCoins(context, random, 1856, 560, 5);
@@ -374,7 +356,7 @@ const drawBeakers = (context: Paint, spots: readonly Point[]) => {
 
 const drawMarble = (context: Paint, x: number, y: number) => {
     drawGlow(context, x, y, 92, colours.accent);
-    disc(context, "rgba(0, 0, 0, 0.4)", x + 5, y + ballRadius - 1, ballRadius * 1.05, 7);
+    shade(context, x, y + ballRadius - 1, ballRadius, 7);
     disc(context, colours.accent, x, y, ballRadius);
     line(context, colours.accentBlue, 8, [[x - 15, y + 9], [x + 1, y - 3], [x + 16, y + 7]]);
     disc(context, alpha(colours.chrome, 0.12), x + 3, y + 5, ballRadius - 5);
@@ -391,7 +373,7 @@ const drawCups = (context: CanvasRenderingContext2D, view: CupShuffleView, shuff
     context.globalAlpha = fade;
     spots.forEach((spot, place) => {
         const lift = liftOf(place);
-        for (const [wide, high] of [[104, 22], [88, 15]]) disc(context, `rgba(0, 0, 0, ${0.24 - lift * 0.12})`, spot.x + 8, spot.y + liftBy * lift + cupHeight / 2 + 1, wide * (1 - lift * 0.15), high);
+        shade(context, spot.x, spot.y + liftBy * lift + cupHeight / 2 + 1, 92 * (1 - lift * 0.15), 18, 0, 0.45 - lift * 0.2);
     });
     if (liftOf(ball) > 0) drawMarble(context, xOf(shuffle.cups, ball), rowY + cupHeight / 2 - ballRadius);
     drawBeakers(context, spots);
@@ -428,7 +410,7 @@ export default {
         guesses: [],
         endedAt: null,
         nextAt: goAt + firstAfter,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         fastest: {},
     }),
 
@@ -465,7 +447,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, luck }) => {
         const shuffle = view.shuffle;

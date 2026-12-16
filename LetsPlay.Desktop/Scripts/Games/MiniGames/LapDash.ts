@@ -1,14 +1,15 @@
-import type { DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Positions, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Positions, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawShape, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { block, disc, lamp, line, mountain, oak, pine, pool, shadow, shape, rocks, type Paint, type Spot, vignette, tent } from "../Scenery.ts";
+import { block, disc, lamp, line, mountain, oak, pine, pool, shadow, shape, rocks, type Paint, type Spot, vignette, tent, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawShield, drawText, ease, fadeFor, fadeOutFor, namedPills, radii, ringGap, sizes, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
-type SomeSlots = { [slot: number]: number | undefined };
+const oilColour = "#a78bfa";
 
 export type Item = "oil" | "turbo" | "shield" | "bubble";
 
@@ -483,7 +484,6 @@ const crowdTones = [terrain.tile, terrain.macaw, terrain.gold, terrain.plaster, 
 const grandstand = (context: Paint, x: number, y: number, width: number, rows: number, roof: string) => {
     const random = seeded(Math.round(x + width));
     const high = rows * 15;
-    block(context, terrain.shadow, x - 6, y - 6, width + 20, 16, 6);
     block(context, terrain.shade, x, y - high - 34, width, high + 34, 3);
     for (let row = 0; row < rows; row++) {
         const top = y - 16 - row * 15;
@@ -568,15 +568,13 @@ const paintStanding = (context: Paint, standing: readonly Standing[]) => {
 
 const paintGround = (context: Paint, tones: Tones) => {
     const random = seeded(47);
-    context.fillStyle = tones.ground;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, tones.ground);
     context.globalAlpha = alphas.faded;
     for (let patch = 0; patch < 90; patch++) disc(context, pick(random, tones.patches), random() * boardWidth, random() * boardHeight, between(random, 40, 150), between(random, 16, 46), between(random, -0.2, 0.2));
     context.globalAlpha = 1;
 };
 
 const pits = (context: Paint, x: number, y: number) => {
-    block(context, terrain.shadow, x - 4, y - 6, 428, 14, 6);
     block(context, terrain.slab, x, y - 62, 416, 62, 4);
     block(context, terrain.cliff, x, y - 62, 416, 20, 4);
     crowdTones.forEach((colour, bay) => {
@@ -609,7 +607,6 @@ const paintForest = (context: Paint, track: Track) => {
     }
     line(context, terrain.lane, 18, [[560, 690], [470, 712], [400, 760]]);
     paintRoad(context, track, forestTones);
-    block(context, terrain.shadow, 1126, 742, 450, 48, 20);
     block(context, colours.lifted, 1122, 738, 450, 46, 18);
     for (let bay = 0; bay < 8; bay++) block(context, colours.lineStrong, 1150 + bay * 52, 742, 3, 22);
     const taken: Taken = [[460, 490, 205], [1340, 620, 270], [1340, 380, 190], [1200, 500, 120], [440, 740, 70]];
@@ -635,7 +632,6 @@ const paintForest = (context: Paint, track: Track) => {
 
 const tower = (context: Paint, x: number, y: number, width: number, high: number, wall: string, sign?: string) => {
     const random = seeded(Math.round(x * 3 + high));
-    block(context, terrain.shadow, x - 2, y - 5, width + 14, 12, 4);
     block(context, wall, x, y - high, width, high, 2);
     block(context, terrain.shadow, x, y - high, width, high, 2);
     block(context, terrain.shadow, x + width * 0.72, y - high, width * 0.28, high, 2);
@@ -904,7 +900,7 @@ const icing = "#a27789";
 
 const lollipop = (context: Paint, x: number, y: number, size: number) => {
     const random = seeded(Math.round(x * 7 + y));
-    const [colour, high, radius] = [pick(random, [terrain.tile, terrain.macaw, terrain.gold, terrain.leaf, "#a78bfa"]), between(random, 52, 78) * size, between(random, 17, 24) * size];
+    const [colour, high, radius] = [pick(random, [terrain.tile, terrain.macaw, terrain.gold, terrain.leaf, oilColour]), between(random, 52, 78) * size, between(random, 17, 24) * size];
     shadow(context, x, y, 14 * size);
     line(context, terrain.sail, 5 * size, [[x, y], [x, y - high]]);
     disc(context, colour, x, y - high, radius);
@@ -956,13 +952,7 @@ const sprinkle = (context: Paint, random: Random, count: number, around: () => S
 
 const donut = (context: Paint, x: number, y: number, size: number) => {
     disc(context, terrain.shadow, x + 4 * size, y + 10 * size, 58 * size, 40 * size);
-    for (const [colour, radius, wide, up] of [[terrain.thatch, 38, 34, 0], [terrain.bloom, 38, 25, 5]] as const) {
-        context.strokeStyle = colour;
-        context.lineWidth = wide * size;
-        context.beginPath();
-        context.ellipse(x, y - up * size, radius * size, radius * 0.68 * size, 0, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [colour, radius, wide, up] of [[terrain.thatch, 38, 34, 0], [terrain.bloom, 38, 25, 5]] as const) ring(context, colour, wide * size, x, y - up * size, radius * size, radius * 0.68 * size);
     const random = seeded(Math.round(x));
     sprinkle(context, random, 20, () => { const angle = random() * Math.PI * 2; return [x + Math.cos(angle) * 38 * size, y - 5 * size + Math.sin(angle) * 26 * size]; }, 5 * size, 4 * size);
 };
@@ -1041,11 +1031,7 @@ const drawMoving = (context: Paint, track: Track, now: number) => {
             const turn = now / 8000 + (sweet * Math.PI) / 2;
             const [x, y] = [1490 + Math.cos(turn) * (64 + sweet * 12), 545 + Math.sin(turn) * (54 + sweet * 10)];
             const bob = Math.sin(now / 600 + sweet * 2);
-            context.strokeStyle = terrain.foam;
-            context.lineWidth = strokes.hair;
-            context.beginPath();
-            context.ellipse(x, y + 6, 24 + bob * 3, 12 + bob * 2, 0, 0, Math.PI * 2);
-            context.stroke();
+            ring(context, terrain.foam, strokes.hair, x, y + 6, 24 + bob * 3, 12 + bob * 2);
             block(context, sweet % 2 ? terrain.bloom : terrain.sail, x - 13, y - 12 + bob * 2, 26, 20, 7);
             disc(context, "#ffffff", x, y - 10 + bob * 2, 12, 4);
         }
@@ -1054,13 +1040,7 @@ const drawMoving = (context: Paint, track: Track, now: number) => {
         const [x, y] = [1110 + share * 520, 350 - Math.abs(Math.sin(now / 320)) * 14];
         context.globalAlpha = Math.min(1, share * 8, (1 - share) * 8);
         disc(context, terrain.shadow, x, 362, 12, 4);
-        for (const turned of [0, 1, 2]) {
-            context.strokeStyle = terrain.thatch;
-            context.lineWidth = strokes.hair;
-            context.beginPath();
-            context.ellipse(x, y, 12, 6, now / 260 + turned * 1.05, 0, Math.PI * 2);
-            context.stroke();
-        }
+        for (const turned of [0, 1, 2]) ring(context, terrain.thatch, strokes.hair, x, y, 12, 6, now / 260 + turned * 1.05);
         context.globalAlpha = 1;
         const turn = now / 3400;
         const [eagleX, eagleY] = [700 + Math.cos(turn) * 210, 420 + Math.sin(turn) * 90];
@@ -1111,7 +1091,7 @@ const drawItem = (context: Paint, item: Item, x: number, y: number, size: number
     if (item === "turbo") shape(context, colours.warning, [[x + size * 0.25, y - size], [x - size * 0.6, y + size * 0.2], [x - size * 0.05, y + size * 0.2], [x - size * 0.25, y + size], [x + size * 0.6, y - size * 0.2], [x + size * 0.05, y - size * 0.2]]);
     else if (item === "bubble") drawBubble(context, x, y, size * 0.9, 0);
     else {
-        context.fillStyle = item === "oil" ? "#a78bfa" : colours.accent;
+        context.fillStyle = item === "oil" ? oilColour : colours.accent;
         context.beginPath();
         if (item === "oil") {
             context.moveTo(x - size * 0.16, y - size * 0.8);
@@ -1166,7 +1146,7 @@ const drawSlicks = (context: Paint, view: LapDashView, now: number) => {
         for (const [across, down, radius] of [[0, 0, 22], [13, 7, 13], [-14, 5, 12], [4, -13, 12]]) disc(context, "#0c0c0f", slick.x + across * Math.cos(turned) - down * Math.sin(turned), slick.y + across * Math.sin(turned) + down * Math.cos(turned), radius * (0.6 + 0.4 * shown));
         context.lineWidth = strokes.thin;
         context.lineCap = "round";
-        for (const [radius, colour, from] of [[15, "#a78bfa", 0.4], [10, colours.accent, 0.8], [19, colours.danger, 1]] as const) {
+        for (const [radius, colour, from] of [[15, oilColour, 0.4], [10, colours.accent, 0.8], [19, colours.danger, 1]] as const) {
             context.globalAlpha = shown * alphas.soft;
             context.strokeStyle = colour;
             context.beginPath();
@@ -1257,7 +1237,7 @@ export default {
             track,
             progress: Object.fromEntries(grid.map(({ slot, back }) => [slot, -back])),
             last: {},
-            laps: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            laps: zeros(slots),
             held: {},
             boosts: {},
             shields: {},
@@ -1271,7 +1251,7 @@ export default {
             nextId: 1,
             signalled: {},
             pauses: {},
-            tricks: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            tricks: zeros(slots),
         };
     },
 

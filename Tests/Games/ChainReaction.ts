@@ -1,17 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ChainReaction, { type ChainReactionGame, type Lantern, type Sky, type Spark, aimed, bounds, burn, burstFor, burstRadius, fastest, grace, holdFor, lanternAt, lanternRadius, lead, openFor, radiusAt, revealFor, riseFor, roundFor, rounds, skyOf, slowest, sparksOn } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ChainReaction.ts";
+import ChainReaction, { type ChainReactionGame, type Lantern, type Sky, type Spark, aimed, bounds, burn, burstFor, burstRadius, fastest, holdFor, lanternAt, lanternRadius, openFor, radiusAt, revealFor, riseFor, roundFor, rounds, skyOf, slowest, sparksOn } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ChainReaction.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { belowRound, boardHeight, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, slotsOf, sounds, survivesJson } from "../Shared.ts";
+import { grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): ChainReactionGame => ChainReaction.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? ""}`.trim()] : [])).join();
 
 const clickAt = (game: ChainReactionGame, slot: number, spot: Point, now: number, lag = 0) => {
     const effects: Effect[] = [];

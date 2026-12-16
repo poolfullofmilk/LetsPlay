@@ -1,5 +1,7 @@
 using System.Windows;
 using LetsPlay.Data.Enums;
+using LetsPlay.Desktop.Components.Shared.Common;
+using LetsPlay.Desktop.Components.Shared.Dialogs;
 using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
 using LetsShared.Desktop.Components;
@@ -33,6 +35,11 @@ public partial class MainLayout : IDisposable
     private bool InGame => Party.Lobby is { InGame: true };
 
     private bool CanVote => InGame && !Party.Practising && Party.Lobby?.Me is { Watching: false };
+
+    private string LeaveText =>
+        Party.Practising ? "Stop Practice"
+        : Party.IsHost ? "End Party"
+        : "Leave Party";
 
     private bool IsAlone => Party.Practising || Party.Lobby is not { Players.Length: > 1 };
 
@@ -71,6 +78,8 @@ public partial class MainLayout : IDisposable
         }
 
         s_started = true;
+        var settings = UserSettings.Load();
+        _ = JavaScript.CallAsync("letsPlayVolume", settings.EffectsVolume, settings.MusicVolume);
         _ = StartUpdatesAsync();
         _ = Task.Run(Updater.DeleteOtherVersions);
     }
@@ -148,6 +157,56 @@ public partial class MainLayout : IDisposable
                 }
             )
         );
+
+    private Task<IDialogReference> OpenStatsAsync() =>
+        DialogService.OpenAsync<StatsDialog>(MaxWidth.Medium);
+
+    private Task<IDialogReference> OpenGuideAsync() =>
+        DialogService.OpenAsync<GuideDialog>(MaxWidth.Large);
+
+    private Task<IDialogReference> OpenSettingsAsync() =>
+        DialogService.OpenAsync<SettingsDialog>(
+            MaxWidth.Small,
+            new DialogParameters<SettingsDialog> { { dialog => dialog.Actions, GameActions } }
+        );
+
+    private IEnumerable<SettingsDialog.GameAction> GameActions()
+    {
+        if (!InGame)
+        {
+            yield break;
+        }
+
+        yield return new("Full Screen", "Turn On", () =>
+            JavaScript.CallAsync("letsPlay.fullScreen")
+        );
+        yield return new("Copy Picture", "Copy", Party.CopyPictureAsync);
+        yield return new("Stats", "Open", OpenStatsAsync);
+        yield return new("Games Guide", "Open", OpenGuideAsync);
+        if (CanVote)
+        {
+            yield return new("End Game", "Vote", () => Party.VoteAsync("end"))
+            {
+                About = "Ends after this round once everyone agrees",
+                ForceAsync = () => Party.ForceAsync("end"),
+            };
+        }
+
+        if (Party.Practising)
+        {
+            yield break;
+        }
+
+        if (Party.IsHost)
+        {
+            yield return new("Back to Lobby", "Go Back", BackToLobbyAsync)
+            {
+                About = "The game ends for everyone",
+            };
+        }
+
+        yield return new(LeaveText, Party.IsHost ? "End" : "Leave", LeaveAsync) { Removes = true };
+    }
 
     private async Task<bool> AskLeaveAsync() =>
         (Party.IsHost ? IsAlone : !InGame)

@@ -1,5 +1,5 @@
 import type { Effect, MiniGame, MiniGameState, Point, BySlot } from "../Contract.ts";
-import { endRound, lastStanding, startRound } from "../Rounds.ts";
+import { endRound, lastStanding, startRound, zeros } from "../Rounds.ts";
 import { apart, clamp, fenceOf } from "../Geometry.ts";
 import type { Corner } from "../Outline.ts";
 import { evened } from "../Outline.ts";
@@ -8,10 +8,11 @@ import { lookOf, trace } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
-import { block, disc, frame, line, stars, underfoot, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, ease, revealFor, strokes } from "../Theme.ts";
+import { block, disc, frame, stars, underfoot, vignette, wash } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawLayer, revealFor, strokes, strokeGlow } from "../Theme.ts";
 import { covered, fillOutlines, outlined } from "./PaintGrab.ts";
 import type { Grid } from "./PaintGrab.ts";
+import { drawBurst } from "../Toon.ts";
 
 export interface LightTrailsGame extends MiniGameState {
     round: number;
@@ -116,7 +117,7 @@ const freshRound = (slots: readonly number[], starts: { [slot: number]: Point },
     still: Object.fromEntries(slots.map((slot) => [slot, { ...starts[slot], at: goAt }])),
     trails: Object.fromEntries(slots.map((slot) => [slot, {}])),
     out: {},
-    cells: Object.fromEntries(slots.map((slot) => [slot, 0])),
+    cells: zeros(slots),
 });
 
 const crashes = (game: LightTrailsGame, slot: number, from: Point, to: Point, now: number) => {
@@ -159,11 +160,11 @@ const skyline = (context: Paint, seed: number, foot: number, tallest: number, co
     const random = seeded(seed);
     for (let x = -10; x < boardWidth; ) {
         const [width, height] = [between(random, 34, 92), between(random, tallest * 0.4, tallest)];
-        block(context, colour, x, foot - height, width, height + 2, 0);
-        if (random() < 0.3) block(context, colour, x + width * 0.45, foot - height - 12, 3, 12, 0);
-        else if (random() < 0.5) block(context, colour, x + width * 0.2, foot - height - 7, width * 0.5, 8, 0);
+        block(context, colour, x, foot - height, width, height + 2, 6);
+        if (random() < 0.3) block(context, colour, x + width * 0.45, foot - height - 12, 3, 14);
+        else if (random() < 0.5) block(context, colour, x + width * 0.2, foot - height - 7, width * 0.5, 14, 4);
         for (let column = x + 7; column < x + width - 8; column += 11)
-            for (let storey = foot - height + 7; storey < foot - 5; storey += 11) if (random() < windows) block(context, alpha(random() < 0.7 ? colours.warning : colours.accent, 0.2 + random() * 0.4), column, storey, 5, 6, 0);
+            for (let storey = foot - height + 7; storey < foot - 5; storey += 11) if (random() < windows) block(context, alpha(random() < 0.7 ? colours.warning : colours.accent, 0.2 + random() * 0.4), column, storey, 5, 6, 1.5);
         x += width + between(random, 0, 8);
     }
 };
@@ -291,14 +292,7 @@ const drawTrail = (context: Paint, look: Look, outlines: readonly (readonly Corn
         if (index) context.quadraticCurveTo(spot.x, spot.y, (spot.x + next.x) / 2, (spot.y + next.y) / 2);
         else context.moveTo(spot.x, spot.y);
     });
-    for (const [width, strength] of [
-        [13, 0.22],
-        [strokes.ring, 0.75],
-    ]) {
-        context.strokeStyle = alpha("#ffffff", strength);
-        context.lineWidth = width;
-        context.stroke();
-    }
+    strokeGlow(context, "#ffffff", [[13, 0.22], [strokes.ring, 0.75]]);
     context.fillStyle = colours.chrome;
     context.beginPath();
     for (let index = 2; index < middle.length; index += markEvery) trace(context, look.shape, middle[index].x, middle[index].y, 8);
@@ -306,21 +300,6 @@ const drawTrail = (context: Paint, look: Look, outlines: readonly (readonly Corn
 };
 
 const burstFor = 700;
-const drawBurst = (context: Paint, colour: string, spot: Point | undefined, age: number) => {
-    if (!spot || age < 0 || age >= burstFor) return;
-    const share = age / burstFor;
-    context.globalAlpha = 1 - share;
-    drawGlow(context, spot.x, spot.y, 150, colour);
-    for (let spark = 0; spark < 14; spark++) {
-        const angle = spark * 2.4;
-        const reach = (46 + (spark % 4) * 22) * ease(share);
-        line(context, spark % 3 ? colour : "#ffffff", strokes.ring * (1 - share), [
-            [spot.x + Math.cos(angle) * reach * 0.6, spot.y + Math.sin(angle) * reach * 0.6],
-            [spot.x + Math.cos(angle) * (reach + 12), spot.y + Math.sin(angle) * (reach + 12)],
-        ]);
-    }
-    context.globalAlpha = 1;
-};
 
 export default {
     id: "lightTrails",
@@ -340,8 +319,8 @@ export default {
             goAt,
             starts,
             headings,
-            points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-            longest: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            points: zeros(slots),
+            longest: zeros(slots),
             ...freshRound(slots, starts, goAt),
         };
     },
@@ -417,7 +396,10 @@ export default {
             const { outlines, middle } = shapeOf(key, view.round, trail);
             drawTrail(context, lookOf(Number(key)), outlines, middle);
         }
-        for (const [key, at] of Object.entries(view.out)) drawBurst(context, lookOf(Number(key)).colour, shaped.get(key)?.middle.at(-1), page.now - (at ?? 0));
+        for (const [key, at] of Object.entries(view.out)) {
+            const spot = shaped.get(key)?.middle.at(-1);
+            if (spot) drawBurst(context, spot.x, spot.y, 150, lookOf(Number(key)).colour, (page.now - (at ?? 0)) / burstFor);
+        }
         underfoot(context, page.positions);
         drawBetweenRounds(context, view, page, rounds);
     },

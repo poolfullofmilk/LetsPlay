@@ -1,11 +1,12 @@
-import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Position, Positions, Random, BySlot } from "../Contract.ts";
-import { behindHost } from "../Lag.ts";
+import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Position, Positions, Random, BySlot, SomeSlots } from "../Contract.ts";
+import { mostBehind } from "../Lag.ts";
 import { apart, clamp, fenceOf } from "../Geometry.ts";
 import { drawMarker, drawShape, lookOf, trace } from "../Players.ts";
 import { between, newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
-import { dashCooldown, dashMilliseconds, runnerRadius } from "../Runner.ts";
-import { type Paint, block, bulbs, disc, fountain, glint, lamp, nightfall, shadow, shape, spray, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawShadowOf, drawShadows, drawText, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, popFor, radii, ringGap, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { dashCooldown, dashMilliseconds, runnerRadius, contactOf } from "../Runner.ts";
+import { type Paint, block, bulbs, disc, fountain, glint, lamp, nightfall, shadow, shape, spray, vignette, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawShadowOf, drawShadows, drawText, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, popFor, radii, ringGap, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
 
 export interface Crowd {
     seed: number;
@@ -31,8 +32,6 @@ interface Pop extends Point {
     at: number;
     points: number;
 }
-
-type SomeSlots = { [slot: number]: number | undefined };
 
 export interface BlendInGame extends MiniGameState {
     random: Random;
@@ -104,7 +103,6 @@ export const missReveal = 3000;
 
 export const levelMost = 100;
 
-const pathMost = 100;
 const spotTries = 200;
 const layoutTries = 20;
 const walksMost = 400;
@@ -200,16 +198,7 @@ export const botAt = (crowd: Crowd, index: number, now: number, goAt: number, pe
 
 export const botsAt = (crowd: Crowd, now: number, goAt: number, pedestals: readonly Point[]): Point[] => [...Array(crowd.count).keys()].map((index) => botAt(crowd, index, now, goAt, pedestals));
 
-const levelOf = (present: readonly number[], lags: Lags) => Math.max(0, ...present.map((slot) => behindHost(lags, slot, levelMost)));
-
-const reachOf = (dasher: Position, spot: Point) => {
-    const from = dasher.from && apart(dasher, dasher.from) <= pathMost ? dasher.from : dasher;
-    const alongX = dasher.x - from.x;
-    const alongY = dasher.y - from.y;
-    const span = alongX ** 2 + alongY ** 2;
-    const share = span > 0 ? clamp(((spot.x - from.x) * alongX + (spot.y - from.y) * alongY) / span, 0, 1) : 1;
-    return Math.hypot(spot.x - from.x - alongX * share, spot.y - from.y - alongY * share);
-};
+const reachOf = (dasher: Position, spot: Point) => apart(contactOf(dasher, spot), spot);
 
 const relight = (game: BlendInGame, now: number) => {
     while (game.relights.length && now >= game.relights[0].at - spawnLead) {
@@ -265,7 +254,7 @@ const tackle = (game: BlendInGame, present: readonly number[], positions: Positi
             nearest = distance;
         }
         if (rival === null) {
-            bots ??= botsAt(game.crowd, now - levelOf(present, lags), game.goAt, game.pedestals);
+            bots ??= botsAt(game.crowd, now - mostBehind(lags, present, levelMost), game.goAt, game.pedestals);
             if (!bots.some((bot) => reachOf(dasher, bot) < tackleReach)) continue;
         }
         tackles.push({ by, rival });
@@ -349,7 +338,6 @@ const parasol = (context: Paint, x: number, y: number, cloth: string) => {
 
 const planter = (context: Paint, seed: number, left: number, y: number, width: number) => {
     const random = seeded(seed);
-    block(context, terrain.shadow, left + 3, y + 2, width, 24, 4);
     block(context, terrain.stone, left, y, width, 22, 4);
     for (let flower = 0; flower < width / 7; flower++) {
         const x = left + 5 + random() * (width - 10);
@@ -360,8 +348,7 @@ const planter = (context: Paint, seed: number, left: number, y: number, width: n
 
 const paintSquare = (context: Paint) => {
     const random = seeded(29);
-    context.fillStyle = terrain.floor;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.floor);
     context.save();
     context.translate(960, 555);
     for (let ring = 1; ring < 56; ring++) {
@@ -500,11 +487,7 @@ const drawRevealed = (context: CanvasRenderingContext2D, view: BlendInView, page
         const burst = ease((page.now - (view.struck[slot] ?? page.now)) / hitFor);
         if (burst < 1) {
             context.globalAlpha = 1 - burst;
-            context.beginPath();
-            context.arc(position.x, position.y, runnerRadius + ringGap + hitGrowth * burst, 0, Math.PI * 2);
-            context.lineWidth = strokes.ring;
-            context.strokeStyle = colours.warning;
-            context.stroke();
+            ring(context, colours.warning, strokes.ring, position.x, position.y, runnerRadius + ringGap + hitGrowth * burst);
         }
         context.globalAlpha = shown;
         drawMarker(context, slot, position.x, position.y, runnerRadius);
@@ -552,8 +535,8 @@ export default {
             starts: startsOf(slots, random, pedestals),
             stars: Object.fromEntries(lit.map((index) => [index, goAt])),
             relights: [],
-            points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-            catches: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            points: zeros(slots),
+            catches: zeros(slots),
             tackledUntil: {},
             struck: {},
             stunned: {},

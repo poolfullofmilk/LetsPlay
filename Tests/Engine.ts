@@ -8,7 +8,7 @@ import { pointerSize } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import type { BoardView, GuestBoard, HostBoard } from "../LetsPlay.Desktop/Scripts/Board.ts";
 import type { DrawPage, Effect, GameModule, Point, Positions, Seat } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { DotNetReference, LetsPlayApi } from "../LetsPlay.Desktop/Scripts/Party.ts";
-import type { Check, FakeContext, Harness } from "./games.ts";
+import type { Check, FakeContext, Harness } from "./Shared.ts";
 
 const clock = { now: 0, frame: 1000 / 60 };
 

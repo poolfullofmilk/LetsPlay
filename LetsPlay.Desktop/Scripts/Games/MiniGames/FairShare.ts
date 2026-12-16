@@ -1,13 +1,14 @@
-import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded, freshOf } from "../Random.ts";
-import { type Paint, type Spot, block, disc, line, nightfall, pool, shape, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawFinds, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, gap, markers, pointerSize, radii, shownFor, sizes, strokes, terrain, textWidth } from "../Theme.ts";
+import { type Paint, type Spot, block, disc, line, nightfall, pool, shape, vignette, flood } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, gap, markers, pointerSize, shownFor, sizes, strokes, terrain, drawShadows, drawPlate } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
 import { type Knot, treats } from "./Treats.ts";
+import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
 
 export interface Cake {
     round: number;
@@ -51,11 +52,6 @@ export const rounds = treats.length;
 export const cutFor = 7000;
 export const revealFor = 3200;
 
-export const lead = 150;
-export const grace = 150;
-
-export const firstAfter = 600;
-
 export const aimLeast = 20;
 
 export const swingLeast = 0.35;
@@ -64,8 +60,6 @@ const swingMost = 0.8;
 export const slip = Math.PI / 36;
 export const slipCosts = 0.01;
 const pinClear = 46;
-const pointer: Control = { mode: "point" };
-
 export const middle = { x: boardWidth / 2, y: 490 };
 export const reach = 280;
 
@@ -260,7 +254,6 @@ const rollingPin = (context: Paint, x: number, y: number, turn: number) => {
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    block(context, terrain.shadow, -210, -18, 440, 74, 34);
     for (const side of [-1, 1]) {
         block(context, "#8c5a35", side > 0 ? 158 : -216, -13, 58, 26, 13);
         disc(context, "#a36f45", side * 214, 0, 12, 14);
@@ -282,7 +275,6 @@ const whisk = (context: Paint, x: number, y: number, turn: number) => {
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    block(context, terrain.shadow, -200, -8, 180, 32, 12);
     block(context, steel.dark, -206, -14, 170, 28, 13);
     block(context, steel.body, -200, -10, 150, 8, 4);
     for (const bulge of [64, 42, 18, -18, -42, -64]) line(context, bulge > 0 ? steel.lit : steel.body, 4, [[-36, bulge * 0.12], [60, bulge * 1.7], [166, bulge * 1.2], [172, 0]]);
@@ -314,8 +306,7 @@ const bowl = (context: Paint, x: number, y: number) => {
 
 const paintTable = (context: Paint) => {
     const random = seeded(64);
-    context.fillStyle = wood.plank;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, wood.plank);
     const wide = 160;
     for (let plank = 0; plank < boardWidth / wide; plank++) {
         const left = plank * wide;
@@ -335,7 +326,6 @@ const paintTable = (context: Paint) => {
     context.save();
     context.translate(170, 890);
     context.rotate(-0.16);
-    block(context, terrain.shadow, -260, -146, 520, 420, 8);
     block(context, "#c9bfa9", -268, -156, 520, 420, 6);
     for (let stripe = 0; stripe < 13; stripe++) {
         block(context, alpha("#5b7f8f", 0.5), -268 + stripe * 40, -156, 20, 420, 0);
@@ -347,7 +337,6 @@ const paintTable = (context: Paint) => {
     context.save();
     context.translate(206, 210);
     context.rotate(0.1);
-    block(context, terrain.shadow, -146, -92, 310, 214, 16);
     block(context, "#66707a", -152, -100, 304, 206, 16);
     for (let place = 0; place < 6; place++) {
         const [x, y] = [-96 + (place % 3) * 96, -48 + Math.floor(place / 3) * 98];
@@ -443,7 +432,7 @@ const drawKnife = (context: Paint, x: number, y: number, angle: number) => {
     context.save();
     context.translate(x, y);
     context.rotate(angle);
-    block(context, terrain.shadow, -336, 4, 320, 30, 12);
+    drawShadows(context, [{ x: -206, y: -14, width: 190, height: 28, radius: 12 }]);
     shape(context, steel.lit, [[0, 4], [-28, -9], [-206, -15], [-206, 12], [-60, 12]]);
     shape(context, "#c5d0d8", [[0, 4], [-206, 3], [-206, 12], [-60, 12]]);
     block(context, steel.dark, -220, -16, 18, 30, 4);
@@ -498,10 +487,8 @@ const drawReveal = (context: Paint, cake: Cake, cuts: Cuts, age: number) => {
             line(context, "#a93650", 6, endsOf(cake.pin, side));
             context.restore();
             const heart = measure(half);
-            const width = textWidth(context, percentText(share), sizes.heading, 700) + gap * 2;
             context.globalAlpha = base * opened;
-            drawBoxes(context, [{ x: heart.x + alongX - width / 2, y: heart.y + alongY - 30, width, height: 60, radius: radii.pill }]);
-            drawText(context, percentText(share), heart.x + alongX, heart.y + alongY + 2, { size: sizes.heading, weight: 700, align: "center" });
+            drawPlate(context, percentText(share), heart.x + alongX, heart.y + alongY, sizes.heading);
             context.globalAlpha = base;
         }
     for (const { slot, from, x, y } of markersOf(cake.pin, cuts)) {
@@ -555,7 +542,7 @@ export default {
         cuts: {},
         endedAt: null,
         nextAt: Math.round(goAt) + firstAfter,
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         best: {},
     }),
 
@@ -593,7 +580,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, luck }) => {
         const cake = view.cake;
@@ -640,9 +627,9 @@ export default {
                 const aim = now < cake.until ? angleTo(cake.pin, spot) : null;
                 if (cut !== null) drawCut(context, cake.pin, cut, lookOf(you).colour, strokes.bold);
                 else if (aim !== null) drawCut(context, cake.pin, aim, colours.text, strokes.thin, [16, 14]);
-                const hint = cut === null ? "Click to Cut" : "Done";
+                const hint = cut === null ? "Click to cut" : "Done";
                 context.globalAlpha = shown * ease(shownFor("fairShareHint", hint, now) / fadeFor);
-                drawText(context, hint, middle.x, 836, { size: sizes.body, weight: 700, align: "center" });
+                drawText(context, hint, middle.x, 836, { size: sizes.title, weight: 700, align: "center" });
                 context.globalAlpha = shown;
             }
             drawPin(context, cake.pin);

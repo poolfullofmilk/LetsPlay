@@ -1,21 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Harness, Check, FakeContext } from "../games.ts";
+import type { Harness, Check, FakeContext } from "../Shared.ts";
 import type { Effect, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import GemHeist, { type GemHeistGame, carrySpeed, inMiddle, length, middle, padRadius, protectFor, respawnAfter, secondAfter, spawnLead, twoFrom } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GemHeist.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, shove, shoveSpeed, shoveStun, startDash, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-
-const spotsOf = (slots: number[]) =>
-    Object.fromEntries(
-        slots.map((slot, place) => {
-            const angle = Math.PI + (place * Math.PI * 2) / slots.length;
-            return [slot, { x: Math.round(960 + Math.cos(angle) * 760), y: Math.round(576 + Math.sin(angle) * 400) }];
-        }),
-    );
+import { average, frame, goAt, spotsOf, survivesJson } from "../Shared.ts";
 
 const gameOf = (count: number, seed = 1): GemHeistGame => {
     const slots = [...Array(count).keys()];
@@ -234,7 +223,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         const view = GemHeist.view(game);
         const marks = GemHeist.marks(game, now);
         largest = Math.max(largest, JSON.stringify(view).length);
-        if (!isDeepStrictEqual(view, JSON.parse(JSON.stringify(view))) || !isDeepStrictEqual(marks, JSON.parse(JSON.stringify(marks)))) faults.push(`view at ${now.toFixed(0)}`);
+        if (!survivesJson(view) || !survivesJson(marks)) faults.push(`view at ${now.toFixed(0)}`);
         if (view.gems[0]?.carrier === null) seen.loose++;
         if (view.gems[0] && view.gems[0].carrier !== null) seen.carried++;
         if (view.gems[0] && view.gems[0].carrier !== null && now < view.gems[0].since + protectFor) seen.shielded++;

@@ -6,13 +6,7 @@ import { lookOf, looks, placementPoints, playerColours, playerShapes, useLooks }
 import { seeded, shuffle, whole } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bump, claimSlack, creditSeconds, dashCooldown, dashSlack, newRunner, openFor, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { countText, durationText } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-
-export type Check = (name: string, passed: boolean, detail?: string) => void;
-export type FakeContext = CanvasRenderingContext2D & { calls: { count: number } };
-export interface Harness {
-    check: Check;
-    fakeContext: () => FakeContext;
-}
+import type { Check, FakeContext, Harness } from "./Shared.ts";
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 const [only] = process.argv.slice(2);

@@ -1,25 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Harness, Check, FakeContext } from "../games.ts";
+import type { Harness, Check, FakeContext } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { BotMove, BotPage, Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import FoodFight, { burstReach, cakeEvery, cakeFirst, cakeLead, cakeReach, farThrow, flight, type FoodFightGame, type FoodFightView, gapBetween, hitReach, judgeWindow, kitchen, length, pieAt, pieRadius, room, runSpeed, safeFor, splatsKept, stunFor, throwEvery, throwFrom, walls } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FoodFight.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, touches, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { average, frame, goAt, spotsOf, survivesJson } from "../Shared.ts";
+import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
 
-const frame = 1000 / 60;
-const goAt = 4000;
-const far = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y);
-const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const twenty = [...Array(20).keys()];
-
-const spotsOf = (slots: number[]) =>
-    Object.fromEntries(
-        slots.map((slot, place) => {
-            const angle = Math.PI + (place * Math.PI * 2) / slots.length;
-            return [slot, { x: Math.round(960 + Math.cos(angle) * 760), y: Math.round(576 + Math.sin(angle) * 400) }];
-        }),
-    );
 
 const gameOf = (count: number, seed = 1): FoodFightGame => {
     const slots = [...Array(count).keys()];
@@ -59,7 +49,7 @@ const throwChecks = (check: Check) => {
     const before = game.pies.length;
     simulate(game, 5000, 5300, (now) => ({ 0: throwing(now) }));
     const [pie] = Object.values(FoodFight.view(game).pies);
-    const flown = far(pie, { x: pie.toX, y: pie.toY });
+    const flown = apart(pie, { x: pie.toX, y: pie.toY });
     check("one right click throws one pie the way its runner runs, 680 px at 1050 px/s from their edge", !before && game.pies.length === 1 && pie.slot === 0 && pie.x === thrower.x + runnerRadius && pie.y === pie.toY && flown === flight.most && Math.abs(pie.until - pie.at - (flown / flight.speed) * 1000) <= 1 && pie.at === 5000, JSON.stringify(pie));
 
     const first = quietGame();
@@ -129,7 +119,7 @@ const cakeChecks = (check: Check) => {
     const effects = simulate(game, goAt, game.endsAt, (now) => {
         if (game.cake) {
             const spot = game.cake;
-            if (served.at(-1)?.born !== spot.born) served.push({ at: now - goAt, born: spot.born, ahead: spot.born - now, room: far(spot, game.starts[2]), free: !touchesAny(spot, cakeReach, [...game.tables, ...walls]) });
+            if (served.at(-1)?.born !== spot.born) served.push({ at: now - goAt, born: spot.born, ahead: spot.born - now, room: apart(spot, game.starts[2]), free: !touchesAny(spot, cakeReach, [...game.tables, ...walls]) });
             if (now > spot.born + 500) game.cake = null;
         }
         return game.starts;
@@ -237,7 +227,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         const drawAt = (game: FoodFightGame, now: number, positions: Positions) => {
             const [view, marks] = [FoodFight.view(game), FoodFight.marks(game, now)];
             largest = Math.max(largest, JSON.stringify(view).length);
-            if (![view, marks].every((shown) => isDeepStrictEqual(shown, JSON.parse(JSON.stringify(shown))))) faults.push(`view at ${now.toFixed(0)}`);
+            if (![view, marks].every(survivesJson)) faults.push(`view at ${now.toFixed(0)}`);
             for (const you of [0, count - 1, undefined]) {
                 const context = fakeContext();
                 FoodFight.draw(context, view, { now, positions, you });

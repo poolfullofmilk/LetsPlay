@@ -2,7 +2,7 @@ import type { DrawPage, Point } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { drawIcon } from "../Icons.ts";
 import { drawMarker, drawMarkers, drawShape, lookOf } from "../Players.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGem, drawGlow, drawHud, drawLayer, drawRim, drawShadowOf, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, named, padding, pillBoxes, pillHeight, pressFor, radii, shownFor, sizes, strokes, tagHeight, textWidth } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, depths, domed, drawBoxes, drawGem, drawGlow, drawHud, drawLayer, drawRim, drawShadowOf, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, named, padding, pillBoxes, pillHeight, pressFor, radii, shownFor, sizes, strokes, tagHeight, textWidth, drawZone } from "../Theme.ts";
 import type { CursorPartyView } from "../CursorParty/CursorParty.ts";
 import { drawDie, poseOf } from "./Die.ts";
 import { drawItem, itemTexts } from "./Items.ts";
@@ -14,6 +14,9 @@ import type { Blow, Card, Go, Haunt, Hurt, Item, Treasure } from "./Turn.ts";
 import { drawDuel, duelStars, duelUntil } from "./Duel.ts";
 import { drawChest, drawKey, drawMerchant } from "./Finds.ts";
 import { rankedBy, scoresOf, statusOf } from "../CursorParty/Scoreboard.ts";
+import type { Tip } from "../CursorParty/Tip.ts";
+import { drawTip } from "../CursorParty/Tip.ts";
+import { disc, ring, shade } from "../Scenery.ts";
 
 const fannedFor = (count: number) => clamp(count * 5, 24, 46);
 const hop = 22;
@@ -27,15 +30,9 @@ const gemReach = 18;
 const gemFlight = 700;
 const ghostSize = 24;
 const trailFor = 1400;
-const badge = 19;
-const chipHeight = 44;
+const badge = 18;
 
 const pulseOf = (now: number) => alphas.soft + (1 - alphas.soft) * (0.5 + 0.5 * Math.sin(now / 260));
-
-const disc = (context: CanvasRenderingContext2D, x: number, y: number, radiusX: number, radiusY = radiusX) => {
-    context.beginPath();
-    context.ellipse(x, y, radiusX, radiusY, 0, 0, Math.PI * 2);
-};
 
 const drawGold = (context: CanvasRenderingContext2D, x: number, y: number, size = 1) => {
     for (const [along, up] of [
@@ -46,15 +43,9 @@ const drawGold = (context: CanvasRenderingContext2D, x: number, y: number, size 
         [6, -1],
         [0, -7],
     ]) {
-        context.fillStyle = "#b45309";
-        disc(context, x + along * size, y + (up + 2) * size, 8.5 * size, 5 * size);
-        context.fill();
-        context.fillStyle = colours.warning;
-        disc(context, x + along * size, y + up * size, 8.5 * size, 5 * size);
-        context.fill();
-        context.fillStyle = "rgba(255, 255, 255, 0.45)";
-        disc(context, x + (along - 2) * size, y + (up - 1) * size, 3.5 * size, 1.6 * size);
-        context.fill();
+        disc(context, "#b45309", x + along * size, y + (up + 2) * size, 8.5 * size, 5 * size);
+        disc(context, colours.warning, x + along * size, y + up * size, 8.5 * size, 5 * size);
+        disc(context, "rgba(255, 255, 255, 0.45)", x + (along - 2) * size, y + (up - 1) * size, 3.5 * size, 1.6 * size);
     }
 };
 
@@ -82,40 +73,25 @@ const kindLooks: { [kind in SpaceKind]: { colour: string; icon: "star" | "replay
 const portalFill = "#7c5cf0";
 
 const drawSpaces = (context: CanvasRenderingContext2D, board: Board, kinds: Kinds, sunk: readonly number[] = []) => {
+    castShadows(context, 0);
     board.spaces.forEach((spot, space) => {
         if (sunk.includes(space)) return;
         const kind = kinds[space];
         const portal = twinOf(board, space) !== null;
         const colour = kind ? kindLooks[kind].colour : portal ? portalFill : null;
         drawShadowOf(context, depths.panel, () => context.arc(spot.x, spot.y + 2, spaceRadius + 2, 0, Math.PI * 2));
-        context.fillStyle = colour ?? "#4a4f57";
-        disc(context, spot.x, spot.y + 5, spaceRadius);
-        context.fill();
-        context.fillStyle = "rgba(0, 0, 0, 0.45)";
-        context.fill();
+        disc(context, colour ?? "#4a4f57", spot.x, spot.y + 5, spaceRadius);
+        disc(context, "rgba(0, 0, 0, 0.45)", spot.x, spot.y + 5, spaceRadius);
         const top = context.createRadialGradient(spot.x - 10, spot.y - 13, 4, spot.x, spot.y, spaceRadius * 1.1);
         top.addColorStop(0, colour ? "rgba(255, 255, 255, 0.34)" : "#5b616b");
         top.addColorStop(1, colour ? "rgba(255, 255, 255, 0)" : "#33373e");
-        if (colour) {
-            context.fillStyle = colour;
-            disc(context, spot.x, spot.y, spaceRadius);
-            context.fill();
-        }
-        context.fillStyle = top;
-        disc(context, spot.x, spot.y, spaceRadius);
-        context.fill();
-        context.strokeStyle = colour ? "rgba(255, 255, 255, 0.75)" : "rgba(255, 255, 255, 0.28)";
-        context.lineWidth = strokes.hair;
-        disc(context, spot.x, spot.y, spaceRadius - 2);
-        context.stroke();
+        if (colour) disc(context, colour, spot.x, spot.y, spaceRadius);
+        disc(context, top, spot.x, spot.y, spaceRadius);
+        ring(context, colour ? "rgba(255, 255, 255, 0.75)" : "rgba(255, 255, 255, 0.28)", strokes.hair, spot.x, spot.y, spaceRadius - 2);
         if (kind) drawIcon(context, kindLooks[kind].icon, spot.x, spot.y, 18, "#ffffff");
         else if (portal) drawSwirl(context, spot.x, spot.y);
         else if (space === board.start) drawIcon(context, "flag", spot.x + 1, spot.y, 17, "#ffffff");
-        else if (space === board.lair) {
-            context.fillStyle = colours.chrome;
-            disc(context, spot.x, spot.y, spaceRadius - 7);
-            context.fill();
-        }
+        else if (space === board.lair) disc(context, colours.chrome, spot.x, spot.y, spaceRadius - 7);
     });
     board.lane.forEach((space, index) => {
         const [from, to] = [board.spaces[space], board.spaces[board.lane[index + 1] ?? board.ways[space].find((next) => !board.lane.includes(next))!]];
@@ -142,9 +118,7 @@ const arrowSize = 22;
 const drawArrow = (context: CanvasRenderingContext2D, x: number, y: number, angle: number, size: number, colour: string, filled: boolean) => {
     context.save();
     context.translate(x, y);
-    context.fillStyle = filled ? colour : colours.popover;
-    disc(context, 0, 0, size);
-    context.fill();
+    disc(context, filled ? colour : colours.popover, 0, 0, size);
     context.strokeStyle = filled ? colours.popover : colour;
     context.lineWidth = strokes.thin;
     if (!filled) context.stroke();
@@ -183,11 +157,7 @@ const drawGhost = (context: CanvasRenderingContext2D, x: number, y: number, size
     outline();
     context.fillStyle = colours.text;
     context.fill();
-    context.fillStyle = colours.chrome;
-    for (const side of [-1, 1]) {
-        disc(context, x + side * size * 0.36, y - size * 0.2, size * 0.16, size * 0.22);
-        context.fill();
-    }
+    for (const side of [-1, 1]) disc(context, colours.chrome, x + side * size * 0.36, y - size * 0.2, size * 0.16, size * 0.22);
 };
 
 interface Standing {
@@ -261,34 +231,19 @@ const drawPawn = (context: CanvasRenderingContext2D, pawn: Pawn, now: number) =>
     const foot = pawn.y + standHeight;
     context.save();
     context.globalAlpha *= pawn.alpha;
-    for (const [reach, strength] of [[1.25, 0.16], [1, 0.26]]) {
-        context.fillStyle = `rgba(0, 0, 0, ${strength})`;
-        context.beginPath();
-        context.ellipse(pawn.x + 10 + pawn.lift * 0.5, foot + 8 + pawn.lift * 0.2, (28 - pawn.lift * 0.3) * reach, (11 - pawn.lift * 0.12) * reach, 0.22, 0, Math.PI * 2);
-        context.fill();
-    }
+    shade(context, pawn.x + 8 + pawn.lift * 0.5, foot + 7 + pawn.lift * 0.2, 30 - pawn.lift * 0.3, 13 - pawn.lift * 0.12, 0.22, 0.5);
     context.translate(pawn.x, foot - pawn.lift);
     context.scale(1 + squash * 0.7, 1 - squash);
-    context.fillStyle = colours.chrome;
-    disc(context, 0, 5, 20, 8);
-    context.fill();
-    context.fillStyle = colour;
-    disc(context, 0, 1, 20, 8);
-    context.fill();
-    context.fillStyle = colours.hover;
-    disc(context, 0, 1, 14, 5);
-    context.fill();
+    disc(context, `color-mix(in srgb, ${colour} 62%, black)`, 0, 5, 20, 8);
+    disc(context, colour, 0, 1, 20, 8);
+    disc(context, colours.hover, 0, 1, 14, 5);
     drawMarker(context, pawn.slot, 0, -standHeight - 7, pawnSize);
     context.restore();
     if (landed < 0 || landed >= dustFor) return;
     const share = landed / dustFor;
     context.save();
     context.globalAlpha *= alphas.faded * (1 - share);
-    context.fillStyle = colours.text;
-    for (const side of [-1, -0.5, 0.5, 1]) {
-        disc(context, pawn.x + side * (18 + 20 * ease(share)), foot + 5 - Math.abs(side) * 2, 6 * (1 - share * 0.5));
-        context.fill();
-    }
+    for (const side of [-1, -0.5, 0.5, 1]) disc(context, colours.text, pawn.x + side * (18 + 20 * ease(share)), foot + 5 - Math.abs(side) * 2, 6 * (1 - share * 0.5));
     context.restore();
 };
 
@@ -461,11 +416,8 @@ const drawRoll = (context: CanvasRenderingContext2D, board: Board, go: Go, mine:
     const read = rolledAt === null ? 0 : ease((now - rolledAt - tumbleFor - readFor) / dieGlide);
     const count = go.item === "twice" ? 2 : go.item === "triple" ? 3 : 1;
     if (go.stage === "roll" && mine) {
-        context.strokeStyle = colours.accent;
-        context.lineWidth = strokes.ring;
         context.globalAlpha = pulseOf(now);
-        disc(context, board.die.x, board.die.y, dieSize * (0.95 + (count - 1) * 0.6), dieSize * 0.95);
-        context.stroke();
+        ring(context, colours.accent, strokes.ring, board.die.x, board.die.y, dieSize * (0.95 + (count - 1) * 0.6), dieSize * 0.95);
         context.globalAlpha = 1;
     }
     const landed = rolledAt === null ? -1 : now - rolledAt - tumbleFor * 0.85;
@@ -475,10 +427,7 @@ const drawRoll = (context: CanvasRenderingContext2D, board: Board, go: Go, mine:
         const glide = (start: number, end: number) => start + (end - start) * read;
         if (landed >= 0 && landed < dustFor) {
             context.globalAlpha = alphas.faded * (1 - landed / dustFor);
-            context.strokeStyle = colours.text;
-            context.lineWidth = strokes.thin;
-            disc(context, from.x, from.y + dieSize * 0.5, dieSize * (0.6 + 0.5 * ease(landed / dustFor)), dieSize * (0.2 + 0.16 * ease(landed / dustFor)));
-            context.stroke();
+            ring(context, colours.text, strokes.thin, from.x, from.y + dieSize * 0.5, dieSize * (0.6 + 0.5 * ease(landed / dustFor)), dieSize * (0.2 + 0.16 * ease(landed / dustFor)));
             context.globalAlpha = 1;
         }
         drawDie(context, go.dice[die] ?? 6, { ...pose, x: glide(pose.x, rest.x + die * (barDie + 6)), y: glide(pose.y, rest.y), size: glide(dieSize, barDie), tilt: 1 - read });
@@ -509,9 +458,7 @@ const drawCards = (context: CanvasRenderingContext2D, view: CursorPartyView, tre
             const said = card.item ? itemTexts[card.item] : { title: "Shop", short: "Buy an item with stars" };
             if (card.item) drawItem(context, card.item, card.x + 50, middle, 29);
             else {
-                context.fillStyle = "#d97706";
-                disc(context, card.x + 50, middle, 29);
-                context.fill();
+                disc(context, domed(context, colours.coin, card.x + 50, middle, 29), card.x + 50, middle, 29);
                 drawIcon(context, "shop", card.x + 50, middle, 21, "#ffffff");
             }
             drawText(context, said.title, card.x + 94, middle - 17, { size: sizes.label, weight: 700 });
@@ -569,13 +516,13 @@ const chipsOf = (context: CanvasRenderingContext2D, board: Board, treasure: Trea
     const soon = event !== null && event.round > treasure.round;
     const trick = board.spec.trick.about(treasure);
     const shown = [
-        ...(treasure.round === 1 ? [{ text: "Hover anything to see what it does", about: "Everything on the map explains itself", tint: null }] : []),
+        ...(treasure.round === 1 ? [{ text: "Hover for Info", about: "Everything on the map explains itself", tint: null }] : []),
         ...(rushing(treasure) ? [{ text: "Final Rush", about: rushLine, tint: colours.warningTonal }] : []),
         ...(soon ? [{ text: `${name} Next`, about: ahead, tint: colours.tonal }] : event && (kind === "lights" || kind === "sale") ? [{ text: name, about: eventNow[kind], tint: colours.goodTonal }] : []),
         { text: trick.text, about: trick.about, tint: trick.bad ? colours.dangerTonal : null },
         ...(treasure.chest ? [{ text: treasure.chest.holder === null ? "Find the Key" : "Chest Key Is Taken", about: chestLine, tint: colours.warningTonal }] : []),
     ];
-    return shown.map((chip, place) => ({ ...chip, x: edge, y: top + place * (chipHeight + gap / 2), width: textWidth(context, chip.text, sizes.label, 700) + padding * 2, height: chipHeight }));
+    return shown.map((chip, place) => ({ ...chip, x: edge, y: top + place * (tagHeight + gap / 2), width: textWidth(context, chip.text, sizes.label, 700) + padding * 2, height: tagHeight }));
 };
 
 const drawChips = (context: CanvasRenderingContext2D, chips: readonly Chip[]) => {
@@ -592,14 +539,9 @@ const drawMarks = (context: CanvasRenderingContext2D, board: Board, treasure: Tr
     if (!event || event.round <= treasure.round) return;
     context.save();
     context.globalAlpha = pulseOf(now);
-    context.strokeStyle = colours.warning;
-    context.lineWidth = strokes.thin;
     context.lineCap = "round";
     context.setLineDash([6, 9]);
-    for (const space of event.spaces) {
-        disc(context, board.spaces[space].x, board.spaces[space].y, spaceRadius + 6);
-        context.stroke();
-    }
+    for (const space of event.spaces) ring(context, colours.warning, strokes.thin, board.spaces[space].x, board.spaces[space].y, spaceRadius + 6);
     context.restore();
 };
 
@@ -629,23 +571,6 @@ const drawShots = (context: CanvasRenderingContext2D, board: Board, treasure: Tr
         context.restore();
     });
 };
-
-const tipWidth = 430;
-const tipLine = 32;
-
-const wrapped = (context: CanvasRenderingContext2D, text: string): string[] =>
-    text.split(" ").reduce<string[]>((lines, word) => {
-        const last = lines.at(-1);
-        const longer = last === undefined ? word : `${last} ${word}`;
-        if (last === undefined || textWidth(context, longer, sizes.label) > tipWidth) return [...lines, word];
-        return [...lines.slice(0, -1), longer];
-    }, []);
-
-interface Tip extends Point {
-    key: string;
-    title: string;
-    text: string | string[];
-}
 
 const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Point, shown: { pawns: readonly Pawn[]; gems: readonly number[]; ghost: Point; chips: readonly Chip[]; cards: readonly Card[]; pills: readonly number[]; asleep: boolean }): Tip | null => {
     const chip = shown.chips.find((each) => cardAt([each], spot));
@@ -691,31 +616,15 @@ const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Po
     return null;
 };
 
-const drawTip = (context: CanvasRenderingContext2D, tip: Tip | null, now: number) => {
-    const strength = ease(shownFor("trailTip", tip?.key ?? null, now) / pressFor);
-    if (!tip) return;
-    const lines = [tip.text].flat().flatMap((line) => wrapped(context, line));
-    const width = Math.max(textWidth(context, tip.title, sizes.label, 700), ...lines.map((line) => textWidth(context, line, sizes.label))) + padding * 2;
-    const height = (lines.length + 1) * tipLine + gap * 1.5;
-    const above = tip.y - height - gap / 2 > hudHeight;
-    const box = { x: clamp(tip.x - width / 2, gap, boardWidth - gap - width), y: above ? tip.y - height - gap / 2 : tip.y + gap / 2 + (tip.y < hudHeight * 3 ? 0 : spaceRadius * 2), width, height, radius: radii.pill };
-    context.save();
-    context.globalAlpha = strength;
-    drawBoxes(context, [box], { fill: "rgba(30, 30, 30, 0.96)", depth: depths.panel });
-    drawText(context, tip.title, box.x + padding, box.y + gap * 0.75 + tipLine / 2, { size: sizes.label, weight: 700 });
-    lines.forEach((line, place) => drawText(context, line, box.x + padding, box.y + gap * 0.75 + tipLine * (place + 1.5), { size: sizes.label, colour: colours.text }));
-    context.restore();
-};
-
 const drawGemFall = (context: CanvasRenderingContext2D, x: number, y: number, age: number): number => {
     const share = age / gemFallFor;
     if (share >= 1.9) return 0;
-    const beam = context.createLinearGradient(0, hudHeight, 0, y);
-    beam.addColorStop(0, alpha(colours.warning, 0));
-    beam.addColorStop(1, alpha(colours.warning, 0.55));
+    const light = context.createLinearGradient(0, hudHeight, 0, y);
+    light.addColorStop(0, alpha(colours.warning, 0));
+    light.addColorStop(1, alpha(colours.warning, 0.55));
     context.save();
     context.globalAlpha *= Math.min(1, share * 5) * Math.min(1, (1.9 - share) / 0.6);
-    context.fillStyle = beam;
+    context.fillStyle = light;
     context.beginPath();
     context.moveTo(x - 10, hudHeight);
     context.lineTo(x + 10, hudHeight);
@@ -725,10 +634,7 @@ const drawGemFall = (context: CanvasRenderingContext2D, x: number, y: number, ag
     context.fill();
     const landed = (share - 0.6) / 1.1;
     if (landed > 0 && landed < 1) {
-        context.strokeStyle = colours.warning;
-        context.lineWidth = strokes.bold * (1 - landed) + 1;
-        disc(context, x, y, spaceRadius + 60 * ease(landed), (spaceRadius + 60 * ease(landed)) * 0.6);
-        context.stroke();
+        ring(context, colours.warning, strokes.bold * (1 - landed) + 1, x, y, spaceRadius + 60 * ease(landed), (spaceRadius + 60 * ease(landed)) * 0.6);
         for (let spark = 0; spark < 8; spark++) drawShape(context, "star", x + Math.cos((spark * Math.PI) / 4) * 64 * ease(landed), y + Math.sin((spark * Math.PI) / 4) * 46 * ease(landed) - 14 * landed, 8, colours.warning, 1 - landed);
     }
     context.restore();
@@ -744,8 +650,8 @@ const drawSaid = (context: CanvasRenderingContext2D, text: string, x: number, y:
     const top = Math.max(hudHeight + gap, y - 20 - 16 * ease(age / fadeFor));
     const base = context.globalAlpha;
     context.globalAlpha = base * Math.min(1, age / fadeFor, (saidFor - age) / (fadeFor * 2));
-    drawBoxes(context, [{ x: middle - width / 2, y: top, width, height: 40, radius: radii.pill, tint: colour === colours.danger ? colour : null }], { fill: colours.chrome });
-    drawText(context, text, middle, top + 21, { size: sizes.label, weight: 700, colour: colour === colours.danger ? "#ffffff" : colour, align: "center" });
+    drawBoxes(context, [{ x: middle - width / 2, y: top, width, height: tagHeight, radius: radii.pill, tint: colour === colours.danger ? colour : null }], { fill: colours.chrome });
+    drawText(context, text, middle, top + tagHeight / 2 + 1, { size: sizes.label, weight: 700, colour: colour === colours.danger ? "#ffffff" : colour, align: "center" });
     context.globalAlpha = base;
 };
 
@@ -768,9 +674,7 @@ const drawBlows = (context: CanvasRenderingContext2D, board: Board, blows: reado
                 const at = (part: number) => ({ x: from.x + (to.x - from.x) * part, y: from.y - 20 + (to.y - from.y) * part - Math.sin(part * Math.PI) * 150 });
                 for (let puff = 7; puff > 0; puff--) {
                     const spot = at(Math.max(0, share - puff * 0.035));
-                    context.fillStyle = alpha("#ffffff", 0.3 * (1 - puff / 8));
-                    disc(context, spot.x, spot.y, 14 - puff);
-                    context.fill();
+                    disc(context, alpha("#ffffff", 0.3 * (1 - puff / 8)), spot.x, spot.y, 14 - puff);
                 }
                 const spot = at(share);
                 drawItem(context, blow.item, spot.x, spot.y, 26, slot < 0 ? undefined : lookOf(blow.slot).colour);
@@ -793,10 +697,7 @@ const drawBlows = (context: CanvasRenderingContext2D, board: Board, blows: reado
             if (share < 1) {
                 context.globalAlpha = 1 - share;
                 drawGlow(context, spot.x, spot.y, 110, bad ? colours.danger : colours.good);
-                context.strokeStyle = bad ? colours.danger : colours.good;
-                context.lineWidth = strokes.bold;
-                disc(context, spot.x, spot.y - 8, 22 + 60 * ease(share));
-                context.stroke();
+                ring(context, bad ? colours.danger : colours.good, strokes.bold, spot.x, spot.y - 8, 22 + 60 * ease(share));
                 if (storm) {
                     context.strokeStyle = "#fff3b0";
                     context.lineWidth = 9 * (1 - share) + 2;
@@ -940,15 +841,10 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
         context.globalAlpha = walked ? 1 : strength;
         const spot = board.spaces[end];
         drawGlow(context, spot.x, spot.y, 74, colours.accent);
-        context.strokeStyle = ringed;
-        context.lineWidth = strokes.bold;
-        disc(context, spot.x, spot.y, spaceRadius + 5 + 2 * Math.sin(now / 200));
-        context.stroke();
+        ring(context, ringed, strokes.bold, spot.x, spot.y, spaceRadius + 5 + 2 * Math.sin(now / 200));
         if (!walked) {
             const up = spot.y - spaceRadius - 24 + 4 * Math.sin(now / 200);
-            context.fillStyle = ringed;
-            disc(context, spot.x, up, 17);
-            context.fill();
+            disc(context, ringed, spot.x, up, 17);
             drawIcon(context, "flag", spot.x + 1, up, 13, colours.chrome);
         }
     }
@@ -966,18 +862,15 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
             return { slot: pawn.slot, space: pawn.space, x: pawn.point.x + Math.cos(angle) * fanned, y: pawn.point.y + Math.sin(angle) * fanned, lift: pawn.lift, alpha: pawn.alpha * (pawn.idle ? alphas.faded : 1), landedAt: pawn.landedAt, top: pawn.point.y - fanned };
         })
         .sort((one, other) => first(one.slot) - first(other.slot) || one.y - other.y);
-    const ring = (slot: number | undefined, colour: string, reach: number, dash: number[]) => {
+    const circle = (slot: number | undefined, colour: string, reach: number, dash: number[]) => {
         const pawn = pawns.find((each) => each.slot === slot);
         if (!pawn) return;
-        context.strokeStyle = colour;
-        context.lineWidth = strokes.thin;
         context.setLineDash(dash);
-        disc(context, pawn.x, pawn.y + standHeight, pawnSize + reach, (pawnSize + reach) * 0.5);
-        context.stroke();
+        ring(context, colour, strokes.thin, pawn.x, pawn.y + standHeight, pawnSize + reach, (pawnSize + reach) * 0.5);
         context.setLineDash([]);
     };
-    if (prey && !resting) ring(prey.slot, colours.danger, 16, [6, 8]);
-    ring(go?.slot, ringed, 10 + Math.sin(now / 260) * 2, []);
+    if (prey && !resting) circle(prey.slot, colours.danger, 16, [6, 8]);
+    circle(go?.slot, ringed, 10 + Math.sin(now / 260) * 2, []);
     const own = pawns.find((pawn) => pawn.slot === you);
     if (own) drawGlow(context, own.x, own.y, 62 + 8 * Math.sin(now / 400), colours.accent);
     const stepping = choosing || walked ? go?.slot : undefined;
@@ -992,12 +885,7 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     for (const pawn of pawns) {
         if (!treasure.shields.includes(pawn.slot)) continue;
         context.globalAlpha = pawn.alpha;
-        context.fillStyle = colours.tonal;
-        context.strokeStyle = colours.accent;
-        context.lineWidth = strokes.hair;
-        disc(context, pawn.x, pawn.y - 4 - pawn.lift, pawnSize + 12);
-        context.fill();
-        context.stroke();
+        drawZone(context, pawn.x, pawn.y - 4 - pawn.lift, pawnSize + 12, colours.accent, colours.tonal, strokes.hair);
         context.globalAlpha = 1;
     }
     for (const pawn of pawns) {
@@ -1067,8 +955,7 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
             const [x, y] = [pills[place].x + pills[place].width - badge - 4 - index * (badge * 2 + 4), pills[place].y - 6];
             const prize = turn.prizes.some((each) => each.slot === player.slot && each.item === item) ? now - turn.openedAt : Infinity;
             const grown = prize < prizeFor ? 1 + 0.9 * Math.sin((prize / prizeFor) * Math.PI) : 1;
-            drawBoxes(context, [{ x: x - badge * grown, y: y - badge * grown, width: badge * 2 * grown, height: badge * 2 * grown, radius: badge * grown }], { fill: colours.surface });
-            drawItem(context, item, x, y, 17 * grown);
+            drawItem(context, item, x, y, badge * grown);
         });
     });
     for (const take of flying) {

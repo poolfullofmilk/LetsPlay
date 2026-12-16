@@ -13,7 +13,7 @@ export const spotsAlong = (from: Point, to: Point): { length: number; at: (walke
 export const woodenBridge = (context: Paint, from: Point, to: Point): void => {
     const { length, at } = spotsAlong(from, to);
     line(context, terrain.shadow, 46, [at(34, 0), at(length - 34, 0)], "butt");
-    for (let walked = 36; walked < length - 34; walked += 13) line(context, terrain.plank, 9, [at(walked, -22), at(walked, 22)], "butt");
+    for (let walked = 36; walked < length - 34; walked += 13) line(context, terrain.plank, 9, [at(walked, -20), at(walked, 20)]);
     for (const side of [-24, 24]) {
         line(context, terrain.trunk, strokes.thin, [at(30, side), at(length - 30, side)]);
         for (let walked = 36; walked < length - 30; walked += 52) disc(context, terrain.trunk, ...at(walked, side), 4);
@@ -57,25 +57,10 @@ export const ship = (context: Paint, x: number, y: number, size: number, heading
             [-24, -56, 30],
             [-58, top + 8, 22],
         ]) {
-            context.fillStyle = terrain.sail;
-            context.beginPath();
-            context.moveTo(...at(mast - 4, high));
-            context.quadraticCurveTo(...at(mast + wide, (low + high) / 2 - 4), ...at(mast - 4, low));
-            context.closePath();
-            context.fill();
+            shape(context, terrain.sail, [at(mast - 4, high), at(mast + wide * 0.5, (low + high) / 2 - 4), at(mast - 4, low)], 10 * size);
         }
     }
-    context.fillStyle = terrain.timber;
-    context.beginPath();
-    context.moveTo(...at(-72, -28));
-    context.lineTo(...at(-48, -22));
-    context.lineTo(...at(-44, -10));
-    context.lineTo(...at(50, -10));
-    context.lineTo(...at(84, -24));
-    context.quadraticCurveTo(...at(64, 18), ...at(30, 18));
-    context.lineTo(...at(-46, 18));
-    context.quadraticCurveTo(...at(-68, 14), ...at(-72, -28));
-    context.fill();
+    shape(context, terrain.timber, [at(-72, -28), at(-48, -22), at(-44, -10), at(50, -10), at(84, -24), at(66, 18), at(-62, 18)], 14 * size);
     line(context, terrain.plank, 4 * size, [at(-62, -2), at(62, -2)]);
     for (const port of [-36, -14, 8, 30]) disc(context, colours.chrome, ...at(port, 7), 3 * size);
     shape(context, flag, [at(0, -126), at(-22, -119), at(0, -112)]);

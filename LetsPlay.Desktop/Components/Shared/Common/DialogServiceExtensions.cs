@@ -5,10 +5,15 @@ namespace LetsPlay.Desktop.Components.Shared.Common;
 
 internal static class DialogServiceExtensions
 {
-    public static Task OpenAsync<TDialog>(this IDialogService dialogs, MaxWidth width)
+    public static Task<IDialogReference> OpenAsync<TDialog>(
+        this IDialogService dialogs,
+        MaxWidth width,
+        DialogParameters? parameters = null
+    )
         where TDialog : IComponent =>
         dialogs.ShowAsync<TDialog>(
-            (string?)null,
+            null,
+            parameters ?? [],
             new DialogOptions { MaxWidth = width, FullWidth = true }
         );
 }

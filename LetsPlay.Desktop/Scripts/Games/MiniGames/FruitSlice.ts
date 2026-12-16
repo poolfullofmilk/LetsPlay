@@ -1,9 +1,11 @@
-import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { type Paint, type Spot, block, disc, dust, fadeDown, glint, line, nightfall, pool, shadow, shape, stars, tuft, vignette, wash } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawText, ease, edge, fadeFor, gap, hitFor, hudHeight, pointerSize, radii, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { pointing } from "../Contract.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 export const kinds = { melon: 80, orange: 58, apple: 56, peach: 54, lime: 46, gold: 38, bomb: 50 };
 export type Kind = keyof typeof kinds;
@@ -60,7 +62,6 @@ const goldPays = 5;
 export const bluntFor = 1000;
 export const bombsFrom = 6000;
 
-export const lead = 150;
 export const mostRewind = 150;
 
 export const spare = { reach: 8, speed: 100 };
@@ -71,8 +72,6 @@ const ground = boardHeight + 100;
 const waves = 30;
 
 const clearFor = 700;
-const pointer: Control = { mode: "point" };
-
 export const placeOf = (flight: Flight, time: number): Point => {
     const share = (time - flight.at) / flight.lasts;
     return { x: flight.x + (flight.to - flight.x) * share, y: ground - (ground - flight.top) * 4 * share * (1 - share) };
@@ -234,10 +233,7 @@ const drawFlight = (context: Paint, flight: Flight, now: number) => {
     context.rotate(-turn);
     const light = context.createRadialGradient(-34, -38, 8, -14, -16, 118);
     for (const [share, tone] of [[0, alpha("#ffffff", 0.36)], [0.45, alpha("#ffffff", 0.07)], [0.68, alpha("#000000", 0.05)], [1, alpha("#000000", 0.5)]] as const) light.addColorStop(share, tone);
-    context.fillStyle = light;
-    context.beginPath();
-    context.arc(0, 0, kind === "bomb" ? 90 : 100, 0, Math.PI * 2);
-    context.fill();
+    disc(context, light, 0, 0, kind === "bomb" ? 90 : 100);
     disc(context, alpha("#ffffff", 0.55), -46, -50, 18, 9, -0.75);
     context.rotate(turn);
     drawStalk(context, kind, now);
@@ -386,8 +382,8 @@ const gate = (context: Paint, x: number, foot: number, size: number) => {
     block(context, vermilion, ...at(-118, 168), 236 * size, 15 * size, 2);
     block(context, terrain.shadow, ...at(-118, 159), 236 * size, 6 * size, 2);
     block(context, vermilion, ...at(-9, 206), 18 * size, 38 * size, 1);
-    line(context, vermilion, 18 * size, [at(-134, 218), at(0, 198), at(134, 218)], "butt");
-    line(context, "#2a2329", 13 * size, [at(-146, 235), at(0, 211), at(146, 235)], "butt");
+    line(context, vermilion, 18 * size, [at(-134, 218), at(0, 198), at(134, 218)]);
+    line(context, "#2a2329", 13 * size, [at(-146, 235), at(0, 211), at(146, 235)]);
     line(context, terrain.thatch, 7 * size, [at(-80, 148), at(0, 116), at(80, 148)]);
     for (const along of [-50, -17, 17, 50]) {
         const up = 137 - (1 - (along / 80) ** 2) * 13;
@@ -567,7 +563,7 @@ const drawBlade = (context: CanvasRenderingContext2D, you: number, now: number) 
     drawProgressRing(context, tip.x, tip.y, pointerSize, 1 - blunt / bluntFor, colours.warning);
     const width = textWidth(context, "Blunt", sizes.label, 700) + gap * 2;
     drawBoxes(context, [{ x: tip.x - width / 2, y: tip.y + 26, width, height: tagHeight, radius: radii.pill }]);
-    drawText(context, "Blunt", tip.x, tip.y + 26 + tagHeight / 2, { size: sizes.label, weight: 700, colour: colours.warning, align: "center" });
+    drawText(context, "Blunt", tip.x, tip.y + 26 + tagHeight / 2, { size: sizes.label, weight: 700, align: "center" });
 };
 
 const drawGains = (context: CanvasRenderingContext2D, now: number) => {
@@ -608,7 +604,7 @@ export default {
         blades: {},
         swipes: {},
         bluntUntil: {},
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
         longest: {},
     }),
 
@@ -642,7 +638,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, at, luck }) => {
         const up = Object.entries(view.flights).filter(([id, flight]) => !(flight.by & (1 << slot)) && now > flight.at + 450 + 450 * luck(`see ${id}`) && placeOf(flight, now).y < boardHeight - hudHeight);

@@ -6,7 +6,7 @@ import { crown, drawMarker, drawMarkers, lookOf, placementPoints, standingsText 
 import { pick, seeded, shuffle } from "../Random.ts";
 import { runnerSpeed } from "../Runner.ts";
 import { type TeamGame, type Teams, both, drawTeams, squads } from "../Teams.ts";
-import { alphas, boardHeight, boardWidth, cardsTop, colours, countFrom, countText, drawBoxes, drawCount, drawCross, drawGlow, drawHud, drawNotice, drawPlate, drawResultCards, drawRim, drawStamp, drawText, durationText, ease, edge, fadeFor, fitText, gap, goFor, hudHeight, markers, named, newsOutFor, noticeLog, overLayer, padding, pillHeight, pillsAt, pointerSize, radii, shownFor, sizes, stampFor, tagHeight, textWidth } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, cardsTop, colours, countFrom, countText, depths, drawBoxes, drawCount, drawCross, drawGlow, drawHud, drawNotice, drawPicture, drawPlate, drawResultCards, drawRim, drawShadows, drawStamp, drawText, durationText, ease, edge, fadeFor, fitText, gap, goFor, hudHeight, markers, named, newsOutFor, noticeLog, overLayer, padding, pillHeight, pillsAt, pointerSize, radii, shownFor, sizes, stampFor, tagHeight, textWidth } from "../Theme.ts";
 import { bounceIn, drawAir, drawConfetti, drawEmote, drawRays, emoteFor, emotes } from "../Toon.ts";
 import { awardsFor, awardsShownFor, drawAwards, floor, ordinal, partyAwards, pickAwards, winnerOf } from "./Awards.ts";
 import type { Played } from "./Awards.ts";
@@ -639,6 +639,7 @@ const progressOf = (view: CursorPartyView): string => (view.only ? "Practice" : 
 const readyInside = 48;
 const readyLine = 46;
 const readyBullet = 28;
+const readyPicture = { width: 576, height: 324 };
 
 const watchText = (me?: { score: number }) => (me?.score ? `Your ${countText(me.score, "Star")} are safe for the next game` : "You join the next game");
 
@@ -665,24 +666,30 @@ const drawReady = (context: CanvasRenderingContext2D, view: CursorPartyView, pag
     const special = twist ?? (view.gameId === boss ? { title: "Boss Round", about: "Beat it together for 1 star more each" } : view.number === view.total && !view.only ? { title: "Last Round", about: "This one counts double" } : null);
     const steers = miniGame.mouse === "run" ? ["Your mouse steers your runner", ...(miniGame.rules.some((rule) => /right click/i.test(rule)) ? [] : ["Right click dashes"])] : [];
     const points = [...miniGame.rules, ...steers, ...(special ? [special.about] : [])];
-    const wide = Math.max(...points.map((point) => textWidth(context, point, sizes.body, 500))) + readyBullet;
+    const wide = Math.max(textWidth(context, miniGame.title, sizes.display, 700), ...points.map((point) => readyBullet + textWidth(context, point, sizes.body, 500)));
     const tag = special ? { width: textWidth(context, special.title, sizes.label, 700) + padding * 2, height: tagHeight } : null;
-    const width = readyInside * 2 + Math.max(textWidth(context, miniGame.title, sizes.display, 700), wide, 520);
-    const height = readyInside * 2 + 72 + (tag ? tag.height + gap * 2 : 0) + points.length * readyLine;
+    const width = readyInside * 3 + readyPicture.width + wide;
+    const said = 72 + gap + (tag ? tag.height + gap * 2 : 0) + points.length * readyLine;
+    const height = readyInside * 2 + Math.max(readyPicture.height, said);
+    const left = (boardWidth - width) / 2;
+    const textLeft = left + readyInside * 2 + readyPicture.width;
     const top = Math.max(hudHeight + pillHeight + gap * 2, cardsTop - gap * 3 - height);
     context.globalAlpha = ease((page.now - since) / fadeFor);
-    drawBoxes(context, [{ x: (boardWidth - width) / 2, y: top, width, height, radius: radii.panel }]);
-    let y = top + readyInside + 32;
-    drawText(context, miniGame.title, boardWidth / 2, y, { size: sizes.display, weight: 700, align: "center" });
+    drawBoxes(context, [{ x: left, y: top, width, height, radius: radii.panel }], { fill: colours.popover, depth: depths.panel });
+    const picture = { x: left + readyInside, y: top + (height - readyPicture.height) / 2, ...readyPicture };
+    drawShadows(context, [{ ...picture, radius: radii.inner }]);
+    drawPicture(context, page.pictureOf?.(miniGame.id), picture.x, picture.y, picture.width, picture.height, radii.inner);
+    let y = top + (height - said) / 2 + 32;
+    drawText(context, miniGame.title, textLeft, y, { size: sizes.display, weight: 700 });
     y += 40 + gap;
     if (tag) {
-        drawBoxes(context, [{ x: (boardWidth - tag.width) / 2, y, ...tag, radius: tag.height / 2 }], { fill: colours.tonal, depth: null });
-        drawText(context, special!.title, boardWidth / 2, y + tag.height / 2 + 1, { weight: 700, align: "center" });
+        drawBoxes(context, [{ x: textLeft, y, ...tag, radius: tag.height / 2 }], { fill: colours.tonal, depth: null });
+        drawText(context, special!.title, textLeft + tag.width / 2, y + tag.height / 2 + 1, { weight: 700, align: "center" });
         y += tag.height + gap * 2;
     }
     for (const point of points) {
-        disc(context, colours.accent, (boardWidth - wide) / 2 + 5, y + readyLine / 2, 5);
-        drawText(context, point, (boardWidth - wide) / 2 + readyBullet, y + readyLine / 2, { size: sizes.body, weight: 500 });
+        disc(context, colours.accent, textLeft + 5, y + readyLine / 2, 5);
+        drawText(context, point, textLeft + readyBullet, y + readyLine / 2, { size: sizes.body, weight: 500 });
         y += readyLine;
     }
     context.globalAlpha = 1;
@@ -716,7 +723,7 @@ const drawPaused = (context: CanvasRenderingContext2D, view: CursorPartyView, pa
 const drawWinner = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, age: number) => {
     const winners = view.results!.rows.filter((row) => row.place === 1);
     const tints = winners.map((row) => lookOf(row.slot).colour);
-    const middle = 500;
+    const middle = 600;
     context.save();
     context.globalAlpha = 0.28 * ease(age / fadeFor);
     drawRays(context, boardWidth / 2, middle, tints[0] ?? colours.accent, page.now);
@@ -735,8 +742,8 @@ const drawWinner = (context: CanvasRenderingContext2D, view: CursorPartyView, pa
     const grown = bounceIn((age - 180) / 420);
     if (grown > 0) {
         const title = fitText(context, `${names} ${winners.length > 1 ? "Win" : "Wins"}`, boardWidth - edge * 4, sizes.display, 700);
-        drawPlate(context, title, boardWidth / 2, 250, Math.max(1, Math.round(sizes.display * 1.2 * grown)));
-        drawText(context, winners[0]?.result ?? "", boardWidth / 2, 760, { size: Math.max(1, sizes.heading * grown), weight: 700, align: "center" });
+        drawPlate(context, title, boardWidth / 2, 200, Math.max(1, Math.round(sizes.display * 1.2 * grown)));
+        drawText(context, winners[0]?.result ?? "", boardWidth / 2, 840, { size: Math.max(1, sizes.heading * grown), weight: 700, align: "center" });
     }
     drawConfetti(context, [...tints, ...tints, colours.warning, "#ffffff"], age);
 };
@@ -821,9 +828,9 @@ const paint = (context: CanvasRenderingContext2D, view: CursorPartyView, secret:
     if (view.phase === "podium" || view.phase === "awards") drawCelebration(context, page.now);
     if (view.phase === "ready") return drawReady(context, view, page, you);
     if (view.phase === "paused") return drawPaused(context, view, page, you);
-    if (view.phase === "choosing" || view.phase === "results") drawLineup(context, view);
+    if (view.phase === "choosing") drawLineup(context, view);
     else if (view.phase === "podium") drawPodium(context, view);
-    else drawAwards(context, view, page.now);
+    else if (view.phase === "awards") drawAwards(context, view, page.now);
     const rule = view.phase === "choosing" ? "Everyone picks in turn" : view.phase === "results" ? "Stars added to the totals" : view.phase === "podium" ? "Final Standings" : "Awards";
     drawHud(context, { title, progress: progressOf(view), rule, endsAt: view.endsAt, now: page.now, scores: totalsOf(view), you });
 };
@@ -1086,14 +1093,15 @@ export const partyOf = ({ id, title, board }: { id: string; title: string; board
             const pill = pillsAt.get(Number(slot));
             if (pill && shown) drawEmote(context, shown.emote, pill.x + pill.width / 2, pill.y - 44, 52, page.now - shown.at);
         }
+    },
+
+    drawOver: (context, plain, page) => {
+        const view = withNames(plain);
+        if (view.phase === "results" && page.records?.game === view.results?.game && page.records) drawNotice(context, { text: `New Record by ${listed.format(page.records.names.map((name) => named(view.players.find((player) => player.name === name)?.slot ?? 0, name)))}` });
+        drawNews(context, view, page.you, page.now);
         if (view.phase === "podium" || view.phase === "awards") return;
         drawVotes(context, view);
         drawScoreboard(context, view, page, (player) => rankOf(view.treasure, player));
-    },
-
-    drawOver: (context, view, page) => {
-        if (view.phase === "results" && page.records?.game === view.results?.game && page.records) drawNotice(context, { text: `New Record by ${listed.format(page.records.names.map((name) => named(view.players.find((player) => player.name === name)?.slot ?? 0, name)))}` });
-        drawNews(context, withNames(view), page.you, page.now);
     },
 
     join: (state, player, now = 0) => {

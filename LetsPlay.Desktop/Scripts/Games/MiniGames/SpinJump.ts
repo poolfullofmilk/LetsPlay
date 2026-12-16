@@ -1,11 +1,13 @@
-import type { Control, DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
-import { isClick } from "../Contract.ts";
+import { isClick, pointing } from "../Contract.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarker, drawShape, lookOf, trace } from "../Players.ts";
 import { between, seeded, shuffle } from "../Random.ts";
-import { block, disc } from "../Scenery.ts";
+import { block, disc, flood } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawCross, drawPop, drawRim, drawShadowOf, durationText, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, popFor, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
+import { zeros } from "../Rounds.ts";
+import { behindHost } from "../Lag.ts";
 
 interface Bar {
     low: boolean;
@@ -31,8 +33,6 @@ interface Heart {
     showAt: number;
     takenAt?: number;
 }
-
-type SomeSlots = { [slot: number]: number | undefined };
 
 type Jumps = { [slot: number]: number[] | undefined };
 
@@ -150,8 +150,6 @@ const pieces = 10;
 const arrows = 4;
 const arrowShare = 0.44;
 const glowWidth = 30;
-const pointer: Control = { mode: "point" };
-
 const hallColours = [terrain.gold, terrain.tile, terrain.macaw, terrain.bloom];
 const coats = [terrain.slate, terrain.tile, terrain.gold, terrain.macaw, terrain.moss, terrain.plaster];
 
@@ -309,18 +307,17 @@ export const courseOf = (random: Random, count: number, goAt: number): { bars: B
     }
 };
 
-const wayBefore = (index: number) => (index % 2 ? -1 : 1);
 
 const turnNow = (view: SpinJumpView, now: number) => {
     const stop = view.goAt + (view.turns.at(-1) ?? -Infinity);
     const warnedFor = now - (stop - slowFor - warnFor);
     const leftFor = stop + slowFor - now;
     if (warnedFor < 0 || leftFor < 0) return null;
-    return { warnedFor, shown: ease(warnedFor / fadeFor) * ease(leftFor / fadeFor), way: wayBefore(view.turns.length - 1), flash: now < stop ? 0.35 - 0.35 * Math.cos((lap * warnedFor) / 400) : 0 };
+    return { warnedFor, shown: ease(warnedFor / fadeFor) * ease(leftFor / fadeFor), way: view.turns.length % 2 ? 1 : -1, flash: now < stop ? 0.35 - 0.35 * Math.cos((lap * warnedFor) / 400) : 0 };
 };
 
 const lagOf = (lags: Lags, slot: number) => {
-    const late = Math.max((lags[slot] ?? 0) - (lags[0] ?? 0), 0);
+    const late = behindHost(lags, slot, Infinity);
     return hostLag + late + (late ? heldUp : 0);
 };
 
@@ -434,8 +431,7 @@ const drawBunting = (context: CanvasRenderingContext2D, from: Point, to: Point) 
 
 const drawHall = (context: CanvasRenderingContext2D) => {
     const random = seeded(11);
-    context.fillStyle = colours.page;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, colours.page);
     context.fillStyle = alpha(terrain.tile, alphas.faded);
     context.beginPath();
     for (let stripe = 0; stripe < 20; stripe += 2) {
@@ -779,7 +775,7 @@ export default {
             jumps: {},
             struckAt: {},
             outAt: {},
-            clean: Object.fromEntries(slots.map((slot) => [slot, 0])),
+            clean: zeros(slots),
             heartTimes,
             heart: null,
             queue: shuffle(random, slots),
@@ -824,7 +820,7 @@ export default {
 
     marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
 
-    control: () => pointer,
+    control: () => pointing,
 
     bot: (view, { slot, now, luck }) => {
         if ((view.lives[slot] ?? 0) <= 0 || now < view.goAt || now < (view.jumps[slot]?.at(-1) ?? -Infinity) + jumpFor + restFor) return null;

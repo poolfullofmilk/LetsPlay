@@ -3,8 +3,9 @@ import { isClick } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, cloud, disc, fadeDown, line, shadow, shape, stars, vignette } from "../Scenery.ts";
+import { block, cloud, disc, fadeDown, line, shadow, shape, stars, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, revealFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
+import { grace, zeros } from "../Rounds.ts";
 
 export interface QuickDrawGame extends MiniGameState {
     random: Random;
@@ -47,7 +48,6 @@ const fakeColours = [colours.warning, colours.accent];
 export const signalLead = 200;
 export const clickFor = 1500;
 export const guessUnder = 100;
-export const grace = 150;
 export const resultFor = revealFor;
 const pointsByPlace = [3, 2, 1];
 
@@ -175,8 +175,7 @@ const paintWaterTower = (context: Paint, x: number, y: number) => {
 
 const paintStreet = (context: Paint) => {
     const random = seeded(4);
-    context.fillStyle = terrain.shade;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.shade);
     context.fillStyle = fadeDown(context, 0, skyline, alpha(colours.chrome, 0.35), alpha(terrain.bloom, 0.26), alpha(terrain.lava, 0.62), alpha(colours.warning, 0.5));
     context.fillRect(0, 0, boardWidth, skyline);
     stars(context, 6, 0, 0, boardWidth, 190, 60);
@@ -381,7 +380,7 @@ export default {
     air: "embers",
     noticeTop: belowRound,
 
-    start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundFrom(random, goAt), nextAt: goAt, totals: Object.fromEntries(slots.map((slot) => [slot, 0])), best: {} }),
+    start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundFrom(random, goAt), nextAt: goAt, totals: zeros(slots), best: {} }),
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
@@ -450,7 +449,7 @@ export default {
         drawTumbleweed(context, 880, 34, 0.15, 1500, now);
         const [before, after] = lampTexts(view, page.you);
         for (const [text, alpha, colour] of [
-            [before, 1 - Math.max(lit, tricked), page.you !== undefined && view.early.includes(page.you) ? colours.danger : colours.textSoft],
+            [before, 1 - Math.max(lit, tricked), colours.textSoft],
             [after, lit, colours.chrome],
         ] as const) {
             if (alpha <= 0) continue;

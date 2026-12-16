@@ -1,17 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import OddOneOut, { type Field, type OddOneOutGame, claimWindow, fieldOf, firstAfter, lead, lockFor, reach, revealFor, roundFor, rounds } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/OddOneOut.ts";
+import OddOneOut, { type Field, type OddOneOutGame, claimWindow, fieldOf, lockFor, reach, revealFor, roundFor, rounds } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/OddOneOut.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { firstAfter, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): OddOneOutGame => OddOneOut.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const oddOf = (field: Field) => field.spots[field.odd];
 const wrongOf = (field: Field) => field.spots[(field.odd + 1) % field.spots.length];
 

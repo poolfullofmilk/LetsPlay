@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Check, FakeContext, Harness } from "../games.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import CupShuffle, {
     type CupShuffleGame,
@@ -8,10 +8,7 @@ import CupShuffle, {
     cupWidth,
     cupsAt,
     finalOf,
-    firstAfter,
-    grace,
     guessFor,
-    lead,
     liftFor,
     overlapFrom,
     overlapShare,
@@ -24,14 +21,10 @@ import CupShuffle, {
 } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CupShuffle.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
+import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-type Timed = Effect & { now: number };
-
-const frame = 1000 / 60;
-const goAt = 4000;
-const slotsOf = (count: number) => [...Array(count).keys()];
 const gameOf = (count: number, seed: number): CupShuffleGame => CupShuffle.start(slotsOf(count), seeded(seed), goAt);
-const survivesJson = (value: unknown) => isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
 const cupOf = (shuffle: Shuffle, place: number): Point => ({ x: xOf(shuffle.cups, place), y: rowY });
 
 const followed = (shuffle: Shuffle) => {

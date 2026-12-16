@@ -124,12 +124,12 @@ export const drawDuel = (context: CanvasRenderingContext2D, duel: Duel, nameOf: 
     drawSea(context, now, true);
     if (duel.judged) drawBurst(context, middle, plank.y - 40, 110, colours.warning, pushed / 420);
     const won = duel.winner === null ? "It Is a Draw" : `${duel.winner === you ? "You Win" : `${fitText(context, nameOf(duel.winner), 360, sizes.heading, 700)} Wins`} ${countText(duel.stars, "Star")}`;
-    drawPlate(context, duel.endsAt === null ? "Duel" : won, boardWidth / 2, 360, sizes.display * 0.8);
+    drawPlate(context, duel.endsAt === null ? "Duel" : won, boardWidth / 2, 360, sizes.heading);
     if (duel.endsAt === null) {
-        block(context, "#0f2233", gauge.x - 9, gauge.y - 9, gauge.width + 18, gauge.height + 18, 26);
+        block(context, "#0f2233", gauge.x - 9, gauge.y - 9, gauge.width + 18, gauge.height + 18, radii.pill);
         const shown = pass < 0 ? 0 : pass;
         const { middle: zone, half } = zoneOf(duel, shown);
-        block(context, "#22c98a", gauge.x + (zone - half) * gauge.width, gauge.y, half * 2 * gauge.width, gauge.height, 14);
+        block(context, "#22c98a", gauge.x + (zone - half) * gauge.width, gauge.y, half * 2 * gauge.width, gauge.height, radii.inner);
         if (pass >= 0) block(context, "#ffffff", gauge.x + needleAt(duel, pass, now) * gauge.width - 6, gauge.y - 16, 12, gauge.height + 32, 6);
         duel.slots.forEach((slot, side) => {
             const hit = duel.hits[slot][shown];

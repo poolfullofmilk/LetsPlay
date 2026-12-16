@@ -1,5 +1,5 @@
-import type { Check, FakeContext, Harness } from "../games.ts";
-import type { Positions, Seat } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import type { Check, FakeContext, Harness } from "../Shared.ts";
+import type { Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { CursorPartyState } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import { miniGames, readyFor } from "../../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import TreasureTrail from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/TreasureTrail.ts";
@@ -11,10 +11,7 @@ import type { Go, Item, Treasure } from "../../LetsPlay.Desktop/Scripts/Games/Tr
 import { passes } from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/Duel.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-
-const frame = 1000 / 60;
-const names = ["Sam", "Alex", "Robin", "Kim", "Jo", "Lee", "Max", "Ari", "Noa", "Eli"];
-const playersOf = (count: number): Seat[] => [...Array(count).keys()].map((slot) => ({ slot, name: names[slot] }));
+import { frame, playersOf } from "../Shared.ts";
 
 const hubOf = (board: Board): number => board.ways[board.lane.at(-1)!].find((space) => !board.lane.includes(space))!;
 
@@ -77,7 +74,7 @@ const mapChecks = (check: Check) => {
         if (board.about !== `${board.spaces.length} Spaces`) faults.push(`${board.id} about`);
     }
     const sizes = boards.map((board) => board.spaces.length);
-    check("five boards of 54 to 90 spaces, all joined, 2 to 4 ways out of each but the start, clear of the bars and each other, start, lair and portals apart", !faults.length && sizes.join() === "77,75,69,54,90" && TreasureTrail.maps.map((map) => map.id).join() === "pirateCove,frostPeak,lostTemple,lavaLagoon,neonHarbor", faults.length ? faults.join("; ") : sizes.join());
+    check("five boards of 54 to 90 spaces, all joined, 2 to 4 ways out of each but the start, clear of the bars and each other, start, lair and portals apart", !faults.length && sizes.join() === "77,75,69,54,90" && TreasureTrail.maps.map((map) => map.id).join() === "neonHarbor,pirateCove,frostPeak,lostTemple,lavaLagoon", faults.length ? faults.join("; ") : sizes.join());
 
     const roadFaults: string[] = [];
     for (const board of boards) {

@@ -1,10 +1,12 @@
 import type { MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
-import { apart } from "../Geometry.ts";
+import { apart, roomiest } from "../Geometry.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun, nearestTo } from "../Runner.ts";
-import { block, disc, frame, glint, line, shape, type Paint, type Spot, vignette } from "../Scenery.ts";
+import { block, disc, frame, glint, line, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGem, drawGlow, drawLayer, drawPop, drawShadowOf, drawShield, drawZone, ease, fadeFor, gap, hudHeight, markers, popFor, ringGap, strokes, terrain } from "../Theme.ts";
+import { traceSoft } from "../Outline.ts";
+import { zeros } from "../Rounds.ts";
 
 interface Gem extends Point {
     born: number;
@@ -59,18 +61,11 @@ export const inMiddle = (point: Point) => ((point.x - middle.x) / middle.width) 
 
 const spawn = (game: GemHeistGame, positions: Positions, born: number) => {
     const others = [...game.slots.flatMap((slot) => positions[slot] ?? []), ...game.gems];
-    let best = { x: middle.x, y: middle.y };
-    let bestRoom = -1;
-    for (let attempt = 0; attempt < spotTries; attempt++) {
+    const best = roomiest(spotTries, others, () => {
         const angle = game.random() * Math.PI * 2;
         const reach = Math.sqrt(game.random());
-        const spot = { x: middle.x + Math.trunc(Math.cos(angle) * reach * middle.width), y: middle.y + Math.trunc(Math.sin(angle) * reach * middle.height) };
-        const room = Math.min(Infinity, ...others.map((other) => apart(other, spot)));
-        if (room > bestRoom) {
-            best = spot;
-            bestRoom = room;
-        }
-    }
+        return { x: middle.x + Math.trunc(Math.cos(angle) * reach * middle.width), y: middle.y + Math.trunc(Math.sin(angle) * reach * middle.height) };
+    });
     game.gems.push({ ...best, born, carrier: null, since: born });
 };
 
@@ -98,14 +93,13 @@ const paintMoonlight = (context: Paint, x: number) => {
             pane.addColorStop(1, alpha(colours.accent, 0.03));
             context.fillStyle = pane;
             context.beginPath();
-            for (const corner of [at(left, from), at(right, from), at(right, to), at(left, to)]) context.lineTo(...corner);
+            traceSoft(context, [at(left, from), at(right, from), at(right, to), at(left, to)], 8);
             context.fill();
         }
     }
 };
 
 const paintPicture = (context: Paint, x: number, kind: number) => {
-    block(context, terrain.shadow, x - 42, 8, 92, 68, 3);
     block(context, terrain.gold, x - 46, 4, 92, 66, 3);
     block(context, terrain.timber, x - 39, 10, 78, 54, 1);
     context.save();
@@ -185,8 +179,7 @@ const paintCase = (context: Paint, x: number, y: number, crown: boolean) => {
 
 const paintMuseum = (context: Paint) => {
     const random = seeded(71);
-    context.fillStyle = terrain.shade;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, terrain.shade);
     const half = 60;
     for (let row = 0; row < 20; row++) {
         for (let column = 0; column < 18; column++) {
@@ -202,13 +195,7 @@ const paintMuseum = (context: Paint) => {
     }
     context.globalAlpha = 0.6;
     disc(context, terrain.shade, middle.x, middle.y, middle.width + 44, middle.height + 44);
-    for (const [grown, width] of [[44, 3], [32, 1.5]]) {
-        context.lineWidth = width;
-        context.strokeStyle = terrain.gold;
-        context.beginPath();
-        context.ellipse(middle.x, middle.y, middle.width + grown, middle.height + grown, 0, 0, Math.PI * 2);
-        context.stroke();
-    }
+    for (const [grown, width] of [[44, 3], [32, 1.5]]) ring(context, terrain.gold, width, middle.x, middle.y, middle.width + grown, middle.height + grown);
     for (let ray = 0; ray < 24; ray++) {
         const at = (turn: number, reach: number): Spot => [middle.x + Math.cos(((ray + turn) * Math.PI) / 12) * middle.width * reach, middle.y + Math.sin(((ray + turn) * Math.PI) / 12) * middle.height * reach];
         const reach = ray % 2 ? 0.72 : 0.96;
@@ -221,7 +208,6 @@ const paintMuseum = (context: Paint) => {
     block(context, terrain.wall, 0, 0, boardWidth, 92, 0);
     block(context, "rgba(24, 26, 40, 0.55)", 0, 0, boardWidth, 92, 0);
     block(context, terrain.bank, 0, 82, boardWidth, 10, 0);
-    block(context, terrain.shadow, 0, 92, boardWidth, 18, 0);
     for (const x of windows) paintWindow(context, x);
     for (const [index, x] of [425, 1495, 660, 800, 960, 1120, 1260, 120, 1790].entries()) paintPicture(context, x, index % 3);
     for (const [x, y] of alarms) {
@@ -242,8 +228,7 @@ const paintMuseum = (context: Paint) => {
         block(context, terrain.gold, x - 3, 1024, 6, 42, 2);
         disc(context, terrain.gold, x, 1022, 6);
     }
-    context.fillStyle = "rgba(10, 14, 32, 0.26)";
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, "rgba(10, 14, 32, 0.26)");
     for (const x of windows) paintMoonlight(context, x);
     for (const x of windows) drawGlow(context, x, 40, 90, colours.accent);
     vignette(context, 0.4);
@@ -314,8 +299,8 @@ export default {
         starts: Object.fromEntries(Object.entries(spots).map(([slot, spot]) => [slot, { x: spot.x, y: Math.min(spot.y, lowestPad) }])),
         gems: [{ x: middle.x, y: middle.y, born: goAt, carrier: null, since: goAt }],
         waiting: slots.length >= twoFrom ? [goAt + secondAfter] : [],
-        points: Object.fromEntries(slots.map((slot) => [slot, 0])),
-        steals: Object.fromEntries(slots.map((slot) => [slot, 0])),
+        points: zeros(slots),
+        steals: zeros(slots),
         deliveries: [],
         knocked: {},
         pauses: {},

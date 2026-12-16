@@ -25,6 +25,7 @@ export const colours = {
     textFaint: "rgba(255, 255, 255, 0.35)",
     glass: "rgba(20, 20, 20, 0.76)",
     popover: "rgba(42, 42, 42, 0.92)",
+    coin: "#d97706",
     hover: "rgba(0, 0, 0, 0.12)",
     accent: "#b1d1fe",
     ...hues,
@@ -151,7 +152,7 @@ interface Hud {
     notice?: Notice | null;
 }
 
-export const scoresAt = { x: 1650, y: hudHeight / 2, reach: 36, open: false };
+export const scoresAt = { x: 1650, y: hudHeight / 2, reach: 36 };
 
 export const fadeFor = 150;
 export const pressFor = 120;
@@ -170,7 +171,7 @@ const nameParts = /([\uE000-\uE009][^\uE010]*\uE010?)/;
 export const named = (slot: number, name: string): string => `${String.fromCharCode(namesFrom + slot)}${name}${nameEnd}`;
 const plainOf = (text: string) => text.replace(/[\uE000-\uE010]/g, "");
 
-const textGlow = [0.5, 0.36, 0.24, 0.12];
+const textGlow = [0.5, 0.43, 0.36, 0.3, 0.24, 0.18, 0.12];
 export const drawText = (context: CanvasRenderingContext2D, text: string, x: number, y: number, { size = sizes.label, weight = 400, colour = colours.text, align = "left", baseline = "middle" }: TextStyle = {}): void => {
     context.font = font(size, weight);
     if (nameParts.test(text)) {
@@ -187,7 +188,7 @@ export const drawText = (context: CanvasRenderingContext2D, text: string, x: num
     context.textBaseline = baseline;
     if (size >= sizes.title && colour !== colours.chrome) {
         context.lineJoin = "round";
-        context.strokeStyle = "rgba(0, 0, 0, 0.07)";
+        context.strokeStyle = "rgba(0, 0, 0, 0.042)";
         for (const reach of textGlow) {
             context.lineWidth = Math.min(size, sizes.heading) * reach;
             context.strokeText(text, x, y);
@@ -253,8 +254,6 @@ export const shownFor = (role: string, what: string | number | null, now: number
     return 0;
 };
 
-const rings = 12;
-
 // Soft rings, never shadowBlur: that cost whole milliseconds a frame
 export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, outline: () => void): void => {
     context.save();
@@ -262,6 +261,7 @@ export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, ou
     outline();
     context.strokeStyle = "#000000";
     context.lineJoin = "round";
+    const rings = depth.blur * 1.2;
     context.globalAlpha *= 1 - (1 - depth.alpha) ** (1 / rings);
     for (let ring = rings / 2 + 1; ring <= rings; ring++) {
         context.lineWidth = depth.blur * ((4 * ring) / rings - 2);
@@ -293,6 +293,17 @@ export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box
     }
 };
 
+export const drawPicture = (context: CanvasRenderingContext2D, picture: CanvasImageSource | null | undefined, x: number, y: number, width: number, height: number, radius: number | number[]): void => {
+    context.save();
+    context.beginPath();
+    context.roundRect(x, y, width, height, radius);
+    context.fillStyle = colours.line;
+    context.fill();
+    context.clip();
+    if (picture) context.drawImage(picture, x, y, width, height);
+    context.restore();
+};
+
 export const softLines = (context: CanvasRenderingContext2D): void => {
     context.lineCap = "round";
     context.lineJoin = "round";
@@ -300,7 +311,10 @@ export const softLines = (context: CanvasRenderingContext2D): void => {
 
 const layers = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
 
-const daylight = 1.7;
+const daylight = 1.78;
+
+// Only for a layer: blur costs too much every frame
+export const castShadows = (layer: CanvasRenderingContext2D, strength = 0.15): void => void Object.assign(layer, { shadowColor: `rgba(0, 0, 0, ${strength})`, shadowBlur: 11 * layer.getTransform().a });
 
 export const overLayer: { first: boolean; draw: (() => void) | null } = { first: true, draw: null };
 
@@ -317,7 +331,9 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
         const { a, b, c, d } = context.getTransform();
         own.setTransform(a, b, c, d, 0, 0);
         softLines(own);
+        castShadows(own);
         paint(own);
+        castShadows(own, 0);
         if (brightness) {
             own.save();
             own.resetTransform();
@@ -344,6 +360,14 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
     over?.();
 };
 
+export const strokeGlow = (context: CanvasRenderingContext2D, colour: string, layers: readonly (readonly [width: number, strength: number])[]): void => {
+    for (const [width, strength] of layers) {
+        context.lineWidth = width;
+        context.strokeStyle = alpha(colour, strength);
+        context.stroke();
+    }
+};
+
 export const drawZone = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string, tint: string, width = strokes.bold): void => {
     context.beginPath();
     context.arc(x, y, radius, 0, Math.PI * 2);
@@ -364,6 +388,15 @@ export const drawGlow = (context: CanvasRenderingContext2D, x: number, y: number
     context.beginPath();
     context.arc(x, y, radius, 0, Math.PI * 2);
     context.fill();
+};
+
+// The dice's light, from the same side everywhere
+export const domed = (context: CanvasRenderingContext2D, colour: string, x: number, y: number, reach: number): CanvasGradient => {
+    const light = context.createRadialGradient(x - reach * 0.45, y - reach * 0.55, 0, x, y, reach * 1.35);
+    light.addColorStop(0, `color-mix(in srgb, ${colour} 72%, white)`);
+    light.addColorStop(0.5, colour);
+    light.addColorStop(1, `color-mix(in srgb, ${colour} 82%, black)`);
+    return light;
 };
 
 export const drawProgressRing = (context: CanvasRenderingContext2D, x: number, y: number, size: number, share: number, colour: string): void => {
@@ -414,30 +447,32 @@ export const hitFor = 300;
 export const hitGrowth = 40;
 
 const traceGem = (context: CanvasRenderingContext2D, x: number, y: number, reach: number) => {
-    traceSoft(context, [[x - reach, y - reach * 0.25], [x - reach * 0.55, y - reach * 0.75], [x + reach * 0.55, y - reach * 0.75], [x + reach, y - reach * 0.25], [x, y + reach]], reach * 0.16);
+    traceSoft(context, [[x - reach, y - reach * 0.25], [x - reach * 0.55, y - reach * 0.75], [x + reach * 0.55, y - reach * 0.75], [x + reach, y - reach * 0.25], [x, y + reach]], reach * 0.3);
 };
 
-export const drawGem = (context: CanvasRenderingContext2D, x: number, y: number, reach: number): void => {
+const facets: [shade: string, corners: [along: number, down: number][]][] = [
+    ["rgba(255, 255, 255, 0.5)", [[-0.6, -0.8], [0.6, -0.8], [0.34, -0.25], [-0.34, -0.25]]],
+    ["rgba(255, 255, 255, 0.28)", [[-0.6, -0.8], [-0.34, -0.25], [-1.1, -0.25]]],
+    ["rgba(0, 0, 0, 0.08)", [[0.6, -0.8], [0.34, -0.25], [1.1, -0.25]]],
+    ["rgba(255, 255, 255, 0.2)", [[-0.34, -0.25], [0.34, -0.25], [0, 1.1]]],
+    ["rgba(0, 0, 0, 0.2)", [[0.34, -0.25], [1.1, -0.25], [0, 1.1]]],
+];
+
+export const drawGem = (context: CanvasRenderingContext2D, x: number, y: number, reach: number, colour: string = colours.warning): void => {
     drawShadowOf(context, depths.slight, () => traceGem(context, x, y, reach));
     context.beginPath();
     traceGem(context, x, y, reach);
-    context.fillStyle = colours.warning;
+    context.fillStyle = colour;
     context.fill();
-    context.beginPath();
-    context.moveTo(x - reach, y - reach * 0.25);
-    context.lineTo(x + reach, y - reach * 0.25);
-    for (const side of [-1, 1]) {
-        context.moveTo(x + side * reach * 0.55, y - reach * 0.75);
-        context.lineTo(x + side * reach * 0.3, y - reach * 0.25);
-        context.lineTo(x, y + reach);
+    context.save();
+    context.clip();
+    for (const [shade, corners] of facets) {
+        context.fillStyle = shade;
+        context.beginPath();
+        for (const [along, down] of corners) context.lineTo(x + along * reach, y + down * reach);
+        context.fill();
     }
-    context.lineWidth = strokes.hair;
-    context.strokeStyle = colours.hover;
-    context.stroke();
-    context.beginPath();
-    context.arc(x - reach * 0.45, y - reach * 0.48, reach * 0.14, 0, Math.PI * 2);
-    context.fillStyle = colours.text;
-    context.fill();
+    context.restore();
 };
 
 export const popFor = 600;
@@ -693,6 +728,14 @@ export const drawFinds = (context: CanvasRenderingContext2D, finds: readonly { s
     });
 };
 
+export const drawOutline = (context: CanvasRenderingContext2D, box: Box, colour: string): void => {
+    context.beginPath();
+    context.roundRect(box.x - ringGap / 2, box.y - ringGap / 2, box.width + ringGap, box.height + ringGap, box.radius + ringGap / 2);
+    context.lineWidth = strokes.ring;
+    context.strokeStyle = colour;
+    context.stroke();
+};
+
 export const drawPlate = (context: CanvasRenderingContext2D, text: string, x: number, y: number, size: number = sizes.label, tint: string | null = null): void => {
     const [width, height] = [textWidth(context, text, size, 700) + size, size * 1.5];
     drawBoxes(context, [{ x: x - width / 2, y: y - height / 2, width, height, radius: radii.pill, tint }]);
@@ -709,7 +752,7 @@ export interface Card {
 
 export const cardsTop = 740;
 const cardWidth = 200;
-const cardHeight = 128;
+const cardHeight = 132;
 
 export const drawResultCards = (context: CanvasRenderingContext2D, cards: readonly Card[], page: DrawPage): void => {
     const base = context.globalAlpha;
@@ -725,10 +768,10 @@ export const drawResultCards = (context: CanvasRenderingContext2D, cards: readon
         const name = page.players?.find((player) => player.slot === card.slot)?.name ?? "";
         context.globalAlpha = shown[place];
         drawBoxes(context, [boxes[place]], { depth: null });
-        drawMarkers(context, [{ slot: card.slot, x, y: cardsTop + 36, size: markers.card }]);
-        drawText(context, fitText(context, name, width - gap * 2, sizes.label, 500), x, cardsTop + 76, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
+        drawMarkers(context, [{ slot: card.slot, x, y: cardsTop + 34, size: markers.card }]);
+        drawText(context, fitText(context, name, width - gap * 2, sizes.label, 500), x, cardsTop + 72, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
         const valueSize = Math.min(sizes.title, Math.floor((sizes.title * (width - gap * 2)) / textWidth(context, card.value, sizes.title, 700)));
-        drawText(context, card.value, x, cardsTop + 108, { size: valueSize, weight: 700, colour: card.scored ? colours.text : colours.textSoft, align: "center" });
+        drawText(context, card.value, x, cardsTop + 106, { size: valueSize, weight: 700, colour: card.scored ? colours.text : colours.textSoft, align: "center" });
     });
     context.globalAlpha = base;
 };

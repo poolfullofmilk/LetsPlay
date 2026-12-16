@@ -41,70 +41,45 @@
             </MudButton>
         }
 
-        @if (Party.State == PartyState.Live)
+        @if (CanVote)
         {
-            @if (InGame)
-            {
-                <IconButton Icon="@Icons.Material.Rounded.PhotoCamera"
-                            Text="Copy Picture"
-                            Placement="Placement.Bottom"
-                            OnClick="Party.CopyPictureAsync" />
-                <IconButton Icon="@Icons.Material.Rounded.Fullscreen"
-                            Text="Full Screen"
-                            Placement="Placement.Bottom"
-                            OnClick="@(() => JavaScript.CallAsync("letsPlay.fullScreen"))" />
-            }
-
-            @if (CanVote)
-            {
-                <Tooltip Text="Pauses after this round once everyone agrees"
-                         Placement="Placement.Bottom">
-                    <MudButton Variant="Variant.Text"
-                               Size="Size.Small"
-                               OnClick="@(() => Party.VoteAsync("pause"))"
-                               @oncontextmenu="@(() => Party.ForceAsync("pause"))">
-                        Pause
-                    </MudButton>
-                </Tooltip>
-                <Tooltip Text="Ends after this round once everyone agrees"
-                         Placement="Placement.Bottom">
-                    <MudButton Variant="Variant.Text"
-                               Size="Size.Small"
-                               OnClick="@(() => Party.VoteAsync("end"))"
-                               @oncontextmenu="@(() => Party.ForceAsync("end"))">
-                        End Game
-                    </MudButton>
-                </Tooltip>
-            }
-
-            @if (InGame && Party.IsHost && !Party.Practising)
-            {
+            <Tooltip Text="Pauses after this round once everyone agrees"
+                     Placement="Placement.Bottom">
                 <MudButton Variant="Variant.Text"
                            Size="Size.Small"
-                           OnClick="BackToLobbyAsync">
-                    Back to Lobby
+                           OnClick="@(() => Party.VoteAsync("pause"))"
+                           @oncontextmenu="@(() => Party.ForceAsync("pause"))">
+                    Pause
                 </MudButton>
-            }
+            </Tooltip>
+        }
 
+        @if (Party.State == PartyState.Live && (!InGame || Party.Practising))
+        {
             <MudButton Variant="Variant.Text"
                        Color="Color.Error"
                        Size="Size.Small"
                        OnClick="LeaveAsync">
-                @(Party.Practising ? "Stop Practice" : Party.IsHost ? "End Party" : "Leave Party")
+                @LeaveText
             </MudButton>
         }
 
-        <IconButton Icon="@Icons.Material.Rounded.EmojiEvents"
-                    Text="Stats"
-                    Placement="Placement.Bottom"
-                    OnClick="() => DialogService.OpenAsync<StatsDialog>(MaxWidth.Medium)" />
+        @if (!InGame)
+        {
+            <IconButton Icon="@Icons.Material.Rounded.EmojiEvents"
+                        Text="Stats"
+                        Placement="Placement.Bottom"
+                        OnClick="OpenStatsAsync" />
+            <IconButton Icon="@Icons.Material.Rounded.MenuBook"
+                        Text="Games Guide"
+                        Placement="Placement.Bottom"
+                        OnClick="OpenGuideAsync" />
+        }
 
-        <IconButton Icon="@Icons.Material.Rounded.MenuBook"
-                    Text="Games Guide"
+        <IconButton Icon="@Icons.Material.Rounded.Settings"
+                    Text="Settings"
                     Placement="Placement.Bottom"
-                    OnClick="() => DialogService.OpenAsync<GuideDialog>(MaxWidth.Large)" />
-
-        <VolumeButton />
+                    OnClick="OpenSettingsAsync" />
     </BarEnd>
     <ChildContent>
         @Body
