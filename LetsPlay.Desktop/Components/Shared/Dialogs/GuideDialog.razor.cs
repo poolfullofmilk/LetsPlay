@@ -699,11 +699,11 @@ public partial class GuideDialog
             true,
             ["1m10s", "Runner"],
             [
-                "Swim through small fry to grow",
-                "Eat a striped bream once you are heavier",
+                "Eat small fry and any striped bream lighter than you",
                 "A green ring is food and a red ring eats you",
                 "A bite takes a fifth of a smaller rival",
                 "Only fish up to 20 kg fit in the hiding place",
+                "Leave the red lane before the shark comes",
                 "Three of six happenings come by in every game",
             ]
         ),

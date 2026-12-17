@@ -73,7 +73,7 @@ It guards against a friend reaching the host's PC through the game, a guessed or
 
 ## Looks Wrong But Is Not
 
-- The icon's 32, 40, 48 and 64 px frames are sharper than the rest: Windows 11 shrinks them to three quarters for the taskbar and ignores the window's own icon once a Start menu shortcut exists.
+- `Icon.ico` holds the 15 sizes `LetsShared/CLAUDE.md` lists. Up to 64 px each is drawn for itself from the 256 px one: the top, the line's thickness, the D-pad and both buttons on whole pixels. Windows 11 may still shrink the 32, 40, 48 and 64 px ones to three quarters for the taskbar, as it ignores the window's own icon once a Start menu shortcut exists.
 - Local addresses are not hidden (`WebRtcHideLocalIpsWithMdns` off), so friends on one network connect directly.
 - The host's loop runs on a worker's timer (`Beat.ts`), never `requestAnimationFrame`, with background throttling off, so a minimised host keeps 60 ticks a second.
 - The window focuses the page whenever it is activated, since pointer lock needs native focus. The page asks four times more, 400 ms apart, and logs `Failed To Capture The Mouse`: the first place to look when a mouse leaves the board.

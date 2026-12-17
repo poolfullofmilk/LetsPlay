@@ -43,7 +43,7 @@ They hold everywhere, menus and every game. A change to one place is checked and
 - Boards are asymmetric and playful, no two alike; trees, rocks and houses vary.
 - Mini games are offered with their picture.
 - A new mini game takes about one to two minutes, whichever makes sense, the fun ones in rounds with more than three of them, and has a lot of variation: its layouts, questions, drawings or things never feel the same.
-- The app's icon is LetsWatch's line style in the dark colours: a gamepad outlined in `#F2F2F2` and filled `#7A7A7A` on the `#444444` tile.
+- The app's icon is LetsWatch's line style in the dark colours: a gamepad outlined in `#F2F2F2` and filled `#7A7A7A` on the `#444444` tile. Each small size is drawn for itself, sharp, never shrunk from a large one.
 
 ### Text
 
