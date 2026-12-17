@@ -5,7 +5,7 @@ import { lookOf } from "../Players.ts";
 import { between, pick } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
 import { type Paint, type Spot, block, disc, fadeDown, line, shape as softShape, smoke } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawText, ease, gap, hudHeight, sizes, softLines, strokes, terrain, fadeFor } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawStill, drawText, ease, gap, hudHeight, sizes, softLines, strokes, terrain, fadeFor } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
 
 interface Gate {
@@ -208,73 +208,83 @@ const tiers = [
 ] as const;
 
 const drawPine = (context: Paint, colour: string, snowy: boolean) => {
-    disc(context, terrain.shadow, 6, 0, 42, 11);
-    block(context, terrain.trunk, -6, -26, 12, 26, 0);
-    shape(
-        context,
-        colour,
-        ...tiers.map(([top, half, base]): Spot[] => [
-            [0, top],
-            [half, base],
-            [-half, base],
-        ]),
-    );
-    if (!snowy) return;
-    shape(
-        context,
-        terrain.cap,
-        ...tiers.map(([top, half, base], tier): Spot[] => {
-            const from = tiers[tier + 1]?.[2] ?? top;
-            const share = (from - top) / (base - top);
-            return [
-                [-half * share, from],
+    drawStill(context, `pine ${colour} ${snowy}`, [0, 0, 150, 250, 95], (still) => {
+        disc(still, terrain.shadow, 6, 0, 42, 11);
+        block(still, terrain.trunk, -6, -26, 12, 26, 0);
+        shape(
+            still,
+            colour,
+            ...tiers.map(([top, half, base]): Spot[] => [
+                [0, top],
+                [half, base],
                 [-half, base],
-                [-half * 0.3, base - 13],
-                [-half * 0.3 * share, from],
-            ];
-        }),
-    );
+            ]),
+        );
+        if (!snowy) return;
+        shape(
+            still,
+            terrain.cap,
+            ...tiers.map(([top, half, base], tier): Spot[] => {
+                const from = tiers[tier + 1]?.[2] ?? top;
+                const share = (from - top) / (base - top);
+                return [
+                    [-half * share, from],
+                    [-half, base],
+                    [-half * 0.3, base - 13],
+                    [-half * 0.3 * share, from],
+                ];
+            }),
+        );
+    });
 };
 
 const drawRock = (context: Paint) => {
-    disc(context, terrain.shadow, 6, 0, 46, 12);
-    shape(context, terrain.crag, [[-40, 0], [-30, -30], [-4, -42], [26, -32], [42, 0]]);
-    shape(context, terrain.rock, [[-40, 0], [-30, -30], [-4, -42], [2, 0]]);
-    shape(context, terrain.cap, [[-32, -27], [-4, -44], [28, -32], [10, -27], [-8, -32], [-20, -22]]);
+    drawStill(context, "rock", [0, 0, 120, 80, 16], (still) => {
+        disc(still, terrain.shadow, 6, 0, 46, 12);
+        shape(still, terrain.crag, [[-40, 0], [-30, -30], [-4, -42], [26, -32], [42, 0]]);
+        shape(still, terrain.rock, [[-40, 0], [-30, -30], [-4, -42], [2, 0]]);
+        shape(still, terrain.cap, [[-32, -27], [-4, -44], [28, -32], [10, -27], [-8, -32], [-20, -22]]);
+    });
 };
 
 const drawMound = (context: Paint) => {
-    disc(context, terrain.powder, 0, 0, 74, 24);
-    disc(context, terrain.drift, -12, -5, 50, 15);
+    drawStill(context, "mound", [0, 0, 160, 60], (still) => {
+        disc(still, terrain.powder, 0, 0, 74, 24);
+        disc(still, terrain.drift, -12, -5, 50, 15);
+    });
 };
 
 const drawCabin = (context: Paint, now: number) => {
-    disc(context, terrain.shadow, 12, 0, 150, 26);
-    block(context, terrain.timber, -88, -104, 176, 104);
-    for (let log = 1; log < 5; log++) line(context, terrain.shadow, 3, [[-86, -104 + log * 21], [86, -104 + log * 21]]);
-    block(context, terrain.trunk, 34, -226, 28, 70);
-    shape(context, terrain.cap, [[-118, -92], [-62, -186], [62, -186], [118, -92]]);
-    shape(context, terrain.capShade, [[-118, -92], [-110, -106], [110, -106], [118, -92]]);
-    block(context, terrain.trunk, -22, -62, 40, 62);
-    for (const side of [-64, 40]) {
-        block(context, colours.warning, side, -74, 30, 34);
-        line(context, terrain.timber, 4, [[side + 15, -74], [side + 15, -40]]);
-    }
+    drawStill(context, "cabin", [0, 0, 400, 340, 100], (still) => {
+        disc(still, terrain.shadow, 12, 0, 150, 26);
+        block(still, terrain.timber, -88, -104, 176, 104);
+        for (let log = 1; log < 5; log++) line(still, terrain.shadow, 3, [[-86, -104 + log * 21], [86, -104 + log * 21]]);
+        block(still, terrain.trunk, 34, -226, 28, 70);
+        shape(still, terrain.cap, [[-118, -92], [-62, -186], [62, -186], [118, -92]]);
+        shape(still, terrain.capShade, [[-118, -92], [-110, -106], [110, -106], [118, -92]]);
+        block(still, terrain.trunk, -22, -62, 40, 62);
+        for (const side of [-64, 40]) {
+            block(still, colours.warning, side, -74, 30, 34);
+            line(still, terrain.timber, 4, [[side + 15, -74], [side + 15, -40]]);
+        }
+    });
     smoke(context, 48, -232, now, 2.6);
 };
 
 const drawSnowman = (context: Paint) => {
-    disc(context, terrain.shadow, 6, 0, 36, 10);
-    disc(context, terrain.cap, 0, -26, 30);
-    disc(context, terrain.cap, 0, -68, 21);
-    disc(context, terrain.cap, 0, -98, 15);
-    line(context, terrain.trunk, 4, [[-18, -70], [-44, -88]]);
-    line(context, terrain.trunk, 4, [[18, -70], [44, -92]]);
-    block(context, terrain.tile, -17, -88, 34, 8);
-    block(context, terrain.tile, 8, -88, 9, 30);
-    block(context, colours.chrome, -20, -113, 40, 6);
-    block(context, colours.chrome, -13, -136, 26, 25);
-    shape(context, colours.warning, [[0, -101], [24, -97], [0, -93]]);
+    drawStill(context, "snowman", [0, 0, 110, 170, 62], (still) => {
+        disc(still, terrain.shadow, 6, 0, 36, 10);
+        disc(still, terrain.cap, 0, -26, 30);
+        disc(still, terrain.cap, 0, -68, 21);
+        disc(still, terrain.cap, 0, -98, 15);
+        line(still, terrain.trunk, 4, [[-18, -70], [-44, -88]]);
+        line(still, terrain.trunk, 4, [[18, -70], [44, -92]]);
+        block(still, terrain.tile, -17, -88, 34, 8);
+        block(still, terrain.tile, 8, -88, 9, 30);
+        block(still, colours.chrome, -20, -113, 40, 6);
+        block(still, colours.chrome, -13, -136, 26, 25);
+        shape(still, colours.warning, [[0, -101], [24, -97], [0, -93]]);
+    });
 };
 
 const drawDeer = (context: Paint, now: number) => {
@@ -341,25 +351,29 @@ const drawHut = (context: Paint, now: number) => {
 };
 
 const drawTower = (context: Paint) => {
-    disc(context, terrain.shadow, 6, 0, 40, 10);
-    shape(context, terrain.crag, [[-13, 0], [-8, -lift.height], [8, -lift.height], [13, 0]]);
-    block(context, terrain.crag, -lift.apart - 14, -lift.height - 8, lift.apart * 2 + 28, 14, 4);
-    for (const side of [-1, 1]) disc(context, terrain.rock, side * lift.apart, -lift.height + 6, 11, 7);
+    drawStill(context, "ski tower", [0, 0, lift.apart * 2 + 60, lift.height + 60, lift.height / 2], (still) => {
+        disc(still, terrain.shadow, 6, 0, 40, 10);
+        shape(still, terrain.crag, [[-13, 0], [-8, -lift.height], [8, -lift.height], [13, 0]]);
+        block(still, terrain.crag, -lift.apart - 14, -lift.height - 8, lift.apart * 2 + 28, 14, 4);
+        for (const side of [-1, 1]) disc(still, terrain.rock, side * lift.apart, -lift.height + 6, 11, 7);
+    });
 };
 
 const drawChair = (context: Paint, which: number, now: number) => {
     context.translate(0, -lift.height);
     context.rotate(Math.sin(now / 700 + which) * 0.05);
-    line(context, terrain.rock, 5, [[0, 0], [0, 62], [-34, 70]]);
-    line(context, terrain.rock, 5, [[0, 62], [34, 70]]);
-    block(context, terrain.tile, -38, 68, 76, 44, 8);
-    block(context, terrain.timber, -42, 108, 84, 12, 5);
-    for (const side of [-1, 1]) {
-        if (chanceOf(which, side, 3) < 0.35) continue;
-        block(context, jackets[Math.floor(chanceOf(which, side, 4) * jackets.length)], side * 18 - 12, 74, 24, 38, 10);
-        disc(context, terrain.plaster, side * 18, 64, 10);
-        line(context, terrain.cap, 4, [[side * 18 - 14, 138], [side * 18 + 16, 132]]);
-    }
+    drawStill(context, `chair ${which}`, [0, 0, 130, 170, -68], (still) => {
+        line(still, terrain.rock, 5, [[0, 0], [0, 62], [-34, 70]]);
+        line(still, terrain.rock, 5, [[0, 62], [34, 70]]);
+        block(still, terrain.tile, -38, 68, 76, 44, 8);
+        block(still, terrain.timber, -42, 108, 84, 12, 5);
+        for (const side of [-1, 1]) {
+            if (chanceOf(which, side, 3) < 0.35) continue;
+            block(still, jackets[Math.floor(chanceOf(which, side, 4) * jackets.length)], side * 18 - 12, 74, 24, 38, 10);
+            disc(still, terrain.plaster, side * 18, 64, 10);
+            line(still, terrain.cap, 4, [[side * 18 - 14, 138], [side * 18 + 16, 132]]);
+        }
+    });
 };
 
 const sideThings = (context: Paint, now: number): { [kind: string]: (size: number) => void } => ({
@@ -542,22 +556,24 @@ const drawGate = (context: Paint, gate: Gate, now: number, result: string | unde
 };
 
 const drawTree = (context: Paint) => {
-    disc(context, colours.warningTonal, 0, 0, trunk, 15);
-    context.lineWidth = strokes.thin;
-    context.strokeStyle = colours.warning;
-    context.stroke();
-    drawPine(context, terrain.leaf, false);
-    shape(
-        context,
-        terrain.shadow,
-        ...tiers.map(([top, half, base]): Spot[] => [
-            [0, top],
-            [half, base],
-            [half * 0.1, base],
-        ]),
-    );
-    block(context, colours.warning, -13, -34, 26, 34, 6);
-    for (const stripe of [-28, -14]) block(context, colours.chrome, -13, stripe, 26, 6, 0);
+    drawStill(context, "marked tree", [0, 0, 180, 250, 95], (still) => {
+        disc(still, colours.warningTonal, 0, 0, trunk, 15);
+        still.lineWidth = strokes.thin;
+        still.strokeStyle = colours.warning;
+        still.stroke();
+        drawPine(still, terrain.leaf, false);
+        shape(
+            still,
+            terrain.shadow,
+            ...tiers.map(([top, half, base]): Spot[] => [
+                [0, top],
+                [half, base],
+                [half * 0.1, base],
+            ]),
+        );
+        block(still, colours.warning, -13, -34, 26, 34, 6);
+        for (const stripe of [-28, -14]) block(still, colours.chrome, -13, stripe, 26, 6, 0);
+    });
 };
 
 const drawArch = (context: Paint) => {

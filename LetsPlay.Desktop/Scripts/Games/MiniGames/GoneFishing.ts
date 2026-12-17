@@ -353,7 +353,7 @@ const drawFish = (context: Paint, caught: Catch, now: number, beat: number) => {
     const at = (along: number, down: number): Spot => [along * long, down * high];
     const [tailX, tailY] = at(-0.62, 0);
     shape(context, fin, [[tailX + long * 0.1, tailY], [-long, -high * 0.82 + wag], [-long * 0.86, wag * 0.6], [-long, high * 0.82 + wag]], high * 0.4);
-    drawStill(context, `${caught.name} ${back}`, long * 3.6, high * 4, (still) => {
+    drawStill(context, `${caught.name} ${back}`, [0, 0, long * 3.6, high * 4], (still) => {
         if (extra === "horn") for (const [tone, width] of [[terrain.plaster, 8], [terrain.sail, 4]] as const) line(still, tone, width, [at(0.92, -0.1), at(1.62, -0.5)]);
         if (extra === "sword") line(still, side, 8, [at(0.9, 0.04), at(1.2, 0), at(1.6, -0.06)]);
         shape(still, fin, extra === "sword" ? [at(0.34, -0.6), at(0.1, -1.7), at(-0.3, -1.1), at(-0.36, -0.5)] : [at(0.22, -0.7), at(-0.06, -1.04), at(-0.36, -0.94), at(-0.4, -0.5)], high * 0.35);
@@ -513,7 +513,7 @@ const holders: ((context: Paint, now: number) => void)[] = [
 ];
 
 const drawCatch = (context: Paint, water: number, kind: number, now: number, beat: number) => {
-    if (kind === boot) drawStill(context, `boot ${water}`, 120, 120, boots[water]);
+    if (kind === boot) drawStill(context, `boot ${water}`, [0, 0, 120, 120], boots[water]);
     else if (kind === holder) holders[water](context, now);
     else drawFish(context, waters[water].catches[kind], now, beat);
 };
@@ -830,8 +830,13 @@ const drawWater = (context: Paint, grounds: Grounds, now: number) => {
         const tone = plants[weed % 2];
         const sway = Math.sin(now / (flow ? 700 : 1300) + late) * (flow ? 9 : 16) + flow * high * 0.45;
         const foot = bed + 34;
-        line(context, tone, 10, [[x, foot], [x - sway * 0.4, foot - high * 0.4], [x + sway * 0.6, foot - high * 0.75], [x + sway, foot - high]]);
-        for (const [up, side] of [[0.3, 1], [0.5, -1], [0.68, 1]]) disc(context, tone, x + sway * up * 0.8 + side * 10, foot - high * up, 12, 5, -side * 0.6);
+        context.save();
+        context.transform(1, 0, -sway / high, 1, x, foot);
+        drawStill(context, `weed ${weed} ${tone}`, [0, 0, 60, high + 20, high / 2], (still) => {
+            line(still, tone, 10, [[0, 0], [-6, -high * 0.4], [6, -high * 0.75], [0, -high]]);
+            for (const [up, side] of [[0.3, 1], [0.5, -1], [0.68, 1]]) disc(still, tone, side * 10, -high * up, 12, 5, -side * 0.6);
+        });
+        context.restore();
         if (glows) drawGlow(context, x + sway, foot - high, 34, tone);
     }
     if (water < 3) drawSnail(context, 900 + ((now / 260) % 420), bed + 28, 1, 1, now);

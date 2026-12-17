@@ -299,26 +299,38 @@ export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, ou
     context.restore();
 };
 
+export const shadowRoom = (depth: Depth): number => depth.blur * 2 + 4;
+
+const shadowOf = (context: CanvasRenderingContext2D, boxes: readonly Box[], depth: Depth) => {
+    const [left, top] = [Math.min(...boxes.map((box) => box.x)), Math.min(...boxes.map((box) => box.y))];
+    const [wide, tall] = [Math.max(...boxes.map((box) => box.x + box.width)) - left, Math.max(...boxes.map((box) => box.y + box.height)) - top];
+    // Whole pixels, so what grows shares its pictures
+    const half = (value: number) => Math.round(value * 2) / 2;
+    const placed = boxes.map((box) => [half(box.x - left - wide / 2), half(box.y - top - tall / 2), Math.round(box.width), Math.round(box.height), Math.round(box.radius)] as const);
+    const room = shadowRoom(depth);
+    drawStill(context, `shadow ${depth.blur} ${depth.alpha} ${placed.join(" ")}`, [left + wide / 2, top + tall / 2, wide + room, tall + room], (still) => drawShadowOf(still, depth, () => placed.forEach((box) => still.roundRect(...box))), 1);
+};
+
 export const drawShadows = (context: CanvasRenderingContext2D, boxes: readonly Box[], depth: Depth = depths.slight): void => {
     if (!boxes.length) return;
-    drawShadowOf(context, depth, () => {
-        for (const box of boxes) context.roundRect(box.x, box.y, box.width, box.height, box.radius);
-    });
+    const reach = depth.blur * 2;
+    const touching = boxes.some((box, index) => boxes.slice(index + 1).some((other) => Math.max(box.x - other.x - other.width, other.x - box.x - box.width, box.y - other.y - other.height, other.y - box.y - box.height) < reach));
+    if (touching) shadowOf(context, boxes, depth);
+    else for (const box of boxes) shadowOf(context, [box], depth);
 };
 
 export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box[], { fill = colours.glass, depth = depths.slight }: { fill?: string; depth?: Depth | null } = {}): void => {
     if (!boxes.length) return;
     if (depth) drawShadows(context, boxes, depth);
-    context.fillStyle = fill;
-    context.beginPath();
-    for (const box of boxes) context.roundRect(box.x, box.y, box.width, box.height, box.radius);
-    context.fill();
+    // Each by itself: one path of many boxes costs the graphics card far more
     for (const box of boxes) {
-        if (!box.tint) continue;
-        context.fillStyle = box.tint;
         context.beginPath();
         context.roundRect(box.x, box.y, box.width, box.height, box.radius);
-        context.fill();
+        for (const colour of [fill, box.tint]) {
+            if (!colour) continue;
+            context.fillStyle = colour;
+            context.fill();
+        }
     }
 };
 
@@ -395,27 +407,45 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
 };
 
 const stills = new Map<string, HTMLCanvasElement>();
-const stillsKept = 80;
-export const drawStill = (context: CanvasRenderingContext2D, key: string, wide: number, tall: number, paint: (still: CanvasRenderingContext2D) => void): void => {
+const asked = new Set<string>();
+const askedKept = 400;
+const stillPixels = 24e6;
+// What is drawn the same twice becomes a picture: a path costs the graphics card many times more
+export const drawStill = (context: CanvasRenderingContext2D, key: string, [x, y, wide, tall, up = 0]: readonly [x: number, y: number, wide: number, tall: number, up?: number], paint: (still: CanvasRenderingContext2D) => void, finer = 2): void => {
     const { a, b } = context.getTransform();
-    // Twice as large, so it stays sharp wherever it moves
-    const scale = Math.hypot(a, b) * 2;
+    const board = context.canvas.width / boardWidth || 1;
+    // What grows reuses the next larger of a few sizes
+    const grown = 2 ** (Math.ceil(Math.log2(Math.hypot(a, b) / board) * 4 - 0.01) / 4);
+    const scale = board * grown * (context.canvas.width > finestWidth ? 1 : finer);
     const sized = `${key} ${scale.toFixed(2)}`;
     let still = stills.get(sized);
     if (!still) {
-        still = newCanvas();
+        if (asked.size > askedKept) asked.clear();
+        still = asked.delete(sized) ? newCanvas() : void asked.add(sized);
         const own = still?.getContext("2d");
-        if (!still || !own) return paint(context);
+        if (!still || !own) {
+            context.save();
+            context.translate(x, y);
+            paint(context);
+            return context.restore();
+        }
         Object.assign(still, { width: Math.ceil(wide * scale), height: Math.ceil(tall * scale) });
-        own.setTransform(scale, 0, 0, scale, still.width / 2, still.height / 2);
+        own.setTransform(scale, 0, 0, scale, still.width / 2, still.height / 2 + up * scale);
         softLines(own);
         paint(own);
-        if (stills.size >= stillsKept) stills.delete(stills.keys().next().value!);
-        stills.set(sized, still);
+        let held = still.width * still.height;
+        for (const kept of stills.values()) held += kept.width * kept.height;
+        for (const [oldest, { width, height }] of stills) {
+            if (held <= stillPixels) break;
+            stills.delete(oldest);
+            held -= width * height;
+        }
     }
+    stills.delete(sized);
+    stills.set(sized, still);
     const [width, height] = [still.width / scale, still.height / scale];
     context.imageSmoothingQuality = "low";
-    context.drawImage(still, -width / 2, -height / 2, width, height);
+    context.drawImage(still, x - width / 2, y - up - height / 2, width, height);
     context.imageSmoothingQuality = "high";
 };
 

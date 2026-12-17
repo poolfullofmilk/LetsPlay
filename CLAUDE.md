@@ -92,7 +92,7 @@ dotnet run --project LetsPlay.Desktop
 
 | Changed | Run |
 |---|---|
-| `Scripts`, game tests | `npm run check`, `npm test` (1923 of 1923; `node Tests/games.ts <part>` for one file) |
+| `Scripts`, game tests | `npm run check`, `npm test` (1924 of 1924; `node Tests/games.ts <part>` for one file) |
 | The session | `dotnet run Tests/Party.cs` (33 of 33) |
 | The party, page, board or a game | `party.mjs` on one game; both games, `rejoin.mjs` and `handover.mjs` for a link, relay or protocol change |
 | A game's look or rules | Its Games Guide lines (`GuideDialog.razor.cs`) and picture (`node Tests/guide.mjs --only <id>`) |

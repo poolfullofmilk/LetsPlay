@@ -1,7 +1,7 @@
 import type { Standing } from "./Contract.ts";
 import type { Corner } from "./Outline.ts";
 import { traceSoft } from "./Outline.ts";
-import { depths, domed, drawShadowOf, softLines, strokes } from "./Theme.ts";
+import { depths, domed, drawShadowOf, drawStill, shadowRoom, softLines, strokes } from "./Theme.ts";
 import { drawHat, hats, traceHat } from "./Toon.ts";
 
 export type Shape = "circle" | "square" | "triangle" | "diamond" | "star" | "hexagon" | "plus" | "ring" | "heart" | "moon";
@@ -158,25 +158,32 @@ const wornBy = (slot: number): Look => (slot === crowned ? { ...lookOf(slot), ha
 
 export const drawMarker = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, size: number, alpha = 1): void => drawLook(context, wornBy(slot), x, y, size, alpha);
 
+const drawWorn = (context: CanvasRenderingContext2D, name: string, look: Look, x: number, y: number, size: number, room: number, paint: (still: CanvasRenderingContext2D, hat: number) => void) => {
+    const hat = size < hatLeast ? 0 : (look.hat ?? 0);
+    drawStill(context, `${name} ${look.shape} ${hat} ${size}`, [x, y, size * 3.4 + room, size * 5.4 + room], (still) => paint(still, hat), room ? 1 : 2);
+};
+
 export const drawLook = (context: CanvasRenderingContext2D, look: Look, x: number, y: number, size: number, alpha = 1): void => {
-    drawShape(context, look.shape, x, y, size, look.colour, alpha);
-    if (size < hatLeast) return;
     const before = context.globalAlpha;
     context.globalAlpha = before * alpha;
-    drawHat(context, look.hat ?? 0, x, y - hatShare * size, hatShare * size);
+    drawWorn(context, `look ${look.colour}`, look, x, y, size, 0, (still, hat) => {
+        drawShape(still, look.shape, 0, 0, size, look.colour);
+        drawHat(still, hat, 0, -hatShare * size, hatShare * size);
+    });
     context.globalAlpha = before;
 };
 
 export const drawMarkerShadows = (context: CanvasRenderingContext2D, markers: readonly Marker[]): void => {
-    const solid = markers.filter((marker) => (marker.alpha ?? 1) >= 1);
-    if (!solid.length) return;
-    drawShadowOf(context, depths.slight, () => {
-        for (const { slot, x, y, size } of solid) {
-            const look = wornBy(slot);
-            trace(context, look.shape, x, y, size);
-            if (size >= hatLeast) traceHat(context, look.hat ?? 0, x, y - hatShare * size, hatShare * size);
-        }
-    });
+    for (const { slot, x, y, size, alpha = 1 } of markers) {
+        if (alpha < 1) continue;
+        const look = wornBy(slot);
+        drawWorn(context, "worn shadow", look, x, y, size, shadowRoom(depths.slight), (still, hat) =>
+            drawShadowOf(still, depths.slight, () => {
+                trace(still, look.shape, 0, 0, size);
+                traceHat(still, hat, 0, -hatShare * size, hatShare * size);
+            }),
+        );
+    }
 };
 
 export const drawMarkers = (context: CanvasRenderingContext2D, markers: readonly Marker[]): void => {

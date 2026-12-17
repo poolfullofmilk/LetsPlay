@@ -4,7 +4,7 @@ import { drawMarkers, drawShape } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
 import { answerFor, answerSlack, zeros, allHidden } from "../Rounds.ts";
 import { type Paint, type Spot, block, cloud, disc, fadeDown, flood, glint, line, moon, mountain, oak, palm, pine, pool, ring, rocks, shade, shadow, shape, smoke, stars, traceCurve, tuft, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, ease, fadeFor, pointerSize, roundTop, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawStill, ease, fadeFor, pointerSize, roundTop, sizes, strokes, terrain } from "../Theme.ts";
 
 type Cut = [at: number, side: number];
 
@@ -441,7 +441,7 @@ const drawTree = (context: Paint, slot: number, view: TimberView, jack: Jack, no
     const base = context.globalAlpha;
     context.save();
     context.translate(0, -above);
-    drawStump(context, wood, trunk);
+    drawStill(context, `stump ${wood.name}`, [0, 0, 500, 110, -8], (still) => drawStump(still, wood, trunk));
     if (fallen) {
         context.globalAlpha = base * Math.max(0, Math.min(1, (fallFor + fallenFor - fallen * fallFor) / fadeFor));
         context.translate(-side * half, 0);
@@ -451,7 +451,10 @@ const drawTree = (context: Paint, slot: number, view: TimberView, jack: Jack, no
     for (let up = pieces - 1; up >= 0; up--) {
         context.save();
         context.translate(0, -up * high - lifted);
-        drawPiece(context, wood, tree, chops + up, trunk, gold, up ? 0 : struck, size === 1, !up && cracked);
+        const [place, sway, icy] = [chops + up, up ? 0 : struck, !up && cracked];
+        const paint = (still: Paint) => drawPiece(still, wood, tree, place, trunk, gold, sway, size === 1, icy);
+        if (sway) paint(context);
+        else drawStill(context, `${wood.name} ${place} ${branchOf(tree, place)} ${isGold(tree, place)} ${isIced(tree, place)} ${icy}`, [0, 0, ...(branchOf(tree, place) ? ([640, 340] as const) : ([220, 200] as const)), high / 2], paint);
         context.restore();
     }
     if (size < 1 && !wood.bald) for (const [tone, shrink] of [[wood.leaves[0], 1], [wood.leaves[1], 0.8], [wood.leaves[2], 0.36]] as const) for (const [aside, up, reach] of [[-70, 0, 74], [74, 10, 78], [0, 70, 92]]) disc(context, tone, aside * 0.9 - (1 - shrink) * 20, -pieces * high - lifted - 20 - up - (1 - shrink) * 26, reach * shrink, reach * shrink * 0.86);
@@ -585,14 +588,16 @@ const drawCamp = (context: Paint, place: Wood["place"], now: number) => {
     context.save();
     context.translate(wheelX, wheelY);
     context.rotate(-now / 1500);
-    ring(context, bark.dark, 13, 0, 0, wheel);
-    ring(context, bark.base, 6, 0, 0, wheel * 0.74);
-    for (let spoke = 0; spoke < 8; spoke++) {
-        context.rotate(Math.PI / 4);
-        line(context, bark.base, 8, [[8, 0], [wheel - 4, 0]]);
-        block(context, bark.light, wheel - 12, -14, 24, 28, 6);
-    }
-    disc(context, bark.dark, 0, 0, 13);
+    drawStill(context, "mill wheel", [0, 0, wheel * 2 + 40, wheel * 2 + 40], (still) => {
+        ring(still, bark.dark, 13, 0, 0, wheel);
+        ring(still, bark.base, 6, 0, 0, wheel * 0.74);
+        for (let spoke = 0; spoke < 8; spoke++) {
+            still.rotate(Math.PI / 4);
+            line(still, bark.base, 8, [[8, 0], [wheel - 4, 0]]);
+            block(still, bark.light, wheel - 12, -14, 24, 28, 6);
+        }
+        disc(still, bark.dark, 0, 0, 13);
+    });
     context.restore();
     for (let drop = 0; drop < 8; drop++) {
         const share = (now / 900 + drop / 8) % 1;

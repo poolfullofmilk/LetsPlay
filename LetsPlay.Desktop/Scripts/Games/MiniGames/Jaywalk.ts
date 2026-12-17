@@ -4,7 +4,7 @@ import { lookOf } from "../Players.ts";
 import { between, seeded, whole } from "../Random.ts";
 import { runnerRadius, touches } from "../Runner.ts";
 import { type Paint, block, disc, lamp, line, nightfall, oak, pool, shadow, shape, smoke, vignette, flood } from "../Scenery.ts";
-import { type Box, alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawPop, drawShadowOf, drawShield, ease, fadeFor, gap, popFor, radii, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
+import { type Box, alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawPop, drawShadows, drawShield, drawStill, ease, fadeFor, gap, popFor, radii, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
 
 interface Car {
@@ -159,10 +159,6 @@ const knock = (game: JaywalkGame, slot: number, position: Point, now: number, ef
     effects.push({ kind: "stun", slot, until: at + stunFor }, { kind: "snap", slot, x: Math.round(position.x), y: kerbY[game.goal[slot] === "top" ? "bottom" : "top"] }, { kind: "sound", name: "boom", slot });
 };
 
-const outline = (context: CanvasRenderingContext2D, cars: readonly CarBody[]) => {
-    for (const car of cars) context.roundRect(car.x, car.y, car.width, car.height, radii.inner);
-};
-
 const shop = (context: Paint, left: number, width: number, wall: string, cloth: string, lit: boolean) => {
     const glass = width - 78;
     block(context, wall, left, -10, width, 112, 8);
@@ -299,30 +295,33 @@ const drawGoal = (context: CanvasRenderingContext2D, view: JaywalkView, page: Dr
 const drawCar = (context: Paint, car: CarBody) => {
     const { width, height } = car;
     const body = paints[(car.lane * 5 + car.car * 2) % paints.length];
-    const roof = alpha(terrain.cap, 0.26);
-    block(context, body, 0, 0, width, height, radii.inner);
-    block(context, terrain.shadow, 0, height * 0.68, width, height * 0.32, radii.inner);
-    block(context, alpha(terrain.cap, alphas.tint), 6, 2, width - 14, 4, 2);
-    if (width >= busFrom) {
-        for (let x = 14; x < width - 40; x += 25) for (const y of [4, height - 11]) block(context, terrain.water, x, y, 19, 7, 2);
-        block(context, roof, 8, 14, width - 34, height - 28, 6);
-        for (const x of [0.18, 0.56]) block(context, terrain.shadow, width * x, height / 2 - 12, 34, 24, 4);
-        block(context, terrain.water, width - 22, 9, 13, height - 18, 4);
-    } else if (width >= vanFrom) {
-        block(context, roof, 5, 6, width * 0.66, height - 12, 5);
-        for (let rib = 1; rib < 5; rib++) block(context, terrain.shadow, 5 + (width * 0.66 * rib) / 5, 8, 3, height - 16, 0);
-        block(context, terrain.water, width * 0.74, 8, width * 0.1, height - 16, 5);
-    } else {
-        block(context, terrain.water, width * 0.15, 9, width * 0.56, height - 18, 9);
-        block(context, body, width * 0.25, 11, width * 0.32, height - 22, 6);
-        block(context, roof, width * 0.25, 11, width * 0.32, height - 22, 6);
-        for (const y of [height * 0.3, height * 0.7]) line(context, terrain.shadow, 2, [[width * 0.75, y], [width - 10, y]]);
-    }
-    for (const y of [5, height - 19]) {
-        block(context, colours.warning, width - 10, y, 8, 14, 3);
-        block(context, terrain.cap, width - 6, y + 3, 4, 8, 2);
-        block(context, colours.danger, 2, y, 6, 14, 2);
-    }
+    drawStill(context, `car ${body} ${width} ${height}`, [width / 2, height / 2, width + 8, height + 8], (still) => {
+        still.translate(-width / 2, -height / 2);
+        const roof = alpha(terrain.cap, 0.26);
+        block(still, body, 0, 0, width, height, radii.inner);
+        block(still, terrain.shadow, 0, height * 0.68, width, height * 0.32, radii.inner);
+        block(still, alpha(terrain.cap, alphas.tint), 6, 2, width - 14, 4, 2);
+        if (width >= busFrom) {
+            for (let x = 14; x < width - 40; x += 25) for (const y of [4, height - 11]) block(still, terrain.water, x, y, 19, 7, 2);
+            block(still, roof, 8, 14, width - 34, height - 28, 6);
+            for (const x of [0.18, 0.56]) block(still, terrain.shadow, width * x, height / 2 - 12, 34, 24, 4);
+            block(still, terrain.water, width - 22, 9, 13, height - 18, 4);
+        } else if (width >= vanFrom) {
+            block(still, roof, 5, 6, width * 0.66, height - 12, 5);
+            for (let rib = 1; rib < 5; rib++) block(still, terrain.shadow, 5 + (width * 0.66 * rib) / 5, 8, 3, height - 16, 0);
+            block(still, terrain.water, width * 0.74, 8, width * 0.1, height - 16, 5);
+        } else {
+            block(still, terrain.water, width * 0.15, 9, width * 0.56, height - 18, 9);
+            block(still, body, width * 0.25, 11, width * 0.32, height - 22, 6);
+            block(still, roof, width * 0.25, 11, width * 0.32, height - 22, 6);
+            for (const y of [height * 0.3, height * 0.7]) line(still, terrain.shadow, 2, [[width * 0.75, y], [width - 10, y]]);
+        }
+        for (const y of [5, height - 19]) {
+            block(still, colours.warning, width - 10, y, 8, 14, 3);
+            block(still, terrain.cap, width - 6, y + 3, 4, 8, 2);
+            block(still, colours.danger, 2, y, 6, 14, 2);
+        }
+    });
 };
 
 const drawCars = (context: Paint, view: JaywalkView, cars: readonly CarBody[]) => {
@@ -347,7 +346,7 @@ const drawCars = (context: Paint, view: JaywalkView, cars: readonly CarBody[]) =
             context.arc(0, 0, 1, 0, Math.PI * 2);
             context.fill();
         });
-    drawShadowOf(context, depths.panel, () => outline(context, cars));
+    for (const { x, y, width, height } of cars) drawShadows(context, [{ x, y, width, height, radius: radii.inner }], depths.panel);
     for (const car of cars) facing(car, () => drawCar(context, car));
 };
 

@@ -5,7 +5,7 @@ import { isClick, pointing } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
 import { shape, disc, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawRim, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, revealFor, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawRim, drawStill, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, revealFor, strokes, terrain } from "../Theme.ts";
 import { steady } from "../Toon.ts";
 
 export type Flap = [at: number, height: number];
@@ -220,18 +220,20 @@ const looksOf = [
 const depthsIn = [26, 64, 120, 200, 300];
 
 const drawCrystal = (context: CanvasRenderingContext2D, x: number, y: number, size: number, up: number, colour: string) => {
-    for (const [lean, length] of [
-        [-0.55, 0.7],
-        [0.5, 0.6],
-        [-0.02, 1],
-    ]) {
-        const tipX = x + Math.sin(lean) * size * length;
-        const tipY = y + up * Math.cos(lean) * size * length;
-        const width = size * 0.17;
-        const shoulder = tipY - up * width * 1.6;
-        shape(context, colour, [[x - width, y], [tipX - width, shoulder], [tipX, tipY], [tipX + width, shoulder], [x + width, y]], 4);
-        shape(context, colours.line, [[x, y], [tipX, tipY], [tipX + width, shoulder], [x + width, y]], 4);
-    }
+    drawStill(context, `crystal ${colour} ${size} ${up}`, [x, y, size * 1.8, size * 2.8], (still) => {
+        for (const [lean, length] of [
+            [-0.55, 0.7],
+            [0.5, 0.6],
+            [-0.02, 1],
+        ]) {
+            const tipX = Math.sin(lean) * size * length;
+            const tipY = up * Math.cos(lean) * size * length;
+            const width = size * 0.17;
+            const shoulder = tipY - up * width * 1.6;
+            shape(still, colour, [[-width, 0], [tipX - width, shoulder], [tipX, tipY], [tipX + width, shoulder], [width, 0]], 4);
+            shape(still, colours.line, [[0, 0], [tipX, tipY], [tipX + width, shoulder], [width, 0]], 4);
+        }
+    });
 };
 
 const farHeight = (x: number, side: number, pace: number, reach: number) => {

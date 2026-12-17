@@ -8,7 +8,7 @@ import { drawShape } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { beam, block, disc, line, shape, underfoot, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, cueTop, drawCue, drawGlow, drawLayer, drawText, durationText, ease, fadeFor, gap, markers, pillHeight, radii, sizes, strokes, terrain, textWidth, tileGap } from "../Theme.ts";
+import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, cueTop, drawCue, drawGlow, drawLayer, drawStill, drawText, durationText, ease, fadeFor, gap, markers, pillHeight, radii, sizes, strokes, terrain, textWidth, tileGap } from "../Theme.ts";
 
 interface Kind {
     name: string;
@@ -156,45 +156,32 @@ const tilesAt = (view: ColorCallView, now: number) => {
     return tiles;
 };
 
-const traceTiles = (context: Paint, tiles: readonly Shown[], inset = 0, shift: (tile: number) => Point = () => ({ x: 0, y: 0 })) => {
+const paintTile = (context: Paint, fill: string, inset = 0, down = 0) => {
+    const reach = (tileSize - tileGap) / 2 - inset;
+    context.fillStyle = fill;
     context.beginPath();
-    for (const { tile } of tiles) {
-        const { x, y } = shift(tile);
-        context.roundRect(gridLeft + (tile % columns) * tileSize + tileGap / 2 + inset + x, gridTop + Math.floor(tile / columns) * tileSize + tileGap / 2 + inset + y, tileSize - tileGap - inset * 2, tileSize - tileGap - inset * 2, radii.inner + inset * 0.6);
-    }
+    context.roundRect(-reach, down - reach, reach * 2, reach * 2, radii.inner + inset * 0.6);
+    context.fill();
 };
 
 const drawTiles = (context: Paint, tiles: readonly Shown[], now: number) => {
-    const wander = (tile: number) => ({ x: Math.cos(now / 900 + tile * 1.3) * 13, y: Math.sin(now / 1100 + tile * 2.1) * 13 });
-    for (const [strength, group] of Map.groupBy(tiles, (tile) => tile.alpha)) {
+    for (const { tile, kind, alpha: strength } of tiles) {
+        const { x, y } = centreOf(tile);
         context.globalAlpha = strength;
-        traceTiles(context, group, 0, () => ({ x: 0, y: 13 }));
-        context.fillStyle = colours.lifted;
-        context.fill();
-        traceTiles(context, group);
-        context.fillStyle = colours.surface;
-        context.fill();
-        for (const [kind, alike] of Map.groupBy(group, (tile) => tile.kind)) {
-            for (const [inset, light] of [
-                [0, 0.3],
-                [22, 0.07],
-                [38, 0.07],
-                [54, 0.08],
-            ]) {
-                traceTiles(context, alike, inset, inset ? wander : undefined);
-                context.fillStyle = alpha(kinds[kind].colour, light);
-                context.fill();
-            }
-        }
-        context.lineWidth = strokes.hair;
-        context.strokeStyle = colours.lineStrong;
-        traceTiles(context, group, 2);
-        context.stroke();
-        context.fillStyle = alpha("#ffffff", 0.16);
-        context.beginPath();
-        for (const { tile } of group) context.roundRect(gridLeft + (tile % columns) * tileSize + 16, gridTop + Math.floor(tile / columns) * tileSize + 9, tileSize - 32, 4, 2);
-        context.fill();
-        for (const tile of group) drawKind(context, tile.kind, centreOf(tile.tile), symbolSize);
+        drawStill(context, `color tile ${kind}`, [x, y, tileSize + 4, tileSize + 30], (still) => {
+            paintTile(still, colours.lifted, 0, 13);
+            paintTile(still, colours.surface);
+            paintTile(still, alpha(kinds[kind].colour, 0.3));
+            still.lineWidth = strokes.hair;
+            still.strokeStyle = colours.lineStrong;
+            paintTile(still, "transparent", 2);
+            still.stroke();
+            block(still, alpha("#ffffff", 0.16), 16 - tileSize / 2, 9 - tileSize / 2, tileSize - 32, 4, 2);
+        });
+        drawStill(context, `color light ${kind}`, [x + Math.cos(now / 900 + tile * 1.3) * 13, y + Math.sin(now / 1100 + tile * 2.1) * 13, tileSize, tileSize], (still) => {
+            for (const [inset, light] of [[22, 0.07], [38, 0.07], [54, 0.08]]) paintTile(still, alpha(kinds[kind].colour, light), inset);
+        });
+        drawStill(context, `color mark ${kind}`, [x, y, symbolSize * 3, symbolSize * 3], (still) => drawKind(still, kind, { x: 0, y: 0 }, symbolSize));
     }
     context.globalAlpha = 1;
 };

@@ -4,7 +4,7 @@ import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { type Paint, block, disc, line, shape, vignette, wash, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawPop, drawProgressRing, drawShadowOf, drawText, ease, edge, fadeFor, font, gap, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawPop, drawProgressRing, drawShadowOf, drawStill, drawText, ease, edge, fadeFor, font, gap, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 import { grace, answerFor, answerSlack, clickBehind, zeros, allHidden } from "../Rounds.ts";
 
 export const fillings = ["Patty", "Cheese", "Lettuce", "Tomato", "Onion", "Pickles", "Bacon", "Egg"];
@@ -140,7 +140,7 @@ const drawFoot = (context: Paint, y: number) => {
     block(context, terrain.shadow, -98, y - 8, 196, 8, 8);
 };
 
-const drawCrown = (context: Paint, y: number) => {
+const paintCrown = (context: Paint, y = 0) => {
     context.beginPath();
     context.moveTo(-104, y);
     context.quadraticCurveTo(-116, y, -116, y - 12);
@@ -152,8 +152,9 @@ const drawCrown = (context: Paint, y: number) => {
     line(context, alpha(terrain.sail, alphas.faded), 6, [[-84, y - 36], [-50, y - 54], [0, y - 56]]);
     for (const [x, up, tilt] of [[-70, 26, 0.5], [-44, 42, -0.4], [-22, 24, 0.2], [0, 44, 0.6], [24, 28, -0.5], [46, 44, 0.3], [72, 26, -0.2]]) disc(context, terrain.sail, x, y - up, 6, 3.4, tilt);
 };
+const drawCrown = (context: Paint, y: number) => drawStill(context, "bun crown", [0, y, 260, 100, 30], (still) => paintCrown(still));
 
-const drawFilling = (context: Paint, filling: number, y: number) => {
+const paintFilling = (context: Paint, filling: number, y = 0) => {
     if (filling === 0) {
         block(context, terrain.timber, -114, y - 34, 228, 34, 15);
         block(context, terrain.trunk, -111, y - 34, 222, 23, 12);
@@ -193,7 +194,9 @@ const drawFilling = (context: Paint, filling: number, y: number) => {
             context.fillStyle = colour;
             context.beginPath();
             context.roundRect(-112, y - 12 + drop, 224, 12, 6);
+            context.moveTo(-16, y - 7 + drop);
             context.ellipse(-62, y - 7 + drop, 46, 11, 0, 0, Math.PI * 2);
+            context.moveTo(108, y - 8 + drop);
             context.ellipse(66, y - 8 + drop, 42, 11, 0, 0, Math.PI * 2);
             context.fill();
         }
@@ -204,6 +207,7 @@ const drawFilling = (context: Paint, filling: number, y: number) => {
         disc(context, alpha("#ffffff", alphas.soft), -10, y - 22, 9, 3.5, -0.3);
     }
 };
+const drawFilling = (context: Paint, filling: number, y: number) => drawStill(context, `filling ${filling}`, [0, y, 290, 110, 4], (still) => paintFilling(still, filling));
 
 const heightOf = (stack: string) => [...stack].reduce((sum, filling) => sum + thick[Number(filling)], bunFoot);
 

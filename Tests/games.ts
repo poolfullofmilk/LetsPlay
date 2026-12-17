@@ -5,7 +5,7 @@ import type { Effect } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { lookOf, looks, placementPoints, playerColours, playerShapes, useLooks } from "../LetsPlay.Desktop/Scripts/Games/Players.ts";
 import { seeded, shuffle, whole } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bump, claimSlack, creditSeconds, dashCooldown, dashSlack, newRunner, openFor, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { countText, durationText } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { countText, drawStill, durationText } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import type { Check, FakeContext, Harness } from "./Shared.ts";
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -27,6 +27,17 @@ const fakeContext = (): FakeContext => {
 };
 
 Object.assign(globalThis, { document: { createElement: () => ({ getContext: fakeContext }) } });
+
+const stillChecks = () => {
+    const context = fakeContext() as unknown as CanvasRenderingContext2D;
+    let painted = 0;
+    const draw = (key: string) => (drawStill(context, key, [0, 0, 1000, 1000], () => painted++), painted);
+    const counts = [draw("fish"), draw("fish"), draw("fish"), draw("boot")];
+    for (let other = 0; other < 8; other++) [0, 1].forEach(() => draw(`crate ${other}`));
+    const before = painted;
+    draw("fish");
+    check("what is drawn twice becomes a picture and the longest unused leaves first", counts.join() === "1,2,2,3" && painted === before + 1 && draw("crate 7") === painted, `painted ${counts.join()}`);
+};
 
 const sharedChecks = () => {
     const first = seeded(42);
@@ -146,6 +157,7 @@ const sharedChecks = () => {
 };
 
 sharedChecks();
+stillChecks();
 
 const files = readdirSync(path.join(folder, "Games"))
     .filter((name) => name.endsWith(".ts"))

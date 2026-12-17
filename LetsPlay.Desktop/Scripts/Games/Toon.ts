@@ -2,7 +2,7 @@ import type { Point } from "./Contract.ts";
 import { clamp } from "./Geometry.ts";
 import type { Corner } from "./Outline.ts";
 import { traceSoft } from "./Outline.ts";
-import { boardHeight, boardWidth, depths, drawShadowOf } from "./Theme.ts";
+import { boardHeight, boardWidth, depths, drawShadowOf, drawStill } from "./Theme.ts";
 
 type Paint = CanvasRenderingContext2D;
 
@@ -103,15 +103,25 @@ export const drawHat = (context: Paint, hat: number, x: number, y: number, size:
 
 const bright = ["#f43f5e", "#f97316", "#facc15", "#22c55e", "#38bdf8", "#a855f7"];
 
-const starAt = (context: Paint, colour: string, x: number, y: number, reach: number, turn: number) =>
-    outline(
-        context,
-        colour,
-        Array.from({ length: 10 }, (_, corner) => {
-            const far = corner % 2 ? reach * 0.45 : reach;
-            return [x + Math.cos(turn + (corner * Math.PI) / 5) * far, y + Math.sin(turn + (corner * Math.PI) / 5) * far] as const;
-        }),
+const starAt = (context: Paint, colour: string, x: number, y: number, reach: number, turn: number) => {
+    if (reach <= 0) return;
+    const whole = Math.ceil(reach);
+    context.save();
+    context.translate(x, y);
+    context.rotate(turn);
+    context.scale(reach / whole, reach / whole);
+    drawStill(context, `star ${colour} ${whole}`, [0, 0, whole * 2 + 4, whole * 2 + 4], (still) =>
+        outline(
+            still,
+            colour,
+            Array.from({ length: 10 }, (_, corner) => {
+                const far = corner % 2 ? whole * 0.45 : whole;
+                return [Math.cos((corner * Math.PI) / 5) * far, Math.sin((corner * Math.PI) / 5) * far] as const;
+            }),
+        ),
     );
+    context.restore();
+};
 
 export const drawBurst = (context: Paint, x: number, y: number, reach: number, colour: string, share: number, pieces = 12): void => {
     if (share <= 0 || share >= 1) return;

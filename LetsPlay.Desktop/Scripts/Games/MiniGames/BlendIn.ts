@@ -5,7 +5,7 @@ import { drawMarker, drawShape, lookOf, trace } from "../Players.ts";
 import { between, newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
 import { dashCooldown, dashMilliseconds, runnerRadius, contactOf } from "../Runner.ts";
 import { type Paint, block, bulbs, disc, fountain, glint, lamp, nightfall, shadow, shape, spray, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawShadowOf, drawShadows, drawText, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, popFor, radii, ringGap, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { alpha, alphas, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawShadowOf, drawShadows, drawStill, drawText, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, popFor, radii, ringGap, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
 import { lead, zeros, allHidden } from "../Rounds.ts";
 
 export interface Crowd {
@@ -461,20 +461,19 @@ const drawCrowd = (context: CanvasRenderingContext2D, view: BlendInView, page: D
     const walkers = botsAt(view.crowd, page.now, view.goAt, view.pedestals).map((bot) => ({ x: bot.x, y: bot.y, alpha: 1 }));
     for (const { slot, position } of walking(view, page)) walkers.push({ x: position.x, y: position.y, alpha: 1 - revealOf(view, slot, page.now) });
     walkers.sort((first, second) => first.y - second.y || first.x - second.x);
-    drawShadows(
-        context,
-        walkers.map((walker) => ({ x: walker.x - runnerRadius, y: walker.y - runnerRadius, width: runnerRadius * 2, height: runnerRadius * 2, radius: runnerRadius })),
-    );
+    for (const { x, y } of walkers) drawShadows(context, [{ x: x - runnerRadius, y: y - runnerRadius, width: runnerRadius * 2, height: runnerRadius * 2, radius: runnerRadius }]);
     for (const walker of walkers) {
         if (walker.alpha <= 0) continue;
         context.globalAlpha = walker.alpha;
-        disc(context, terrain.wall, walker.x, walker.y, runnerRadius + strokes.hair);
-        disc(context, terrain.drift, walker.x, walker.y, runnerRadius);
-        disc(context, terrain.capShade, walker.x - 1.5, walker.y - 1.5, runnerRadius - 2.5);
-        disc(context, terrain.slate, walker.x + 0.5, walker.y + 0.5, 11);
-        disc(context, terrain.cap, walker.x - 0.5, walker.y - 1.5, 9.5);
-        disc(context, terrain.capShade, walker.x + 1.5, walker.y + 0.5, 6);
-        disc(context, terrain.cap, walker.x - 0.5, walker.y - 1, 5.5);
+        drawStill(context, "walker", [walker.x, walker.y, runnerRadius * 2 + 12, runnerRadius * 2 + 12], (still) => {
+            disc(still, terrain.wall, 0, 0, runnerRadius + strokes.hair);
+            disc(still, terrain.drift, 0, 0, runnerRadius);
+            disc(still, terrain.capShade, -1.5, -1.5, runnerRadius - 2.5);
+            disc(still, terrain.slate, 0.5, 0.5, 11);
+            disc(still, terrain.cap, -0.5, -1.5, 9.5);
+            disc(still, terrain.capShade, 1.5, 0.5, 6);
+            disc(still, terrain.cap, -0.5, -1, 5.5);
+        });
     }
     context.globalAlpha = 1;
 };

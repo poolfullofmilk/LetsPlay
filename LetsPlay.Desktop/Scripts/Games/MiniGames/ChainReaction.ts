@@ -4,7 +4,7 @@ import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf, trace } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { type Paint, type Spot, beam, block, church, disc, fadeDown, house, line, shape, stars, traceCurve, vignette, wash, flood } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawZone, ease, fadeFor, gap, markers, pointerSize, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawStill, drawZone, ease, fadeFor, gap, markers, pointerSize, strokes, terrain } from "../Theme.ts";
 import { grace, lead, answerFor, zeros, allHidden } from "../Rounds.ts";
 
 export type Lantern = [x: number, y: number, driftX: number, driftY: number];
@@ -266,16 +266,18 @@ const drawBoat = (context: Paint, x: number, y: number, size: number, now: numbe
     context.translate(x, y + 2.5 * Math.sin(now / 900 + x));
     context.rotate(0.025 * Math.sin(now / 1300 + x));
     context.scale(size, size);
-    disc(context, terrain.shadow, 0, 10, 66, 7);
-    shape(context, terrain.shade, [[-58, -10], [62, -14], [44, 10], [-46, 10]]);
-    block(context, terrain.tile, -58, -12, 118, 5, 2);
-    block(context, terrain.slate, -34, -34, 38, 24, 4);
-    block(context, alpha(colours.warning, alphas.soft), -27, -28, 10, 10, 2);
-    block(context, alpha(colours.warning, alphas.soft), -11, -28, 10, 10, 2);
-    line(context, terrain.trunk, 3, [[16, -12], [16, -70]]);
-    line(context, terrain.drift, 1.2, [[16, -68], [58, -14]]);
-    drawGlow(context, 16, -66, 44, colours.warning);
-    disc(context, colours.warning, 16, -66, 4.5, 6);
+    drawStill(context, "boat", [0, 0, 170, 260, 40], (still) => {
+        disc(still, terrain.shadow, 0, 10, 66, 7);
+        shape(still, terrain.shade, [[-58, -10], [62, -14], [44, 10], [-46, 10]]);
+        block(still, terrain.tile, -58, -12, 118, 5, 2);
+        block(still, terrain.slate, -34, -34, 38, 24, 4);
+        block(still, alpha(colours.warning, alphas.soft), -27, -28, 10, 10, 2);
+        block(still, alpha(colours.warning, alphas.soft), -11, -28, 10, 10, 2);
+        line(still, terrain.trunk, 3, [[16, -12], [16, -70]]);
+        line(still, terrain.drift, 1.2, [[16, -68], [58, -14]]);
+        drawGlow(still, 16, -66, 44, colours.warning);
+        disc(still, colours.warning, 16, -66, 4.5, 6);
+    });
     context.restore();
 };
 
@@ -305,16 +307,18 @@ const drawLantern = (context: Paint, paper: CanvasGradient, { x, y }: Point, ind
     context.translate(x, y);
     context.rotate(0.1 * Math.sin(now / 820 + index * 1.7));
     context.scale(size, size);
-    context.fillStyle = paper;
-    context.beginPath();
-    context.moveTo(-9, 15);
-    context.quadraticCurveTo(-18, 0, -14, -9);
-    context.quadraticCurveTo(0, -24, 14, -9);
-    context.quadraticCurveTo(18, 0, 9, 15);
-    context.fill();
-    for (const side of [-5, 5]) line(context, alpha(terrain.timber, alphas.faded), 1.2, [[side * 0.9, -14], [side * 1.5, 0], [side * 0.8, 14]]);
-    disc(context, terrain.cap, 0, 11, 3.5, 5);
-    block(context, terrain.timber, -9, 14, 18, 2.5, 1);
+    drawStill(context, "lantern", [0, 0, 50, 60], (still) => {
+        still.fillStyle = paper;
+        still.beginPath();
+        still.moveTo(-9, 15);
+        still.quadraticCurveTo(-18, 0, -14, -9);
+        still.quadraticCurveTo(0, -24, 14, -9);
+        still.quadraticCurveTo(18, 0, 9, 15);
+        still.fill();
+        for (const side of [-5, 5]) line(still, alpha(terrain.timber, alphas.faded), 1.2, [[side * 0.9, -14], [side * 1.5, 0], [side * 0.8, 14]]);
+        disc(still, terrain.cap, 0, 11, 3.5, 5);
+        block(still, terrain.timber, -9, 14, 18, 2.5, 1);
+    });
     context.restore();
 };
 
