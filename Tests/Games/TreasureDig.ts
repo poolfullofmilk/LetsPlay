@@ -5,12 +5,12 @@ import TreasureDig, { type TreasureDigGame, type TreasureDigView, cellSize, cent
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, shove, shoveStun, startDash, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { average, frame, goAt, spotsOf, survivesJson } from "../Shared.ts";
+import { average, frame, goAt, slotsOf, sounds, spotsOf, survivesJson } from "../Shared.ts";
 
 const tiles = [...Array(columns * rows).keys()];
 
 const gameOf = (count: number, seed = 1): TreasureDigGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     return TreasureDig.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
@@ -25,8 +25,6 @@ const tickAt = (game: TreasureDigGame, now: number, positions: Positions) => {
     TreasureDig.tick(game, now, positions, {}, effects);
     return effects;
 };
-
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? "all"}`] : [])).join();
 
 const placementFaults = (game: TreasureDigGame) => {
     const { treasures } = game;
@@ -173,7 +171,7 @@ const treasureChecks = (check: Check) => {
     const after = view.dug[20]?.near;
     check(
         "a found treasure scores 1, a coin for the finder and the bank on every page, a gem where it was, another hidden at once by the rules",
-        game.found[0] === 1 && game.tilesDug[0] === 2 && sounds(found) === "coin 0,bank all" && isDeepStrictEqual(view.dug[17], { at: 6700, finder: 0 }) && ruled,
+        game.found[0] === 1 && game.tilesDug[0] === 2 && sounds(found) === "coin 0,bank" && isDeepStrictEqual(view.dug[17], { at: 6700, finder: 0 }) && ruled,
         `new treasure at ${added.join()}`,
     );
     check("numbers update when a treasure moves", before === 3 && after === nearOf(game.treasures, 20) && after !== before && !numberFaults(game, view).length, `${before} then ${after}`);

@@ -170,6 +170,13 @@ const nameParts = /([\uE000-\uE009][^\uE010]*\uE010?)/;
 export const named = (slot: number, name: string): string => `${String.fromCharCode(namesFrom + slot)}${name}${nameEnd}`;
 const plainOf = (text: string) => text.replace(/[\uE000-\uE010]/g, "");
 
+const newCanvas = (): HTMLCanvasElement | undefined => {
+    const canvas = globalThis.document?.createElement?.("canvas");
+    // A reset of the graphics card wipes every picture kept
+    canvas?.addEventListener?.("contextlost", () => [layers, glows, stills].forEach((kept) => kept.clear()));
+    return canvas;
+};
+
 const glows = new Map<string, HTMLCanvasElement>();
 const glowsKept = 80;
 const glowStep = 16;
@@ -177,7 +184,7 @@ const glowOf = (text: string, size: number, weight: number, width: number) => {
     const key = `${size} ${weight} ${text}`;
     const known = glows.get(key);
     if (known) return known;
-    const canvas = globalThis.document?.createElement?.("canvas");
+    const canvas = newCanvas();
     const own = canvas?.getContext("2d");
     if (!canvas || !own) return null;
     Object.assign(canvas, { width: Math.ceil(width + size * 2), height: Math.ceil(size * 3) });
@@ -188,6 +195,8 @@ const glowOf = (text: string, size: number, weight: number, width: number) => {
     return canvas;
 };
 
+// How far above the middle a browser sets capitals and digits, in letter sizes
+const capitalsAbove = 0.11;
 export const drawText = (context: CanvasRenderingContext2D, text: string, x: number, y: number, { size = sizes.label, weight = 400, colour = colours.text, align = "left" }: TextStyle = {}): void => {
     context.font = font(size, weight);
     if (nameParts.test(text)) {
@@ -202,6 +211,7 @@ export const drawText = (context: CanvasRenderingContext2D, text: string, x: num
     context.fillStyle = colour;
     context.textAlign = align;
     context.textBaseline = "middle";
+    const middle = y + size * capitalsAbove;
     if (size >= sizes.title && colour !== colours.chrome) {
         // Text that grows reuses one picture, drawn a little larger
         const drawn = Math.ceil(size / glowStep) * glowStep;
@@ -210,10 +220,10 @@ export const drawText = (context: CanvasRenderingContext2D, text: string, x: num
         const glow = glowOf(text, drawn, weight, width / scale);
         // High makes new smaller copies on every draw
         context.imageSmoothingQuality = "low";
-        if (glow) context.drawImage(glow, x - (glow.width * scale) / 2 + width * (align === "right" ? -0.5 : align === "center" ? 0 : 0.5), y - (glow.height * scale) / 2, glow.width * scale, glow.height * scale);
+        if (glow) context.drawImage(glow, x - (glow.width * scale) / 2 + width * (align === "right" ? -0.5 : align === "center" ? 0 : 0.5), middle - (glow.height * scale) / 2, glow.width * scale, glow.height * scale);
         context.imageSmoothingQuality = "high";
     }
-    context.fillText(text, x, y);
+    context.fillText(text, x, middle);
 };
 
 const measured = new Map<string, number | string>();
@@ -338,28 +348,33 @@ export const castShadows = (layer: CanvasRenderingContext2D, strength = 0.15): v
 export const overLayer: { first: boolean; draw: (() => void) | null } = { first: true, draw: null };
 
 const layersKept = 8;
+const finestWidth = 2560;
 export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: string, paint: (layer: CanvasRenderingContext2D) => void, brightness: number | null = daylight): void => {
     const { width, height } = context.canvas;
     const sized = `${key} ${width} ${height}`;
     let layer = layers.get(role);
     if (layer?.key !== sized) {
-        const canvas = layer?.canvas ?? globalThis.document?.createElement?.("canvas");
-        const own = canvas?.getContext("2d");
-        if (!canvas || !own) return paint(context);
-        Object.assign(canvas, { width, height });
+        const canvas = layer?.canvas ?? newCanvas();
+        // Twice as large and shrunk once bright, or brightening turns every soft edge into steps
+        const painted = brightness ? newCanvas() : canvas;
+        const finer = brightness && width <= finestWidth ? 2 : 1;
+        const own = painted?.getContext("2d");
+        if (!canvas || !painted || !own) return paint(context);
+        Object.assign(painted, { width: width * finer, height: height * finer });
         const { a, b, c, d } = context.getTransform();
-        own.setTransform(a, b, c, d, 0, 0);
+        own.setTransform(a * finer, b * finer, c * finer, d * finer, 0, 0);
         softLines(own);
         castShadows(own, brightness ? undefined : 0);
         paint(own);
         castShadows(own, 0);
         if (brightness) {
-            own.save();
             own.resetTransform();
             own.globalCompositeOperation = "copy";
             own.filter = `brightness(${brightness}) saturate(1.45)`;
-            own.drawImage(canvas, 0, 0);
-            own.restore();
+            own.drawImage(painted, 0, 0);
+            Object.assign(canvas, { width, height });
+            canvas.getContext("2d")!.drawImage(painted, 0, 0, width, height);
+            painted.width = 0;
         }
         layer = { key: sized, canvas };
     }
@@ -377,6 +392,31 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
     const over = overLayer.draw;
     overLayer.draw = null;
     over?.();
+};
+
+const stills = new Map<string, HTMLCanvasElement>();
+const stillsKept = 80;
+export const drawStill = (context: CanvasRenderingContext2D, key: string, wide: number, tall: number, paint: (still: CanvasRenderingContext2D) => void): void => {
+    const { a, b } = context.getTransform();
+    // Twice as large, so it stays sharp wherever it moves
+    const scale = Math.hypot(a, b) * 2;
+    const sized = `${key} ${scale.toFixed(2)}`;
+    let still = stills.get(sized);
+    if (!still) {
+        still = newCanvas();
+        const own = still?.getContext("2d");
+        if (!still || !own) return paint(context);
+        Object.assign(still, { width: Math.ceil(wide * scale), height: Math.ceil(tall * scale) });
+        own.setTransform(scale, 0, 0, scale, still.width / 2, still.height / 2);
+        softLines(own);
+        paint(own);
+        if (stills.size >= stillsKept) stills.delete(stills.keys().next().value!);
+        stills.set(sized, still);
+    }
+    const [width, height] = [still.width / scale, still.height / scale];
+    context.imageSmoothingQuality = "low";
+    context.drawImage(still, -width / 2, -height / 2, width, height);
+    context.imageSmoothingQuality = "high";
 };
 
 export const strokeGlow = (context: CanvasRenderingContext2D, colour: string, layers: readonly (readonly [width: number, strength: number])[]): void => {
@@ -543,12 +583,13 @@ const drawTime = (context: CanvasRenderingContext2D, x: number, y: number, left:
     context.globalAlpha = base;
 };
 
-export const timerWidth = (context: CanvasRenderingContext2D): number => padding * 2 + 22 + 12 + textWidth(context, "00:00", sizes.title, 700);
+const clockWidth = 22;
+export const timerWidth = (context: CanvasRenderingContext2D): number => padding * 2 + clockWidth + ringGap + textWidth(context, "00:00", sizes.title, 700);
 
 export const drawTimerIn = (context: CanvasRenderingContext2D, box: Box, left: number): void => {
     const middle = box.y + box.height / 2;
-    drawClock(context, box.x + padding + 11, middle, left);
-    drawTime(context, box.x + padding + 34 + (box.width - padding * 2 - 34) / 2, middle, left);
+    drawClock(context, box.x + padding + clockWidth / 2, middle, left);
+    drawTime(context, box.x + (box.width + clockWidth + ringGap) / 2, middle, left);
 };
 
 const scrim = 110;
@@ -586,7 +627,7 @@ const cheerOf = (slot: number, value: string): { cheer: number; gain: number } =
     return { cheer: (performance.now() - shown.at) / cheerFor, gain: shown.gain };
 };
 
-const scoreLeft = markers.card * 2 + 12;
+const scoreLeft = markers.card * 2 + ringGap;
 const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePill[], you?: number): void => {
     const count = scores.length;
     const boxes = pillBoxes(count);
@@ -634,14 +675,14 @@ export const drawCount = (context: CanvasRenderingContext2D, text: string, age: 
     context.globalAlpha = text === String(countFrom) ? shown : 1;
     drawBoxes(context, [{ x: boardWidth / 2 - radius, y: boardHeight / 2 - radius, width: radius * 2, height: radius * 2, radius }], { fill: colours.chrome, depth: depths.panel });
     context.globalAlpha = shown;
-    drawText(context, text, boardWidth / 2, boardHeight / 2 + 4, { size: text.length > 2 ? sizes.display : sizes.huge, weight: 700, align: "center" });
+    drawText(context, text, boardWidth / 2, boardHeight / 2, { size: text.length > 2 ? sizes.display : sizes.huge, weight: 700, align: "center" });
     context.globalAlpha = 1;
 };
 
 export const noticeLog = { bottom: 0 };
 
 export const drawNotice = (context: CanvasRenderingContext2D, notice: Notice): void => {
-    const width = textWidth(context, notice.text, sizes.body, 700) + padding * 2 + 16;
+    const width = textWidth(context, notice.text, sizes.body, 700) + padding * 2 + gap;
     const box = { x: (boardWidth - width) / 2, y: notice.top ?? hudHeight + gap, width, height: pillHeight, radius: radii.pill, tint: notice.soft ? null : notice.bad ? colours.dangerTonal : colours.tonal };
     noticeLog.bottom = Math.max(noticeLog.bottom, box.y + box.height);
     drawBoxes(context, [box]);
@@ -660,7 +701,7 @@ export const drawStamp = (context: CanvasRenderingContext2D, text: string, age: 
     context.translate(boardWidth / 2, boardHeight / 2);
     context.scale(size, size);
     drawBoxes(context, [{ x: -width / 2, y: -height / 2, width, height, radius: radii.board, tint: colours.dangerTonal }], { fill: colours.chrome, depth: depths.panel });
-    drawText(context, text, 0, 4, { size: sizes.huge, weight: 700, align: "center" });
+    drawText(context, text, 0, 0, { size: sizes.huge, weight: 700, align: "center" });
     context.restore();
 };
 
@@ -732,7 +773,7 @@ export const drawMusicCue = (context: CanvasRenderingContext2D, text: string, co
 
 export const drawFinds = (context: CanvasRenderingContext2D, finds: readonly { slot: number; text?: string }[], x: number, y: number, tint: string | null = null): void => {
     if (!finds.length) return;
-    const widths = finds.map((find) => markers.small * 2 + (find.text ? gap / 2 + textWidth(context, find.text, sizes.label, 700) : 0));
+    const widths = finds.map((find) => markers.small * 2 + (find.text ? tileGap + textWidth(context, find.text, sizes.label, 700) : 0));
     const width = gap * 2 + widths.reduce((sum, each) => sum + each + gap, -gap);
     const left = clamp(x - width / 2, edge, boardWidth - edge - width);
     const lefts = widths.map((each, index) => left + gap + widths.slice(0, index).reduce((sum, earlier) => sum + earlier + gap, 0));
@@ -743,7 +784,7 @@ export const drawFinds = (context: CanvasRenderingContext2D, finds: readonly { s
         finds.map((find, index) => ({ slot: find.slot, x: lefts[index] + markers.small, y: middle, size: markers.small })),
     );
     finds.forEach((find, index) => {
-        if (find.text) drawText(context, find.text, lefts[index] + markers.small * 2 + gap / 2, middle, { size: sizes.label, weight: 700 });
+        if (find.text) drawText(context, find.text, lefts[index] + markers.small * 2 + tileGap, middle, { size: sizes.label, weight: 700 });
     });
 };
 
@@ -800,7 +841,7 @@ export const drawHud = (context: CanvasRenderingContext2D, { title, progress, ru
     const middle = pillTop + pillHeight / 2;
     const named = title ? textWidth(context, title, sizes.title, 700) + gap : 0;
     const titleWidth = named + (progress ? textWidth(context, progress, sizes.label) + gap * 2 : gap);
-    if (progress) drawText(context, progress, edge + named, middle + 2, { size: sizes.label, colour: colours.textSoft });
+    if (progress) drawText(context, progress, edge + named, middle + 3, { size: sizes.label, colour: colours.textSoft });
     if (title) drawText(context, title, edge, middle, { size: sizes.title, weight: 700, colour: "#ffffff" });
     const timed = endsAt != null && now != null;
     const timer = timerWidth(context);

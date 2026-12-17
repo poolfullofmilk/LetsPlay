@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import OddOneOut, { type Field, type OddOneOutGame, claimWindow, fieldOf, lockFor, reach, revealFor, roundFor, rounds } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/OddOneOut.ts";
+import OddOneOut, { type Field, type OddOneOutGame, claimWindow, fieldOf, lockFor, reach, roundFor, rounds } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/OddOneOut.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { boardHeight, boardWidth, edge, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { boardHeight, boardWidth, edge, hudHeight, pillHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 import { firstAfter, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 

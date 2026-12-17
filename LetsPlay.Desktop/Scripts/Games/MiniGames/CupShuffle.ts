@@ -6,7 +6,7 @@ import type { Paint, Spot } from "../Scenery.ts";
 import { block, disc, flame, line, shape, vignette, shade, ring } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawRound, ease, fadeFor, gap, pointerSize, pressFor, radii, revealFor, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
 import { drawDie } from "../TreasureTrail/Die.ts";
-import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
+import { firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
 
 export interface Shuffle {
     round: number;
@@ -27,7 +27,6 @@ interface Guess {
 
 export interface CupShuffleGame extends MiniGameState {
     random: Random;
-    goAt: number;
     round: number;
     shuffle: Shuffle | null;
     guesses: Guess[];
@@ -58,7 +57,6 @@ export const overlapShare = 0.6;
 export const showFor = 1200;
 export const liftFor = 300;
 export const guessFor = 4000;
-export { revealFor };
 const rightPoints = 2;
 const firstBonus = 1;
 
@@ -404,7 +402,6 @@ export default {
     start: (slots, random, goAt) => ({
         random,
         slots,
-        goAt,
         round: 0,
         shuffle: null,
         guesses: [],
@@ -445,7 +442,7 @@ export default {
         points: game.points,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 

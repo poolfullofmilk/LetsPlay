@@ -7,9 +7,9 @@ import { type Paint, block, disc, line, shape, stands, vignette, flood, ring } f
 import { alpha, alphas, belowRound, cardsTop, colours, countText, depths, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, ease, fadeFor, markers, pillHeight, pointerSize, radii, roundTop, sizes, strokes, terrain, tileGap, drawShadows, drawPlate } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
 import { pointing } from "../Contract.ts";
-import { firstAfter, lead, zeros } from "../Rounds.ts";
+import { firstAfter, lead, zeros, allHidden } from "../Rounds.ts";
 
-export interface Shot {
+interface Shot {
     speedX: number;
     speedY: number;
 }
@@ -349,6 +349,7 @@ const drawStone = (context: Paint, slot: number, spot: Point, size: number, turn
     disc(context, colours.chrome, spot.x, spot.y, 17 * size);
     drawMarker(context, slot, spot.x, spot.y, (markers.card - 3) * size, strength);
 };
+
 const drawAim = (context: CanvasRenderingContext2D, from: Point, stop: Point, colour: string, strength: number) => {
     const distance = apart(stop, from);
     const base = context.globalAlpha;
@@ -411,7 +412,7 @@ export default {
 
     view: (game) => ({ endsAt: null, round: game.round, end: game.end, shots: game.shots, rest: game.rest, gains: game.gains, restAt: game.restAt, points: game.points }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -426,13 +427,13 @@ export default {
     draw: (context, view, page) => {
         const now = page.now;
         const you = page.you;
-        const end = view.end;
+        const { end, gains, restAt } = view;
         const spot = you === undefined ? undefined : page.positions?.[you];
         drawLayer(context, "slideShot", "hall", paintHall);
         drawAiming(context, end ? Math.min(ease((now - end.at) / fadeFor), 1 - ease((now - end.lockAt) / fadeFor)) : 0);
         drawBoard(context);
         drawRound(context, Math.max(view.round, 1), ends);
-        const fade = !end ? 0 : Math.min(ease((now - end.at) / fadeFor), view.restAt === null ? 1 : ease((view.restAt + resultFor - lead - now) / fadeFor));
+        const fade = !end ? 0 : Math.min(ease((now - end.at) / fadeFor), restAt === null ? 1 : ease((restAt + resultFor - lead - now) / fadeFor));
         if (end && fade > 0) {
             context.globalAlpha = fade;
             drawHouse(context, end.target);
@@ -447,10 +448,10 @@ export default {
                     for (const [width, strength] of [[34, 0.1], [16, 0.2]]) line(context, alpha(terrain.cap, strength), width, [[earlier[slot].x, earlier[slot].y], [spots[index].x, spots[index].y]]);
                 });
             }
-            if (view.gains && view.restAt !== null) {
-                context.globalAlpha = fade * ease((now - view.restAt) / fadeFor);
+            if (gains && restAt !== null) {
+                context.globalAlpha = fade * ease((now - restAt) / fadeFor);
                 slots.forEach((slot, index) => {
-                    if (view.gains![slot] > 0) drawGlow(context, spots[index].x, spots[index].y, puckRadius * 2.2, colours.good);
+                    if (gains[slot] > 0) drawGlow(context, spots[index].x, spots[index].y, puckRadius * 2.2, colours.good);
                 });
                 context.globalAlpha = fade;
             }
@@ -463,8 +464,6 @@ export default {
             const shot = !mine || you === undefined ? null : view.shots ? view.shots[you] : spot ? shotOf(mine, spot) : null;
             const aimed = view.rest ? 0 : 1 - ease((now - end.launchAt) / fadeFor);
             if (mine && shot && you !== undefined && aimed > 0) drawAim(context, mine, stopOf(mine, shot), lookOf(you).colour, aimed);
-            const gains = view.gains;
-            const restAt = view.restAt;
             if (gains && restAt !== null) {
                 context.globalAlpha = fade * ease((now - restAt) / fadeFor);
                 for (const [index, slot] of slots.entries()) if (gains[slot] > 0) drawPlate(context, `+${gains[slot]}`, spots[index].x, spots[index].y + puckRadius + sizes.label, sizes.label, colours.goodTonal);

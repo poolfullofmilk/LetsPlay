@@ -1,5 +1,5 @@
-import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
-import { fenceOf, tilesOf } from "../Geometry.ts";
+import type { MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
+import { apart, fenceOf, tilesOf } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
@@ -31,7 +31,7 @@ export interface TreasureDigGame extends MiniGameState {
     digs: { [slot: number]: Dig };
     found: BySlot;
     tilesDug: BySlot;
-    knocked: { [slot: number]: number | undefined };
+    knocked: SomeSlots;
     pauses: { [pair: string]: number | undefined };
 }
 
@@ -63,6 +63,7 @@ const gridBottom = gridTop + rows * cellSize;
 const fence = fenceOf(gridTop, gridBottom, gridLeft, gridRight);
 
 export const { tileAt, centreOf } = tilesOf(gridLeft, gridTop, cellSize, columns, rows);
+const everyTile = [...Array(columns * rows).keys()];
 
 export const gapOf = (first: number, second: number) => Math.max(Math.abs((first % columns) - (second % columns)), Math.abs(Math.floor(first / columns) - Math.floor(second / columns)));
 
@@ -84,16 +85,16 @@ const digAt = (dug: { [tile: number]: unknown }, point: Point, digging: number |
 const hide = (game: TreasureDigGame, runners: Point[]) => {
     const under = new Set(runners.map(tileAt));
     while (game.treasures.length < treasureCount) {
-        const free = Array.from({ length: columns * rows }, (_, tile) => tile).filter((tile) => !game.dug[tile] && !game.treasures.includes(tile));
-        const apart = (tile: number) => game.treasures.every((other) => gapOf(tile, other) > 1);
-        const choices = [free.filter((tile) => apart(tile) && !under.has(tile)), free.filter(apart), free].find((list) => list.length);
+        const free = everyTile.filter((tile) => !game.dug[tile] && !game.treasures.includes(tile));
+        const alone = free.filter((tile) => game.treasures.every((other) => gapOf(tile, other) > 1));
+        const choices = [alone.filter((tile) => !under.has(tile)), alone, free].find((list) => list.length);
         if (!choices) return;
         game.treasures.push(pick(game.random, choices));
     }
 };
 
 const boxOf = (tile: number): Box => ({ x: gridLeft + (tile % columns) * cellSize + tileGap / 2, y: gridTop + Math.floor(tile / columns) * cellSize + tileGap / 2, width: cellSize - tileGap, height: cellSize - tileGap, radius: radii.inner });
-const sand = Array.from({ length: columns * rows }, (_, tile) => boxOf(tile));
+const sand = everyTile.map(boxOf);
 
 const warmthOf = (near: number) => (near === 1 ? { tint: colours.warningTonal, ink: colours.warning, edged: true } : near === 2 ? { tint: colours.warningTonal, ink: colours.warning, edged: false } : near === 3 ? { tint: colours.tonal, ink: colours.accent, edged: false } : { tint: null, ink: colours.textSoft, edged: false });
 
@@ -402,12 +403,13 @@ export default {
         const dig = view.digs[slot];
         if (dig && now - dig.since > 120) return null;
         const clues = Object.entries(view.dug).filter(([tile, hole]) => hole.near !== undefined && luck(`miss ${tile} ${hole.at}`) > 0.12);
-        const closest = [...clues].sort(([, first], [, second]) => first.near! - second.near!).slice(0, 2);
-        const choices = sand.map((_, tile) => tile).filter((tile) => !view.dug[tile] && closest.every(([clue, hole]) => gapOf(tile, Number(clue)) === hole.near));
-        const free = choices.length ? choices : sand.map((_, tile) => tile).filter((tile) => !view.dug[tile]);
+        const closest = clues.sort(([, first], [, second]) => first.near! - second.near!).slice(0, 2);
+        const free = everyTile.filter((tile) => !view.dug[tile]);
+        const likely = free.filter((tile) => closest.every(([clue, hole]) => gapOf(tile, Number(clue)) === hole.near));
+        const choices = likely.length ? likely : free;
         const beat = Object.keys(view.dug).length;
-        const costOf = (tile: number) => Math.hypot(centreOf(tile).x - at.x, centreOf(tile).y - at.y) * (0.6 + luck(`${beat} ${tile}`));
-        return centreOf(free.reduce((best, tile) => (costOf(tile) < costOf(best) ? tile : best), free[0]));
+        const costOf = (tile: number) => apart(centreOf(tile), at) * (0.6 + luck(`${beat} ${tile}`));
+        return centreOf(choices.reduce((best, tile) => (costOf(tile) < costOf(best) ? tile : best), choices[0]));
     },
 
     draw: (context, view, page) => {
@@ -428,8 +430,8 @@ export default {
                 alike.map((hole) => hole.tile),
             );
             for (const [near, level] of Map.groupBy(alike, (hole) => (hole.finder === undefined ? (hole.near ?? columns) : 0))) {
-                const { tint, ink, edged } = warmthOf(near);
                 if (!near) continue;
+                const { tint, ink, edged } = warmthOf(near);
                 traceBoxes(
                     context,
                     level.map((hole) => sand[hole.tile]),
@@ -445,7 +447,7 @@ export default {
                 }
                 for (const { tile } of level) {
                     const centre = centreOf(tile);
-                    drawText(context, String(near), centre.x, centre.y - 1, { size: sizes.heading, weight: 700, colour: ink, align: "center" });
+                    drawText(context, String(near), centre.x, centre.y, { size: sizes.heading, weight: 700, colour: ink, align: "center" });
                 }
             }
         }
@@ -469,12 +471,10 @@ export default {
 
         const mine = view.digs[page.you ?? -1];
         if (mine) {
-            const box = sand[mine.tile];
             context.globalAlpha = ease((page.now - mine.since) / fadeFor);
             context.lineWidth = strokes.thin;
             context.strokeStyle = lookOf(page.you!).colour;
-            context.beginPath();
-            context.roundRect(box.x, box.y, box.width, box.height, box.radius);
+            traceBoxes(context, [sand[mine.tile]]);
             context.stroke();
         }
 

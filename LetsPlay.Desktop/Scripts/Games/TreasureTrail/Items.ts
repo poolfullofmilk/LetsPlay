@@ -1,11 +1,11 @@
 import { drawIcon } from "../Icons.ts";
 import type { Icon } from "../Icons.ts";
-import { depths, domed, drawShadowOf, font, strokes, colours } from "../Theme.ts";
+import { countText, depths, domed, drawShadowOf, font, strokes, colours } from "../Theme.ts";
 import { balloonReach, bombReach, bootSteps, harms, healItem, luckyStars, magnetReach, mapReach, purseStars, reaches, rushSteps, trailSteps } from "./Turn.ts";
 import type { Item } from "./Turn.ts";
 import { disc, block, shape } from "../Scenery.ts";
 
-const heartsText = (item: Item) => (harms[item] === 1 ? "1 heart" : `${harms[item]} hearts`);
+const heartsText = (item: Item) => countText(harms[item]!, "heart");
 
 export const itemTexts: { [item in Item]: { title: string; short: string; about: string | string[] } } = {
     twice: { title: "Double Dice", short: "Roll two dice this go", about: "Roll two dice this go and walk their sum" },
@@ -32,7 +32,7 @@ export const itemTexts: { [item in Item]: { title: string; short: string; about:
     pocket: { title: "Pickpocket", short: `An item within ${reaches.pocket} steps`, about: `Take an item from a rival you pick within ${reaches.pocket} steps` },
     purse: { title: "Star Grab", short: `${purseStars} stars within ${reaches.purse} steps`, about: `Take ${purseStars} stars from a rival you pick within ${reaches.purse} steps` },
     thief: { title: "Gem Thief", short: `A treasure within ${reaches.thief} steps`, about: `Take a treasure from a rival you pick within ${reaches.thief} steps` },
-    whistle: { title: "Ghost Whistle", short: "Sends the ghost after a rival", about: [`The ghost hunts a rival you pick this round`, `It comes up to ${rushSteps} steps`] },
+    whistle: { title: "Ghost Whistle", short: "Sends the ghost to a rival", about: ["The ghost hunts a rival you pick this round", `It comes up to ${rushSteps} steps`] },
 };
 
 const tones = { move: "#3b82f6", gather: colours.coin, safe: "#059669", hurt: "#dc2626", rob: "#9333ea" };

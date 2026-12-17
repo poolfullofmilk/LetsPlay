@@ -12,7 +12,6 @@ import CupShuffle, {
     liftFor,
     overlapFrom,
     overlapShare,
-    revealFor,
     rounds,
     rowY,
     showFor,
@@ -20,7 +19,7 @@ import CupShuffle, {
     xOf,
 } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CupShuffle.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { boardHeight, boardWidth, edge, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { boardHeight, boardWidth, edge, hudHeight, pillHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 

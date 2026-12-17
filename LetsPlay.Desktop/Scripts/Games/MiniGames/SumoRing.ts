@@ -1,5 +1,5 @@
-import type { Effect, Marks, MiniGame, MiniGameState, Point, BySlot } from "../Contract.ts";
-import { endRound, lastStanding, startRound, zeros } from "../Rounds.ts";
+import type { Effect, Marks, MiniGame, MiniGameState, Point, BySlot, SomeSlots } from "../Contract.ts";
+import { endRound, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
@@ -18,8 +18,8 @@ export interface SumoRingGame extends MiniGameState {
     winner: number | null;
     shrunkTo: number;
     starts: { [slot: number]: Point };
-    out: { [slot: number]: number | undefined };
-    knocked: { [slot: number]: number | undefined };
+    out: SomeSlots;
+    knocked: SomeSlots;
     touched: { [slot: number]: Touch | undefined };
     pauses: { [pair: string]: number | undefined };
     points: BySlot;
@@ -34,7 +34,7 @@ interface SumoRingView {
     winner: number | null;
     shrunkTo: number;
     starts: { [slot: number]: Point };
-    out: { [slot: number]: number | undefined };
+    out: SomeSlots;
     points: BySlot;
 }
 
@@ -50,8 +50,6 @@ export const creditFor = 1000;
 export const sumoShove = 1200;
 const glowReach = 160;
 
-export const showFor = revealFor;
-export const breakFor = showFor + countFrom * 1000;
 
 const startsOf = (slots: readonly number[]) =>
     Object.fromEntries(
@@ -68,7 +66,7 @@ export const radiusAt = (ring: Pick<SumoRingView, "goAt" | "endedAt" | "shrunkTo
 };
 
 const nextRound = (game: SumoRingGame, effects: Effect[]) => {
-    Object.assign(game, { round: game.round + 1, shrunkTo: radiusAt(game, game.endedAt!), goAt: game.endedAt! + breakFor, endedAt: null, winner: null, out: {}, knocked: {}, touched: {} });
+    Object.assign(game, { round: game.round + 1, shrunkTo: radiusAt(game, game.endedAt!), goAt: game.endedAt! + roundBreak, endedAt: null, winner: null, out: {}, knocked: {}, touched: {} });
     startRound(game.slots, game.starts, `Round ${game.round}`, effects);
 };
 
@@ -119,7 +117,7 @@ const paintGuest = (context: Paint, x: number, y: number, facing: number, chance
     disc(context, terrain.shadow, x - facing * 9, y + 8, 9, 15);
     disc(context, robe, x + facing * 9, y + 8, 9, 13);
     disc(context, terrain.thatch, x + facing * 3, y - 5, 10.5);
-    disc(context, terrain.timber, x - facing * 1, y - 7, 10.5, 10);
+    disc(context, terrain.timber, x - facing, y - 7, 10.5, 10);
     if (chance > 0.7) disc(context, terrain.timber, x - facing * 4, y - 17, 5);
 };
 
@@ -257,7 +255,7 @@ const drawCushions = (context: Paint, view: SumoRingView, now: number) => {
     const since = view.endedAt === null ? -1 : now - view.endedAt;
     if (since < 0 || view.winner === null) return;
     const random = seeded(view.round * 97);
-    context.globalAlpha = 1 - ease((since - showFor) / fadeFor);
+    context.globalAlpha = 1 - ease((since - revealFor) / fadeFor);
     for (let cushion = 0; cushion < 14; cushion++) {
         const side = cushion % 2 ? 1 : -1;
         const [height, angle, reach, late] = [between(random, 300, 900), between(random, -1.2, 1.2), between(random, 470, 600), between(random, 0, 450)];
@@ -306,7 +304,7 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
-            if (game.round < rounds && now >= game.endedAt + showFor) nextRound(game, effects);
+            if (game.round < rounds && now >= game.endedAt + revealFor) nextRound(game, effects);
             return;
         }
         if (now < game.goAt) return;
@@ -332,12 +330,12 @@ export default {
         for (const slot of left) game.points[slot] += fallen.length;
         if (left.length <= 1 || now >= game.goAt + roundFor) {
             game.winner = lastStanding(left);
-            endRound(game, rounds, breakFor, now, effects);
+            endRound(game, rounds, roundBreak, now, effects);
         }
     },
 
     view: (game, now) => ({
-        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? breakFor : showFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
+        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
         round: game.round,
         goAt: game.goAt,
         endedAt: game.endedAt,
@@ -412,7 +410,7 @@ export default {
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
-    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + showFor,
+    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + revealFor,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 

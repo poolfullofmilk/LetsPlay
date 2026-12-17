@@ -1,12 +1,13 @@
 import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
+import { behindHost } from "../Lag.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded, freshOf } from "../Random.ts";
 import { closeness, curveOf, extend, mostInk, outlines } from "./Drawings.ts";
 import { type Paint, block, disc, line, nightfall, shadow, shape, smoke, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, pointerSize, radii, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
-import { firstAfter, grace, lead, clickBehind, zeros } from "../Rounds.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, pointerSize, radii, shownFor, ringGap, sizes, softLines, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { firstAfter, grace, lead, clickBehind, zeros, allHidden } from "../Rounds.ts";
 
 export interface Sketch {
     round: number;
@@ -149,7 +150,7 @@ const settle = (game: SketchItGame, sketch: Sketch, now: number, effects: Effect
         const percent = percentOf(line, ink);
         game.sheets[slot] = { percent, ink: thinned(ink) };
         game.points[slot] = (game.points[slot] ?? 0) + percent;
-        game.best[slot] = Math.max(game.best[slot] ?? 0, percent);
+        game.best[slot] = Math.max(game.best[slot], percent);
     }
     effects.push({ kind: "sound", name: "award" }, { kind: "note", text: `Settled Round ${sketch.round}, Best ${Math.max(0, ...Object.values(game.sheets).map((sheet) => sheet.percent))}%` });
 };
@@ -170,8 +171,7 @@ const strokeLine = (context: CanvasRenderingContext2D, spots: readonly Point[], 
     context.moveTo(spots[0].x, spots[0].y);
     for (const spot of spots) context.lineTo(spot.x, spot.y);
     context.lineWidth = inkWidth;
-    context.lineCap = "round";
-    context.lineJoin = "round";
+    softLines(context);
     context.strokeStyle = colour;
     context.stroke();
 };
@@ -256,7 +256,7 @@ const paintDesk = (context: Paint) => {
             for (const [size, colour] of [[26, terrain.trunk], [18, terrain.timber], [9, colours.chrome]] as const) disc(context, alpha(colour, 0.5), x, y, size * 1.7, size * 0.7);
         }
         block(context, alpha(colours.chrome, 0.5), 0, top - 2, boardWidth, 4, 0);
-        for (const seam of [((board * 733) % 1500) + 200]) block(context, alpha(colours.chrome, 0.4), seam, top, 3, high, 0);
+        block(context, alpha(colours.chrome, 0.4), ((board * 733) % 1500) + 200, top, 3, high, 0);
     }
     for (const [x, y, size, paint] of [[392, 1010, 9, terrain.macaw], [1530, 190, 12, terrain.tile], [1556, 210, 5, terrain.tile], [60, 700, 8, terrain.gold], [1890, 470, 10, terrain.macaw]] as const) disc(context, alpha(paint, alphas.soft), x, y, size, size * 0.8);
     context.strokeStyle = alpha(colours.chrome, alphas.tint);
@@ -397,7 +397,7 @@ const drawSheets = (context: CanvasRenderingContext2D, sketch: Sketch, sheets: {
         const won = percent === most && percent > 0;
         if (won) {
             context.globalAlpha = base * settled;
-            drawBoxes(context, [{ ...box }], { fill: colours.goodTonal, depth: null });
+            drawBoxes(context, [box], { fill: colours.goodTonal, depth: null });
             context.globalAlpha = base;
         }
         context.save();
@@ -414,8 +414,9 @@ const drawSheets = (context: CanvasRenderingContext2D, sketch: Sketch, sheets: {
         const name = page.players?.find((player) => player.slot === slot)?.name ?? "";
         const text = `${Math.round(percent * traced)}%`;
         const baseline = box.y + size + captionHeight / 2 - gap / 4;
+        const inset = padding + markers.small * 2 + ringGap;
         drawMarkers(context, [{ slot, x: box.x + padding + markers.small, y: baseline, size: markers.small }]);
-        drawText(context, fitText(context, name, size - padding * 2 - 32 - textWidth(context, "100%", sizes.title, 700) - gap / 2, sizes.label, 500), box.x + padding + 32, baseline, { size: sizes.label, weight: 500, colour: slot === page.you ? colours.text : colours.textSoft });
+        drawText(context, fitText(context, name, size - padding - inset - textWidth(context, "100%", sizes.title, 700) - gap / 2, sizes.label, 500), box.x + inset, baseline, { size: sizes.label, weight: 500, colour: slot === page.you ? colours.text : colours.textSoft });
         drawText(context, text, box.x + size - padding, baseline, { size: sizes.title, weight: 700, align: "right" });
     });
 };
@@ -446,7 +447,7 @@ export default {
         endedAt: null,
         nextAt: goAt + firstAfter,
         points: zeros(slots),
-        best: {},
+        best: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -458,7 +459,7 @@ export default {
         for (const slot of game.slots) {
             const pen = game.pens[slot];
             const position = positions[slot];
-            const seen = now - clamp((lags[slot] ?? 0) - (lags[0] ?? 0), 0, grace);
+            const seen = now - behindHost(lags, slot, grace);
             if (!pen || pen.to !== null || !position || seen >= sketch.until) continue;
             if (extend(game.inks[slot], onPaper(position)).length >= mostInk) pen.to = Math.round(seen);
         }
@@ -496,7 +497,7 @@ export default {
 
     secret: (game, slot): Pen => game.pens[slot] ?? noPen,
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -520,6 +521,7 @@ export default {
         drawRound(context, Math.max(view.round, 1), rounds);
         const { sketch, endedAt } = view;
         const you = page.you;
+        const spot = you === undefined ? undefined : page.positions?.[you];
         const base = context.globalAlpha;
         const revealed = endedAt === null ? 0 : Math.min(ease((page.now - endedAt) / fadeFor), ease((endedAt + revealFor - lead - page.now) / fadeFor));
         const paperShown = endedAt === null ? ease((page.now - (sketch?.at ?? Infinity)) / fadeFor) : 1 - ease((page.now - endedAt) / fadeFor);
@@ -533,7 +535,6 @@ export default {
             context.globalAlpha = base * paperShown * shown;
             if (shown > 0) strokeLine(context, lineOf(sketch), colours.text);
             context.globalAlpha = base * paperShown;
-            const spot = you === undefined ? undefined : page.positions?.[you];
             if (you !== undefined && spot && page.now >= sketch.drawAt) drawOwn(context, sketch, page, you, onPaper(spot));
             if (endedAt === null && view.finished.length)
                 drawFinds(
@@ -548,7 +549,6 @@ export default {
             drawSheets(context, sketch, view.sheets, page.now - endedAt, page);
         }
         context.globalAlpha = base;
-        const spot = you === undefined ? undefined : page.positions?.[you];
         if (you === undefined || !spot) return;
         const drawing = sketch && endedAt === null && page.now >= sketch.drawAt && penOf(sketch, page).to === null;
         drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
@@ -559,14 +559,14 @@ export default {
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.nextAt,
 
-    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] ?? 0 })),
+    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Point"),
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
 
     award: (game) => ({
         title: "Old Master",
         lines: ["Drew it as if it never left", "A steady hand with a long memory"],
         lowest: false,
-        entries: game.slots.filter((slot) => (game.best[slot] ?? 0) > 0).map((slot) => ({ slot, value: game.best[slot], text: `${game.best[slot]}% Alike` })),
+        entries: game.slots.filter((slot) => game.best[slot] > 0).map((slot) => ({ slot, value: game.best[slot], text: `${game.best[slot]}% Alike` })),
     }),
 } satisfies MiniGame<SketchItGame, SketchItView>;

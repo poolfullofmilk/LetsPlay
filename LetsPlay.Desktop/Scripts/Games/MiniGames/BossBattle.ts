@@ -1,13 +1,13 @@
 import type { BySlot, Effect, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
-import { apart, clamp, inBand } from "../Geometry.ts";
+import { angleBetween, apart, clamp, inBand } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { nearestTo, runnerRadius } from "../Runner.ts";
 import { block, bush, disc, dust, flame, glint, line, type Paint, pillar, pine, rocks, shadow, shape, type Spot, torch, tuft, vignette, shade, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, drawBoxes, drawGlow, drawLayer, drawPop, drawShield, drawText, ease, fadeFor, gap, hudHeight, popFor, radii, ringGap, sizes, strokes, terrain, drawZone, tagHeight } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, cueTop, drawBoxes, drawGlow, drawLayer, drawPop, drawShield, drawText, ease, fadeFor, gap, hudHeight, popFor, radii, ringGap, sizes, strokes, terrain, drawZone, tagHeight } from "../Theme.ts";
 import { drawBurst, drawConfetti } from "../Toon.ts";
-import { zeros } from "../Rounds.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 const areas = ["stomp", "beam", "slices", "slam"] as const;
 const extras = ["rocks", "hunter"] as const;
@@ -42,7 +42,7 @@ interface Leg extends Point {
     alongY: number;
 }
 
-export interface Hunter {
+interface Hunter {
     id: number;
     until: number;
     legs: Leg[];
@@ -106,7 +106,7 @@ export const fallFor = 2600;
 export const hopAfter = 650;
 export const firstAfter = 3000;
 export const rockRadius = 84;
-export const hunterRadius = 48;
+const hunterRadius = 48;
 export const waveHalf = 14;
 const beamHalf = 24;
 export const gapHalf = 0.32;
@@ -115,12 +115,11 @@ const spinRate = 0.00026;
 const bounceSpeed = 1500;
 const roarSpeed = 900;
 const levelMost = 100;
-const spawnLead = 150;
 const spotTries = 8;
 const volleyEvery = 550;
 const farthest = 1080;
 const beamFor = 3200;
-export const waveEvery = 950;
+const waveEvery = 950;
 export const slices = 8;
 export const sliceEvery = 950;
 export const slamReach = 400;
@@ -148,17 +147,16 @@ const walls = [{ ...middle, radius: bossRadius }, { x: 0, y: boardHeight - hudHe
 
 const upTo = (count: number) => [...Array(count).keys()];
 const turnTo = (spot: Point) => Math.atan2(spot.y - middle.y, spot.x - middle.x);
-const turnOff = (one: number, other: number) => Math.atan2(Math.sin(one - other), Math.cos(one - other));
 const around = (turn: number, reach: number): Point => ({ x: middle.x + Math.cos(turn) * reach, y: middle.y + Math.sin(turn) * reach });
 
 export const crystalAt = (crystal: Pick<Crystal, "turn">, goAt: number, time: number): Point => around(crystal.turn + (time - goAt) * spinRate, bossRadius + 6);
 export const waveAt = (attack: Attack, time: number, wave = 0): number => bossRadius + (attack.speed * (time - attack.strikes - wave * waveEvery)) / 1000;
 export const gapsOf = (attack: Attack, wave = 0): number[] => upTo(gaps).map((index) => attack.turn + wave * 0.7 + (index * Math.PI * 2) / gaps);
 export const armsOf = (attack: Attack, time: number): number[] => upTo(attack.power + 1).map((arm) => attack.turn + (arm * Math.PI * 2) / (attack.power + 1) + (attack.speed * Math.max(0, time - attack.strikes)) / 1000);
-export const beatOf = (attack: Attack, time: number): number => Math.max(0, Math.ceil((time - attack.strikes - strikeFor) / sliceEvery));
+const beatOf = (attack: Attack, time: number): number => Math.max(0, Math.ceil((time - attack.strikes - strikeFor) / sliceEvery));
 const sliceWide = (Math.PI * 2) / slices;
 const sliceOf = (attack: Attack, turn: number): number => ((turn - attack.turn + Math.PI * 6) % (Math.PI * 2)) / sliceWide;
-export const inSlice = (attack: Attack, beat: number, turn: number): boolean => (Math.floor(sliceOf(attack, turn)) + beat) % 2 === 0;
+const inSlice = (attack: Attack, beat: number, turn: number): boolean => (Math.floor(sliceOf(attack, turn)) + beat) % 2 === 0;
 export const hunterAt = ({ legs }: Hunter, time: number): Point => {
     const leg = legs.findLast((each) => each.at <= time) ?? legs[0];
     const since = Math.max(0, time - leg.at) / 1000;
@@ -168,7 +166,7 @@ export const hunterAt = ({ legs }: Hunter, time: number): Point => {
 export const catches = (attack: Attack, spot: Point, time: number): boolean => {
     if (time < attack.strikes || time >= attack.until) return false;
     const [off, turn] = [apart(spot, middle), turnTo(spot)];
-    if (attack.kind === "stomp") return upTo(attack.power).some((wave) => time >= attack.strikes + wave * waveEvery && Math.abs(off - waveAt(attack, time, wave)) < waveHalf + runnerRadius && gapsOf(attack, wave).every((open) => Math.abs(turnOff(turn, open)) * off > gapHalf * off - runnerRadius));
+    if (attack.kind === "stomp") return upTo(attack.power).some((wave) => time >= attack.strikes + wave * waveEvery && Math.abs(off - waveAt(attack, time, wave)) < waveHalf + runnerRadius && gapsOf(attack, wave).every((open) => Math.abs(angleBetween(open, turn)) * off > gapHalf * off - runnerRadius));
     if (attack.kind === "beam") return armsOf(attack, time).some((arm) => Math.cos(turn - arm) > 0 && Math.abs(Math.sin(turn - arm)) * off < beamHalf + runnerRadius);
     if (attack.kind === "slam") return time < attack.strikes + strikeFor && off < slamReach;
     if (attack.kind !== "slices") return false;
@@ -200,7 +198,7 @@ const plan = (game: BossBattleGame, now: number, effects: Effect[]) => {
     const { rest, falls, warns, speeds } = paces[game.stage];
     const power = 1 + Math.floor((game.stage + 1) / 2);
     const speed = moves[kind].speed * speeds;
-    const from = Math.round(now) + spawnLead;
+    const from = Math.round(now) + lead;
     const strikes = Math.round(from + moves[kind].warning * warns);
     game.attacks.push({ id: game.nextId++, kind, from, strikes, until: Math.round(strikes + lastsFor(kind, power, speed, falls)), turn: Number(between(game.random, 0, Math.PI * 2).toFixed(3)), speed: kind === "beam" && game.random() < 0.5 ? -speed : speed, power });
     if (kind === "rocks") game.thrown = 0;
@@ -210,7 +208,7 @@ const plan = (game: BossBattleGame, now: number, effects: Effect[]) => {
 };
 
 const hurl = (game: BossBattleGame, now: number, runners: readonly Point[]) => {
-    const shows = Math.round(now) + spawnLead;
+    const shows = Math.round(now) + lead;
     for (const spot of [...runners, { x: between(game.random, 0, boardWidth), y: between(game.random, 0, boardHeight) }]) game.rocks.push({ id: game.nextId++, ...inBand({ x: spot.x + between(game.random, -40, 40), y: spot.y + between(game.random, -40, 40) }, rockRadius), shows, lands: shows + paces[game.stage].falls });
     game.thrown += 1;
 };
@@ -222,7 +220,7 @@ const loose = (game: BossBattleGame, { turn, strikes, until, speed }: Attack, ru
 };
 
 const steerHunter = (hunter: Hunter, speed: number, now: number, runners: readonly Point[]) => {
-    const at = Math.round(now) + spawnLead;
+    const at = Math.round(now) + lead;
     const from = hunterAt(hunter, at);
     const [prey] = [...runners].sort((one, other) => apart(one, from) - apart(other, from));
     const last = hunter.legs.at(-1)!;
@@ -467,7 +465,7 @@ const drawWave = (context: Paint, attack: Attack, now: number, wave: number, { p
     }
     for (let puff = 0; puff < 60; puff++) {
         const turn = (puff * Math.PI) / 30;
-        if (open.some((gapTurn) => Math.abs(turnOff(turn, gapTurn)) < gapHalf + 0.08)) continue;
+        if (open.some((gapTurn) => Math.abs(angleBetween(gapTurn, turn)) < gapHalf + 0.08)) continue;
         const spot = around(turn, reach - 26 - (puff % 3) * 9);
         disc(context, alpha(pale, 0.3), spot.x, spot.y, 9 + (puff % 4) * 4);
     }
@@ -597,11 +595,10 @@ const drawRock = (context: Paint, rock: Rock, now: number, stone: Stone) => {
 };
 
 const barWidth = 760;
-const barTop = hudHeight + gap;
-const noticeTop = barTop + tagHeight + gap;
+const noticeTop = cueTop + tagHeight + gap;
 
 const drawHealth = (context: Paint, view: BossBattleView, now: number) => {
-    const box = { x: (boardWidth - barWidth) / 2, y: barTop, width: barWidth, height: tagHeight, radius: radii.pill };
+    const box = { x: (boardWidth - barWidth) / 2, y: cueTop, width: barWidth, height: tagHeight, radius: radii.pill };
     drawBoxes(context, [box], { fill: colours.popover });
     const recent = now - (view.blows.at(-1)?.at ?? -Infinity);
     const left = view.health / view.most;
@@ -609,8 +606,8 @@ const drawHealth = (context: Paint, view: BossBattleView, now: number) => {
     if (recent < popFor) fill(left + ((view.blows.at(-1)!.worth / view.most) * (1 - ease(recent / popFor))), colours.text);
     fill(left, moodColours[view.stage]);
     for (let stage = 1; stage < stages; stage++) block(context, colours.chrome, box.x + 4 + ((barWidth - 12) * stage) / stages, box.y + 6, 4, tagHeight - 12);
-    drawText(context, stoneOf(view).name, box.x - gap, box.y + tagHeight / 2 + 1, { size: sizes.title, weight: 700, align: "right" });
-    drawText(context, view.fell ? "Beaten" : moods[view.stage], box.x + barWidth + gap, box.y + tagHeight / 2 + 1, { size: sizes.title, weight: 700 });
+    drawText(context, stoneOf(view).name, box.x - gap, box.y + tagHeight / 2, { size: sizes.title, weight: 700, align: "right" });
+    drawText(context, view.fell ? "Beaten" : moods[view.stage], box.x + barWidth + gap, box.y + tagHeight / 2, { size: sizes.title, weight: 700 });
 };
 
 const byId = <Thing extends { id: number }>(things: readonly Thing[]): ById<Thing> => Object.fromEntries(things.map((thing) => [thing.id, thing]));
@@ -724,7 +721,7 @@ export default {
     bot: (view, { now, at, luck, slot }) => {
         if (view.fell) return null;
         const [off, turn] = [apart(at, middle), turnTo(at)];
-        const along = (to: number, reach: number) => around(Math.abs(turnOff(to, turn)) > 0.5 ? turn + Math.sign(turnOff(to, turn)) * 0.5 : to, reach);
+        const along = (to: number, reach: number) => around(Math.abs(angleBetween(turn, to)) > 0.5 ? turn + Math.sign(angleBetween(turn, to)) * 0.5 : to, reach);
         const fleeFrom = (from: Point, id: number) => {
             const away = Math.atan2(at.y - from.y, at.x - from.x) + (luck(`side ${id}`) < 0.5 ? 1 : -1) * 0.9;
             return inBand({ x: at.x + Math.cos(away) * 260, y: at.y + Math.sin(away) * 260 }, 40);
@@ -736,11 +733,11 @@ export default {
         const attack = Object.values(view.attacks).find((each) => !isExtra(each.kind) && luck(`asleep ${each.from}`) > 0.2 && now >= each.from + 300 + luck(`late ${each.from}`) * 300);
         if (attack?.kind === "stomp") {
             const wave = upTo(attack.power).find((each) => now < attack.strikes + each * waveEvery || waveAt(attack, now, each) < off + 60);
-            if (wave !== undefined) return along(gapsOf(attack, wave).reduce((best, each) => (Math.abs(turnOff(each, turn)) < Math.abs(turnOff(best, turn)) ? each : best)), Math.max(off, 280));
+            if (wave !== undefined) return along(gapsOf(attack, wave).reduce((best, each) => (Math.abs(angleBetween(turn, each)) < Math.abs(angleBetween(turn, best)) ? each : best)), Math.max(off, 280));
         }
         if (attack?.kind === "beam") {
             const spin = Math.sign(attack.speed);
-            const behind = Math.min(...armsOf(attack, now).map((arm) => (turnOff(turn, arm) * spin + Math.PI * 2) % (Math.PI * 2)));
+            const behind = Math.min(...armsOf(attack, now).map((arm) => (angleBetween(arm, turn) * spin + Math.PI * 2) % (Math.PI * 2)));
             if (behind < 0.8) return around(turn + spin * 0.6, 300);
         }
         if (attack?.kind === "slam" && now < attack.strikes + strikeFor) return around(turn, slamReach + 60);
@@ -752,7 +749,7 @@ export default {
         if (!wanted.length) return around(turn, 330);
         const spots = wanted.map((crystal) => crystalAt(crystal, view.goAt, now));
         const spot = spots.reduce((best, each) => (apart(each, at) < apart(best, at) ? each : best));
-        if (Math.abs(turnOff(turnTo(spot), turn)) > 0.45) return along(turnTo(spot), 290);
+        if (Math.abs(angleBetween(turn, turnTo(spot))) > 0.45) return along(turnTo(spot), 290);
         return { ...spot, dash: apart(spot, at) < 260 && luck(`dash ${slot} ${Math.floor(now / 500)}`) < 0.5 };
     },
 

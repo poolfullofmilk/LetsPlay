@@ -1,14 +1,14 @@
-import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, Wall, BySlot, SomeSlots } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { clamp } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
-import { block, disc, fadeDown, line, shape as softShape } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawText, ease, gap, hudHeight, sizes, strokes, terrain, fadeFor } from "../Theme.ts";
+import { type Paint, type Spot, block, disc, fadeDown, line, shape as softShape, smoke } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawText, ease, gap, hudHeight, sizes, softLines, strokes, terrain, fadeFor } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
 
-export interface Gate {
+interface Gate {
     at: number;
     x: number;
     gap: number;
@@ -43,7 +43,6 @@ interface SlalomView {
     endsAt: number;
     goAt: number;
     starts: { [slot: number]: Point };
-    walls: Wall[];
     course: Course;
     points: BySlot;
     runs: { [slot: number]: string };
@@ -52,7 +51,7 @@ interface SlalomView {
 export const length = 45000;
 
 export const lineY = 900;
-export const walls: Wall[] = [
+const walls = [
     { x: 0, y: hudHeight, width: boardWidth, height: 882 - hudHeight },
     { x: 0, y: 918, width: boardWidth, height: boardHeight - 918 },
 ];
@@ -67,7 +66,6 @@ export const endRoom = 500;
 export const widest = 220;
 export const narrowest = 100;
 
-const firstCentre = 960;
 export const leastMove = 220;
 export const easiestReach = 0.6;
 export const hardestReach = 0.95;
@@ -93,7 +91,7 @@ export const stunFor = 700;
 const lagMost = 100;
 
 const seenFor = 4000;
-export const passedFor = 250;
+const passedFor = 250;
 const horizon = 190;
 
 const sideEvery = 90;
@@ -131,7 +129,7 @@ export const courseOf = (random: Random, goAt: number): Course => {
     const count = Math.floor((length - endRoom - firstGate) / ((slowestGap + quickestGap) / 2)) + 1;
     const gates: Gate[] = [];
     let at = goAt + firstGate;
-    let x = firstCentre;
+    let x = boardWidth / 2;
     for (let index = 0; index < count; index++) {
         if (index > 0) {
             const apart = slowestGap - ((slowestGap - quickestGap) * (index - 1)) / (count - 2);
@@ -195,9 +193,6 @@ const judgeTrees = (game: SlalomGame, slot: number, position: Point | undefined,
 const awayOf = (at: number, time: number) => (at - time) / 1000;
 const inSight = (at: number, time: number) => at - time <= seenFor && time - at < passedFor;
 const fadeOf = (at: number, time: number) => ease((seenFor - (at - time)) / fadeFor);
-
-type Paint = CanvasRenderingContext2D;
-type Spot = readonly [x: number, y: number];
 
 const shape = (context: Paint, colour: string, ...outlines: (readonly Spot[])[]) => outlines.forEach((outline) => softShape(context, colour, outline, 6));
 
@@ -265,10 +260,7 @@ const drawCabin = (context: Paint, now: number) => {
         block(context, colours.warning, side, -74, 30, 34);
         line(context, terrain.timber, 4, [[side + 15, -74], [side + 15, -40]]);
     }
-    for (let puff = 0; puff < 3; puff++) {
-        const rise = (now / 3600 + puff / 3) % 1;
-        disc(context, alpha("#ffffff", 0.22 * Math.sin(rise * Math.PI)), 48 + Math.sin(rise * 4 + puff) * 16 + rise * 40, -232 - rise * 130, 14 + rise * 24);
-    }
+    smoke(context, 48, -232, now, 2.6);
 };
 
 const drawSnowman = (context: Paint) => {
@@ -311,7 +303,7 @@ const drawPennants = (context: Paint, now: number) => {
     line(context, terrain.trunk, 7, [[-70, 0], [-70, -96]]);
     line(context, terrain.trunk, 7, [[70, 0], [70, -96]]);
     const hang = (along: number) => -92 + 20 * (1 - (along / 70) ** 2);
-    line(context, terrain.cap, 2, [...[-70, -35, 0, 35, 70].map((along): Spot => [along, hang(along)])]);
+    line(context, terrain.cap, 2, [-70, -35, 0, 35, 70].map((along): Spot => [along, hang(along)]));
     const flag = (along: number): Spot[] => [
         [along - 12, hang(along)],
         [along + 12, hang(along)],
@@ -478,8 +470,7 @@ const paintStill = (context: Paint) => {
 };
 
 const drawSky = (context: Paint, now: number) => {
-    context.lineCap = "round";
-    context.lineJoin = "round";
+    softLines(context);
     for (const [band, colour] of [
         [0, colours.good],
         [1, colours.accent],
@@ -521,7 +512,7 @@ const drawNet = (context: Paint, side: number, from: number, time: number) => {
     const posts = [0, 1, 2, 3, 4].map((post) => projected(x, Math.max(-passedFor, from + (netFor * post) / 4 - time) / 1000));
     const at = (post: Point & { scale: number }, up: number): Spot => [post.x, post.y - up * post.scale];
     shape(context, alpha(terrain.lava, alphas.tint), [...posts.map((post) => at(post, 8)), ...posts.toReversed().map((post) => at(post, 74))]);
-    for (const up of [8, 30, 52, 74]) line(context, alpha(terrain.lava, alphas.soft), Math.max(1, 3 * posts[2].scale), [...posts.map((post) => at(post, up))]);
+    for (const up of [8, 30, 52, 74]) line(context, alpha(terrain.lava, alphas.soft), Math.max(1, 3 * posts[2].scale), posts.map((post) => at(post, up)));
     for (const post of posts) line(context, terrain.cap, Math.max(1, 6 * post.scale), [at(post, 0), at(post, 84)]);
 };
 
@@ -596,8 +587,7 @@ const drawSkis = (context: Paint, slot: number, spot: Point, time: number, now: 
     const oldest = trail[0];
     const pace = time > oldest.at ? ((spot.x - oldest.x) * 1000) / (time - oldest.at) : 0;
     const lean = clamp(pace / runnerSpeed, -1, 1);
-    context.lineCap = "round";
-    context.lineJoin = "round";
+    softLines(context);
     context.strokeStyle = terrain.pack;
     context.lineWidth = strokes.ring;
     context.beginPath();
@@ -725,7 +715,7 @@ export default {
         stunnedAt: {},
     }),
 
-    tick: (game, now, positions: Positions, lags, effects) => {
+    tick: (game, now, positions, lags, effects) => {
         for (const slot of game.slots) {
             const position = game.away?.has(slot) ? undefined : positions[slot];
             const delay = behindHost(lags, slot, lagMost);
@@ -734,11 +724,11 @@ export default {
         }
     },
 
-    view: (game) => ({ endsAt: game.endsAt, goAt: game.goAt, starts: game.starts, walls, course: game.course, points: game.points, runs: game.runs }),
+    view: (game) => ({ endsAt: game.endsAt, goAt: game.goAt, starts: game.starts, course: game.course, points: game.points, runs: game.runs }),
 
     marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.stunnedAt[slot] ?? -Infinity) + stunFor).map((slot) => [slot, { stunned: true }])),
 
-    control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls: view.walls }),
+    control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls }),
 
     bot: (view, { slot, now, at, luck }) => {
         const next = view.course.gates.findIndex((gate) => gate.at > now);

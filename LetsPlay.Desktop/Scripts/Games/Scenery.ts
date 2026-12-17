@@ -214,13 +214,14 @@ export const palm = (context: Paint, x: number, y: number, size: number, high = 
     ] as const) {
         context.strokeStyle = colour;
         context.lineWidth = 6 * size;
-        context.beginPath();
         for (const fan of turns) {
             const turn = fan + swing;
+            // One path for all of them crashes the graphics process at some sizes
+            context.beginPath();
             context.moveTo(top.x, top.y);
             context.quadraticCurveTo(top.x + Math.cos(turn) * 16 * size, top.y + Math.sin(turn) * 16 * size - 6 * size, top.x + Math.cos(turn) * reach * size, top.y + Math.sin(turn) * 20 * size + 6 * size);
+            context.stroke();
         }
-        context.stroke();
     }
     if (high > 20 && random() < 0.5) for (const nut of [-3, 3]) disc(context, terrain.timber, top.x + nut * size, top.y + 4 * size, 3 * size);
 };
@@ -365,8 +366,7 @@ export const vignette = (context: Paint, strength: number): void => {
     const shade = context.createRadialGradient(boardWidth / 2, boardHeight / 2, boardHeight * 0.45, boardWidth / 2, boardHeight / 2, boardWidth * 0.62);
     shade.addColorStop(0, "rgba(0, 0, 0, 0)");
     shade.addColorStop(1, `rgba(0, 0, 0, ${strength * 0.35})`);
-    context.fillStyle = shade;
-    context.fillRect(0, 0, boardWidth, boardHeight);
+    flood(context, shade);
 };
 
 export const fadeDown = (context: Paint, from: number, to: number, ...stops: readonly string[]): CanvasGradient => {
@@ -480,10 +480,8 @@ export const dust = (context: Paint, colour: string, x: number, y: number, reach
 };
 
 export const nightfall = (context: Paint, blue: number, dark: number): void => {
-    for (const shade of [alpha(terrain.water, blue), alpha(colours.chrome, dark)]) {
-        context.fillStyle = shade;
-        context.fillRect(0, 0, boardWidth, boardHeight);
-    }
+    flood(context, alpha(terrain.water, blue));
+    flood(context, alpha(colours.chrome, dark));
 };
 
 export const fountain = (context: Paint, x: number, y: number, size: number): void => {

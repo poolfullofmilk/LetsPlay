@@ -57,7 +57,7 @@ interface Status {
 }
 
 export const length = 60000;
-export const pads = 6;
+const pads = 6;
 const ringRadius = 300;
 export const padRadius = 100;
 const firstLength = 3;

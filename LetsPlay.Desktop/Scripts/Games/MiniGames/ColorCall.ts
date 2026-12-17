@@ -1,6 +1,7 @@
 import type { MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { lagOf } from "../Lag.ts";
 import { apart, clamp, tilesOf } from "../Geometry.ts";
+import { lead } from "../Rounds.ts";
 import { traceSoft } from "../Outline.ts";
 import type { Shape } from "../Players.ts";
 import { drawShape } from "../Players.ts";
@@ -27,7 +28,6 @@ interface Kept {
 
 export interface ColorCallGame extends MiniGameState {
     random: Random;
-    goAt: number;
     endsAt: number;
     starts: { [slot: number]: Point };
     number: number;
@@ -67,7 +67,6 @@ export const rows = 4;
 export const tileSize = 200;
 export const gridLeft = (boardWidth - columns * tileSize) / 2;
 export const gridTop = belowCue;
-export const callLead = 150;
 
 export const firstCallFor = 3000;
 const callStep = 250;
@@ -419,7 +418,6 @@ export default {
     start: (slots, random, goAt, spots) => ({
         random,
         slots,
-        goAt,
         endsAt: goAt + length,
         starts: Object.fromEntries(slots.map((slot) => [slot, onGrid(spots[slot])])),
         number: 1,
@@ -439,14 +437,14 @@ export default {
     }),
 
     tick: (game, now, positions, lags, effects) => {
-        if (game.kind === null && now >= game.callAt - callLead) {
+        if (game.kind === null && now >= game.callAt - lead) {
             game.kind = whole(game.random, 0, kinds.length - 1);
             const tricky = game.number >= trickyFrom && game.random() < trickyShare;
             game.task = tricky ? pick(game.random, game.number >= notFrom ? ["picture", "name", "not"] : ["picture", "name"]) : null;
             game.decoy = game.task === "picture" || game.task === "name" ? (game.kind + whole(game.random, 1, kinds.length - 1)) % kinds.length : null;
             effects.push({ kind: "sound", name: "signal", at: game.callAt });
         }
-        if (!game.dropping && now >= game.dropAt - callLead) {
+        if (!game.dropping && now >= game.dropAt - lead) {
             game.dropping = true;
             effects.push({ kind: "sound", name: "drop", at: game.dropAt });
         }
@@ -474,7 +472,7 @@ export default {
         const backAt = game.dropAt + downFor;
         const callAt = backAt + restFor;
         const dropAt = callAt + callFor(number);
-        if (now < backAt - callLead || dropAt + rewindCap > game.endsAt) return;
+        if (now < backAt - lead || dropAt + rewindCap > game.endsAt) return;
         game.last = game.kind === null ? null : { layout: game.layout, kind: game.kind, task: game.task };
         game.number = number;
         game.layout = layoutOf(game.random);

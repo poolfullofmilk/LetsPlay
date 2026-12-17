@@ -3,10 +3,10 @@ import { apart, roomiest } from "../Geometry.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun, nearestTo } from "../Runner.ts";
-import { block, disc, frame, glint, line, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
+import { block, disc, fadeDown, frame, glint, line, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGem, drawGlow, drawLayer, drawPop, drawShadowOf, drawShield, drawZone, ease, fadeFor, gap, hudHeight, markers, popFor, ringGap, strokes, terrain } from "../Theme.ts";
 import { traceSoft } from "../Outline.ts";
-import { zeros } from "../Rounds.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 interface Gem extends Point {
     born: number;
@@ -50,14 +50,10 @@ export const protectFor = 500;
 export const twoFrom = 6;
 export const secondAfter = 2000;
 
-export const spawnLead = 150;
-
 export const middle = { x: boardWidth / 2, y: boardHeight / 2, width: 420, height: 240 };
 const spotTries = 6;
 
 const carryAbove = 52;
-
-export const inMiddle = (point: Point) => ((point.x - middle.x) / middle.width) ** 2 + ((point.y - middle.y) / middle.height) ** 2 <= 1;
 
 const spawn = (game: GemHeistGame, positions: Positions, born: number) => {
     const others = [...game.slots.flatMap((slot) => positions[slot] ?? []), ...game.gems];
@@ -88,10 +84,7 @@ const paintMoonlight = (context: Paint, x: number) => {
     for (const [from, to] of [[0, 0.46], [0.54, 1]]) {
         for (const [left, right] of [[-29, -12], [-8, 8], [12, 29]]) {
             const at = (along: number, share: number): Spot => [x + along * (1 + share * 1.5) + 70 + share * 190, 150 + share * 360];
-            const pane = context.createLinearGradient(0, 150, 0, 510);
-            pane.addColorStop(0, alpha(colours.accent, 0.2));
-            pane.addColorStop(1, alpha(colours.accent, 0.03));
-            context.fillStyle = pane;
+            context.fillStyle = fadeDown(context, 150, 510, alpha(colours.accent, 0.2), alpha(colours.accent, 0.03));
             context.beginPath();
             traceSoft(context, [at(left, from), at(right, from), at(right, to), at(left, to)], 8);
             context.fill();
@@ -307,7 +300,7 @@ export default {
     }),
 
     tick: (game, now, positions, lags, effects) => {
-        const due = game.waiting.filter((at) => now >= at - spawnLead);
+        const due = game.waiting.filter((at) => now >= at - lead);
         game.waiting = game.waiting.filter((at) => !due.includes(at));
         for (const at of due) if (Math.max(at, now) < game.endsAt) spawn(game, positions, Math.round(Math.max(at, now)));
         const heldBy = (slot: number) => game.gems.find((gem) => gem.carrier === slot);

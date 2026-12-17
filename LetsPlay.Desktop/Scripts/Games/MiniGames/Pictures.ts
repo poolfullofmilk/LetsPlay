@@ -1,0 +1,185 @@
+import type { Point } from "../Contract.ts";
+import { type Paint, block } from "../Scenery.ts";
+import { depths, domed, drawShadowOf, drawText, sizes, textWidth } from "../Theme.ts";
+import { bounceIn } from "../Toon.ts";
+import { curveOf, doodles, outlines } from "./Drawings.ts";
+
+type Knot = [x: number, y: number, sharp?: 1];
+type Part = string | Knot[];
+
+const pairs = (numbers: number[], sharp: boolean): Knot[] => Array.from({ length: numbers.length / 2 }, (_, index) => (sharp ? [numbers[index * 2], numbers[index * 2 + 1], 1] : [numbers[index * 2], numbers[index * 2 + 1]]));
+const line = (...numbers: number[]): Knot[] => pairs(numbers, true);
+const bend = (...numbers: number[]): Knot[] => pairs(numbers, false);
+const cut = (...numbers: number[]): Knot[] => pairs([...numbers, numbers[0], numbers[1]], true);
+const blob = (...numbers: number[]): Knot[] => pairs([...numbers, numbers[0], numbers[1]], false);
+const box = (x: number, y: number, width: number, height: number): Knot[] => cut(x, y, x + width, y, x + width, y + height, x, y + height);
+const ring = (x: number, y: number, wide: number, high = wide): Knot[] => Array.from({ length: 9 }, (_, turn) => [x + Math.cos((turn * Math.PI) / 4) * wide, y + Math.sin((turn * Math.PI) / 4) * high]);
+const dot = (x: number, y: number): Knot[] => line(x, y, x, y + 1);
+const flipped = (part: Knot[]): Knot[] => part.map(([x, y, sharp]) => (sharp ? [100 - x, y, sharp] : [100 - x, y]));
+
+const ink = "#4a4038";
+const [white, cream, red, orange, yellow, gold, green, leaf, blue, sky, pink, purple, brown, wood, bread, steel, slate, skin] = ["#fbf8ef", "#f3efe2", "#e5685a", "#f2a07b", "#f3cf72", "#f0b94a", "#9fce8e", "#7fb56c", "#8fb8e8", "#bfe0f2", "#e6a3bf", "#c0a0e0", "#a9744c", "#d9a066", "#e6b877", "#c9d1d8", "#6b7280", "#f0c3a0"];
+const hole = "hole";
+
+const claw: Knot[] = [[14, 44, 1], [4, 30], [10, 14], [16, 28, 1], [24, 14], [28, 32], [14, 44, 1]];
+const bow: Knot[] = [[50, 26, 1], [30, 22], [26, 6], [42, 8], [50, 26, 1]];
+const frond: Knot[] = [[46, 26, 1], [26, 8], [4, 26, 1], [26, 22], [46, 26, 1]];
+
+const own: { [word: string]: Part[] } = {
+    Sausage: [orange, blob(10, 34, 20, 28, 28, 38, 50, 54, 74, 48, 84, 40, 94, 48, 88, 64, 52, 80, 18, 62, 8, 44), line(3, 24, 13, 34), line(98, 36, 89, 43), bend(26, 50, 44, 63, 62, 64)],
+    Donut: [wood, ring(50, 52, 45, 41), pink, ring(50, 48, 38, 33), hole, ring(50, 49, 13, 11), line(24, 42, 30, 36), line(42, 24, 49, 26), line(66, 28, 72, 34), line(76, 52, 76, 60), line(58, 70, 65, 67), line(34, 66, 40, 71), line(22, 56, 24, 63)],
+    Cheese: [yellow, cut(6, 56, 94, 46, 94, 84, 6, 84), "#f9e3a4", cut(6, 56, 66, 22, 94, 46), "#dfac45", ring(28, 70, 8), ring(56, 62, 6), ring(74, 73, 7), ring(62, 37, 6, 4)],
+    "Fried Egg": [white, blob(20, 30, 44, 14, 70, 20, 90, 36, 84, 60, 92, 78, 66, 84, 44, 92, 22, 80, 8, 62, 14, 44), gold, ring(50, 50, 18), bend(41, 46, 45, 40, 52, 38)],
+    Burger: [bread, [[8, 42, 1], [14, 18], [50, 6], [86, 18], [92, 42, 1], [8, 42, 1]], green, [[4, 44, 1], [18, 56], [30, 46], [42, 56], [54, 46], [66, 56], [80, 46], [96, 44, 1], [92, 60, 1], [8, 60, 1], [4, 44, 1]], "#8f5a3c", box(8, 58, 84, 14), bread, [[8, 73, 1], [92, 73, 1], [86, 92], [14, 92], [8, 73, 1]], line(34, 20, 38, 23), line(52, 15, 56, 17), line(66, 23, 70, 25), line(46, 29, 50, 31)],
+    Watermelon: [leaf, [[3, 34, 1], [97, 34, 1], [84, 76], [50, 93], [16, 76], [3, 34, 1]], red, [[12, 34, 1], [88, 34, 1], [76, 68], [50, 81], [24, 68], [12, 34, 1]], line(32, 46, 33, 51), line(50, 48, 50, 53), line(67, 46, 66, 51), line(42, 62, 43, 67), line(59, 62, 58, 67)],
+    Cherries: [red, ring(28, 74, 20), ring(71, 70, 20), bend(30, 55, 38, 30, 58, 8), bend(71, 50, 68, 28, 58, 8), leaf, [[58, 8, 1], [76, 1], [94, 14, 1], [76, 20], [58, 8, 1]]],
+    Pineapple: [gold, ring(50, 65, 26, 32), line(30, 50, 60, 94), line(44, 35, 74, 78), line(70, 50, 40, 94), line(56, 35, 26, 78), leaf, cut(50, 38, 28, 28, 39, 24, 30, 7, 45, 17, 50, 1, 55, 17, 70, 7, 61, 24, 72, 28)],
+    Broccoli: ["#c5dba6", cut(40, 54, 60, 54, 64, 96, 36, 96), leaf, blob(20, 60, 6, 46, 14, 28, 30, 26, 38, 8, 62, 6, 70, 24, 88, 28, 95, 46, 80, 62, 62, 57, 50, 64, 38, 57), bend(30, 42, 38, 36, 46, 42), bend(56, 32, 64, 27, 72, 35)],
+    Taco: [green, [[10, 56, 1], [14, 34], [28, 30], [36, 14], [50, 18], [62, 10], [74, 26], [88, 34], [92, 56, 1], [10, 56, 1]], yellow, [[4, 84, 1], [12, 50], [50, 28], [88, 50], [96, 84, 1], [4, 84, 1]], dot(34, 62), dot(52, 52), dot(68, 66), dot(48, 74)],
+    Popcorn: ["#fbf0cc", blob(18, 42, 6, 30, 18, 16, 34, 20, 42, 4, 58, 6, 66, 18, 82, 16, 94, 30, 82, 44), red, cut(14, 40, 86, 40, 75, 97, 25, 97), white, cut(32, 40, 44, 40, 46, 97, 38, 97), cut(56, 40, 68, 40, 62, 97, 54, 97)],
+    Cookie: [wood, ring(50, 50, 44), "#7a5138", ring(34, 32, 7, 6), ring(64, 28, 6), ring(50, 54, 7, 6), ring(74, 58, 7, 6), ring(30, 70, 6), ring(58, 78, 6)],
+    Toilet: [cream, box(22, 4, 40, 40), [[22, 48, 1], [92, 48, 1], [86, 68], [64, 78, 1], [68, 97, 1], [32, 97, 1], [34, 76, 1], [22, 48, 1]], sky, ring(58, 47, 35, 7), line(30, 14, 41, 14)],
+    "Toilet Paper": [white, [[30, 8, 1], [70, 8, 1], [84, 20], [88, 42], [84, 64], [70, 76, 1], [30, 76, 1], [30, 8, 1]], cut(64, 77, 88, 44, 90, 97, 64, 97), cream, ring(30, 42, 18, 34), "#b98d63", ring(30, 42, 6, 12)],
+    Sock: [orange, [[32, 4, 1], [66, 4, 1], [66, 50], [86, 70], [88, 88], [68, 96], [42, 86], [30, 64], [32, 4, 1]], white, box(32, 16, 34, 9), box(32, 33, 34, 9), bend(34, 68, 48, 62, 52, 80)],
+    Underpants: [white, [[4, 20, 1], [96, 20, 1], [94, 48], [68, 62], [60, 86, 1], [40, 86, 1], [32, 62], [6, 48], [4, 20, 1]], blue, cut(4, 18, 96, 18, 96, 30, 4, 30), red, ring(22, 43, 5), ring(43, 49, 5), ring(64, 43, 5), ring(82, 41, 5), ring(51, 70, 5)],
+    Boot: [brown, [[28, 4, 1], [62, 4, 1], [60, 48], [92, 66], [95, 88, 1], [28, 88, 1], [28, 4, 1]], "#5f4330", box(25, 86, 72, 11), line(44, 22, 61, 20), line(44, 34, 61, 32), line(45, 46, 60, 44)],
+    "Top Hat": [slate, ring(50, 82, 47, 12), [[26, 80, 1], [20, 14], [50, 6], [80, 14], [74, 80], [50, 87], [26, 80, 1]], red, [[24, 60, 1], [50, 67], [76, 60, 1], [75, 76, 1], [50, 84], [25, 76, 1], [24, 60, 1]]],
+    Mustache: ["#8a5a3c", [[50, 40, 1], [64, 28], [80, 42], [98, 30, 1], [92, 62], [70, 72], [50, 54, 1], [30, 72], [8, 62], [2, 30, 1], [20, 42], [36, 28], [50, 40, 1]], bend(62, 44, 72, 54, 86, 54), bend(38, 44, 28, 54, 14, 54)],
+    Toothbrush: [white, box(60, 38, 35, 24), blue, blob(4, 64, 30, 59, 60, 61, 92, 60, 98, 67, 92, 73, 60, 73, 30, 76, 6, 74), green, blob(60, 37, 66, 24, 76, 30, 84, 20, 96, 32, 94, 38), line(71, 42, 71, 58), line(83, 42, 83, 58)],
+    Teapot: [pink, ring(46, 60, 33, 29), [[74, 64, 1], [88, 48], [99, 40, 1], [92, 30, 1], [80, 36], [71, 45, 1], [74, 64, 1]], [[26, 35, 1], [46, 25], [66, 35, 1], [26, 35, 1]], ring(46, 19, 6), bend(16, 48, 0, 42, 2, 74, 20, 78), bend(28, 52, 38, 44, 46, 44)],
+    "Frying Pan": [brown, cut(62, 42, 94, 10, 99, 18, 70, 52), slate, ring(38, 62, 35, 33), "#4f5661", ring(38, 62, 26, 24), white, blob(28, 54, 44, 48, 54, 60, 48, 74, 34, 76, 24, 66), gold, ring(39, 62, 7)],
+    Scissors: [steel, cut(34, 72, 70, 2, 77, 12, 44, 76), cut(66, 72, 30, 2, 23, 12, 56, 76), red, ring(28, 83, 15, 13), ring(72, 83, 15, 13), hole, ring(28, 83, 7, 6), ring(72, 83, 7, 6), dot(50, 43)],
+    Bomb: [slate, cut(54, 30, 68, 22, 76, 34, 62, 42), ring(44, 64, 33), bend(71, 27, 76, 12, 88, 14), gold, cut(88, 2, 91, 11, 99, 14, 91, 18, 88, 27, 85, 18, 77, 14, 85, 11), bend(22, 60, 26, 48, 36, 42)],
+    Balloon: [red, [[50, 70, 1], [22, 50], [20, 20], [50, 2], [80, 20], [78, 50], [50, 70, 1]], cut(50, 70, 42, 78, 58, 78), bend(50, 78, 60, 85, 42, 91, 52, 99), bend(32, 34, 34, 20, 44, 13)],
+    Gift: [blue, box(12, 42, 76, 54), box(6, 26, 88, 17), red, box(43, 26, 14, 70), bow, flipped(bow)],
+    Trophy: [gold, [[24, 6, 1], [76, 6, 1], [72, 44], [50, 62], [28, 44], [24, 6, 1]], cut(43, 60, 57, 60, 60, 78, 40, 78), brown, cut(28, 78, 72, 78, 77, 96, 23, 96), bend(24, 14, 4, 12, 10, 40, 30, 44), bend(76, 14, 96, 12, 90, 40, 70, 44), white, outlines.star.map(([x, y]): Knot => [38 + x * 0.24, 15 + y * 0.24, 1])],
+    Guitar: [brown, cut(54, 38, 84, 6, 93, 14, 62, 46), orange, ring(57, 46, 18), ring(33, 69, 27, 26), ink, ring(44, 58, 8), line(22, 70, 32, 80), line(27, 75, 88, 10)],
+    Drum: [red, [[10, 38, 1], [10, 78], [50, 94], [90, 78], [90, 38, 1], [10, 38, 1]], white, ring(50, 38, 40, 14), line(10, 52, 24, 84, 38, 60, 50, 92, 62, 60, 76, 84, 90, 52), line(58, 36, 92, 4), line(42, 36, 8, 6)],
+    Chair: [wood, box(24, 4, 46, 42), bread, cut(20, 48, 78, 48, 88, 62, 14, 62), wood, box(16, 62, 9, 35), box(77, 62, 9, 35), line(38, 10, 38, 40), line(55, 10, 55, 40)],
+    Bathtub: [sky, ring(24, 42, 12), ring(58, 42, 13), ring(40, 34, 14), white, [[4, 50, 1], [96, 50, 1], [88, 80], [70, 88], [30, 88], [12, 80], [4, 50, 1]], line(86, 50, 86, 22, 74, 22, 74, 30), line(28, 88, 23, 97), line(72, 88, 77, 97)],
+    "Trash Can": [steel, cut(20, 30, 80, 30, 72, 97, 28, 97), [[10, 30, 1], [16, 17], [50, 11], [84, 17], [90, 30, 1], [10, 30, 1]], bend(40, 12, 50, 1, 60, 12), line(38, 42, 41, 86), line(62, 42, 59, 86), line(50, 42, 50, 86)],
+    Magnet: [red, [[12, 8, 1], [36, 8, 1], [36, 54], [50, 67], [64, 54], [64, 8, 1], [88, 8, 1], [88, 60], [50, 94], [12, 60], [12, 8, 1]], steel, box(12, 8, 24, 19), box(64, 8, 24, 19)],
+    Skull: [cream, [[50, 4], [82, 16], [92, 46], [78, 66], [70, 70, 1], [70, 94, 1], [30, 94, 1], [30, 70, 1], [22, 66], [8, 46], [18, 16], [50, 4]], ink, ring(33, 46, 10, 11), ring(67, 46, 10, 11), cut(50, 57, 44, 68, 56, 68), line(43, 80, 43, 93), line(57, 80, 57, 93)],
+    Bone: [cream, [[26, 41, 1], [20, 24], [4, 32], [9, 50, 1], [4, 68], [20, 76], [26, 59, 1], [74, 59, 1], [80, 76], [96, 68], [91, 50, 1], [96, 32], [80, 24], [74, 41, 1], [26, 41, 1]]],
+    Alien: [green, [[50, 97], [26, 74], [10, 42], [22, 14], [50, 4], [78, 14], [90, 42], [74, 74], [50, 97]], ink, blob(18, 38, 34, 41, 43, 58, 27, 57), flipped(blob(18, 38, 34, 41, 43, 58, 27, 57)), bend(42, 77, 50, 82, 58, 77)],
+    UFO: [sky, [[28, 44, 1], [32, 22], [50, 14], [68, 22], [72, 44, 1], [28, 44, 1]], steel, ring(50, 54, 47, 16), yellow, ring(22, 54, 5), ring(50, 60, 5), ring(78, 54, 5), line(34, 72, 24, 97), line(66, 72, 76, 97)],
+    Submarine: [yellow, cut(34, 46, 38, 24, 60, 24, 62, 46), cut(88, 64, 99, 48, 99, 82), ring(47, 66, 43, 25), line(49, 24, 49, 8, 62, 8), sky, ring(24, 64, 8), ring(48, 64, 8), ring(72, 64, 8)],
+    Bus: [yellow, box(4, 20, 92, 58), sky, box(11, 29, 18, 20), box(34, 29, 18, 20), box(57, 29, 14, 20), box(76, 29, 14, 40), slate, ring(26, 79, 11), ring(72, 79, 11), line(4, 62, 72, 62)],
+    Helicopter: [green, cut(62, 46, 98, 34, 98, 44, 64, 64), ring(40, 58, 30, 22), sky, [[13, 56, 1], [22, 42], [38, 37, 1], [38, 58, 1], [13, 56, 1]], line(6, 22, 78, 22), line(42, 22, 42, 37), line(94, 22, 98, 54), line(16, 92, 68, 92), line(28, 78, 26, 92), line(54, 78, 56, 92)],
+    Skateboard: [pink, [[2, 36], [16, 48, 1], [84, 48, 1], [98, 36], [96, 52], [86, 60, 1], [14, 60, 1], [4, 52], [2, 36]], yellow, ring(26, 72, 11), ring(74, 72, 11)],
+    "Bowling Ball": [purple, ring(50, 50, 45), ink, ring(42, 28, 5), ring(60, 26, 5), ring(56, 42, 5), bend(14, 54, 20, 72, 34, 82)],
+    Dice: [white, box(10, 34, 54, 58), cream, cut(10, 34, 34, 10, 90, 10, 64, 34), "#ddd5c3", cut(64, 34, 90, 10, 90, 66, 64, 92), ink, ring(24, 49, 5), ring(50, 77, 5), ring(37, 63, 5), ring(50, 22, 7, 4), ring(77, 40, 4, 6), ring(77, 62, 4, 6)],
+    Camera: [slate, cut(32, 28, 39, 12, 61, 12, 68, 28), box(76, 19, 12, 9), steel, box(4, 27, 92, 60), slate, ring(50, 57, 22), sky, ring(50, 57, 13), bend(43, 54, 46, 49, 51, 48)],
+    Television: [brown, box(6, 28, 88, 60), sky, box(14, 36, 58, 44), yellow, ring(83, 47, 5), ring(83, 63, 5), line(28, 4, 50, 28, 74, 4), line(22, 88, 18, 97), line(78, 88, 82, 97)],
+    Phone: [slate, box(27, 2, 46, 96), blue, box(32, 12, 36, 70), white, ring(50, 90, 4), box(38, 22, 24, 12), box(38, 40, 16, 12)],
+    Plunger: [wood, box(45, 2, 10, 54), red, [[42, 54, 1], [58, 54, 1], [74, 66], [80, 94, 1], [20, 94, 1], [26, 66], [42, 54, 1]], bend(34, 84, 34, 74, 42, 66)],
+    Whale: [blue, [[4, 62], [12, 42], [40, 34], [64, 48], [80, 52], [83, 38, 1], [70, 24, 1], [86, 28, 1], [99, 16, 1], [97, 42], [90, 68], [66, 84], [30, 86], [10, 78], [4, 62]], dot(24, 56), bend(6, 72, 20, 74, 34, 66), bend(36, 32, 36, 14, 22, 10), bend(36, 32, 36, 14, 50, 10)],
+    Penguin: [orange, cut(24, 97, 48, 97, 38, 86), cut(76, 97, 52, 97, 62, 86), slate, ring(50, 52, 32, 44), white, ring(50, 64, 21, 29), ring(41, 30, 6), ring(59, 30, 6), gold, cut(42, 38, 58, 38, 50, 49), dot(41, 30), dot(59, 30)],
+    Frog: [green, [[8, 60], [12, 42], [20, 24], [36, 20], [44, 34], [56, 34], [64, 20], [80, 24], [88, 42], [92, 60], [74, 84], [50, 90], [26, 84], [8, 60]], white, ring(28, 34, 9), ring(72, 34, 9), dot(28, 34), dot(72, 34), bend(20, 62, 50, 78, 80, 62)],
+    Bear: [brown, ring(22, 22, 14), ring(78, 22, 14), ring(50, 54, 41, 39), bread, ring(50, 68, 18, 14), ink, ring(50, 62, 6, 4), dot(34, 46), dot(66, 46), bend(42, 72, 50, 77, 58, 72)],
+    Jellyfish: [purple, [[10, 52, 1], [14, 20], [50, 3], [86, 20], [90, 52, 1], [76, 58], [63, 51], [50, 58], [37, 51], [24, 58], [10, 52, 1]], bend(24, 60, 18, 74, 30, 84, 24, 98), bend(42, 58, 36, 74, 46, 84, 40, 98), bend(59, 58, 65, 74, 55, 84, 61, 98), bend(77, 60, 83, 74, 71, 84, 77, 98), dot(38, 32), dot(62, 32), bend(44, 40, 50, 43, 56, 40)],
+    Crab: [red, claw, flipped(claw), ring(50, 64, 30, 21), white, ring(41, 36, 6), ring(59, 36, 6), dot(41, 36), dot(59, 36), line(16, 44, 26, 54), line(84, 44, 74, 54), line(42, 42, 44, 46), line(58, 42, 56, 46), line(26, 78, 10, 92), line(38, 84, 28, 97), line(74, 78, 90, 92), line(62, 84, 72, 97), bend(42, 70, 50, 75, 58, 70)],
+    Bee: [sky, ring(42, 24, 14, 20), ring(64, 24, 14, 20), ink, cut(82, 54, 98, 60, 82, 66), yellow, ring(50, 60, 37, 25), ink, cut(40, 37, 50, 36, 50, 84, 40, 83), cut(62, 38, 71, 41, 71, 79, 62, 82), dot(25, 54), bend(22, 42, 18, 32, 8, 32), bend(20, 66, 25, 71, 31, 69)],
+    Volcano: [cream, blob(34, 24, 24, 14, 38, 2, 56, 8, 72, 2, 80, 16, 66, 26, 50, 20), brown, cut(3, 95, 35, 34, 65, 34, 97, 95), orange, [[35, 34, 1], [65, 34, 1], [72, 52], [62, 48], [57, 70], [48, 52], [42, 60], [30, 46], [35, 34, 1]]],
+    Island: ["#f2dca4", ring(50, 87, 47, 11), brown, [[42, 86, 1], [46, 54], [40, 26, 1], [51, 26, 1], [58, 54], [55, 86, 1], [42, 86, 1]], leaf, frond, [[46, 26, 1], [66, 6], [94, 22, 1], [68, 21], [46, 26, 1]], [[46, 26, 1], [24, 34], [16, 58, 1], [34, 40], [46, 26, 1]], [[46, 26, 1], [70, 32], [82, 54, 1], [60, 38], [46, 26, 1]]],
+    Pyramid: ["#f0cd84", cut(3, 90, 46, 8, 70, 90), "#cfa052", cut(46, 8, 97, 80, 70, 90), line(34, 34, 53, 34), line(23, 56, 60, 56), line(11, 77, 66, 77), line(40, 56, 41, 77), line(28, 77, 27, 89)],
+    "Magic Wand": [slate, cut(6, 90, 56, 38, 63, 45, 13, 97), gold, outlines.star.map(([x, y]): Knot => [44 + x * 0.54, 1 + y * 0.54, 1]), line(22, 26, 30, 32), line(84, 66, 90, 72), line(36, 8, 40, 16)],
+    Sword: [steel, cut(42, 62, 42, 16, 50, 1, 58, 16, 58, 62), gold, box(26, 61, 48, 10), brown, box(45, 71, 10, 18), gold, ring(50, 92, 7), line(50, 14, 50, 56)],
+    Broom: [brown, box(46, 1, 9, 54), yellow, cut(40, 54, 61, 54, 80, 97, 20, 97), red, cut(37, 60, 63, 60, 67, 69, 33, 69), line(38, 76, 34, 92), line(50, 76, 50, 92), line(62, 76, 66, 92)],
+    Tooth: [white, [[26, 6], [50, 14], [74, 6], [92, 28], [82, 58], [72, 96], [60, 90], [50, 66], [40, 90], [28, 96], [18, 58], [8, 28], [26, 6]], dot(36, 34), dot(64, 34), bend(40, 46, 50, 53, 60, 46)],
+    Lips: [red, [[3, 48, 1], [30, 22], [50, 34, 1], [70, 22], [97, 48, 1], [72, 78], [50, 85], [28, 78], [3, 48, 1]], white, [[14, 48, 1], [34, 44], [50, 48], [66, 44], [86, 48, 1], [66, 56], [50, 58], [34, 56], [14, 48, 1]]],
+    Foot: [skin, [[38, 97], [26, 82], [36, 58], [24, 40], [40, 28], [70, 36], [74, 58], [64, 86], [52, 98], [38, 97]], ring(26, 19, 11, 14), ring(44, 13, 8, 10), ring(58, 15, 7, 9), ring(70, 22, 6, 8), ring(80, 32, 5, 7)],
+    Potato: ["#c79a63", blob(12, 54, 24, 24, 54, 14, 86, 32, 93, 62, 72, 86, 36, 90, 16, 76), dot(34, 42), dot(58, 32), dot(74, 54), dot(46, 66), dot(66, 74), dot(26, 62)],
+    Pickle: ["#8fb85e", blob(22, 22, 38, 4, 56, 16, 74, 52, 82, 84, 66, 97, 48, 86, 28, 50), dot(38, 22), dot(46, 40), dot(58, 56), dot(50, 64), dot(66, 78), dot(34, 38)],
+    Pillow: [sky, [[4, 18, 1], [50, 27], [96, 18, 1], [89, 50], [96, 82, 1], [50, 75], [4, 82, 1], [11, 50], [4, 18, 1]], bend(16, 30, 26, 36, 36, 37), bend(84, 70, 74, 64, 64, 63)],
+    "Garden Gnome": [blue, [[16, 97, 1], [24, 66], [50, 54], [76, 66], [84, 97, 1], [16, 97, 1]], skin, ring(50, 46, 18, 13), white, [[28, 44, 1], [30, 70], [50, 92], [70, 70], [72, 44, 1], [62, 56], [50, 54], [38, 56], [28, 44, 1]], red, [[50, 1, 1], [74, 40], [50, 35], [26, 40], [50, 1, 1]], skin, ring(50, 50, 6, 5), dot(42, 44), dot(58, 44)],
+    Sheep: [white, blob(18, 62, 5, 48, 14, 30, 28, 26, 36, 10, 54, 8, 68, 15, 82, 20, 90, 36, 95, 54, 82, 68, 66, 78, 50, 82, 32, 78), slate, ring(50, 50, 18, 21), white, ring(43, 46, 5), ring(57, 46, 5), dot(43, 46), dot(57, 46), line(34, 80, 34, 97), line(66, 80, 66, 97)],
+    "Disco Ball": [steel, ring(50, 60, 37), line(50, 23, 50, 1), bend(13, 60, 50, 69, 87, 60), bend(20, 40, 50, 47, 80, 40), bend(20, 80, 50, 89, 80, 80), bend(50, 23, 31, 60, 50, 97), bend(50, 23, 69, 60, 50, 97)],
+    Sandwich: [bread, cut(6, 46, 50, 8, 94, 46), green, [[4, 48, 1], [20, 60], [35, 50], [50, 60], [65, 50], [80, 60], [96, 48, 1], [4, 48, 1]], red, box(8, 60, 84, 9), yellow, cut(5, 69, 95, 69, 72, 80, 60, 70), bread, box(6, 72, 88, 16)],
+    Noodles: [yellow, [[14, 50, 1], [18, 30], [34, 38], [44, 22], [58, 34], [72, 24], [86, 50, 1], [14, 50, 1]], red, [[6, 48, 1], [94, 48, 1], [80, 84], [62, 94, 1], [38, 94, 1], [20, 84], [6, 48, 1]], bend(26, 46, 32, 38, 42, 44), bend(50, 44, 60, 36, 70, 44), line(58, 40, 92, 2), line(68, 40, 99, 10)],
+    Sushi: [white, blob(10, 66, 16, 52, 50, 46, 84, 52, 92, 66, 84, 84, 50, 88, 14, 84), orange, [[3, 58], [20, 32], [60, 22], [94, 38], [98, 58], [72, 52], [38, 52], [3, 58]], bend(28, 34, 34, 42, 32, 51), bend(48, 27, 54, 36, 52, 49), bend(68, 26, 74, 36, 74, 51)],
+    Milkshake: [white, blob(20, 38, 22, 20, 40, 22, 50, 8, 62, 22, 78, 20, 80, 38), pink, cut(24, 36, 76, 36, 67, 97, 33, 97), red, ring(46, 10, 7), line(62, 22, 74, 1), bend(36, 52, 38, 72, 41, 86)],
+    "Crystal Ball": [purple, ring(50, 42, 39), brown, cut(26, 76, 74, 76, 86, 97, 14, 97), yellow, outlines.star.map(([x, y]): Knot => [34 + x * 0.34, 24 + y * 0.34, 1]), bend(20, 40, 24, 26, 34, 17)],
+    "Treasure Chest": [brown, box(6, 46, 88, 46), [[6, 46, 1], [10, 22], [30, 12], [70, 12], [90, 22], [94, 46, 1], [6, 46, 1]], gold, box(18, 46, 9, 46), box(73, 46, 9, 46), ring(50, 48, 9, 11), dot(50, 48)],
+    Shark: ["#9db4c9", [[2, 60], [24, 42], [44, 38], [54, 10, 1], [64, 38], [82, 46], [98, 24, 1], [93, 54], [99, 80, 1], [80, 62], [50, 76], [20, 74], [2, 60]], white, cut(8, 64, 14, 72, 20, 65, 26, 73, 32, 65, 38, 72, 42, 63), dot(24, 52), bend(50, 48, 46, 56, 50, 66)],
+    Elephant: ["#aeb8c4", ring(18, 38, 17, 25), ring(82, 38, 17, 25), ring(50, 42, 30, 34), [[40, 60, 1], [41, 84], [54, 98], [70, 92, 1], [67, 83, 1], [59, 84], [60, 60, 1], [40, 60, 1]], dot(38, 40), dot(62, 40), line(43, 72, 58, 72), line(44, 82, 57, 80)],
+    Lion: ["#cf8038", blob(50, 2, 68, 10, 88, 12, 90, 32, 98, 50, 88, 68, 86, 88, 66, 90, 50, 98, 34, 90, 14, 88, 12, 68, 2, 50, 10, 32, 12, 12, 32, 10), yellow, ring(50, 52, 31, 30), ink, cut(43, 56, 57, 56, 50, 64), dot(37, 46), dot(63, 46), bend(38, 68, 45, 72, 50, 65, 55, 72, 62, 68)],
+    Panda: [slate, ring(20, 20, 15), ring(80, 20, 15), white, ring(50, 54, 43, 40), slate, blob(22, 44, 34, 36, 42, 48, 30, 60), flipped(blob(22, 44, 34, 36, 42, 48, 30, 60)), ring(50, 66, 7, 5), white, ring(34, 47, 4), ring(66, 47, 4), bend(40, 76, 50, 81, 60, 76)],
+    Bed: [brown, box(2, 22, 9, 72), box(89, 40, 9, 54), white, box(11, 60, 78, 18), blob(12, 58, 14, 44, 34, 42, 38, 58), blue, [[34, 60, 1], [44, 48], [89, 50, 1], [89, 76, 1], [34, 76, 1], [34, 60, 1]]],
+    Toaster: [bread, [[26, 40, 1], [24, 16], [34, 5], [50, 10], [66, 5], [76, 16], [74, 40, 1], [26, 40, 1]], steel, [[8, 90, 1], [6, 54], [18, 36], [82, 36], [94, 54], [92, 90, 1], [8, 90, 1]], line(94, 60, 99, 60), line(20, 90, 20, 97), line(80, 90, 80, 97), red, ring(50, 66, 8)],
+};
+
+const crayons: { [colour: string]: string[] } = {
+    [yellow]: ["Banana", "Crown", "Key", "Star", "Moon", "Sun", "Bell", "Lightning", "Duck", "Pizza", "Light Bulb", "Arrow", "Candle", "Lighthouse"],
+    [orange]: ["Apple", "Mushroom", "Carrot", "Cat", "Fish", "House", "Rocket", "Heart", "Hot Air Balloon", "Tent", "Hammer", "Car", "Windmill"],
+    [pink]: ["Pig", "Octopus", "Cake", "Ice Cream", "Lollipop", "Flower", "Butterfly", "Mug"],
+    [green]: ["Dinosaur", "Cactus", "Pine Tree", "Turtle", "Snake", "Train", "Snail"],
+    "#d9d3c4": ["Rabbit", "Ghost", "Cloud", "Snowman", "Castle", "Envelope", "Spider", "Robot", "Clock"],
+};
+
+const partsOf = (word: string, strokes: Knot[][]): Part[] => {
+    const colour = Object.keys(crayons).find((each) => crayons[each].includes(word)) ?? blue;
+    return word === "Rainbow" ? strokes : [colour, strokes[0], `color-mix(in srgb, ${colour} 55%, white)`, ...strokes.slice(1)];
+};
+
+const pictures: { [word: string]: Part[] } = { ...Object.fromEntries(Object.values(doodles).flatMap((kind) => Object.entries(kind).map(([word, strokes]) => [word, partsOf(word, strokes)]))), ...own };
+export const pictureWords = Object.keys(pictures);
+
+interface Stroke {
+    spots: Point[];
+    fill: string | null;
+}
+
+const drawn = new Map<string, Stroke[]>();
+
+const strokesOf = (word: string): Stroke[] => {
+    const known = drawn.get(word);
+    if (known) return known;
+    let fill: string | null = null;
+    const strokes: Stroke[] = [];
+    for (const part of pictures[word] ?? []) {
+        if (typeof part === "string") fill = part;
+        else {
+            const [first, last] = [part[0], part.at(-1)!];
+            const gap = Math.hypot(first[0] - last[0], first[1] - last[1]);
+            const round = gap < 0.1 && !first[2];
+            const spots = round ? curveOf([part.at(-2)!, ...part, part[1]]).slice(12, -12) : curveOf(part);
+            strokes.push({ spots, fill: part.length > 2 && gap < (word in own ? 0.1 : 25) ? fill : null });
+        }
+    }
+    drawn.set(word, strokes);
+    return strokes;
+};
+
+export const drawPicture = (context: Paint, word: string, x: number, y: number, size: number, paper = cream): void => {
+    context.save();
+    context.translate(x - size / 2, y - size / 2);
+    context.scale(size / 100, size / 100);
+    context.lineCap = context.lineJoin = "round";
+    for (const [index, { spots, fill }] of strokesOf(word).entries()) {
+        context.beginPath();
+        for (const spot of spots) context.lineTo(spot.x, spot.y);
+        if (fill) {
+            context.fillStyle = index ? (fill === hole ? paper : fill) : domed(context, fill, 50, 50, 60);
+            context.fill();
+        }
+        context.lineWidth = word === "Rainbow" ? 12 : 4;
+        context.strokeStyle = word === "Rainbow" ? [red, yellow, blue][index] : ink;
+        context.stroke();
+    }
+    context.restore();
+};
+
+export const drawSign = (context: CanvasRenderingContext2D, text: string, x: number, y: number, age: number): void => {
+    const width = textWidth(context, text, sizes.heading, 700) + 64;
+    const size = Math.max(0.01, bounceIn((age - 200) / 360));
+    context.save();
+    context.translate(x, y);
+    context.rotate(-0.035 + Math.sin(age / 700) * 0.012);
+    context.scale(size, size);
+    drawShadowOf(context, depths.slight, () => context.roundRect(-width / 2, -32, width, 64, 20));
+    block(context, "#f3cf72", -width / 2, -32, width, 64, 20);
+    block(context, "#b5473c", -width / 2 + 6, -26, width - 12, 52, 15);
+    drawText(context, text, 0, 2, { size: sizes.heading, weight: 700, align: "center" });
+    context.restore();
+};

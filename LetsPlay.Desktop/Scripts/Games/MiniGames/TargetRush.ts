@@ -1,5 +1,5 @@
 import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
-import { apart } from "../Geometry.ts";
+import { apart, roomiest } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
@@ -7,7 +7,7 @@ import { openFor } from "../Runner.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { block, bulbs, disc, fadeDown, house, lamp, line, pool, shadow, shape, stars, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { zeros, lead } from "../Rounds.ts";
 
 export const kinds = {
     big: { radius: 84, points: 1, life: 2600 },
@@ -61,11 +61,10 @@ export interface TargetRushView {
     points: BySlot;
 }
 
-export const length = 45000;
+const length = 45000;
 export const spawnsPerSecond = 0.8;
 const claimWindow = 150;
 
-export const spawnLead = 150;
 export const missLock = 250;
 const goldSpeed = 120;
 const spotTries = 16;
@@ -97,17 +96,8 @@ const spawn = (game: TargetRushGame, now: number, positions: Positions) => {
         ...(game.slots.map((slot) => positions[slot]).filter(Boolean) as Point[]),
         ...game.targets.filter((target) => !target.claimedAt && now < target.born + kinds[target.kind].life).map((target) => targetAt(target, Math.max(now, target.born))),
     ];
-    let best: Point | null = null;
-    let bestRoom = -1;
-    for (let attempt = 0; attempt < spotTries; attempt++) {
-        const spot = { x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) };
-        const room = Math.min(Infinity, ...others.map((other) => apart(other, spot)));
-        if (room > bestRoom) {
-            best = spot;
-            bestRoom = room;
-        }
-    }
-    const target: Target = { id: game.nextId++, kind, x: Math.round(best!.x), y: Math.round(best!.y), born: Math.round(now) + spawnLead };
+    const spot = roomiest(spotTries, others, () => ({ x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) }));
+    const target: Target = { id: game.nextId++, kind, x: Math.round(spot.x), y: Math.round(spot.y), born: Math.round(now) + lead };
     if (kind === "gold") {
         const angle = game.random() * Math.PI * 2;
         target.speedX = Math.round(Math.cos(angle) * goldSpeed);
@@ -406,7 +396,7 @@ export default {
     }),
 
     tick: (game, now, positions, lags, effects) => {
-        while (game.nextSpawnAt <= now && game.nextSpawnAt + spawnLead < game.endsAt) {
+        while (game.nextSpawnAt <= now && game.nextSpawnAt + lead < game.endsAt) {
             spawn(game, now, positions);
             const present = game.slots.filter((slot) => !game.away?.has(slot)).length;
             game.nextSpawnAt += (1000 / (spawnsPerSecond * Math.max(1, present))) * between(game.random, 0.5, 1.5);

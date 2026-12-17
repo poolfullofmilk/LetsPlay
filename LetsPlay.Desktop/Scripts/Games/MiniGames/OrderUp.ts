@@ -5,7 +5,7 @@ import { drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { type Paint, block, disc, line, shape, vignette, wash, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawPop, drawProgressRing, drawShadowOf, drawText, ease, edge, fadeFor, font, gap, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
-import { grace, answerFor, answerSlack, clickBehind, zeros } from "../Rounds.ts";
+import { grace, answerFor, answerSlack, clickBehind, zeros, allHidden } from "../Rounds.ts";
 
 export const fillings = ["Patty", "Cheese", "Lettuce", "Tomato", "Onion", "Pickles", "Bacon", "Egg"];
 
@@ -50,8 +50,8 @@ interface OrderUpView {
 export const length = 45000;
 
 export const openAfter = 600;
-export const fewest = 3;
-export const most = 7;
+const fewest = 3;
+const most = 7;
 
 export const stopFor = 800;
 export const changeEvery = 3;
@@ -59,7 +59,6 @@ export const slideFor = 250;
 const streakLeast = 10;
 
 const mostTip = 3;
-
 
 const tray = { width: 196, height: 160, top: 792 };
 const trayLeft = (place: number) => (boardWidth - (tray.width + gap) * fillings.length + gap) / 2 + place * (tray.width + gap);
@@ -229,7 +228,7 @@ const drawTicket = (context: Paint, order: string, number: number, x: number, si
     drawShadowOf(context, depths.panel, () => context.roundRect(-half, 0, paper.width, height, 14));
     shape(context, terrain.sail, [[-half, 0], [half, 0], ...Array.from({ length: 15 }, (_, tooth): [number, number] => [half - (tooth * paper.width) / 14, height + (tooth % 2 ? 8 : 0)])]);
     wash(context, [alpha(terrain.plaster, 0), alpha(terrain.plaster, 0.5)], -half, 0, paper.width, height, 14);
-    if (size > alphas.soft) drawText(context, `Order ${number}`, 0, 30, { size: sizes.label, weight: 700, colour: terrain.timber, align: "center" });
+    if (size > 0.6) drawText(context, `Order ${number}`, 0, 30, { size: sizes.label, weight: 700, colour: terrain.timber, align: "center" });
     const drawn = (up: number, draw: () => void) => {
         context.save();
         context.translate(0, height - 24 - up);
@@ -577,7 +576,7 @@ export default {
 
     secret: (game, slot) => (game.slots.includes(slot) ? game.stations[slot] : null),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -611,7 +610,7 @@ export default {
         const left = station ? station.stopped - now : 0;
         if (left > 0) {
             drawProgressRing(context, spot.x, spot.y, pointerSize + strokes.ring, 1 - left / stopFor, colours.danger);
-            drawPop(context, "Wrong Tray", spot.x, spot.y - 50, stopFor - left, colours.danger);
+            drawPop(context, "Wrong Tray", spot.x, spot.y - gap * 3, stopFor - left, colours.danger);
         }
         drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: left > 0 ? alphas.soft : 1 }]);
     },
@@ -622,7 +621,7 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Point"),
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
 
     award: (game) => ({
         title: "Employee of the Month",

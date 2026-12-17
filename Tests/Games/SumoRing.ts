@@ -1,14 +1,15 @@
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point, Positions, PushEffect, SnapEffect, SoundEffect, StunEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import SumoRing, { type SumoRingGame, breakFor, creditFor, largest, middle, radiusAt, roundFor, rounds, showFor, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SumoRing.ts";
+import SumoRing, { type SumoRingGame, creditFor, largest, middle, radiusAt, roundFor, rounds, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SumoRing.ts";
 import { bumpSpeed, pushMilliseconds, shoveStun } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { fadeFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { type Timed, frame, goAt, names, survivesJson } from "../Shared.ts";
+import { fadeFor, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
+import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const shrinkRate = (largest - smallest) / roundFor;
 
-const gameOf = (count: number): SumoRingGame => SumoRing.start([...Array(count).keys()], seeded(count), goAt);
+const gameOf = (count: number): SumoRingGame => SumoRing.start(slotsOf(count), seeded(count), goAt);
 
 const play = (game: SumoRingGame, from: number, to: number, positionsAt: (now: number) => Positions) => {
     const effects: Timed[] = [];
@@ -129,13 +130,13 @@ const roundChecks = (check: Check) => {
     const holding: Positions = { 0: { x: 900, y: 540 }, 1: { x: 1020, y: 540 } };
     const first = play(game, goAt, goAt + roundFor + frame * 2, () => holding);
     const endedAt = game.endedAt ?? 0;
-    const next = endedAt + breakFor;
+    const next = endedAt + roundBreak;
     check("a round runs out after 25 s, nobody scores with nobody out", Math.abs(endedAt - goAt - roundFor) <= frame && game.winner === null && game.points[0] === 0 && game.points[1] === 0);
     const counts = sounds(first, "count").map((effect) => effect.at);
     check("the next count plays together on every page", counts.join() === [next - 3000, next - 2000, next - 1000].join() && sounds(first, "go")[0]?.at === next && sounds(first, "finish").length === 1, counts.join());
     const ended = SumoRing.view(game, endedAt + 1000);
     check("runners hold still once a round ends, the ring holds its size", SumoRing.control(ended, 0, endedAt + 1000).frozen === true && ended.endsAt === next && radiusAt(ended, endedAt + 1000) === smallest);
-    const between = play(game, endedAt + frame, endedAt + showFor + frame * 3, () => holding);
+    const between = play(game, endedAt + frame, endedAt + revealFor + frame * 3, () => holding);
     const homes = snaps(between);
     check(
         "the next round snaps runners home",
@@ -148,9 +149,9 @@ const roundChecks = (check: Check) => {
     const going = SumoRing.view(game, next);
     check("runners stay frozen until the round's own go", SumoRing.control(counting, 0, next - 1).frozen === true && SumoRing.control(going, 0, next).frozen === false && counting.endsAt === next && going.endsAt === next + roundFor);
     play(game, next, next + roundFor + frame * 2, () => holding);
-    const lastGo = (game.endedAt ?? 0) + breakFor;
+    const lastGo = (game.endedAt ?? 0) + roundBreak;
     play(game, game.endedAt ?? 0, lastGo + roundFor + frame * 2, () => holding);
-    check("three rounds, then the game is done after the last result", game.round === rounds && game.endedAt !== null && !SumoRing.done(game, game.endedAt + showFor - 1) && SumoRing.done(game, game.endedAt + showFor));
+    check("three rounds, then the game is done after the last result", game.round === rounds && game.endedAt !== null && !SumoRing.done(game, game.endedAt + revealFor - 1) && SumoRing.done(game, game.endedAt + revealFor));
 };
 
 const botAt = (spot: Point, slot: number, roundGo: number, now: number) => outward(spot, roundGo, 20 + (7 - slot) * 15)(now);

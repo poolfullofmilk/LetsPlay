@@ -18,7 +18,7 @@ export interface Position extends Point {
 
 export type Positions = { [slot: number]: Position | undefined };
 
-export type Lags = { [slot: number]: number | undefined };
+export type Lags = { [slot: number]: number | undefined; host?: number };
 
 export interface Rectangle extends Point {
     width: number;
@@ -127,6 +127,7 @@ export const isClick = (message: GameMessage): message is Click => message.kind 
 
 interface PanelItem {
     id: string;
+    place?: string;
     label: string;
     detail?: string | null;
     slot?: number;
@@ -207,6 +208,7 @@ interface StartOptions {
     only?: string;
     surprises?: boolean;
     tally?: Tally;
+    kept?: unknown;
 }
 
 export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
@@ -231,6 +233,7 @@ export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
     away(state: State, slot: number, away: boolean, now: number, lost?: boolean): State;
     bot?(view: View, secret: Secret | null, page: BotPage): BotMove | null;
     over(state: State): boolean;
+    keep?(state: State): object | null | undefined;
     force?(state: State, what: "pause" | "end", now: number): void;
 }
 

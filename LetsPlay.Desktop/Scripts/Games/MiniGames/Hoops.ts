@@ -1,14 +1,13 @@
-import { type DrawPage, type MiniGame, type MiniGameState, type Point, type Random, isClick } from "../Contract.ts";
+import { type BySlot, type DrawPage, type MiniGame, type MiniGameState, type Point, type Random, isClick, pointing } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
-import type { BySlot } from "../Contract.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarker, drawMarkers, drawShape, lookOf } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
 import { beam, block, disc, frame, line, shadow, shape, type Paint, type Spot, vignette, wash, flood, ring } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawText, ease, fadeFor, pointerSize, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
-import { grace, lead } from "../Rounds.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawText, ease, fadeFor, pointerSize, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
+import { grace, lead, zeros, allHidden } from "../Rounds.ts";
 
-export interface Shot {
+interface Shot {
     spot: number;
     tries: number;
     speedX: number;
@@ -166,9 +165,18 @@ export const flightOf = (x: number, shot: Shot, endsAt: number): Flight => {
     return flight;
 };
 
+const flights = new Map<string, Flight>();
+const knownFlight = (x: number, shot: Shot, endsAt: number): Flight => {
+    const key = `${x} ${endsAt} ${JSON.stringify(shot)}`;
+    const flight = flights.get(key) ?? flightOf(x, shot, endsAt);
+    if (flights.size > 64) flights.clear();
+    flights.set(key, flight);
+    return flight;
+};
+
 export const standing = (view: Pick<HoopsView, "endsAt" | "spots">, shot: Shot | null, now: number) => {
     if (!shot) return { spot: 0, tries: 1, readyAt: view.endsAt - playFor, flight: null };
-    const flight = flightOf(view.spots[shot.spot], shot, view.endsAt);
+    const flight = knownFlight(view.spots[shot.spot], shot, view.endsAt);
     return { ...(now >= flight.movesAt ? { spot: shot.spot + 1, tries: 1 } : { spot: shot.spot, tries: shot.tries + 1 }), readyAt: flight.ready, flight };
 };
 
@@ -478,7 +486,7 @@ const drawThrown = (context: Paint, path: Point[], steps: number, aside: number,
 
 const drawSpots = (context: Paint, view: HoopsView, at: number, tries: number) => {
     const x = view.spots[at];
-    for (const [spot, strength] of [[at + 1, 0.35], [at, 0.8]]) ring(context, alpha(view.golds.includes(spot) ? colours.warning : terrain.cap, strength), strokes.thin, view.spots[spot], floorY + 2, 40, 13);
+    for (const [spot, strength] of [[at + 1, alphas.faded], [at, alphas.others]]) ring(context, alpha(view.golds.includes(spot) ? colours.warning : terrain.cap, strength), strokes.thin, view.spots[spot], floorY + 2, 40, 13);
     for (let ball = 1; ball <= mostTries; ball++) disc(context, alpha(view.golds.includes(at) ? colours.warning : terrain.lava, ball < tries ? 0.2 : 1), x + (ball - 2) * 20, floorY + 30, 6);
 };
 
@@ -504,9 +512,8 @@ export default {
     air: "paper",
 
     start: (slots, random, goAt) => {
-        const each = (value: number) => Object.fromEntries(slots.map((slot) => [slot, value]));
         const spots = spotsOf(random);
-        return { slots, endsAt: goAt + playFor, spots, golds: goldsOf(random, spots), shooters: Object.fromEntries(slots.map((slot) => [slot, { points: 0, shot: null }])), readyAt: each(goAt), due: {}, swishes: each(0), told: false };
+        return { slots, endsAt: goAt + playFor, spots, golds: goldsOf(random, spots), shooters: Object.fromEntries(slots.map((slot) => [slot, { points: 0, shot: null }])), readyAt: Object.fromEntries(slots.map((slot) => [slot, goAt])), due: {}, swishes: zeros(slots), told: false };
     },
 
     tick: (game, now, _positions, _lags, effects) => {
@@ -526,7 +533,7 @@ export default {
         const { spot, tries } = standing(game, game.shooters[slot].shot, at);
         const x = game.spots[spot];
         const shot = shotOf(spot, tries, x, message, at);
-        const flight = flightOf(x, shot, game.endsAt);
+        const flight = knownFlight(x, shot, game.endsAt);
         game.shooters[slot].shot = shot;
         game.readyAt[slot] = flight.ready;
         const worth = worthOf(game, spot);
@@ -542,9 +549,9 @@ export default {
         return { endsAt: game.endsAt, spots: game.spots.slice(0, shown), golds: game.golds.filter((spot) => spot < shown), shooters: Object.fromEntries(game.slots.map((slot) => [slot, game.shooters[slot]])) };
     },
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
-    control: () => ({ mode: "point" }),
+    control: () => pointing,
 
     bot: (view, { slot, now, luck }) => {
         const shooter = view.shooters[slot];
@@ -593,7 +600,7 @@ export default {
             const lift = Math.sin(landed * Math.PI) * 60 + (yours ? 0 : (slot % 3) * 7);
             const holds = (!shot || now >= readyAt) && now < view.endsAt;
             const worn = yours ? null : slot;
-            context.globalAlpha = yours ? 1 : mine ? rivalStrength : 0.8;
+            context.globalAlpha = yours ? 1 : mine ? rivalStrength : alphas.others;
             drawShooter(context, slot, x, lift, holds, yours);
             if (holds) drawBasketball(context, x, handsY - lift, 0, shot ? ease((now - readyAt) / fadeFor) : 1, worn, view.golds.includes(spot));
             if (shot && flight) {

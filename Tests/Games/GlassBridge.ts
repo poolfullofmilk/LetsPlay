@@ -1,15 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { BotPage, Effect, GameMessage, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import GlassBridge, { type GlassBridgeGame, type GlassBridgeView, boxOf, breakBetween, bridgeShove, closeFor, deck, fallFor, landings, nudge, paneAt, rails, roundFor, rounds, rowsFor, showFor, speed, steps, weighFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GlassBridge.ts";
+import GlassBridge, { type GlassBridgeGame, type GlassBridgeView, boxOf, bridgeShove, closeFor, deck, fallFor, landings, nudge, paneAt, rails, roundFor, rounds, rowsFor, speed, steps, weighFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GlassBridge.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bumpSpeed, newRunner, pushMilliseconds, runnerRadius, shove, startDash, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, goAt, names, survivesJson } from "../Shared.ts";
+import { hudHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
+import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const cliff: Point = { x: 100, y: 550 };
-const gameOf = (count: number, seed = count): GlassBridgeGame => GlassBridge.start([...Array(count).keys()], seeded(seed), goAt);
+const gameOf = (count: number, seed = count): GlassBridgeGame => GlassBridge.start(slotsOf(count), seeded(seed), goAt);
 
 const play = (game: GlassBridgeGame, from: number, to: number, positionsAt: (now: number) => Positions) => {
     const effects: Effect[] = [];
@@ -134,11 +135,11 @@ const acrossChecks = (check: Check) => {
 
     const ended = nobody.endedAt!;
     nobody.tried[0] = { at: ended, slot: 0, holds: true };
-    const effects = play(nobody, ended + frame, ended + showFor + frame * 2, () => ({}));
-    const next = ended + breakBetween;
+    const effects = play(nobody, ended + frame, ended + revealFor + frame * 2, () => ({}));
+    const next = ended + roundBreak;
     const view = GlassBridge.view(nobody, next - 1000);
     check("the next bridge is whole again, everyone snapped home and frozen until Go", nobody.round === 2 && nobody.goAt === next && !Object.keys(view.tried).length && snapsOf(effects, 0) === 1 && snapsOf(effects, 1) === 1 && GlassBridge.control(view, 0, next - 1).frozen === true && GlassBridge.control(view, 0, next).frozen === false && view.endsAt === next);
-    check("it is over after the third result", !GlassBridge.done(game, closes + 9000) && !GlassBridge.done({ ...game, round: rounds, endedAt: goAt }, goAt + showFor - 1) && GlassBridge.done({ ...game, round: rounds, endedAt: goAt }, goAt + showFor));
+    check("it is over after the third result", !GlassBridge.done(game, closes + 9000) && !GlassBridge.done({ ...game, round: rounds, endedAt: goAt }, goAt + revealFor - 1) && GlassBridge.done({ ...game, round: rounds, endedAt: goAt }, goAt + revealFor));
 };
 
 const presenceChecks = (check: Check) => {

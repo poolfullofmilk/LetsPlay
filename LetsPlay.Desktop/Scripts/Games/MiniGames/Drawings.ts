@@ -27,16 +27,16 @@ export const closeness = (spots: readonly Point[], others: readonly Point[], far
     return sum / spots.length;
 };
 
-export const curveOf = (knots: readonly Knot[]): Point[] => {
+export const curveSteps = 12;
+export const curveOf = (knots: readonly Readonly<Knot>[]): Point[] => {
     const spots = knots.map(([x, y]) => ({ x, y }));
     const curve = [spots[0]];
-    const steps = 12;
     for (let index = 0; index + 1 < spots.length; index++) {
         const [from, to] = [spots[index], spots[index + 1]];
         const before = knots[index][2] ? from : (spots[index - 1] ?? from);
         const after = knots[index + 1][2] ? to : (spots[index + 2] ?? to);
-        for (let step = 1; step <= steps; step++) {
-            const share = step / steps;
+        for (let step = 1; step <= curveSteps; step++) {
+            const share = step / curveSteps;
             const along = (start: number, first: number, second: number, end: number) => 0.5 * (2 * first + (second - start) * share + (2 * start - 5 * first + 4 * second - end) * share ** 2 + (3 * first - start - 3 * second + end) * share ** 3);
             curve.push({ x: along(before.x, from.x, to.x, after.x), y: along(before.y, from.y, to.y, after.y) });
         }

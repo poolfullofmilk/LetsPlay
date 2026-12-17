@@ -1,12 +1,13 @@
 import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random, Wall, BySlot } from "../Contract.ts";
-import { countdown, lead, zeros } from "../Rounds.ts";
-import { apart } from "../Geometry.ts";
+import { countdown, lead, zeros, roundBreak } from "../Rounds.ts";
+import { apart, clamp } from "../Geometry.ts";
+import { hostLag, mostBehind } from "../Lag.ts";
 import { traceSoft } from "../Outline.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { bump, dashFactor, runnerRadius, shoveStun } from "../Runner.ts";
 import { beam, block, bulbs, disc, dust, house, lamp, line, nightfall, oak, type Paint, shadow, shape, tuft, vignette, flood } from "../Scenery.ts";
 import { both, drawTeamBanner, drawTeams, squads, type Team } from "../Teams.ts";
-import { alpha, boardHeight, boardWidth, colours, countFrom, countText, drawCount, drawGlow, drawLayer, drawPop, drawText, ease, fadeFor, goFor, isWatching, named, revealFor, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCount, drawGlow, drawLayer, drawPop, drawText, ease, fadeFor, gap, goFor, isWatching, named, revealFor, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
 
 export type Mouths = readonly [blue: number, amber: number];
 
@@ -48,7 +49,7 @@ interface GoldenGoalView {
     goal: Goal | null;
     starts: { [slot: number]: Point };
     points: BySlot;
-    seen: BySlot;
+    seen: Lags;
 }
 
 export interface GoldenGoalGame extends MiniGameState, Omit<GoldenGoalView, "endsAt"> {
@@ -67,8 +68,6 @@ export interface GoldenGoalGame extends MiniGameState, Omit<GoldenGoalView, "end
 export const halves = 3;
 export const halfFor = 16000;
 export const goldenFor = 5000;
-export const showFor = revealFor;
-export const breakFor = showFor + countFrom * 1000;
 
 export const dropAfter = 1500;
 export const twoFrom = 8;
@@ -315,7 +314,7 @@ const resting = (at: number): Leg => ({ ...middle, speedX: 0, speedY: 0, at });
 export const newBall = (at: number, goal: Goal | null = null): JudgedBall => ({ leg: resting(at), goal, touched: [null, null], judgedTo: at, kickedAt: 0 });
 
 const nextHalf = (game: GoldenGoalGame, effects: Effect[]) => {
-    const goAt = game.endedAt! + breakFor;
+    const goAt = game.endedAt! + roundBreak;
     Object.assign(game, { half: game.half + 1, goAt, endedAt: null, score: [0, 0], balls: [newBall(goAt)], goal: null, knocked: {}, told: false });
     newTeams(game);
     for (const slot of game.slots) effects.push({ slot, kind: "snap", ...game.starts[slot] });
@@ -326,7 +325,7 @@ const endHalf = (game: GoldenGoalGame, effects: Effect[]) => {
     game.endedAt = game.goAt + halfFor;
     effects.push({ kind: "sound", name: "finish" }, { kind: "note", text: `Finished Half ${game.half}, Blue ${game.score[0]}, Amber ${game.score[1]}` });
     if (game.half === halves) return;
-    countdown(game.endedAt + breakFor, effects);
+    countdown(game.endedAt + roundBreak, effects);
 };
 
 const dead = ({ leg, goal }: Ball) => goal !== null && goal.at >= leg.at;
@@ -345,7 +344,7 @@ const scoreGoal = (game: GoldenGoalGame, ball: JudgedBall, leg: Leg, effects: Ef
 };
 
 const judgeMost = 100;
-const lateOf = (positions: Positions, lags: Lags) => Math.max(0, ...Object.keys(positions).map((slot) => Math.min((lags[Number(slot)] ?? 0) - (lags[0] ?? 0), judgeMost)));
+const lateOf = (positions: Positions, lags: Lags) => mostBehind(lags, Object.keys(positions).map(Number), judgeMost);
 
 const judge = (game: GoldenGoalGame, ball: JudgedBall, positions: Positions, until: number, effects: Effect[]) => {
     if (until <= ball.judgedTo) return;
@@ -558,9 +557,9 @@ const drawScoreboard = (context: Paint, view: GoldenGoalView, golden: boolean, n
         const age = view.goal?.team === team ? now - view.goal.at : Infinity;
         block(context, squads[team].tint, x, top + 6, 68, high - 12, 5);
         if (age >= 0 && age < 900) block(context, alpha(squads[team].colour, 0.8 * (1 - age / 900)), x, top + 6, 68, high - 12, 5);
-        drawText(context, String(view.score[team]), x + 34, top + high / 2 + 2, { size: sizes.heading, weight: 700, colour: squads[team].colour, align: "center" });
+        drawText(context, String(view.score[team]), x + 34, top + high / 2, { size: sizes.heading, weight: 700, colour: squads[team].colour, align: "center" });
     }
-    drawText(context, golden ? "Golden" : `Half ${view.half} of ${halves}`, middle.x, top + high / 2 + 2, { size: sizes.label, weight: 700, colour: golden ? colours.text : colours.textSoft, align: "center" });
+    drawText(context, golden ? "Golden" : `Half ${view.half} of ${halves}`, middle.x, top + high / 2, { size: sizes.label, weight: 700, colour: golden ? colours.text : colours.textSoft, align: "center" });
 };
 
 const drawGoal = (context: Paint, view: GoldenGoalView, team: Team, golden: boolean, now: number) => {
@@ -640,7 +639,7 @@ export const seeBall = (view: GoldenGoalView, page: DrawPage, place: number): Le
     const ballOf = (legs: Leg[], time: number) => ballAt(legAt(legs, time), view.mouths, time);
     const farFrom = (spot: Point | null | undefined) => (spot ? apart(spot, sight.last) : Infinity);
     const other = view.teams.flat().filter((slot) => slot !== page.you).reduce<number | null>((nearest, slot) => (farFrom(page.positions?.[slot]) < (nearest === null ? farFrom(own) : farFrom(page.positions?.[nearest])) ? slot : nearest), null);
-    const late = other === null ? 0 : (view.seen[page.you ?? 0] ?? 0) + (view.seen[other] ?? 0) - (view.seen[0] ?? 0);
+    const late = other === null ? 0 : (view.seen[page.you ?? 0] ?? 0) + (view.seen[other] ?? 0) - hostLag(view.seen);
     sight.late += Math.max(-catchesUp * passed, Math.min(fallsBack * passed, late - sight.late));
     const shownAt = now - sight.late;
     const said = word.at !== told.at || word.x !== told.x || word.speedX !== told.speedX || word.speedY !== told.speedY;
@@ -739,7 +738,7 @@ const drawDiscs = (context: Paint, view: GoldenGoalView, page: DrawPage) => {
             disc(context, alpha(colours.chrome, 0.34), spot.x, spot.y + 3, discRadius + 2);
             disc(context, alpha(squads[team].colour, yours ? 0.42 : 0.28), spot.x, spot.y, discRadius);
             context.lineWidth = yours ? strokes.ring : strokes.thin;
-            context.strokeStyle = alpha(squads[team].colour, yours ? 1 : 0.8);
+            context.strokeStyle = alpha(squads[team].colour, yours ? 1 : alphas.others);
             context.lineCap = "butt";
             if (team) context.setLineDash([13, 8.67]);
             context.beginPath();
@@ -792,7 +791,7 @@ const drawWords = (context: Paint, view: GoldenGoalView, page: DrawPage) => {
     if (age >= 0 && age < dropAfter) {
         const size = 1 + 0.6 * (1 - ease(age / 220));
         context.save();
-        context.globalAlpha = Math.min(1, age / 120, (dropAfter - age) / 300);
+        context.globalAlpha = Math.min(1, age / fadeFor, (dropAfter - age) / fadeFor);
         context.translate(middle.x, middle.y - 130);
         context.scale(size, size);
         for (const [drop, colour] of [[5, colours.chrome], [0, goal.golden ? colours.warning : squads[goal.team].colour]] as const) drawText(context, goal.golden ? "Golden Goal" : "Goal", 0, drop, { size: sizes.huge, weight: 700, colour, align: "center" });
@@ -803,7 +802,7 @@ const drawWords = (context: Paint, view: GoldenGoalView, page: DrawPage) => {
     const worth = goal.golden ? 2 : 1;
     for (const slot of view.teams[goal.team]) {
         const spot = page.positions?.[slot];
-        if (spot) drawPop(context, `+${slot === goal.by ? worth * 2 : worth}`, spot.x, spot.y - 44, age / 1.6, slot === goal.by ? colours.good : squads[goal.team].colour);
+        if (spot) drawPop(context, `+${slot === goal.by ? worth * 2 : worth}`, spot.x, spot.y - discRadius - gap, age / 1.6, slot === goal.by ? colours.good : squads[goal.team].colour);
     }
 };
 
@@ -827,9 +826,10 @@ export default {
     },
 
     tick: (game, now, positions, lags, effects) => {
-        game.seen = Object.fromEntries(game.slots.map((slot) => [slot, Math.round((lags[slot] ?? 0) / 10) * 10]));
+        const tens = (milliseconds: number) => Math.round(milliseconds / 10) * 10;
+        game.seen = { ...Object.fromEntries(game.slots.map((slot) => [slot, tens(lags[slot] ?? 0)])), host: tens(hostLag(lags)) };
         if (game.endedAt !== null) {
-            if (game.half < halves && now >= game.endedAt + showFor) nextHalf(game, effects);
+            if (game.half < halves && now >= game.endedAt + revealFor) nextHalf(game, effects);
             return;
         }
         if (now < game.goAt) return;
@@ -855,7 +855,7 @@ export default {
     },
 
     view: (game, now) => ({
-        endsAt: game.endedAt !== null ? game.endedAt + (game.half < halves ? breakFor : showFor) : now < game.goAt ? game.goAt : game.goAt + halfFor,
+        endsAt: game.endedAt !== null ? game.endedAt + (game.half < halves ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.goAt + halfFor,
         half: game.half,
         goAt: game.goAt,
         endedAt: game.endedAt,
@@ -906,7 +906,7 @@ export default {
         if (along > 15 && Math.abs(aside) < along * 0.7) return { x: ball.x + toX * 150, y: ball.y + toY * 150, dash: away(at) < touchReach + 70 && Math.abs(aside) < 18 && luck(`dash ${Math.floor(now / 400)}`) < 0.6 };
         const clear = touchReach + 34;
         const round = along < touchReach ? (aside > 0 ? -1 : 1) * clear : 0;
-        return { x: Math.max(pitch.left, Math.min(pitch.right, ball.x - toX * clear - toY * round)), y: ball.y - toY * clear + toX * round };
+        return { x: clamp(ball.x - toX * clear - toY * round, pitch.left, pitch.right), y: ball.y - toY * clear + toX * round };
     },
 
     draw: (context, view, page) => {
@@ -927,7 +927,7 @@ export default {
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
-    done: (game, now) => game.half === halves && game.endedAt !== null && now >= game.endedAt + showFor,
+    done: (game, now) => game.half === halves && game.endedAt !== null && now >= game.endedAt + revealFor,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 

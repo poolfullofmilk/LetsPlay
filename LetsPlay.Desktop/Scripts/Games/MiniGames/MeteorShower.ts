@@ -1,11 +1,11 @@
-import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
-import { apart, clamp, inBand } from "../Geometry.ts";
+import { apart, clamp, inBand, roomiest } from "../Geometry.ts";
 import { between, pick, seeded } from "../Random.ts";
-import { runnerRadius } from "../Runner.ts";
+import { nearestTo, runnerRadius } from "../Runner.ts";
 import { block, disc, dust, line, type Paint, shape, type Spot, stars, vignette, shade, flood } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawProgressRing, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes, terrain, drawZone } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { zeros, lead } from "../Rounds.ts";
 
 export const kinds = {
     normal: { radius: 90, warning: 950 },
@@ -21,7 +21,7 @@ export interface Meteor extends Point {
     done?: boolean;
 }
 
-export interface Star extends Point {
+interface Star extends Point {
     lands: number;
     until: number;
     by?: number;
@@ -39,11 +39,11 @@ export interface MeteorShowerGame extends MiniGameState {
     nextId: number;
     meteors: Meteor[];
     hits: BySlot;
-    struck: { [slot: number]: number | undefined };
+    struck: SomeSlots;
     star: Star | null;
     nextStar: number;
     shielded: { [slot: number]: boolean | undefined };
-    blocked: { [slot: number]: number | undefined };
+    blocked: SomeSlots;
     wasAway: { [slot: number]: boolean | undefined };
 }
 
@@ -52,10 +52,10 @@ interface MeteorShowerView {
     starts: { [slot: number]: Point };
     meteors: { [id: string]: MeteorView };
     hits: BySlot;
-    struck: { [slot: number]: number | undefined };
+    struck: SomeSlots;
     star: Star | null;
     shielded: { [slot: number]: boolean | undefined };
-    blocked: { [slot: number]: number | undefined };
+    blocked: SomeSlots;
 }
 
 export const length = 45000;
@@ -78,7 +78,6 @@ export const perPlayer = 1 / 12;
 export const stunFor = 800;
 export const safeFor = 1500;
 
-export const spawnLead = 150;
 
 export const judgeWindow = 100;
 const spotTries = 6;
@@ -96,24 +95,16 @@ export const rateAt = (game: Pick<MeteorShowerGame, "goAt">, time: number, prese
 
 const safeUntil = (struck: number | undefined) => (struck ?? -Infinity) + stunFor + safeFor;
 
-const openSpot = (game: MeteorShowerGame, radius: number, now: number) => {
-    const falling = game.meteors.filter((meteor) => meteor.lands > now);
-    let best = { x: boardWidth / 2, y: boardHeight / 2 };
-    let bestRoom = -1;
-    for (let attempt = 0; attempt < spotTries; attempt++) {
-        const spot = { x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) };
-        const room = Math.min(Infinity, ...falling.map((meteor) => apart(meteor, spot)));
-        if (room > bestRoom) {
-            best = spot;
-            bestRoom = room;
-        }
-    }
-    return best;
-};
+const openSpot = ({ random, meteors }: MeteorShowerGame, radius: number, now: number) =>
+    roomiest(
+        spotTries,
+        meteors.filter((meteor) => meteor.lands > now),
+        () => ({ x: between(random, radius, boardWidth - radius), y: between(random, hudHeight + radius, boardHeight - hudHeight - radius) }),
+    );
 
 const spawn = (game: MeteorShowerGame, now: number, positions: Positions) => {
     const { radius, warning: longest } = kinds[game.random() < bigShare ? "big" : "normal"];
-    const shows = Math.round(now) + spawnLead;
+    const shows = Math.round(now) + lead;
     const warning = Math.round(longest * (1 - (1 - shortest) * clamp((now - game.goAt) / length, 0, 1)));
     const lands = shows + warning;
     if (lands + judgeWindow > game.endsAt) return;
@@ -125,10 +116,8 @@ const spawn = (game: MeteorShowerGame, now: number, positions: Positions) => {
 
 const dropStar = (game: MeteorShowerGame, now: number, positions: Positions) => {
     const runners = game.slots.flatMap((slot) => positions[slot] ?? []);
-    const spots = Array.from({ length: 12 }, () => ({ x: Math.round(between(game.random, 160, boardWidth - 160)), y: Math.round(between(game.random, hudHeight + 120, boardHeight - hudHeight - 120)) }));
-    const room = (spot: Point) => Math.min(Infinity, ...runners.map((runner) => apart(runner, spot)));
-    const spot = spots.reduce((best, each) => (room(each) > room(best) ? each : best));
-    const lands = Math.round(now) + spawnLead + starFall;
+    const spot = roomiest(12, runners, () => ({ x: Math.round(between(game.random, 160, boardWidth - 160)), y: Math.round(between(game.random, hudHeight + 120, boardHeight - hudHeight - 120)) }));
+    const lands = Math.round(now) + lead + starFall;
     game.star = { ...spot, lands, until: lands + starWaits };
 };
 
@@ -382,8 +371,8 @@ export default {
         }
         const star = game.star;
         if (star && star.by === undefined && now >= star.lands && now < star.until) {
-            const first = game.slots.filter((slot) => !game.shielded[slot] && positions[slot] && !game.away?.has(slot)).sort((one, other) => apart(positions[one]!, star) - apart(positions[other]!, star))[0];
-            if (first !== undefined && apart(positions[first]!, star) < starReach + runnerRadius) {
+            const first = nearestTo(star, game.slots.filter((slot) => !game.shielded[slot] && !game.away?.has(slot)), positions, starReach + runnerRadius);
+            if (first !== null) {
                 game.star = { ...star, by: first, at: Math.round(now) };
                 game.shielded[first] = true;
                 effects.push({ kind: "sound", name: "award", slot: first });

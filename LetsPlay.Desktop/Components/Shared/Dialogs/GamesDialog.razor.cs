@@ -11,6 +11,7 @@ public partial class GamesDialog
     private const int Fewest = 5;
 
     private readonly HashSet<string> _skipped = Skipped();
+    private readonly Dictionary<string, PickStats> _picks = Stats.Load().Picks ?? [];
     private string? _search;
 
     [Inject]
@@ -28,6 +29,11 @@ public partial class GamesDialog
     }
 
     private static HashSet<string> Skipped() => [.. UserSettings.Load().SkippedGames ?? []];
+
+    private string PicksOf(GuideDialog.Game game) =>
+        _picks.GetValueOrDefault(game.Id) is { } picks
+            ? $"Picked {picks.Picked} of {picks.Offered}"
+            : "";
 
     private bool IsOn(GuideDialog.Game game) => !_skipped.Contains(game.Id);
 

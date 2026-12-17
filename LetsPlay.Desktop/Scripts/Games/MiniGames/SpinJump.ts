@@ -5,8 +5,8 @@ import { traceSoft } from "../Outline.ts";
 import { drawMarker, drawShape, lookOf, trace } from "../Players.ts";
 import { between, seeded, shuffle } from "../Random.ts";
 import { block, disc, flood } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawCross, drawPop, drawRim, drawShadowOf, durationText, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, popFor, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawCross, drawPop, drawRim, drawShadowOf, durationText, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
+import { zeros, allHidden } from "../Rounds.ts";
 import { behindHost } from "../Lag.ts";
 
 interface Bar {
@@ -307,7 +307,6 @@ export const courseOf = (random: Random, count: number, goAt: number): { bars: B
     }
 };
 
-
 const turnNow = (view: SpinJumpView, now: number) => {
     const stop = view.goAt + (view.turns.at(-1) ?? -Infinity);
     const warnedFor = now - (stop - slowFor - warnFor);
@@ -411,7 +410,7 @@ const drawWatcher = (context: CanvasRenderingContext2D, x: number, y: number, si
     context.beginPath();
     context.roundRect(x - 15 * size, y - 34 * size, 30 * size, 44 * size, 13 * size);
     context.fill();
-    disc(context, face, x, y - 45 * size, 11 * size, 11 * size);
+    disc(context, face, x, y - 45 * size, 11 * size);
 };
 
 const drawBunting = (context: CanvasRenderingContext2D, from: Point, to: Point) => {
@@ -464,7 +463,7 @@ const drawHall = (context: CanvasRenderingContext2D) => {
     block(context, alpha(colours.chrome, alphas.faded), centre.x - 92, 96, 184, 190);
     for (let fold = 0; fold < 8; fold++) block(context, terrain.shadow, centre.x - 92 + fold * 23, 96, 11, 190);
     block(context, terrain.gold, centre.x - 104, 90, 208, 12, 6);
-    for (let scallop = 0; scallop < 8; scallop++) disc(context, terrain.gold, centre.x - 91 + scallop * 26, 102, 13, 13);
+    for (let scallop = 0; scallop < 8; scallop++) disc(context, terrain.gold, centre.x - 91 + scallop * 26, 102, 13);
     const [curbWide, curbHigh, curbY] = [across + 66, upDown + 50, centre.y + drum + 4];
     disc(context, terrain.shadow, centre.x, curbY + 12, curbWide + 16, curbHigh + 14);
     disc(context, terrain.timber, centre.x, curbY, curbWide, curbHigh);
@@ -575,7 +574,7 @@ const drawStage = (context: CanvasRenderingContext2D, count: number) => {
         context.moveTo(next.x, next.y);
     }
     context.fill();
-    for (let lamp = 0; lamp < lamps; lamp++) disc(context, colours.chrome, lampAt(lamp).x, lampAt(lamp).y, 7, 7);
+    for (let lamp = 0; lamp < lamps; lamp++) disc(context, colours.chrome, lampAt(lamp).x, lampAt(lamp).y, 7);
     disc(context, colours.lifted, centre.x, centre.y, across, upDown);
     context.fillStyle = colours.hover;
     context.beginPath();
@@ -591,7 +590,7 @@ const drawStage = (context: CanvasRenderingContext2D, count: number) => {
     const light = context.createRadialGradient(0, 0, 0, 0, 0, across);
     light.addColorStop(0, colours.line);
     light.addColorStop(1, "rgba(0, 0, 0, 0.22)");
-    disc(context, light, 0, 0, across, across);
+    disc(context, light, 0, 0, across);
     context.restore();
     context.beginPath();
     context.ellipse(centre.x, centre.y, across - strokes.bold / 2, upDown - strokes.bold / 2, 0, 0, lap);
@@ -689,7 +688,7 @@ const drawHub = (context: CanvasRenderingContext2D, turned: number, warning: num
         drawGlow(context, centre.x, top - 10, 60, colours.warning);
         context.globalAlpha = 1;
     }
-    disc(context, warning > 0.5 ? colours.warning : terrain.cap, centre.x, top - 10, 11, 11);
+    disc(context, warning > 0.5 ? colours.warning : terrain.cap, centre.x, top - 10, 11);
 };
 
 interface Standing {
@@ -717,8 +716,8 @@ const standBar = (context: CanvasRenderingContext2D, bar: Bar, angle: number, sh
                 if (piece) return;
                 const joint = floorAt(angle, postShare);
                 context.globalAlpha = shown;
-                disc(context, terrain.cliff, joint.x, joint.y - up, width * 0.66, width * 0.66);
-                disc(context, terrain.slate, joint.x, joint.y - up - 1, width * 0.34, width * 0.34);
+                disc(context, terrain.cliff, joint.x, joint.y - up, width * 0.66);
+                disc(context, terrain.slate, joint.x, joint.y - up - 1, width * 0.34);
             },
         });
     }
@@ -818,7 +817,7 @@ export default {
         heart: game.heart,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -930,7 +929,7 @@ export default {
             drawHeart(context, x, y - (1 - ease((now - heart.showAt) / fadeInFor)) * 40, heartSize * (popped >= 0 ? 1 + 0.6 * ease(popped / fadeFor) : 1 + 0.06 * Math.sin(now / 130)));
             context.globalAlpha = 1;
         }
-        if (popped >= 0 && popped < popFor) drawPop(context, "+1", x, y, popped, terrain.bloom);
+        drawPop(context, "+1", x, y, popped, terrain.bloom);
     },
 
     outs: (view) => Object.keys(view.outAt).map(Number),

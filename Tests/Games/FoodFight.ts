@@ -2,17 +2,18 @@ import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { BotMove, BotPage, Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import FoodFight, { burstReach, cakeEvery, cakeFirst, cakeLead, cakeReach, farThrow, flight, type FoodFightGame, type FoodFightView, gapBetween, hitReach, judgeWindow, kitchen, length, pieAt, pieRadius, room, runSpeed, safeFor, splatsKept, stunFor, throwEvery, throwFrom, walls } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FoodFight.ts";
+import FoodFight, { burstReach, cakeEvery, cakeFirst, cakeReach, farThrow, flight, type FoodFightGame, type FoodFightView, gapBetween, hitReach, judgeWindow, kitchen, length, pieAt, pieRadius, room, runSpeed, safeFor, splatsKept, stunFor, throwEvery, throwFrom, walls } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FoodFight.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, touches, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { average, frame, goAt, spotsOf, survivesJson } from "../Shared.ts";
+import { average, frame, goAt, slotsOf, sounds, spotsOf, survivesJson } from "../Shared.ts";
 import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const twenty = [...Array(20).keys()];
 
 const gameOf = (count: number, seed = 1): FoodFightGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     return FoodFight.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
@@ -23,8 +24,6 @@ const simulate = (game: FoodFightGame, from: number, to: number, positionsAt: (n
     for (let now = from; now < to - 1; now += frame) FoodFight.tick(game, now, positionsAt(now), lags, effects);
     return effects;
 };
-
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? "all"}`] : [])).join();
 
 const thrower = { x: 400, y: 600 };
 const throwing = (now: number, spot = thrower) => ({ x: spot.x - Math.max(0, 5000 - now) * 0.56, y: spot.y, dashing: (now >= 5000 && now < 5300) || undefined });
@@ -125,7 +124,7 @@ const cakeChecks = (check: Check) => {
         return game.starts;
     });
     const rings = effects.flatMap((effect) => (effect.kind === "sound" && effect.name === "signal" ? [effect.at] : []));
-    check("a cake is served after 6 s and every 9 s, on free floor far from the leader, 150 ms ahead with its sound", served.map(({ at }) => Math.round(at / 1000)).join() === "6,15,24,33,42" && served.every(({ ahead, room: space, free }) => ahead > cakeLead - frame * 2 && space > 600 && free) && isDeepStrictEqual(rings, served.map(({ born }) => born)) && cakeFirst === 6000 && cakeEvery === 9000, served.map(({ at, room: space }) => `${(at / 1000).toFixed(1)}s ${space.toFixed(0)} px`).join(", "));
+    check("a cake is served after 6 s and every 9 s, on free floor far from the leader, 150 ms ahead with its sound", served.map(({ at }) => Math.round(at / 1000)).join() === "6,15,24,33,42" && served.every(({ ahead, room: space, free }) => ahead > lead - frame * 2 && space > 600 && free) && isDeepStrictEqual(rings, served.map(({ born }) => born)) && cakeFirst === 6000 && cakeEvery === 9000, served.map(({ at, room: space }) => `${(at / 1000).toFixed(1)}s ${space.toFixed(0)} px`).join(", "));
 
     const race = (touchedAt: [number, number]) => {
         const raced = quietGame();
@@ -142,7 +141,7 @@ const cakeChecks = (check: Check) => {
     };
     const table = { x: 1000, y: 630, width: 250, height: 40 };
     const [edges, covered] = [burst({ 1: { x: 0, y: burstReach - 1 }, 2: { x: burstReach - 1, y: 0 }, 3: { x: 0, y: -burstReach - 1 } }), burst({ 1: { x: 0, y: 100 } }, { tables: [table] })];
-    check("their next throw is the cake: everyone within 130 px of where it lands takes a pie, tables or not", edges.points === 2 && edges.taken === "0,1,1,0" && edges.heard.startsWith("boom all") && !edges.holding && covered.points === 1);
+    check("their next throw is the cake: everyone within 130 px of where it lands takes a pie, tables or not", edges.points === 2 && edges.taken === "0,1,1,0" && edges.heard.startsWith("boom") && !edges.holding && covered.points === 1);
     const direct = quietGame(4);
     direct.holding = { 0: true };
     simulate(direct, 4500, 6200, (now) => ({ 0: throwing(now), 1: { x: 700, y: 600 }, 2: { x: 740, y: 680 }, 3: { x: 1096, y: 600 } }));

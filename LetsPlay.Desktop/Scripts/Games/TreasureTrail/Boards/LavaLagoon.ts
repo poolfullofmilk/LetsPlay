@@ -281,8 +281,6 @@ export default {
                 line(context, "#c98a4a", 4, [[x - 29, y - 24], [x, y - 8], [x + 29, y - 24]]);
             },
         },
-        { x: 602, y: 772, room: 86, paint: () => {} },
-        { x: 512, y: 700, room: 52, paint: () => {} },
         { x: 1778, y: 196, room: 20, paint: (context, x, y) => palm(context, x, y, 1.15, 44) },
         {
             x: 1798,
@@ -295,7 +293,7 @@ export default {
             },
         },
     ],
-    bare: [[945, 590, 200], [965, 730, 130], [560, 590, 62], [1395, 470, 66], [760, 480, 60]],
+    bare: [[945, 590, 200], [965, 730, 130], [560, 590, 62], [1395, 470, 66], [760, 480, 60], [602, 755, 86], [512, 690, 52]],
     moving: (context, now) => {
         const breath = 0.5 + 0.5 * Math.sin(now / 1500);
         drawGlow(context, 945, 605, 210 + breath * 24, molten);

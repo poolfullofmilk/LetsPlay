@@ -74,6 +74,31 @@ const shots = {
     orderUp: { waitMs: 36960, seed: 11 },
     drawAndGuess: { waitMs: 7500, seed: 8 },
     tugOfWar: { waitMs: 10150, seed: 7 },
+    rockPaperScissors: { waitMs: 14000, seed: 9 },
+    miniGolf: { waitMs: 54000, seed: 14 },
+    duckLine: { waitMs: 38000, seed: 3 },
+    hotPotato: { waitMs: 4200, seed: 5 },
+    bigFish: { waitMs: 13500, seed: 4 },
+    timber: { waitMs: 20500, seed: 4 },
+    ghostMunch: { waitMs: 14000, seed: 5 },
+    mineSweep: { waitMs: 22000, seed: 5 },
+    broadside: { waitMs: 20000, seed: 3 },
+    greatMinds: { waitMs: 22500, seed: 5 },
+    highTide: { waitMs: 14000, seed: 4 },
+    goneFishing: { waitMs: 12000, seed: 7 },
+    midnightSnack: { waitMs: 54500, seed: 5 },
+    jellyPop: { waitMs: 32000, seed: 7 },
+    balloonBash: { waitMs: 65500, seed: 5 },
+    plinko: { waitMs: 32300, seed: 7 },
+    dontSpill: { waitMs: 33000, seed: 7 },
+    switchTrack: { waitMs: 46000, seed: 9 },
+    spotTheDifference: { waitMs: 8000, seed: 5 },
+    numberRush: { waitMs: 46500, seed: 5 },
+    windShot: { waitMs: 68000, seed: 7 },
+    keepyUppy: { waitMs: 52000, seed: 4 },
+    untangle: { waitMs: 20500, seed: 8 },
+    safeCracker: { waitMs: 22000, seed: 5 },
+    blindAuction: { waitMs: 19500, seed: 7 },
     bossBattle: { waitMs: 38000, seed: 7 },
 };
 
@@ -99,7 +124,7 @@ try {
     }
     await page.until(`document.title === "Ready"`, 30);
     fs.mkdirSync(out, { recursive: true });
-    const games = [...(await page.evaluate("games()")).map((game) => game.id), "treasureTrail", "cursorParty"].filter((id) => !only || only.split(",").includes(id));
+    const games = [...(await page.evaluate("games()")), "treasureTrail", "cursorParty"].filter((id) => !only || only.split(",").includes(id));
     for (const game of games) {
         await page.evaluate(`document.title = "Old"`);
         await page.send("Page.reload");

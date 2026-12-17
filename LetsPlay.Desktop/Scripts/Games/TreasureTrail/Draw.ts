@@ -3,7 +3,8 @@ import { apart, clamp } from "../Geometry.ts";
 import { drawIcon } from "../Icons.ts";
 import type { Icon } from "../Icons.ts";
 import { drawMarker, drawMarkers, drawShape, lookOf } from "../Players.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, depths, drawBoxes, drawGem, drawGlow, drawHud, drawLayer, drawRim, drawShadowOf, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, named, padding, pillBoxes, pillHeight, pressFor, radii, shownFor, sizes, strokes, tagHeight, textWidth, drawZone } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, depths, drawBoxes, drawGem, drawGlow, drawHud, drawLayer, drawRim, drawShadowOf, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, named, padding, pillBoxes, pillHeight, pressFor, radii, ringGap, scoresAt, shownFor, sizes, strokes, tagHeight, textWidth, tileGap, drawZone } from "../Theme.ts";
+import type { Box } from "../Theme.ts";
 import type { CursorPartyView } from "../CursorParty/CursorParty.ts";
 import { drawDie, poseOf } from "./Die.ts";
 import { drawItem, itemTexts } from "./Items.ts";
@@ -31,7 +32,8 @@ const gemReach = 18;
 const gemFlight = 700;
 const ghostSize = 24;
 const trailFor = 1400;
-const badge = 18;
+const heartSize = 12;
+const badge = 16;
 
 const pulseOf = (now: number) => alphas.soft + (1 - alphas.soft) * (0.5 + 0.5 * Math.sin(now / 260));
 
@@ -249,23 +251,22 @@ const drawPawn = (context: CanvasRenderingContext2D, pawn: Pawn, now: number) =>
     context.restore();
 };
 
-interface Tag {
+interface Tag extends Box {
     slot: number;
     text: string;
-    tint: string | null;
-    space: number | null;
-    x: number;
-    y: number;
 }
 
 const nameOf = (view: CursorPartyView, slot: number) => view.players.find((player) => player.slot === slot)?.name ?? "Someone";
 
 const nameHeight = 32;
 const namesShown = 3;
+const nameOff = pawnSize * 2;
+const namesEnd = boardHeight - hudHeight - badge;
 
-const drawNames = (context: CanvasRenderingContext2D, view: CursorPartyView, pawns: readonly Pawn[], you: number | undefined, whose: number | undefined) => {
+const drawNames = (context: CanvasRenderingContext2D, view: CursorPartyView, pawns: readonly Pawn[], you: number | undefined, whose: number | undefined, tag: Tag | null) => {
     const groups = new Map<string, Pawn[]>();
     for (const pawn of pawns) {
+        if (pawn.slot === tag?.slot) continue;
         const key = pawn.space === null ? `walking ${pawn.slot}` : String(pawn.space);
         groups.set(key, [...(groups.get(key) ?? []), pawn]);
     }
@@ -279,52 +280,46 @@ const drawNames = (context: CanvasRenderingContext2D, view: CursorPartyView, paw
                 return { text: slot === you ? named(slot, "You") : `${fitText(context, nameOf(view, slot), 130, sizes.label, 700)}${status ? ` · ${status}` : ""}`, mine: slot === you, alpha: status ? alphas.others : alpha };
             });
             if (shown.length < sorted.length) rows.push({ text: `+${sorted.length - shown.length}`, mine: false, alpha: 1 });
-            const width = Math.max(...rows.map((row) => textWidth(context, row.text, sizes.label, 700))) + 24;
-            const x = group.reduce((sum, pawn) => sum + pawn.x, 0) / group.length;
-            return { rows, width, height: rows.length * nameHeight, x: clamp(x, gap + width / 2, boardWidth - gap - width / 2), low: Math.max(...group.map((pawn) => pawn.y)), high: Math.min(...group.map((pawn) => pawn.y)), rank: Math.min(...group.map((pawn) => weight(pawn.slot))) };
+            const width = Math.max(...rows.map((row) => textWidth(context, row.text, sizes.label, 700))) + ringGap * 2;
+            const [xs, ys] = [group.map((pawn) => pawn.x), group.map((pawn) => pawn.y)];
+            const x = xs.reduce((sum, each) => sum + each, 0) / group.length;
+            return { rows, width, height: rows.length * nameHeight, x: clamp(x, gap + width / 2, boardWidth - gap - width / 2), left: Math.min(...xs), right: Math.max(...xs), low: Math.max(...ys), high: Math.min(...ys), rank: Math.min(...group.map((pawn) => weight(pawn.slot))) };
         })
         .sort((one, other) => one.rank - other.rank);
-    const placed: { x: number; y: number; width: number; height: number }[] = [];
-    for (const column of columns) {
-        const { rows, width, height, x, low, high } = column;
+    const placed: Omit<Box, "radius">[] = [...(tag ? [tag] : []), ...pawns.filter((pawn) => pawn.space !== null).map((pawn) => ({ x: pawn.x - pawnSize, y: pawn.y - pawnSize * 1.5, width: pawnSize * 2, height: pawnSize * 3 }))];
+    for (const { rows, width, height, x, left, right, low, high } of columns) {
+        const beside = clamp((low + high - height) / 2, hudHeight, namesEnd - height);
         const spots = [
             { x: x - width / 2, y: low + standHeight + 18 },
             { x: x - width / 2, y: high - pawnSize * 2 - 14 - height },
-            { x: x + 36, y: (low + high - height) / 2 },
-            { x: x - 36 - width, y: (low + high - height) / 2 },
-        ].map((spot) => ({ ...spot, width, height }));
-        const clear = spots.find((spot) => spot.y >= hudHeight && spot.y + height <= boardHeight - hudHeight && spot.x >= gap && spot.x + width <= boardWidth - gap && placed.every((other) => spot.x + width <= other.x || other.x + other.width <= spot.x || spot.y + height <= other.y || other.y + other.height <= spot.y));
+            ...[nameOff, nameOff * 2].flatMap((off) => [{ x: right + off, y: beside }, { x: left - off - width, y: beside }]),
+        ]
+            .map((spot) => ({ ...spot, width, height }))
+            .filter((spot) => spot.y >= hudHeight && spot.y + height <= namesEnd && spot.x >= gap && spot.x + width <= boardWidth - gap);
+        const clear = spots.find((spot) => placed.every((other) => spot.x + width <= other.x || other.x + other.width <= spot.x || spot.y + height <= other.y || other.y + other.height <= spot.y));
         const box = clear ?? spots[0];
         placed.push(box);
         rows.forEach(({ text, mine, alpha: strength }, place) => {
-            const wide = textWidth(context, text, sizes.label, 700) + 20;
-            const row = { x: box.x + (width - wide) / 2, y: box.y + place * nameHeight, width: wide, height: nameHeight - 2, radius: radii.inner };
+            const wide = textWidth(context, text, sizes.label, 700) + ringGap * 2;
+            const row = { x: box.x + (width - wide) / 2, y: box.y + place * nameHeight, width: wide, height: nameHeight - strokes.hair, radius: radii.pill };
             context.globalAlpha = strength;
             drawBoxes(context, [{ ...row, tint: mine ? colours.tonal : null }], { fill: colours.chrome });
-            drawText(context, text, row.x + wide / 2, row.y + row.height / 2 + 1, { size: sizes.label, weight: 700, align: "center" });
+            drawText(context, text, row.x + wide / 2, row.y + row.height / 2, { size: sizes.label, weight: 700, align: "center" });
             context.globalAlpha = 1;
         });
     }
 };
 
-const tagGap = 6;
-const tagWidthOf = (context: CanvasRenderingContext2D, tag: Tag) => 20 + markers.small * 2 + 8 + textWidth(context, tag.text, sizes.label, 700);
+const tagOf = (context: CanvasRenderingContext2D, slot: number, text: string, mine: boolean, x: number, y: number): Tag => {
+    const width = ringGap * 2 + markers.small * 2 + tileGap + textWidth(context, text, sizes.label, 700);
+    return { slot, text, x: clamp(x - width / 2, edge, boardWidth - edge - width), y: y - tagHeight, width, height: tagHeight, radius: radii.pill, tint: mine ? colours.tonal : null };
+};
 
-const drawTags = (context: CanvasRenderingContext2D, board: Board, tags: readonly Tag[]) => {
-    const boxes = tags.map((tag) => {
-        const sharing = tag.space === null ? [tag] : tags.filter((other) => other.space === tag.space);
-        const widths = sharing.map((other) => tagWidthOf(context, other));
-        const total = widths.reduce((sum, width) => sum + width + tagGap, -tagGap);
-        const centre = tag.space === null ? tag : board.spaces[tag.space];
-        const left = clamp(centre.x - total / 2, edge, boardWidth - edge - total) + widths.slice(0, sharing.indexOf(tag)).reduce((sum, width) => sum + width + tagGap, 0);
-        return { x: left, y: tag.y - pawnSize * 2 - 14 - tagHeight, width: tagWidthOf(context, tag), height: tagHeight, radius: radii.inner, tint: tag.tint };
-    });
-    drawBoxes(context, boxes, { fill: colours.popover });
-    tags.forEach((tag, index) => {
-        const box = boxes[index];
-        drawMarkers(context, [{ slot: tag.slot, x: box.x + 10 + markers.small, y: box.y + tagHeight / 2, size: markers.small }]);
-        drawText(context, tag.text, box.x + 10 + markers.small * 2 + 8, box.y + tagHeight / 2 + 1, { size: sizes.label, weight: 700 });
-    });
+const drawTag = (context: CanvasRenderingContext2D, tag: Tag) => {
+    const middle = tag.y + tagHeight / 2;
+    drawBoxes(context, [tag], { fill: colours.popover });
+    drawMarkers(context, [{ slot: tag.slot, x: tag.x + ringGap + markers.small, y: middle, size: markers.small }]);
+    drawText(context, tag.text, tag.x + ringGap + markers.small * 2 + tileGap, middle, { size: sizes.label, weight: 700 });
 };
 
 export const drawPreview = (context: CanvasRenderingContext2D, id: string): void => {
@@ -380,18 +375,23 @@ const sayingOf = (view: CursorPartyView, treasure: Treasure, you: number | undef
     return said(move.found === "lucky" ? `${who} found ${countText(luckyStars, "star")}` : move.found === "again" ? `${who} ${mine ? "go" : "goes"} again` : move.warp !== null ? `${who} took a portal` : gems ? taken : `${who} rolled ${rolled}`);
 };
 
-const drawTurn = (context: CanvasRenderingContext2D, view: CursorPartyView, treasure: Treasure, you: number | undefined, now: number): Point => {
+const drawTurn = (context: CanvasRenderingContext2D, view: CursorPartyView, treasure: Treasure, you: number | undefined, now: number, from: number): Point => {
     const turn = treasure.turn!;
     const { slot, text } = sayingOf(view, treasure, you, now);
     const next = turn.next.filter((other) => treasure.pawns[other] !== undefined && view.players.some((player) => player.slot === other && !player.gone));
     const name = next.length ? fitText(context, next[0] === you ? named(you, "You") : nameOf(view, next[0]), 170, sizes.label, 700) : "";
     const dieRoom = turn.go?.rolledAt && now >= turn.go.rolledAt + tumbleFor ? turn.go.dice.length * (barDie + 6) - 6 : 0;
-    const markerRoom = slot === null ? 0 : markers.card * 2 + 12;
+    const markerRoom = slot === null ? 0 : markers.card * 2 + ringGap;
     const wide = textWidth(context, text, sizes.body, 700);
-    const nextWide = next.length ? gap * 2 + textWidth(context, "Next", sizes.label) + 12 + textWidth(context, name, sizes.label, 700) + 12 + next.length * (markers.small * 2 + 8) - 8 : 0;
-    const width = markerRoom + wide + (dieRoom ? gap + dieRoom : 0) + nextWide;
+    const nextRoom = textWidth(context, "Next", sizes.label) + ringGap;
+    const nameRoom = textWidth(context, name, sizes.label, 700);
+    const told = markerRoom + wide + (dieRoom ? gap + dieRoom : 0) + (next.length ? gap * 2 + nextRoom + nameRoom : 0);
+    const to = scoresAt.x - scoresAt.reach * 2;
+    const each = markers.small * 2 + tileGap;
+    const shown = next.slice(0, Math.max(0, Math.floor((to - from - told) / each)));
+    const width = told + shown.length * each;
     const middle = hudHeight / 2;
-    let x = (boardWidth - width) / 2;
+    let x = clamp((boardWidth - width) / 2, from, to - width);
     if (slot !== null) drawMarkers(context, [{ slot, x: x + markers.card, y: middle, size: markers.card }]);
     x += markerRoom;
     drawText(context, text, x, middle, { size: sizes.body, weight: 700 });
@@ -401,14 +401,14 @@ const drawTurn = (context: CanvasRenderingContext2D, view: CursorPartyView, trea
     if (!next.length) return rest;
     x += gap * 2;
     context.fillStyle = colours.lineStrong;
-    context.fillRect(x - gap - 1, middle - 14, 2, 28);
+    context.fillRect(x - gap - strokes.hair / 2, middle - markers.card, strokes.hair, markers.card * 2);
     drawText(context, "Next", x, middle, { size: sizes.label, colour: colours.textSoft });
-    x += textWidth(context, "Next", sizes.label) + 12;
+    x += nextRoom;
     drawText(context, name, x, middle, { size: sizes.label, weight: 700 });
-    x += textWidth(context, name, sizes.label, 700) + 12;
+    x += nameRoom;
     drawMarkers(
         context,
-        next.map((other, place) => ({ slot: other, x: x + markers.small + place * (markers.small * 2 + 8), y: middle, size: markers.small })),
+        shown.map((other, place) => ({ slot: other, x: x + (place + 1) * each - markers.small, y: middle, size: markers.small })),
     );
     return rest;
 };
@@ -442,6 +442,10 @@ const headOf = (go: Go, mine: boolean): { title: string; look: (typeof kindLooks
     return { title: go.stage === "choose" ? itemTexts[go.item!].title : mine ? "Your Items" : "Items", look: null };
 };
 
+const itemSize = 29;
+const textLeft = padding + itemSize * 2 + gap;
+const nameDown = 22;
+
 const drawCards = (context: CanvasRenderingContext2D, view: CursorPartyView, treasure: Treasure, cards: readonly Card[], page: DrawPage, mine: boolean) => {
     const go = treasure.turn!.go!;
     const under = mine && page.pointer ? cardAt(cards, page.pointer) : undefined;
@@ -456,14 +460,14 @@ const drawCards = (context: CanvasRenderingContext2D, view: CursorPartyView, tre
         [{ ...head, tint: look?.colour }, ...cards.map((card) => ({ ...card, tint: look ? alpha(look.colour, alphas.tint) : undefined }))].map((box) => ({ ...box, radius: radii.pill })),
         { fill: colours.popover, depth: depths.panel },
     );
-    const at = { x: head.x + headWidth / 2, y: head.y + cardHeight / 2 - 15 };
-    if (look) drawIcon(context, look.icon, at.x, at.y, 21, "#ffffff");
-    else if (go.stage === "choose") drawItem(context, go.item!, at.x, at.y, 21);
-    else drawMarkers(context, [{ slot: go.slot, ...at, size: markers.card + 3 }]);
-    drawText(context, fitText(context, title, headWidth - gap, sizes.label, 700), at.x, head.y + cardHeight - 22, { size: sizes.label, weight: 700, align: "center" });
+    const middle = head.y + cardHeight / 2;
+    const at = { x: head.x + headWidth / 2, y: middle - gap };
+    if (look) drawIcon(context, look.icon, at.x, at.y, 18, "#ffffff");
+    else if (go.stage === "choose") drawItem(context, go.item!, at.x, at.y, 18);
+    else drawMarkers(context, [{ slot: go.slot, ...at, size: 18 }]);
+    drawText(context, fitText(context, title, headWidth - gap * 2, sizes.label, 700), at.x, middle + nameDown, { size: sizes.label, weight: 700, align: "center" });
     const base = context.globalAlpha;
     cards.forEach((card, place) => {
-        const middle = card.y + card.height / 2;
         if (place === over) {
             context.globalAlpha = base * hover;
             drawBoxes(context, [{ ...card, radius: radii.pill, tint: colours.tonal }], { fill: "rgba(0, 0, 0, 0)", depth: null });
@@ -471,17 +475,18 @@ const drawCards = (context: CanvasRenderingContext2D, view: CursorPartyView, tre
         context.globalAlpha = base * (card.idle ? alphas.faded : 1);
         if (card.item) {
             const said = itemTexts[card.item];
-            drawItem(context, card.item, card.x + 50, middle, 29);
-            drawText(context, said.title, card.x + 94, middle - 17, { size: sizes.label, weight: 700 });
-            drawText(context, fitText(context, card.idle ?? said.short, card.width - 106, sizes.label), card.x + 94, middle + 17, { size: sizes.label, colour: colours.textSoft });
+            drawItem(context, card.item, card.x + padding + itemSize, middle, itemSize);
+            drawText(context, said.title, card.x + textLeft, middle - gap, { size: sizes.label, weight: 700 });
+            drawText(context, fitText(context, card.idle ?? said.short, card.width - textLeft - padding, sizes.label), card.x + textLeft, middle + gap, { size: sizes.label, colour: colours.textSoft });
             if (card.price !== undefined) {
-                drawText(context, String(card.price), card.x + card.width - 48, middle - 17, { size: sizes.body, weight: 700, colour: card.idle ? colours.textFaint : colours.warning, align: "right" });
-                drawIcon(context, "star", card.x + card.width - 30, middle - 18, 14, colours.warning);
+                const right = card.x + card.width - padding;
+                drawText(context, String(card.price), right - markers.card * 2 - gap / 4, middle - gap, { size: sizes.body, weight: 700, colour: card.idle ? colours.textFaint : colours.warning, align: "right" });
+                drawIcon(context, "star", right - markers.card, middle - gap - 2, markers.card, colours.warning);
             }
         } else if (card.number) drawDie(context, card.number, { x: card.x + card.width / 2, y: middle, size: 52, spin: 0, tilt: 0, lift: 0 });
         else if (card.slot !== undefined) {
-            drawMarkers(context, [{ slot: card.slot, x: card.x + card.width / 2, y: middle - 16, size: markers.card }]);
-            drawText(context, fitText(context, nameOf(view, card.slot), card.width - gap * 2, sizes.label, 700), card.x + card.width / 2, middle + 22, { size: sizes.label, weight: 700, align: "center" });
+            drawMarkers(context, [{ slot: card.slot, x: card.x + card.width / 2, y: middle - gap, size: markers.card }]);
+            drawText(context, fitText(context, nameOf(view, card.slot), card.width - gap * 2, sizes.label, 700), card.x + card.width / 2, middle + nameDown, { size: sizes.label, weight: 700, align: "center" });
         }
     });
     context.restore();
@@ -505,10 +510,10 @@ const drawNews = (context: CanvasRenderingContext2D, board: Board, treasure: Tre
     context.save();
     context.globalAlpha = strength;
     lines.forEach((line, place) => {
-        const top = hudHeight + gap + place * (height + gap / 2);
+        const top = hudHeight + gap + place * (height + tileGap);
         drawBoxes(context, [{ x: (boardWidth - width) / 2, y: top, width, height, radius: radii.panel }], { fill: colours.popover, depth: depths.panel });
         drawText(context, line.title, boardWidth / 2, top + 38, { size: sizes.title, weight: 700, align: "center" });
-        drawText(context, line.text, boardWidth / 2, top + 80, { size: sizes.body, colour: colours.text, align: "center" });
+        drawText(context, line.text, boardWidth / 2, top + 80, { size: sizes.body, align: "center" });
     });
     context.restore();
 };
@@ -533,7 +538,7 @@ const chipsOf = (context: CanvasRenderingContext2D, board: Board, treasure: Trea
         { text: trick.text, about: trick.about, tint: trick.bad ? colours.dangerTonal : null },
         ...(treasure.chest ? [{ text: treasure.chest.holder === null ? "Find the Key" : "Chest Key Is Taken", about: chestLine, tint: colours.warningTonal }] : []),
     ];
-    return shown.map((chip, place) => ({ ...chip, x: edge, y: top + place * (tagHeight + gap / 2), width: textWidth(context, chip.text, sizes.label, 700) + padding * 2, height: tagHeight }));
+    return shown.map((chip, place) => ({ ...chip, x: edge, y: top + place * (tagHeight + tileGap), width: textWidth(context, chip.text, sizes.label, 700) + padding * 2, height: tagHeight }));
 };
 
 const drawChips = (context: CanvasRenderingContext2D, chips: readonly Chip[]) => {
@@ -542,7 +547,7 @@ const drawChips = (context: CanvasRenderingContext2D, chips: readonly Chip[]) =>
         chips.map((chip) => ({ ...chip, radius: radii.pill })),
         { fill: colours.popover },
     );
-    for (const chip of chips) drawText(context, chip.text, chip.x + padding, chip.y + chip.height / 2 + 1, { size: sizes.label, weight: 700 });
+    for (const chip of chips) drawText(context, chip.text, chip.x + padding, chip.y + chip.height / 2, { size: sizes.label, weight: 700 });
 };
 
 const drawMarks = (context: CanvasRenderingContext2D, board: Board, treasure: Treasure, now: number) => {
@@ -617,7 +622,7 @@ const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Po
     if (marked) return said("Gold Lands Here", `Gold worth ${countText(coinStars, "star")} falls here next round`);
     const kind = treasure.kinds[space];
     if (kind === "gift") return said("Gift", ["Land here to pick an item", "Use it before one of your rolls"]);
-    if (kind === "shop") return said("Shop", ["Walk past to buy an item with your stars", "New goods every round, this round", ...treasure.shop.map((item) => `  ${itemTexts[item].title} for ${countText(priceOf(treasure, item), "Star")}`)]);
+    if (kind === "shop") return said("Shop", ["Walk past to buy an item with your stars", "New goods every round", ...treasure.shop.map((item) => `  ${itemTexts[item].title} for ${countText(priceOf(treasure, item), "Star")}`)]);
     if (kind === "lucky") return said("Lucky Space", `Land here for ${countText(luckyStars, "star")}`);
     if (kind === "heal") return said("Healing Space", `Land here to get ${countText(healSpace, "heart")} back`);
     if (kind === "again") return said("Roll Again", "Land here and you have another go at once");
@@ -663,7 +668,7 @@ const drawSaid = (context: CanvasRenderingContext2D, text: string, x: number, y:
     const base = context.globalAlpha;
     context.globalAlpha = base * Math.min(1, age / fadeFor, (saidFor - age) / (fadeFor * 2));
     drawBoxes(context, [{ x: middle - width / 2, y: top, width, height: tagHeight, radius: radii.pill, tint: colour === colours.danger ? colour : null }], { fill: colours.chrome });
-    drawText(context, text, middle, top + tagHeight / 2 + 1, { size: sizes.label, weight: 700, colour: colour === colours.danger ? "#ffffff" : colour, align: "center" });
+    drawText(context, text, middle, top + tagHeight / 2, { size: sizes.label, weight: 700, colour: colour === colours.danger ? "#ffffff" : colour, align: "center" });
     context.globalAlpha = base;
 };
 
@@ -885,14 +890,10 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     circle(go?.slot, ringed, 10 + Math.sin(now / 260) * 2, []);
     const own = pawns.find((pawn) => pawn.slot === you);
     if (own) drawGlow(context, own.x, own.y, 62 + 8 * Math.sin(now / 400), colours.accent);
-    const stepping = choosing || walked ? go?.slot : undefined;
-    drawNames(
-        context,
-        view,
-        pawns.filter((pawn) => pawn.slot !== stepping),
-        you,
-        go?.slot,
-    );
+    const left = go && go.rolled !== null && now >= go.rolledAt! + tumbleFor ? go.left + (walked ? walked.path.filter((space) => now < passedAt(walked, space)).length : 0) : 0;
+    const stepping = left > 0 ? pawns.find((pawn) => pawn.slot === go!.slot) : undefined;
+    const tag = stepping ? tagOf(context, stepping.slot, `${stepping.slot === you ? named(you, "You") : fitText(context, nameOf(view, stepping.slot), 130, sizes.label, 700)} · ${left} Left`, stepping.slot === you, stepping.space === null ? stepping.x : board.spaces[stepping.space].x, stepping.top - nameOff - 14 - (choosing ? arrowSize * 1.6 : 0)) : null;
+    drawNames(context, view, pawns, you, go?.slot, tag);
     for (const pawn of pawns) drawPawn(context, pawn, now);
     for (const pawn of pawns) {
         if (!treasure.shields.includes(pawn.slot)) continue;
@@ -918,13 +919,7 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     context.globalAlpha = 1;
     if (turn) drawShots(context, board, treasure, now);
     if (turn) drawBlows(context, board, turn.blows, now);
-    const tags = pawns.flatMap((pawn): Tag[] => {
-        const place = { slot: pawn.slot, space: pawn.space, x: pawn.x, y: pawn.top };
-        if (pawn.slot !== go?.slot || go.rolled === null || now < go.rolledAt! + tumbleFor) return [];
-        const left = go.left + (walked ? walked.path.filter((space) => now < passedAt(walked, space)).length : 0);
-        return left > 0 ? [{ ...place, y: place.y - (choosing ? arrowSize * 1.6 : 0), text: `${pawn.slot === you ? named(you, "You") : fitText(context, nameOf(view, pawn.slot), 130, sizes.label, 700)} · ${left} Left`, tint: pawn.slot === you ? colours.tonal : null }] : [];
-    });
-    drawTags(context, board, tags);
+    if (tag) drawTag(context, tag);
     for (const option of options) {
         const spot = arrowOf(board, from, option);
         const next = board.spaces[option.path[0]];
@@ -953,21 +948,22 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     const heldNow = (slot: number) => (treasure.held[slot] ?? 0) - flying.filter((take) => take.slot === slot).reduce((sum, take) => sum + take.worth, 0) + (haunt && haunt.caught === slot && !haunt.blocked && now < caughtAt(haunt) ? 1 : 0) + falls.filter((fall) => fall.slot === slot && now < fall.at).length - moves.filter((move) => move.slot === slot).reduce((sum, move) => sum + Number(move.bought !== null && now < passedAt(move, move.bought)) + (move.chest !== null && now < passedAt(move, move.chest) ? chestHolds : 0), 0);
     const ranked = rankedBy(view.players, (player) => heldNow(player.slot) * 1000 + player.score);
     const scores = scoresOf(ranked, (player) => String(heldNow(player.slot)), go?.slot);
-    drawHud(context, { title, progress: `Game ${view.number} of ${view.total}`, endsAt: waitsUntil(treasure, now), now, scores, you });
+    const progress = `Game ${view.number} of ${view.total}`;
+    drawHud(context, { title, progress, endsAt: waitsUntil(treasure, now), now, scores, you });
     if (!turn) return;
     const pills = pillBoxes(ranked.length);
     ranked.forEach((player, place) => {
         const hearts = heartsNow(treasure, player.slot, now);
-        const [left, top] = [pills[place].x + 12, pills[place].y - 8];
+        const [left, top] = [pills[place].x + heartSize, pills[place].y - tileGap];
         if (pills[place].width < 250) {
-            drawIcon(context, "heart", left, top, 12, colours.danger);
-            drawText(context, String(hearts), left + 16, top + 1, { size: 20, weight: 700 });
-        } else for (let heart = 0; heart < heartsMost; heart++) drawIcon(context, "heart", left + heart * 21, top, 11, heart < hearts ? colours.danger : "rgba(0, 0, 0, 0.55)");
+            drawIcon(context, "heart", left, top, heartSize, colours.danger);
+            drawText(context, String(hearts), left + heartSize + gap / 4, top, { weight: 700 });
+        } else for (let heart = 0; heart < heartsMost; heart++) drawIcon(context, "heart", left + heart * heartSize * 1.8, top, heartSize, heart < hearts ? colours.danger : "rgba(0, 0, 0, 0.55)");
         (treasure.bags[player.slot] ?? []).forEach((item, index) => {
-            const [x, y] = [pills[place].x + pills[place].width - badge - 4 - index * (badge * 2 + 4), pills[place].y - 6];
+            const x = pills[place].x + pills[place].width - badge - index * (badge * 2 + gap / 4);
             const prize = turn.prizes.some((each) => each.slot === player.slot && each.item === item) ? now - turn.openedAt : Infinity;
             const grown = prize < prizeFor ? 1 + 0.9 * Math.sin((prize / prizeFor) * Math.PI) : 1;
-            drawItem(context, item, x, y, badge * grown);
+            drawItem(context, item, x, top, badge * grown);
         });
     });
     for (const take of flying) {
@@ -987,9 +983,9 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
     }
     for (const blow of turn.blows) if (blow.struck.some((each) => each.slot === you && each.hurt)) drawRim(context, colours.danger, now < blow.lands ? 0 : 1 - ease((now - blow.lands) / struckFor));
     const cards = cardsOf(treasure, view.players);
-    const chips = chipsOf(context, board, treasure, hudHeight + (cards.length ? cardHeight + gap : 0) + gap / 2);
+    const chips = chipsOf(context, board, treasure, hudHeight + gap + (cards.length ? cardHeight + gap : 0));
     drawChips(context, chips);
-    const rest = drawTurn(context, view, treasure, you, now);
+    const rest = drawTurn(context, view, treasure, you, now, edge + textWidth(context, title, sizes.title, 700) + textWidth(context, progress, sizes.label) + gap * 3);
     if (go) drawRoll(context, board, go, go.slot === you, rest, now);
     if (go && cards.length) drawCards(context, view, treasure, cards, page, go.slot === you);
     if (turn.duel && now < duelUntil(turn.duel)) return drawDuel(context, turn.duel, (slot) => nameOf(view, slot), you, now);

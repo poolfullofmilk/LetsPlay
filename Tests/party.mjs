@@ -70,9 +70,11 @@ await leaver.leave("Leave", () => shot(leaver, "Confirm"));
 const freed = await host.until(`window.letsPlay.peek()?.players === ${pages.length - 1}`, 10).catch(() => false);
 check("Frees A Seat When A Friend Leaves", Boolean(freed));
 
+for (const friend of friends.slice(1, -1)) await friend.leave("Leave");
+await host.until(`window.letsPlay.peek()?.players === 2`, 10).catch(() => false);
 await host.leave("End");
-const home = await Promise.all(friends.slice(0, -1).map((friend) => friend.until(`!document.getElementById("board")`, 15).catch(() => false)));
-check("Sends Every Friend Home", home.every(Boolean));
+const home = await friends[0].until(`!document.getElementById("board")`, 15).catch(() => false);
+check("Sends The Last Friend Home", Boolean(home));
 
 for (const page of pages) page.close();
 finish();

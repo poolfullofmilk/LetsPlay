@@ -6,7 +6,7 @@ import { between, seeded, shuffle } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { block, cloud, disc, fadeDown, line, moon, mountain, pool, shadow, shape, stars, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawPop, drawRound, drawText, ease, fadeFor, gap, pointerSize, pressFor, ringGap, shownFor, sizes, strokes, tagHeight, terrain } from "../Theme.ts";
-import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
+import { firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
 
 export interface Prizes {
     round: number;
@@ -40,10 +40,6 @@ interface LoneWolfView {
     picks: BySlot | null;
     endedAt: number | null;
     points: BySlot;
-}
-
-interface LoneWolfSecret {
-    pick: number | null;
 }
 
 export const rounds = 8;
@@ -90,14 +86,12 @@ const settle = (game: LoneWolfGame, prizes: Prizes, now: number, effects: Effect
             continue;
         }
         alone += 1;
-        game.points[pick.slot] = (game.points[pick.slot] ?? 0) + prizes.values[pick.pad];
-        game.alone[pick.slot] = (game.alone[pick.slot] ?? 0) + 1;
+        game.points[pick.slot] += prizes.values[pick.pad];
+        game.alone[pick.slot] += 1;
         effects.push({ kind: "sound", name: "coin", slot: pick.slot });
     }
     effects.push({ kind: "note", text: `Settled Round ${prizes.round}, ${alone} Alone, ${game.picks.length - alone} Shared` });
 };
-
-const isSecret = (value: unknown): value is LoneWolfSecret => typeof value === "object" && value !== null && "pick" in value && (value.pick === null || typeof value.pick === "number");
 
 const wolfAt: Spot = [1512, 338];
 
@@ -334,11 +328,11 @@ const drawPads = (context: CanvasRenderingContext2D, view: LoneWolfView, prizes:
         drawCoins(context, x, value, lone ? leaping ** 2 : 0, clash ? ease(leaping) : 0);
         if (clash) drawClaws(context, x, age);
         const shake = clash && age < 320 ? Math.sin(age / 16) * 6 * (1 - age / 320) : 0;
-        drawText(context, String(value), x + shake, rowY + 4, { size: sizes.display, weight: 700, align: "center" });
+        drawText(context, String(value), x + shake, rowY, { size: sizes.display, weight: 700, align: "center" });
     });
     context.globalAlpha = fade;
     if (prizes.round === rounds) drawText(context, "Double", boardWidth / 2, doubleY, { size: sizes.body, weight: 700, align: "center" });
-    const own = you === undefined ? null : picks ? (picks[you] ?? null) : isSecret(secret) ? secret.pick : null;
+    const own = you === undefined ? null : picks ? (picks[you] ?? null) : typeof secret === "number" ? secret : null;
     const open = view.endedAt === null && now >= prizes.at && now < prizes.until;
     const hovered = open && own === null && spot ? padAt(pads, spot) : -1;
     const hover = ease(shownFor("loneWolfHover", hovered >= 0 ? hovered : null, now) / pressFor);
@@ -423,9 +417,9 @@ export default {
         points: game.points,
     }),
 
-    secret: (game, slot): LoneWolfSecret => ({ pick: game.picks.find((pick) => pick.slot === slot)?.pad ?? null }),
+    secret: (game, slot) => game.picks.find((pick) => pick.slot === slot)?.pad ?? null,
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -467,14 +461,14 @@ export default {
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.nextAt,
 
-    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] ?? 0 })),
+    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Point"),
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
 
     award: (game) => ({
         title: "Mind Reader",
         lines: ["Always found the empty spot", "Zigged when everyone zagged"],
         lowest: false,
-        entries: game.slots.filter((slot) => (game.alone[slot] ?? 0) >= 2).map((slot) => ({ slot, value: game.alone[slot], text: `${game.alone[slot]} Alone` })),
+        entries: game.slots.filter((slot) => game.alone[slot] >= 2).map((slot) => ({ slot, value: game.alone[slot], text: `${game.alone[slot]} Alone` })),
     }),
 } satisfies MiniGame<LoneWolfGame, LoneWolfView>;

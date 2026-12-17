@@ -940,6 +940,10 @@ const partyChecks = (check: Check) => {
     playOut(ranked, 1000, (state) => state.phase !== "board");
     check("after the board whoever has not picked yet picks next, wherever they stand", ranked.phase === "choosing" && ranked.chooser === 1, `chooser ${ranked.chooser}`);
 
+    const plain = (treasure: Treasure | null): unknown => JSON.parse(JSON.stringify({ ...treasure, chest: treasure?.chest && { ...treasure.chest, since: 0 } }));
+    const went = TreasureTrail.start(playersOf(3), { seed: 9, now: 500, kept: JSON.parse(JSON.stringify(TreasureTrail.keep!(ranked))) });
+    check("the next host goes on with the same board, treasures, items and pawns", went.phase === "choosing" && JSON.stringify(plain(went.treasure)) === JSON.stringify(plain(ranked.treasure)), went.phase);
+
     const late = TreasureTrail.start(playersOf(2), { seed: 42, now: 0, map: "frostPeak" });
     TreasureTrail.join(late, { slot: 2, name: "Robin" });
     const before = late.treasure!.pawns[2];

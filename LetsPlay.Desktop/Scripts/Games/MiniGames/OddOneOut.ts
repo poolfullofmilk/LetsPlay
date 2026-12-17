@@ -7,11 +7,11 @@ import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { beam, block, disc, line, shadow, shape, vignette, wash, flood, ring, shade } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight, terrain } from "../Theme.ts";
-import { firstAfter, lead, zeros } from "../Rounds.ts";
+import { firstAfter, lead, zeros, allHidden, placePoints } from "../Rounds.ts";
 
 type OddKind = "shape" | "shade" | "turn";
 
-export interface Look {
+interface Look {
     shape: Shape;
     alpha: number;
     turn: number;
@@ -77,17 +77,15 @@ const plan: { kind: OddKind; by: number }[] = [
 ];
 
 export const rounds = plan.length;
-export const fewest = 16;
-export const most = 36;
+const fewest = 16;
+const most = 36;
 export const roundFor = 8000;
-export { revealFor };
 export const lockFor = 1000;
-const placePoints = [3, 2, 1];
 
 export const claimWindow = 150;
 
-export const columns = 9;
-export const rows = 4;
+const columns = 9;
+const rows = 4;
 const cellWidth = 192;
 const cellHeight = 208;
 const fieldLeft = (boardWidth - columns * cellWidth) / 2;
@@ -351,7 +349,7 @@ const drawField = (context: Paint, view: OddOneOutView, field: Field, now: numbe
     if (fade <= 0) return;
     const settled = view.endedAt === null ? 0 : ease((now - view.endedAt) / fadeFor);
     context.globalAlpha = fade;
-    drawBubbles(context, field.spots);
+    drawLayer(context, "oddOneOutBubbles", String(field.at), (layer) => drawBubbles(layer, field.spots), null);
     field.spots.forEach((spot, index) => {
         const look = index === field.odd ? field.oddLook : field.look;
         context.save();
@@ -445,7 +443,7 @@ export default {
         locks: game.lockedUntil,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -470,8 +468,8 @@ export default {
         const spot = you === undefined ? undefined : page.positions?.[you];
         if (you === undefined || !spot) return;
         const left = (view.locks[you] ?? 0) - page.now;
-        drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: left > 0 ? alphas.faded : 1 }]);
-        if (left > 0) drawProgressRing(context, spot.x, spot.y, pointerSize, 1 - left / lockFor, colours.textFaint);
+        drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: left > 0 ? alphas.soft : 1 }]);
+        if (left > 0) drawProgressRing(context, spot.x, spot.y, pointerSize + strokes.ring, 1 - left / lockFor, colours.danger);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

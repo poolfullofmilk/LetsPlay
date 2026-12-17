@@ -1,4 +1,4 @@
-import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { lagOf } from "../Lag.ts";
 import { apart } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
@@ -6,7 +6,7 @@ import { between, seeded } from "../Random.ts";
 import { openFor, runnerRadius } from "../Runner.ts";
 import { block, disc, frame, line, shadow, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, belowCue, boardHeight, boardWidth, colours, drawGlow, drawLayer, drawMusicCue, drawShadows, durationText, ease, edge, fadeFor, hudHeight, strokes, terrain } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { lastStanding, zeros } from "../Rounds.ts";
 
 interface Chair extends Point {
     slot: number | null;
@@ -30,7 +30,7 @@ export interface MusicalChairsGame extends MiniGameState {
     judgedAt: number | null;
     nextAt: number | null;
     points: BySlot;
-    quickest: { [slot: number]: number | undefined };
+    quickest: SomeSlots;
 }
 
 interface MusicalChairsView {
@@ -134,7 +134,7 @@ const judge = (game: MusicalChairsGame, now: number, effects: Effect[]) => {
     game.out.push(...game.justOut);
     const left = game.slots.filter((slot) => !game.out.includes(slot));
     game.roundOver = left.length <= 1;
-    game.winner = left.length === 1 ? left[0] : null;
+    game.winner = lastStanding(left);
     game.judgedAt = now;
     game.nextAt = now + outFor;
 };
@@ -345,7 +345,7 @@ const drawNotes = (context: Paint, now: number, lively: number) => {
 
 const drawWinner = (context: Paint, view: MusicalChairsView, page: DrawPage) => {
     const spot = view.winner === null ? undefined : page.positions?.[view.winner];
-    if (!view.roundOver || view.judgedAt === null || !spot || view.winner === null) return;
+    if (view.judgedAt === null || !spot || view.winner === null) return;
     const age = page.now - view.judgedAt;
     context.globalAlpha = ease(age / fadeFor) * (1 - ease((age - outFor + swingFor) / swingFor));
     drawGlow(context, spot.x, spot.y, 190, terrain.cap);

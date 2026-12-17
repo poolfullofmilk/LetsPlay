@@ -1,6 +1,7 @@
-import type { AwardEntry, Random } from "../Contract.ts";
+import type { Award, AwardEntry, Random } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { pick, shuffle } from "../Random.ts";
+import { tickFor } from "../Rounds.ts";
 import { boardHeight, boardWidth, colours, countText, drawBoxes, drawText, durationText, ease, edge, fadeFor, fitText, gap, hudHeight, pillHeight, radii, sizes, textWidth } from "../Theme.ts";
 import type { CursorPartyAward, CursorPartyView } from "./CursorParty.ts";
 
@@ -28,8 +29,6 @@ export const awardsShownFor = (games: number): number => (games > 16 ? awardsSho
 export const awardFirst = 1000;
 export const awardEvery = 1200;
 export const awardsFor = (shown: number): number => 4000 + shown * awardEvery;
-
-const tickFor = 1000 / 60;
 
 export const ordinal = (place: number): string => (place === 1 ? "1st" : place === 2 ? "2nd" : place === 3 ? "3rd" : `${place}th`);
 
@@ -63,7 +62,7 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
             const entry = valueOf(player);
             return entry ? [{ slot: player.slot, ...entry }] : [];
         });
-    const awards: { title: string; lines: string[]; lowest: boolean; entries: AwardEntry[] }[] = [
+    const awards: Award[] = [
         {
             title: "Rollercoaster",
             lines: ["First in one game and last in the next", "Up and down and up again"],
@@ -166,18 +165,17 @@ export const drawAwards = (context: CanvasRenderingContext2D, view: CursorPartyV
         const shown = ease((now - award.at) / fadeFor);
         if (shown <= 0) return;
         const box = { x: left + Math.floor(place / rows) * (width + gap), y: top + (place % rows) * (height + gap), width, height, radius: radii.panel };
-        const name = award.name ?? view.players.find((player) => player.slot === award.slot)?.name ?? "";
         const upper = box.y + height / 2 - 18;
         const lower = box.y + height / 2 + 22;
         const textLeft = box.x + height;
-        const textRight = box.x + width - 40;
+        const textRight = box.x + width - gap * 2;
         const room = (textRight - textLeft) * 0.55;
         context.globalAlpha = shown;
         drawBoxes(context, [box]);
-        drawMarkers(context, [{ slot: award.slot, x: box.x + height / 2 + gap / 4, y: box.y + height / 2 + gap / 4, size: 26 }]);
+        drawMarkers(context, [{ slot: award.slot, x: box.x + height / 2, y: box.y + height / 2, size: 26 }]);
         drawText(context, fitText(context, award.title, room, sizes.title, 700), textLeft, upper, { size: sizes.title, weight: 700 });
         drawText(context, fitText(context, award.line, textRight - textLeft - textWidth(context, award.text, sizes.label, 700) - gap, sizes.label), textLeft, lower, { size: sizes.label, colour: colours.textSoft });
-        drawText(context, fitText(context, name, textRight - textLeft - room - gap, sizes.title, 700), textRight, upper, { size: sizes.title, weight: 700, align: "right" });
+        drawText(context, fitText(context, award.name, textRight - textLeft - room - gap, sizes.title, 700), textRight, upper, { size: sizes.title, weight: 700, align: "right" });
         drawText(context, award.text, textRight, lower, { size: sizes.label, weight: 700, colour: colours.warning, align: "right" });
         context.globalAlpha = 1;
     });

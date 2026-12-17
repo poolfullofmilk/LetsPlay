@@ -4,14 +4,14 @@ import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { BotPage, Effect, GameMessage, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import Sheepdog, { along, elbowRoom, bark, blackAfter, blackFirst, flockEvery, flockFor, kinds, length, nextAfter, onceWithin, outBy, paddock, penRadius, pensAt, type Sheep, type SheepdogGame, type SheepdogView, type SheepKind, strollSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Sheepdog.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { average, frame, goAt, survivesJson } from "../Shared.ts";
+import { average, frame, goAt, slotsOf, sounds, survivesJson } from "../Shared.ts";
 import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
 
 const middle = { x: 960, y: 540 };
 const speedOf = (sheep: Sheep) => Math.hypot(sheep.velocityX, sheep.velocityY);
 
 const gameOf = (count: number, seed = 1): SheepdogGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     return Sheepdog.start(slots, seeded(seed), goAt);
 };
 
@@ -33,8 +33,6 @@ const simulate = (game: SheepdogGame, from: number, to: number, positionsAt: (no
     for (let now = from; now < to - 1; now += frame) Sheepdog.tick(game, now, positionsAt(now), {}, effects);
     return effects;
 };
-
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot ?? "all"}`] : [])).join();
 
 const fleeChecks = (check: Check) => {
     const calm = [2, 10].map((count) => {
@@ -114,13 +112,13 @@ const barkChecks = (check: Check) => {
         return { 0: { ...dog, dashing: now < 5300 || undefined } };
     });
     const bolted = near.x - dog.x - bark.reach;
-    check("a bark sends every sheep within 270 px straight away at 680 px/s for 0.6 s, once a click", Math.abs(near.y - dog.y) < 1 && Math.max(...speeds) > 600 && Math.max(...speeds) <= bark.speed && bolted > 250 && beyond.y === dog.y - bark.reach - 1 && sounds(effects) === "bump all", `${bolted.toFixed(0)} px, ${Math.max(...speeds).toFixed(0)} px/s, ${sounds(effects)}`);
+    check("a bark sends every sheep within 270 px straight away at 680 px/s for 0.6 s, once a click", Math.abs(near.y - dog.y) < 1 && Math.max(...speeds) > 600 && Math.max(...speeds) <= bark.speed && bolted > 250 && beyond.y === dog.y - bark.reach - 1 && sounds(effects) === "bump", `${bolted.toFixed(0)} px, ${Math.max(...speeds).toFixed(0)} px/s, ${sounds(effects)}`);
 
     simulate(game, 5000 + bark.lasts, 6400, () => ({ 0: dog }));
     const settled = speedOf(near);
     const again = simulate(game, 8000, 8300, () => ({ 0: { ...dog, dashing: true } }));
     const control = Sheepdog.control(Sheepdog.view(game), 0);
-    check("the bolt passes, and the next bark comes 3 s later without any dash", settled < 60 && sounds(again) === "bump all" && control.mode === "run" && control.dash?.cooldown === 3000 && control.dash.factor === 1 && isDeepStrictEqual(control.at, game.starts[0]));
+    check("the bolt passes, and the next bark comes 3 s later without any dash", settled < 60 && sounds(again) === "bump" && control.mode === "run" && control.dash?.cooldown === 3000 && control.dash.factor === 1 && isDeepStrictEqual(control.at, game.starts[0]));
 };
 
 const homeChecks = (check: Check) => {
@@ -173,7 +171,7 @@ const homeChecks = (check: Check) => {
     simulate(blackGame, 13000 + frame, 13000 + blackAfter - 1, () => ({}));
     const none = blackGame.flock.length;
     simulate(blackGame, 13000 + blackAfter, 13000 + blackAfter + frame * 2, () => ({}));
-    check("a black sheep comes after 8 s, worth 3, the next 4 s after it is home", sounds(announced) === "signal all" && shown && sounds(taken) === "gem 1" && Sheepdog.scoreOf(Sheepdog.view(blackGame), 1) === "3" && !none && blackGame.flock.length === 1 && blackGame.flock[0].kind === "black");
+    check("a black sheep comes after 8 s, worth 3, the next 4 s after it is home", sounds(announced) === "signal" && shown && sounds(taken) === "gem 1" && Sheepdog.scoreOf(Sheepdog.view(blackGame), 1) === "3" && !none && blackGame.flock.length === 1 && blackGame.flock[0].kind === "black");
 };
 
 const leaveChecks = (check: Check) => {

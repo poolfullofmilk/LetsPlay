@@ -1,12 +1,13 @@
-import type { Effect, Lags, Marks, MiniGame, MiniGameState, Pillar, Point, BySlot } from "../Contract.ts";
-import { endRound, lastStanding, startRound, zeros } from "../Rounds.ts";
+import type { Effect, Lags, Marks, MiniGame, MiniGameState, Pillar, Point, BySlot, SomeSlots } from "../Contract.ts";
+import { endRound, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
 import { apart, clamp } from "../Geometry.ts";
+import { mostBehind } from "../Lag.ts";
 import type { Corner } from "../Outline.ts";
 import { outlinesOf, traceSoft } from "../Outline.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
 import { block, disc, pine, shape, flood } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, ease, fadeOutFor, revealFor, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, ease, fadeOutFor, revealFor, softLines, strokes, terrain } from "../Theme.ts";
 
 interface Ice {
     iceAt: number;
@@ -20,12 +21,12 @@ export interface ThinIceGame extends MiniGameState, Ice {
     endedAt: number | null;
     winner: number | null;
     starts: { [slot: number]: Point & { heading: number } };
-    out: { [slot: number]: number | undefined };
+    out: SomeSlots;
     sank: { [slot: number]: Point | undefined };
-    knocked: { [slot: number]: number | undefined };
+    knocked: SomeSlots;
     pauses: { [pair: string]: number | undefined };
     stood: { [slot: number]: { tile: number; at: number } | undefined };
-    wet: { [slot: number]: number | undefined };
+    wet: SomeSlots;
     points: BySlot;
     opened: BySlot;
 }
@@ -37,7 +38,7 @@ interface ThinIceView extends Ice {
     endedAt: number | null;
     winner: number | null;
     starts: { [slot: number]: Point & { heading: number } };
-    out: { [slot: number]: number | undefined };
+    out: SomeSlots;
     sank: { [slot: number]: Point | undefined };
     points: BySlot;
 }
@@ -67,8 +68,6 @@ const levelMost = 100;
 export const thawFrom = 18000;
 export const thawTo = 28000;
 
-export const showFor = revealFor;
-export const breakBetween = showFor + countFrom * 1000;
 const frozenBy = 1500;
 
 const tileRadius = 46;
@@ -126,10 +125,10 @@ const startsOf = (slots: readonly number[]): ThinIceGame["starts"] =>
         }),
     );
 
-const seenLate = (slots: readonly number[], lags: Lags): number => Math.min(levelMost, Math.max(0, ...slots.map((slot) => (lags[slot] ?? 0) - (lags[0] ?? 0))));
+const seenLate = (slots: readonly number[], lags: Lags): number => mostBehind(lags, slots, levelMost);
 
 const nextRound = (game: ThinIceGame, effects: Effect[]) => {
-    Object.assign(game, { round: game.round + 1, goAt: game.endedAt! + breakBetween, endedAt: null, winner: null, out: {}, sank: {}, knocked: {}, stood: {}, wet: {} });
+    Object.assign(game, { round: game.round + 1, goAt: game.endedAt! + roundBreak, endedAt: null, winner: null, out: {}, sank: {}, knocked: {}, stood: {}, wet: {} });
     startRound(game.slots, game.starts, `Round ${game.round}`, effects);
 };
 
@@ -347,8 +346,7 @@ const drawIce = (context: CanvasRenderingContext2D, view: ThinIceView, now: numb
     context.globalAlpha = base;
     context.strokeStyle = alpha(terrain.cap, alphas.others);
     context.lineWidth = strokes.hair;
-    context.lineCap = "round";
-    context.lineJoin = "round";
+    softLines(context);
     context.beginPath();
     for (const { tile, rays, grown } of lines) {
         const { hub, rays: all } = patterns[tile];
@@ -426,7 +424,7 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
-            if (game.round < rounds && now >= game.endedAt + showFor) nextRound(game, effects);
+            if (game.round < rounds && now >= game.endedAt + revealFor) nextRound(game, effects);
             return;
         }
         if (game.iceAt !== game.goAt && now >= game.goAt - frozenBy) Object.assign(game, { iceAt: game.goAt, cracks: {} });
@@ -459,12 +457,12 @@ export default {
         for (const slot of left) game.points[slot] += sunk.length;
         if (left.length <= 1 || now >= game.goAt + roundFor) {
             game.winner = lastStanding(left);
-            endRound(game, rounds, breakBetween, now, effects);
+            endRound(game, rounds, roundBreak, now, effects);
         }
     },
 
     view: (game, now) => ({
-        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? breakBetween : showFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
+        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
         round: game.round,
         goAt: game.goAt,
         endedAt: game.endedAt,
@@ -531,7 +529,7 @@ export default {
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
-    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + showFor,
+    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + revealFor,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 

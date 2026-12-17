@@ -152,7 +152,7 @@ const levels: readonly (readonly Treat[])[] = [
                 }
                 for (const [x, y] of [[22, 50], [38, 52], [52, 50], [66, 53], [78, 50]]) disc(context, x < 45 ? "#e9d3a6" : "#7a4a30", x, y, 6, 5);
                 disc(context, "#a8263a", 52, 5, 5);
-                for (const [x, y, colour] of [[42, 14, "#5c9bc4"], [58, 20, "#e3b04b"], [48, 26, "#7fb069"], [62, 12, "#f3ead8"], [36, 22, "#e3b04b"]] as const) line(context, colour, 1.7, [[x, y], [x + 3, y + 1.6]]);
+                for (const [x, y, colour] of [[42, 14, "#5c9bc4"], [58, 20, "#e3b04b"], [48, 26, "#7fb069"], [62, 12, cream], [36, 22, "#e3b04b"]] as const) line(context, colour, 1.7, [[x, y], [x + 3, y + 1.6]]);
             },
         },
     ],
@@ -222,7 +222,7 @@ const levels: readonly (readonly Treat[])[] = [
             edge: "#d3a35f",
             top: "#5f93ad",
             finish: (context) => {
-                sprinkles(context, 33, 130, ["#f3ead8", "#e3b04b", "#d9657a"]);
+                sprinkles(context, 33, 130, [cream, "#e3b04b", "#d9657a"]);
                 for (const [x, y] of [[50, 22], [78, 45], [67, 79], [33, 79], [22, 45], [50, 53]]) {
                     disc(context, terrain.shadow, x + 0.6, y + 1, 4);
                     disc(context, cream, x, y, 4);

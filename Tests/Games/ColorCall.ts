@@ -1,16 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ColorCall, { type ColorCallGame, type Task, callFor, notFrom, shownOf, stays, trickyFrom, trickyShare, callLead, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ColorCall.ts";
+import ColorCall, { type ColorCallGame, type Task, callFor, notFrom, shownOf, stays, trickyFrom, trickyShare, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ColorCall.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, names, spotsOf, toward } from "../Shared.ts";
+import { type Timed, frame, goAt, names, slotsOf, spotsOf, toward } from "../Shared.ts";
 import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-type Stamped = Effect & { now: number };
-
-const goAt = 5000;
 const near = (value: number | undefined, target: number) => value !== undefined && Math.abs(value - target) < 1;
 
 const quick = 450;
@@ -20,12 +18,12 @@ const onTick = (now: number, at: number) => now >= at && now - at < frame + 0.00
 const offGrid: Point = { x: gridLeft - 100, y: gridTop + 300 };
 
 const fresh = (count: number, seed: number): ColorCallGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     return ColorCall.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
 const simulate = (game: ColorCallGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
-    const effects: Stamped[] = [];
+    const effects: Timed[] = [];
     for (let index = 0; from + index * frame < to; index++) {
         const now = from + index * frame;
         const made: Effect[] = [];
@@ -35,7 +33,7 @@ const simulate = (game: ColorCallGame, from: number, to: number, positionsAt: (n
     return effects;
 };
 
-const soundsOf = (effects: Stamped[], name: string) => effects.flatMap((effect) => (effect.kind === "sound" && effect.name === name ? [effect] : []));
+const soundsOf = (effects: Timed[], name: string) => effects.flatMap((effect) => (effect.kind === "sound" && effect.name === name ? [effect] : []));
 
 const nearest = (game: ColorCallGame, from: Point, called: boolean) =>
     [...game.layout]
@@ -108,12 +106,12 @@ const callChecks = (check: Check) => {
     const dropAt = game.dropAt;
     let early = false;
     const effects = simulate(game, goAt, dropAt + 200, (now) => {
-        if (now <= callAt - callLead && ColorCall.view(game).kind !== null) early = true;
+        if (now <= callAt - lead && ColorCall.view(game).kind !== null) early = true;
         return { 0: nearest(game, centreOf(0), true), 1: nearest(game, centreOf(31), true) };
     });
     const [signal, ...moreSignals] = soundsOf(effects, "signal");
     const [drop, ...moreDrops] = soundsOf(effects, "drop");
-    const ahead = (sound: Stamped | undefined, at: number) => sound?.kind === "sound" && sound.at === at && sound.slot === undefined && onTick(sound.now, at - callLead);
+    const ahead = (sound: Timed | undefined, at: number) => sound?.kind === "sound" && sound.at === at && sound.slot === undefined && onTick(sound.now, at - lead);
     check("the first call comes 1 s after go and lasts 3 s", callAt === goAt + restFor && dropAt - callAt === firstCallFor);
     check("the call is picked 150 ms ahead and heard on every page together", !early && ahead(signal, callAt) && !moreSignals.length, JSON.stringify(signal));
     check("so is the drop", ahead(drop, dropAt) && !moreDrops.length, JSON.stringify(drop));
@@ -232,7 +230,7 @@ const gameChecks = (check: Check, fakeContext: () => FakeContext) => {
         let drawn = 0;
         let largest = 0;
         const players = names.slice(0, count).map((name, slot) => ({ slot, name }));
-        const crowd = play([...Array(count).keys()].map((slot) => 600 + slot * 350), 30 + count, (game, now, positions) => {
+        const crowd = play(slotsOf(count).map((slot) => 600 + slot * 350), 30 + count, (game, now, positions) => {
             if (Math.round((now - goAt) / frame) % 6) return;
             const view = ColorCall.view(game);
             const text = JSON.stringify(view);

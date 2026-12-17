@@ -8,7 +8,7 @@ import type { Paint } from "../Scenery.ts";
 import { beam, block, crowd, disc, line, shape, stars, vignette, wash } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawRound, drawShadows, drawText, ease, fadeFor, gap, pointerSize, radii, revealFor, ringGap, shownFor, sizes, strokes, terrain, textWidth, depths, drawOutline } from "../Theme.ts";
-import { firstAfter, lead, zeros } from "../Rounds.ts";
+import { firstAfter, lead, zeros, allHidden, placePoints } from "../Rounds.ts";
 
 type Task = "see" | "says";
 
@@ -61,13 +61,11 @@ interface WordTrapView {
 
 export const rounds = 10;
 export const shapes: Shape[] = ["circle", "square", "triangle", "star"];
-export const names: { [shape: string]: string } = { circle: "Circle", square: "Square", triangle: "Triangle", star: "Star" };
+const names: { [shape: string]: string } = { circle: "Circle", square: "Square", triangle: "Triangle", star: "Star" };
 
 const trapShare = 0.75;
 export const seeFirst = 3;
 export const roundFor = 5000;
-export { revealFor };
-const placePoints = [3, 2, 1];
 
 export const claimWindow = 150;
 
@@ -371,7 +369,7 @@ export default {
         points: game.points,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 

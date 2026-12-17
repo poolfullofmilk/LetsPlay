@@ -6,13 +6,14 @@
 
 ## Features
 - Hosts a party of 2 to 10 with one 9 digit code, nothing to sign up for
-- Plays Cursor Party, 51 quick mini games for everyone's mouse
+- Plays Cursor Party, 76 quick mini games for everyone's mouse
 - Plays Treasure Trail, the same mini games on five boards with gems, items, duels and a ghost
 - Surprises you with twist rounds, a boss to beat together and a crown to steal
 - Dresses every player in their own shape, color and hat
 - Shows every game in a guide, and lets you practice any of them against bots
 - Keeps everyone's wins and records
 - Lets a friend who left or dropped rejoin with everything they had
+- Plays on with a friend as the new host when the host leaves or crashes
 - Connects straight between the PCs, through a relay only when a network needs it
 - Installs from one small window and updates itself
 

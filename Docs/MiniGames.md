@@ -4,9 +4,9 @@ What each one does, as built. Shared words (view, level, panels, Fair Play, The 
 
 A new mini game is like no other: King of the Hill and Steady Hand both hold a zone, and no third may. Words used below:
 
-- **Announced**: it reaches the view 150 ms before it shows (`lead`, `spawnLead`; 200 ms for Cash Out's rounds and crash, Quick Draw's green and tricks, and Blind Stop's start), its sound timed with `at`, so every page shows and hears it at the host's moment, the host wins no race by seeing it first, and nothing in the view gives it away sooner.
+- **Announced**: it reaches the view 150 ms before it shows (`lead`; 200 ms for Cash Out's rounds and crash, Quick Draw's green and tricks, and Blind Stop's start), its sound timed with `at`, so every page shows and hears it at the host's moment, the host wins no race by seeing it first, and nothing in the view gives it away sooner.
 - **By seen time**: a click counts at its arrival minus that player's lag, 150 ms at most. A click from before its round or field began counts for nothing, and the host waits 150 ms past each deadline for clicks still on their way.
-- **Where they saw it**: judged that player's lag beyond the host's ago (`lags[slot] - lags[0]`), capped as each game says.
+- **Where they saw it**: judged that player's trip ago (`behindHost`), called their lag beyond the host's below, capped as each game says. The host's own page has a trip too.
 - **Bumps**: Fair Play's rule.
 - **Hidden pointers**: every pointer is hidden, yours drawn by the game alone, so nobody follows a rival.
 - **A modified client's limit**: what a view or the dots must carry for drawing (others' pointers, Cup Shuffle's final cup, Blend In's players) a modified client can read, the same limit as aiming.
@@ -101,7 +101,7 @@ A new mini game is like no other: King of the Hill and Steady Hand both hold a z
 ## Color Call (45 s at most, `run`)
 
 - A grid of four tile kinds told apart by colour and symbol, every 2 by 2 block holding all four, so every kind is at most a diagonal away; a fresh layout every call.
-- The first call comes 1 s after Go: the pill names a kind and drains until the drop. The kind is announced (`callLead`), and the call and the drop are heard together. From the third call (`trickyFrom`) two in three are tricks, said in words beside the call: `Follow the Picture`, `Follow the Name`, and from the fifth (`notFrom`) `Anything But`, which turns the safe and the falling tiles round. The picture and the name then differ and the name is written in the picture's colour.
+- The first call comes 1 s after Go: the pill names a kind and drains until the drop. The kind is announced (`lead`), and the call and the drop are heard together. From the third call (`trickyFrom`) two in three are tricks, said in words beside the call: `Follow the Picture`, `Follow the Name`, and from the fifth (`notFrom`) `Anything But`, which turns the safe and the falling tiles round. The picture and the name then differ and the name is written in the picture's colour.
 - A call gives 3 s, 0.25 s less each call, 0.8 s at least, so a player reacting in 0.45 s still reaches a called tile from anywhere. Then every other tile drops: anyone whose centre is off a called tile is out, judged where they saw it, 150 ms at most; Away players are out at the next drop.
 - Tiles come back 1 s after a drop and the next call 1 s later; a call whose drop would land after 45 s is not made. One player left, or none, ends it 1 s after that drop.
 - Ranked by the call each went out at, everyone still in sharing first. Closest Call: the shortest time from reaching a called tile to the drop, under 0.5 s only.
@@ -465,6 +465,323 @@ A new mini game is like no other: King of the Hill and Steady Hand both hold a z
 - The bot clicks up to 140 to 250 ms off the beat, a hand of its own each round, mostly far less, and skips 1 beat in 16.
 - Ranked by points; the most Perfects, 8 at least, feed Anchor. Hidden pointers, no music but the drum. A lucky star lands only beside the drum or on the grass.
 - The place: a village fair in spring with a striped tent for each side, bunting, hay bales and a crowd behind the fence that bounces on the beat.
+
+## Rock Paper Scissors (65 s, `run`, levelled)
+
+- Everyone carries a sign, dealt as evenly as the count allows. Touching a rival yours beats (32 px, a dash's whole path counts, the nearer catcher wins a tie) scores 1.
+- The caught one is pushed, stunned 0.6 s, safe 1.5 s under a shield and comes back as the sign that beats the catcher's, so the signs never all become one. A stunned runner catches nobody.
+- Equal signs bump and a dash shoves; a shielded rival or one with another sign is passed through. Dash every 2.5 s.
+- Fresh signs for everyone every 12 s, 6 s with 2 players (`everyFor`, else two who take turns tie a third of their games), warned 1.5 s ahead by a cue and a draining ring round every sign. The new signs reach the view 150 ms before they show. Nobody is caught in the first 0.5 s after a deal. If everyone present is alike, a deal comes 1.5 s later.
+- 12 playgrounds (`yards`) from 12 kinds of solid things: benches, hedges, brick walls, climbing domes, planters, ping pong tables, tyres, paddling pools, roundabouts, sandpits, tubes and toy cubes. The seed picks one, mirrors it (`turn`) and gives it one of 4 floors; the view holds those three numbers and every page works the rest out (`solidsOf`). Starts stay clear of everything (`spotsRound`).
+- A new deal counts once the slowest page shows it, 100 ms at most (`mostBehind`).
+- Your page rings whoever you can catch in green and whoever can catch you in red; the sign itself is drawn large, so colour never stands alone.
+- Away players hold no sign, are never caught and are left out of the deal.
+- Ranked by points; the most catches of whoever caught you last, 1 at least, feed Grudge Holder.
+- The place: a school playground at noon, with the school front, bikes, swaying swings, a slide, a sandbox and chalk drawings. What beats what is painted wherever the playground leaves room (`guideOf`).
+
+## Mini Golf (6 holes, `point`)
+
+- 6 holes of at most 18 s each, cards 2.5 s. Everyone plays at once and balls pass through each other. 24 layouts (`layouts`), four in each of six steps of difficulty, each perhaps mirrored either way. The first shows in the countdown.
+- The six places all come by once a game, in any order, so a layout stands in another place each time.
+- A click putts toward the pointer at 2.5 px/s for each px of distance, at most 1600, slowing 380 px/s². Sand slows 3.5 times as quick, ice 0.36 times. Boards and bumpers keep 88%. A click within 24 px of the ball does nothing. The next putt waits until the ball lies still.
+- The ball drops within 28 px of the cup under 560 px/s. Dots show the first 0.4 s of the way, the ring round the ball its power.
+- Bars slide by the clock every 3.6 s. A windmill's four arms make a quarter turn in 1.1 s. Both stand on a low ridge no ball can rest on.
+- A slope pulls 320 px/s² along its arrows. A pipe takes a ball within 26 px and throws it out 0.45 s later at 480 to 820 px/s; some holes are greens joined by pipes only. Water puts the ball back where it was putted after 0.7 s, and the putt counts.
+- A roll is worked out once at 120 steps a second (`rollOf`), so the view holds only where from, speed, time and putts. A putt counts by what its player saw, and the page rolls your ball at your click.
+- A hole closes 150 ms after everyone present is in, else after 18 s once all balls lie still.
+- The fewest putts pay 6, then 5, 4, 3, 2 and 1 for the rest, the first in 1 more, a ball not in 0. Ranked by points; the most holes in one putt, 1 at least, feed Hole in One.
+- Pointers are hidden, rivals' balls half clear.
+- The places: a windmill garden, a castle court with a moat, a lagoon with a whale, a snowy village, a desert with red buttes and a candy land with a gingerbread house.
+
+## Duck Line (70 s, `run`, levelled)
+
+- Touching a duckling (32 px) puts it at the end of your line, which follows the way you came: the first 54 px back, then 34 px apart. Your own nest (70 px) takes the whole line: 1 each, double from a line of 5.
+- Swimming through a rival's line frees the one touched and all behind it where they were. Anyone may take them after 150 ms, their old mother after 1 s. Heads bump and a dash shoves.
+- Opens with 6 loose ducklings plus one a player. A new one comes every 2 s divided by the present players while fewer are loose, 26 at most with lines counted, announced, on the best of 8 spots away from runners, nests, ducklings and everything solid, near each nest in turn. Loose ones paddle a figure of eight every page works out (`paddledAt`).
+- 12 ponds (`ponds`) from islands, rocks, reed beds, logs, swimming rafts, jetties and moored boats: one big island, a narrow middle, a ring of stones, two jetties across. The seed picks one, mirrors it (`turn`) and gives it one of 4 waters (`tone`); the view holds those three numbers.
+- Nests lie round the pond where it leaves room (`nestsOf`) and are dealt to the seats by the seed, since some pay a little less than others.
+- The view holds only how long each line is. Host and pages keep the way each runner came (`Wake.ts`) and put the ducklings on it; a page that just came back sees a line bunched until its mother moves.
+- Touches and cuts are judged at the moment the slowest page shows, 100 ms at most (`mostBehind`).
+- The line of someone Away or gone comes loose.
+- Ranked by points; the longest line brought home, 3 at least, feeds Mother Goose.
+- The place: a village pond in morning light, with a mill and its turning wheel, an arched bridge, reeds, lily pads, a rowing boat and dragonflies. Every player is a mother duck under their shape.
+
+## Hot Potato (90 s, `point`)
+
+- Everyone sits in a ring. The first thing is lit 600 ms after Go, for whoever has held least. One is in play for every two players still in, 4 at most, a new set's a second apart.
+- The things are the 144 pictures of `Pictures.ts`, the potato first and none twice in a game (about 12 with 2 players, 27 with 10). Every other one is one of 40 with a twist, said on a sign for 2.4 s: a clock shows its time, a frog hops on by itself after 1.8 s, a crown pays double, a jellyfish cannot be thrown for 1.2 s, a bowling ball flies 1 s, a bomb lives 2.5 to 5 s, a bone may go straight back, a cactus pays nothing. Five things share each twist (`twisted`).
+- Holding pays 1 every 0.5 s, worked out on each page from the view's times. A click within 100 px of a rival's seat throws, 450 ms in the air, never straight back to the thrower unless two are left.
+- A thing lives 3 to 10 s by chance, shorter in bigger parties so 3 sets fit, and a set only starts when it can finish within the 90 s. It glows and beats faster with age; the view holds no burst time before it is announced, 150 ms ahead, but the clock's.
+- A throw by seen time before the burst counts although it arrives after; the burst is settled 150 ms later. Whoever holds it, or is about to catch it, is out and keeps half of what they held for in this set, rounded down; two that burst in one hand cost one player. Everyone else still in gets 2, the last one left 3 more, then a new set starts with everyone.
+- The next thing comes 1.5 s after a burst. One held by an Away or gone player jumps on and lives 1.5 s at least after it lands. Alone, nothing pays.
+- Hidden pointers. Ranked by points; the longest hold of 2 s or more that ended in a throw feeds Cool Hands.
+- The place: a garden party round a smoking barbecue, with an apple tree full of lampions, a picnic table and a dog that follows the thing and jumps at a burst.
+
+## Big Fish (70 s, `run`, levelled)
+
+- Everyone starts at 10 kg and never drops below it. Speed falls from 900 px/s at 10 kg to 500 at 70 kg. Body radius is `12 + 5.7 * sqrt(kg)`, and rocks keep a fish as far off as its body is wide.
+- 7 waters (`waters`), each also mirrored: a coral reef, a wreck, a canyon, sunken ruins, under the ice, hot vents and below a pier. Each lays up to 4 rocks, masts, columns or piles from the seed, at least 112 px apart so the heaviest fish fits between, and one hiding place.
+- Only a fish of 20 kg or less swims into the hiding place. In there no bigger fish, shark, jellyfish or puffer fish gets it. Whoever grows in there can still leave.
+- Fry come in shoals of 8 worth 1 kg each, at most 9 new shoals at a time, and swim round the rocks. They are placed from the seed and the clock, so only the eaten ones are sent.
+- Bream weigh 13 to 34 kg, are worth 3 and cross at 220 px/s. Only a heavier fish can eat one.
+- Food counts in full up to 15 kg, then `(15 / weight) ** 1.4` of it, so the light catch up.
+- A fish 1.3 times as heavy bites a fifth (at least 1 kg). The victim is pushed away, stunned 0.6 s and safe 3 s, 4 with 3 or 4 players and 6 with 2. The biter chews 2.5 s before its next bite. A fish at 10 kg is too small to bite. No bumps.
+- The shark comes at 6 s, then every 9 s outside a happening. Its red lane shows 1.2 s ahead, aimed at where the heaviest fish was. It swims 760 px/s and takes a third, never from a 10 kg or safe fish.
+- 3 of 6 happenings (`happenings`) a game, at 11, 30 and 49 s, each told in a few words: a pack of three sharks after the three heaviest, a whale that drags along whoever swims beside it and leaves fry behind, 11 jellyfish that sting a tenth off, golden shoals worth 3 a fry, 30 sinking crumbs, and a puffer fish that takes a fifth within 300 px when it bursts 2.6 s later.
+- Everything moving is judged at the moment the slowest page shows, 100 ms at most.
+- Ranked by weight; the most bites, 1 at least, feed Food Chain. A lucky star lands in open water.
+- The place: sunlit water with light shafts over a painted sea floor, a passing turtle, ray or penguin, and swaying kelp at the reef and the pier.
+
+## Timber (4 trees, `point`)
+
+- 15 s a tree and 3 s between them: the old one falls, the next lands and is named. Everyone chops their own copy of the same 200-piece tree. Points and the row of clean chops carry over.
+- Four of 16 kinds a game (`woods`), none twice, the next always in another of 5 places. Each has its own bark, branches and pattern: bare pieces between branches, how many follow on one side, how often the side turns.
+- A click left or right of the middle moves you there and chops, at most every 80 ms. The first 3 pieces are bare, and a left and a right branch never follow each other, so there is always a way through.
+- A piece is 1 point, a golden one 3: 1 in 14, up to 1 in 6 on an apple tree or a palm. A third of the frozen fir is iced: two chops, 2 points.
+- Stepping into the lowest branch chops nothing. A branch coming down on your side takes the piece without a point. Both leave you dizzy for 1 s.
+- `pressed` is shared by host and page: your chop shows at your click and counts by its seen time.
+- The whole tree is in the view from its start: a modified client's limit.
+- Someone watching sees the leader's tree.
+- Ranked by points; the longest row of chops without a bonk, 40 at least, feeds Tree Surgeon.
+- The place: a lumber camp with log piles, a sawmill with a turning wheel and smoke and logs drifting down the river, in an autumn valley, in snow, in summer, by the sea or at night.
+
+## Ghost Munch (2 mazes of 40 s, `run`, levelled)
+
+- A game takes 2 of 11 plans (garden, park, halls, avenues, round, diamond, hourglass, gates, keep, towers, face) and 2 of 4 looks (green, autumn, frost, blossom), filled in by the seed: 25 by 11 cells of 70 px, the same on both sides, joined and without a dead end. Starts shift half a table round in maze 2; the break takes 4.5 s.
+- Runners go 430 px/s, pass through each other and keep the usual dash.
+- A dot in every free cell, 1 point within 26 px, the nearer runner first. With a quarter left (`growShare`) a fresh set grows, announced 150 ms ahead.
+- 3 ghosts, 4 from 5 players, 5 from 8, and one more in maze 2, never two of a temper, rise from the crypt in the middle one every 0.7 s. They go 280 to 350 px/s over maze 1 and 310 to 390 over maze 2, and pick the next crossing 150 ms ahead.
+- Six tempers: the hunter chases the nearest runner, the sly one (top hat) aims 4 cells ahead of them, the giddy one (propeller cap) is 1.2 times as fast and turns at random 65 in 100 times (the others 22), the dozer (nightcap) naps 1.7 s at 1 in 5 crossings, the keeper (helmet) goes for lit lanterns, the fader turns nearly invisible.
+- A ghost's touch (38 px) costs 3 points, never below 0, stuns 0.8 s and leaves you safe for 2 s from the touch.
+- 4 lanterns in mirrored pairs: one pair lights 5 s into a maze, the other 11 s, each again 14 s after it was taken. The taker glows 6 s.
+- Ghosts within 270 px of someone who glows turn blue, flee at 190 px/s from their next crossing and harm nobody. The glowing eat one for 4 points; it rises again 2.2 s later.
+- Who glows takes up to 3 points from a rival they touch who does not, and stuns them.
+- Ghosts are judged where the slowest page showed them, 100 ms back at most (`mostBehind`).
+- Ranked by points; ghosts eaten, 1 at least, feed Ghost Eater. A lucky star lands in a free cell.
+- The place: the hedge garden of a haunted manor at night; lit windows, moon, bats, drifting fog, lamp posts, statues, pumpkins.
+
+## Mine Sweep (75 s, `point`)
+
+- One shared field on a grid of 22 by 11 tiles of 68 px. 14 shapes (`shapes`) of 126 to 230 tiles in a pond: nearly whole, two islands, a ring, a heart, stairs, a bow, three diamonds, a windmill, a snake, a wave, a smile, six beds, a fish and an H, each turned left to right and top to bottom by the seed. No shape comes back within a game.
+- 18% of a field's tiles are mines (`mineShare`). Three free 3 by 3 pockets or more, one at least in every part that stands alone, open at Go and reach the view 150 ms ahead; a field is only used when 8 tiles or more can be worked out at once.
+- A tile pays 1. One without mines around it opens its neighbours too, 35 ms a step, unpaid. Paid tiles carry the opener's mark.
+- A mine costs 3, never below 0, stays in sight and stops your clicks 2.5 s from when you saw it.
+- The first by seen time gets a tile: a click that lands later but was seen earlier takes the tile and its point over. A click seen before the end counts up to 150 ms after it.
+- A field with no safe tile left makes way for a fresh one of another shape and crop after 1.5 s, about 2 fields with 2 players and up to 7 with 10. With under 6 s left the game ends there.
+- The view holds the shape's number and never a mine that has not gone off. Hidden pointers.
+- Ranked by points; the most mines stepped on, 2 at least, feeds Big Boots.
+- The place: a tulip field in spring with turning windmills, a canal with ducks and a boat, a farm and cows. The field grows grass, wheat, lavender, cabbage or pink tulips, with water lilies around it.
+
+## Broadside (70 s, `run` with `steer`)
+
+- Ships sail at 300 px/s and turn 2.2 rad/s. Ships that touch push apart, without a stun.
+- Right click fires 3 balls from each side, every 1.6 s at most. They fly 320 px at 640 px/s and stop at an islet's sand.
+- A volley hits a ship once: 1 point and one of its 3 planks. The third hit sinks it for 2 more.
+- A sunk ship is back 1.5 s later on the roomiest of 8 open spots, safe for 2 s.
+- Crates come from 5 s, every 6 s, 3 at most, announced ahead. They pay 2 to the first to touch by their own clock.
+- 5 to 7 islets from the seed, 3 or 4 beside a whirlpool or a long reef, at least 150 px between reefs and from the shore, on one of 4 coasts: palms, a fjord, jungle or desert.
+- 2 of 6 perils (`perils`) a game, one from Go and another from 35 s, each told in a few words. A long reef is part of the layout, so it only comes first.
+- A whirlpool pulls every ship within 215 px in and round, and the crates float up in its middle. A long reef leaves two or three narrow ways. Fog hides the ships under its three drifting banks from everyone else (`hidden` marks).
+- 7 powder barrels: a ball or a ship sets one off, and every ship within 118 px loses a plank, 1 point each to the gunner and 2 more for sinking, never for the gunner's own ship.
+- A fort fires at where the nearest ship is heading every 2.3 s, and a kraken raises up to 3 arms every 4.6 s. A red ring shows 1.3 s ahead and costs whoever stays in it a plank, for nobody's points.
+- A volley counts from the gunner's click and hits where the target saw it, 100 ms at most each way. Your own volley shows at once.
+- Ranked by points; the most ships sunk, 1 at least, feed Sea Dog. A lucky star lands on open water.
+- The place: a lagoon seen from above with sandy islets, a stone fort, a hut with a jetty, the shore of its coast all round and gulls. Damaged hulls show holes and smoke.
+
+## Great Minds (10 rounds, `point`)
+
+- 160 questions in 10 groups of one flavor (love, crime, fear, contests, jobs, clothes, food, travel, magic, home), one of each group a game in a fresh order. 144 pictures (`Pictures.ts`: Draw and Guess's 63 and 81 more), 42 of them a game, none twice.
+- 3 cards in rounds 1 and 2, 4 up to round 6, then 5, announced, the first 600 ms after Go. The cards hang in an own order for each player, so "always the left one" matches nobody.
+- One final pick within 7 s, by seen time. The round closes once everyone present picked or 150 ms after time, and the reveal takes 2.8 s.
+- A pick pays 1 for every other player on the same picture, 2 with two players. The first of each matched group by seen time gets 1 more, or two players would always tie. Round 10 is doubled.
+- The view says only who picked, `secret` your own pick; who was first is in the view at the reveal only. Hidden pointers.
+- Ranked by points; the most rounds in the biggest group, 3 at least, feed Hive Mind. A lucky star lands beside the cards.
+- The place: a tree house club room with the cards pinned on a cork board on paper of another color each round, fairy lights, a rope ladder, comics, a telescope and an owl in the porthole, where evening falls at round 5 and night at round 8.
+
+## High Tide (70 s, `run`, levelled)
+
+- Dry sand ends at x 380 and the sea rests at 1640, mirrored half of the time. Shells between pay 1, 2 or 3 by thirds. 7% are pearls worth 5 at the edge.
+- A load counts on the dry sand. Speed is 560 px/s, less 14 per point carried, 360 at least. Runners bump and dash as usual.
+- At the start and after each wave the sand is filled to 14 plus 4 shells a player. Between waves one more shows every `1600 / players` ms beyond x 800.
+- 9 beaches (`beaches`), filled by the seed: open flats, boulders, a broken pier, groynes, a wreck, a harbour, sandcastles, dinghies and rock pools. What stands on the sand is run round and breaks the wave: right behind it stays dry.
+- 11 waves of 9 kinds (`everyWave`) in a shuffled order, none twice in a game, the first always a plain one at 4.5 s. The pauses shrink from 3.2 to 1.2 s, 10 or 11 waves a game.
+- Plain, slanted either way, with a gap, one long tongue, three tongues, double (it runs back once), big and slow, quick (1700 px/s), and from the top or the bottom side. The odd ones are told in two or three words. The sea draws back 0.6 to 1.2 s ahead in the shape to come.
+- A wave is one entry (`kind`, `at`, `reach`, `spot`), announced 150 ms ahead. `seaAt` and `sideAt` work out its edge on every page and the host.
+- Whoever it catches loses the load, is stunned 0.7 s and washed up the beach. Water running out catches nobody.
+- The wave is judged where the slowest page shows it, 100 ms at most.
+- Ranked by points; the biggest load brought in at once, 3 at least, feeds Beachcomber. A lucky star lands on open sand.
+- The place: a bay at low tide with ribbed sand in one of 5 tones, a shore of beach huts, cliffs, stalls, dunes or a quay, a lighthouse, rock arch, tall ship or island at sea, and gulls.
+
+## Gone Fishing (65 s, `point`)
+
+- A click drops your hook straight down at your pointer, 750 px/s down and up. It takes the first catch it meets, one at a time; the next drop waits until the line is up.
+- One of 6 waters a game (`waters`), each with its own six catches, look and trick: a mountain lake; a reef whose coral stops hooks and hides fish; a river where all swim one way and faster; a frozen lake with 7 holes, the nearest one takes your line; a harbour with 3 boats to fish around; a deep sea where hooks and your own lamp light up the fish.
+- The depths and worths are the same everywhere: 1 (y 384 to 452), 2 (506 to 606), 3 (660 to 772), golden 6 (856 to 892), a shoe 0 and reeled in at 260 px/s, a stinger 0 and holds the line 1.5 s. Shares about 35, 30, 19, 8, 5 and 2%.
+- 1.1 plus 0.3 fish a second per player, the water stocked during the countdown, and two shoals of the 2s or 3s (8 plus 0.7 a player) at about 20 and 43 s. A fish reaches the view 150 ms before it swims in; its place follows from seed and clock alone.
+- `haulsOf` works every drop out afresh by seen time: the earliest meeting takes the fish, a tie goes to the nearer hook. A catch pays once it is up, never before a click 150 ms late could still change it.
+- A click up to 40 ms before the line is up counts. Drops before the end still count, so the game ends once the last line is up (up to about 7 s later).
+- Away players' hauls score nothing; a leaver's fish swims on.
+- The deep sea's darkness is only drawn: a modified client's limit.
+- Ranked by points; the most boots, 2 at least, feed Boot Collector.
+- The place: a jetty on barrels, piles or stone, or an ice floe, over clear water with light shafts, weeds and something sunken, before peaks at sunrise, palm islands, a wooded bank, snowy pines, a harbour town with a lighthouse, or the open sea at night.
+
+## Midnight Snack (70 s, `run`, levelled)
+
+- One of 5 kitchens (floor and rug) with 7 or 8 pieces out of 14 kinds of furniture, no kind twice, 124 px apart at least, and a mouse hole for everyone; every hole is safe for everyone within 44 px.
+- 5 plus 2 crumbs a player lie about, 1 point each within 29 px, the nearer runner first; an eaten one is replaced 1.3 s later, announced 150 ms ahead. A cheese worth 4 (38 px) comes 5 s after Go and 5 s after each one eaten, rung with `signal`.
+- One cat, two from 5 players (`twoFrom`), and one more 37 s in, never two of a temper. They walk between stands with a free way: 135 to 260 px/s over the game, turning 1.5 to 2.7 rad/s.
+- Five tempers: Major walks the same loop (25 degrees to either side, 430 px ahead), Mochi naps 2.3 to 3.4 s and sees nothing then, Ginger is 1.5 times as fast with a narrow look (18 degrees, 480 px), Pepper looks both ways where she stops (400 px), Luna turns a full circle before each run (22 degrees, 560 px).
+- A cat also sees 58 px all around; furniture blocks it. 150 ms in its sight (`noticeFor`) is caught: 3 points at most (never below 0), back to your own hole, stunned 0.8 s.
+- Three of 5 happenings a game, at about 14, 27 and 53 s, named in a notice: Lights On (1.5 s of flicker, then cats see the whole room for 3 s), Plate Down (they run to it and stare), Cookie Jar (6 crumbs and 1 for every two players, never replaced), Lullaby (they sleep 4.5 s), Lights Out (they see 230 px for 7 s).
+- The whole walk is made at the start and sent in the view, so every page draws the same cats (a modified client's limit: it could read the route).
+- Cats are judged where the slowest page showed them, 100 ms back at most (`mostBehind`).
+- Ranked by points; times caught, 2 at least, feed Cat Toy. A lucky star lands on the free floor.
+- The place: a kitchen at night; moonlight through two windows, the fridge ajar, a glowing oven, a sleeping clock, bowls with the cats' names. Players wear mouse ears and a tail.
+
+## Jelly Pop (66 s, `point`)
+
+- Three shared boxes of 22 s each on a grid of 18 by 9 jellies of 84 px. 12 shapes (`shapes`) of 94 to 162 jellies with blocks of chocolate in the rest, each perhaps mirrored. The first box falls; the other two slide up, right or left, each another way (`ways`). Arrows at the edge show where new jellies come in.
+- Five colours a game, each as one of three kinds (`looks`), so 15 kinds and 243 sets. No group is over 6 in a fresh box; a new jelly copies a neighbour 12% of the time.
+- A group of 2 or more pays its size squared over 4, rounded down: 1, 2, 4, 6, 9 for 2 to 6. Pointing at a group outlines it with its worth. A lone jelly stops your clicks 0.4 s.
+- Every 5 s at most one new jelly is a bomb or a rainbow. A bomb takes the eight around it and pays for all of them, a rainbow belongs to every group it touches and goes with the biggest when clicked itself.
+- A click is judged on the box that player still saw (kept 1.4 s, looked up by their lag) and on jellies where they are drawn while sliding.
+- A pop shows at once and pays 150 ms after it was seen, to the first by seen time.
+- The next box, or a fresh one when no group is left, comes in at once and is worth nothing to anybody.
+- The view holds the box as a string, the number of its layout, the kinds and the pops of the last 0.9 s.
+- Ranked by points; the biggest group popped, 5 at least, feeds Sweet Tooth.
+- The place: a sweet shop's window with jars, lollies, a striped awning and a brass machine that puffs as it refills the box.
+
+## Balloon Bash (4 rounds of 25 s at most, `run`, levelled)
+
+- Three balloons (22 px) trail 62, 106 and 150 px back along the way their runner came (`Wake.ts`), swaying by the clock. Before anyone moves they hang beside their runner.
+- Only a dash pops (its whole path counts, the usual 4 s wait), one balloon a dash, the very one it went through, for 1 point. Your own are safe from you. The popped player is safe 2 s under a shield. Heads bump and a dash shoves. Popping by touch would end a round in 5 to 8 s.
+- 18 meadows (`meadows`), each also mirrored, with bales, stacks, hedges, ponds, stone walls, trees and carts to run round. Every game opens on one of 6 plain ones, then meets one of 4 with each extra in any order, said under the round: strong wind pulls the balloons up to 76 px off the way, the last one most (`windOf`), thorns pop a balloon that brushes them, a small ring leaves little room. The view holds the meadow's number and its `turn`.
+- From 12 s into a round a bird takes a balloon every 5 s from whoever has most, among equals whoever popped least, warned 1.5 s ahead by a cue, a whistle and a draining ring. It never takes a last balloon, a shield stops it, and neither it nor a thorn scores for anybody.
+- The view holds which balloons are left, never where they are: host and pages work that out from the way they saw each runner come.
+- Balloons and shields are judged at the moment the slowest page shows, 100 ms at most (`mostBehind`).
+- Without a balloon a runner is out of the round, 1 point for everyone left. A round ends when one or nobody is left or at 25 s, when everyone left scores 1 for each rival left with fewer balloons. Everyone is back for the next. Away players are never popped or waited for.
+- Ranked by points; the most balloons popped, 1 at least, feed Needle.
+- The place: a hot air balloon festival from above by day, in the evening or at dusk, with striped envelopes half inflated at the edges, puffing burners, picnic blankets, bunting and a winding path over mown grass, stubble, poppies or rows of tulips.
+
+## Plinko (8 rounds, `point`)
+
+- 5 s to click a spot, changeable by seen time, then all balls drop 300 ms after the lock. Who picked shows at once, where only at the drop (`secret` is your own spot). No pick is no ball and 0 points.
+- Nine slots pay 0, 1, 1, 2, 3, 4, 5, 7 and 10, shuffled each round and doubled in round 8.
+- 16 kinds of board (`kinds`), none twice in a game, each filled and perhaps mirrored by a round seed in one of 6 colours. Four of the eight calm ones: rows, diamonds, waves, flowers, leaves, domes, funnels and rings. Four of the eight lively ones, from round 3: wheels, sliders, moving prizes, zigzag, bowls, bumpers, channels and pines. Every gap is wider than a ball.
+- Wheels turn a quarter in 1.1 s and fling a ball on. Three sliders cross every 7 s. Moving prizes hop one slot on every second, and a ball pays what its slot is worth as it lands.
+- Gravity 900 px/s², pegs keep 50% of the speed, rails 35%, big bumpers 72%, sliders 75%, balls 60% off each other. Balls on one spot drop one above the other, the first click lowest. A ball that gets nowhere for 0.6 s is nudged on, one still up after 6.5 s falls past everything.
+- The whole fall is worked out once at 120 steps a second (`fallOf`), so every page draws the same one: about 3.5 s a ball, 9 s at most. Dots show your ball's first 1 s without the others.
+- A modified client's limit: it could work out the fall before it picks.
+- A ball pays as it lands, results stay 2 s. Ranked by points; the most balls in the best slot, 1 at least, feed High Roller.
+- The place: a penny arcade on a pier at sunset, with chasing bulbs, a claw machine, two arcade machines playing by themselves and a ferris wheel in the window.
+
+## Don't Spill (70 s, `run`, levelled)
+
+- Touching the bar on the left gives a tray with 5 full glasses, or fills yours up. Carriers run 620 px/s; without a tray you run and dash as usual.
+- 9 tables laid by the seed around one of 5 middles (nothing, fountain, pond, flower bed, hedge), all solid, on one of 4 terraces (sunset, night, day, dusk).
+- Half as many tables lit as there are players and one more, 2 to 5. A tray within 86 px of a lit table, the nearer first, scores 1 a full glass; that table goes dark and another lights 400 ms later.
+- Spilling (`sloshOn`, `tiltOf`): a runner's velocity is smoothed twice over 60 ms and compared with its own 150 ms average. More than 210 px/s apart (`sloshLimit`) tips a glass, the next 350 ms later at the soonest. An instant start at full speed costs 1 glass, a full turn back 1 or 2, a start over 0.6 s or a wide bend none.
+- Three of 6 happenings a game, from about 10, 29 and 48 s, named in a notice: Dancers (3 couples waltz across for 10 s), Loose Dog (520 px/s after its ball for 9 s), Rain (slippery floor for 9 s), Gust (trays 1.8 times as touchy for 6 s), Toast (all 9 tables lit), Double Table (one lit table pays 2 a glass for 12 s, then another).
+- A couple or the dog shoves whoever it touches, once in 0.9 s, judged where the slowest page showed it, 100 ms back at most (`mostBehind`). Their way is made at the start and keeps clear of everything solid.
+- Your own page works out your tilt and the ring with the same function at once; the host's word counts for the glasses. Reports up to 30 ms late spill nothing on a steady run.
+- Runners bump, so a shove or a dash spills a tray. An empty tray serves nobody.
+- Away players and leavers lose their tray and score nothing.
+- Ranked by points; trays brought with all 5 glasses, 1 at least, feed Steady Hands.
+- The place: a hotel terrace by the sea; string lights, a lighthouse, sailing boats, a bar with bottles, potted palms, a band on a round stage in the corner.
+
+## Switch Track (2 rounds of 35 s, `point`)
+
+- The same 32 or 33 trains for everyone on their own tracks, 13 on the first table and 19 or 20 on the second. 14 plans (`plans`), every way to split one track over 5 stations with 4 switches, run left to right or right to left, with the stations in a random order. The second table is another plan in another land. The tunnel shows the next train's sign 1.2 s ahead.
+- Trains leave every 2.3 s at first and about every 1.2 s at the end, at 264 to 414 px/s, never three alike in a row.
+- A train in its own station pays 1, every fifth in a row 2 more. Another station pays nothing and starts the row over. The row goes on from the first table to the second.
+- A click within 74 px turns a switch by seen time, on your own page at once. A switch stays put from 44 px before a train reaches it until 130 px after. All trains of a table are in before the next is laid, and a click seen before that is nothing.
+- A train's place comes from the clock alone and its way settles at each switch. The last stretch takes 800 ms or more, so a late click is in before a train is judged.
+- `secret` holds your own switches; the view holds the table, the trains from 1.35 s before they leave, and the points. Who only watches sees the leader's tracks. Hidden pointers.
+- Ranked by points; the longest row, 5 at least, feeds Station Master.
+- The place: a model railway on a big table in an attic, in one of 10 lands (`lands`): summer hills, snow, desert, autumn, islands, the moon, a town at night, jungle, candy or blossom, each with its own trees, houses and landmark.
+
+## Spot the Difference (7 rounds of 14 s at most, `point`)
+
+- Two pictures of 852 by 610 px hang side by side and differ in 4 places in the first two rounds and in 5 after that: something gone, new, another colour, half as big again or turned.
+- 20 scenes (harbour, farm, living room, market, camp, reef, moon, snow, birthday party, savanna, castle, street, beach, kitchen, fairground, toy room, spooky garden, desert, stage and sky), each perhaps mirrored. The seed fills one from 22 to 25 places and 146 kinds of thing, 15 things in round 1 up to 21 in round 7. No scene comes back within a game.
+- Every difference is 60 px across or more, 150 px from the next and at most 18% hidden. A click counts up to 14 px outside it, in either picture; your pointer shows in both.
+- The first by seen time gets 1 point, a click landing later but seen earlier takes it over. Anywhere else in a picture stops your clicks 1 s; outside the pictures is nothing.
+- A lamp for every difference hangs between the frames and lights up with its finder's marker.
+- A pair reaches the view 150 ms before it shows, the first 600 ms after Go. A round ends 150 ms after the last find or after 14 s and the 150 ms wait, then 1.5 s with the missed ones ringed in amber.
+- The view names the things in both pictures, so a changed client could compare them. Hidden pointers.
+- Ranked by points; the most found in one round, 2 at least, feeds Nitpicker.
+- The place: a gallery wall with gold frames, a bench, rope posts and a guard who dozes off.
+
+## Number Rush (6 rounds, `point`)
+
+- The same sky for everyone. Six of 24 kinds a game (`kinds`), two from each of three steps, never two alike: counting up or down, the alphabet, steps, stars by size; then letters backwards, months, words, Roman numbers, dice, clocks, even or odd only, spelling; then skies that turn, sway, tumble or twinkle, sums, and numbers with gaps.
+- The stars of a round lie on one of 44 figures (7 to 16 stars, mirrored by the seed, none twice in a game). Once a round is over the lines glide into it for 0.9 s and it is named.
+- The order shows for 1.2 s before each round, the sky itself reaches the view 150 ms ahead. The next star is never named. A sky turns 0.085 rad/s at most.
+- A right star is 1 point and draws a line in your colour. A wrong one stops your clicks for 0.6 s; empty sky and stars you have are nothing.
+- 1.15, 1.35 or 1.45 s a star by step, and 1.5 s. The first three to finish get 5, 3 and 1 more. A round ends 2.5 s after the third, once everyone present is done, or at the time, each limit with 150 ms grace.
+- Clicks count by seen time, a moving star where its player saw it. `pressed` is shared by host and page, so a star lights at your click.
+- The view holds how far each player is; every pointer is hidden.
+- Ranked by points; the fastest finished round by seconds a star feeds Stargazer.
+- The place: an observatory on a hill with an owl on its dome, a telescope on a tripod, the valley's lights, a dim milky way and a shooting star now and then. The night goes from dusk to dawn over the six rounds.
+
+## Wind Shot (10 arrows, `point`)
+
+- One arrow each in 7 s, all at once. It lands at the crosshair plus the wind, 32 px for each 1 of wind, which is one ring of a big or middle sized target.
+- The wind is 1 to 7 from either side, shown by a sign, a sock and gusts. The crosshair sways 42 px sideways and 30 px up and down by the clock.
+- In rounds 4, 6, 8 and 10 the wind turns once, 2.2 to 3.8 s in, by 3 at least. A plate counts down to it, the new wind is in the view 150 ms ahead.
+- 16 targets (`kinds`), none twice in a game, each placed and paced by the seed. Rounds 1 to 3 are calm: a big target, nine shields, apples on straw men, a small one on a hill, two going up and down on a scale. Rounds 4 to 7 move: gliding, lifted, swinging, turning round, a boar behind bushes, two rows of ducks. Rounds 8 to 10 are wild: a wheel of plates, balloons, a hot air balloon flying off, targets popping up behind bales, pumpkins tossed over.
+- Rings pay 10 down to 1, or 10, 8, 6, 4 and 2 on a smaller target. Anything else pays the number on it.
+- Where everything is comes from one function of the time (`partsAt`), front to back, so a bush or bale in front takes the arrow. What counts is the crosshair, wind and target at the click by seen time (`shotOf`). Your page flies your arrow at your click.
+- Shots stay out of the view until everyone present shot or time is up, only who shot shows. Then the arrows stick out with their owner's shape, what was shot in the air bursts, and cards show best first, 3 s.
+- Pointers are hidden. Ranked by points; the most tens, 1 at least, feed Robin Hood.
+- The place: a castle tournament meadow with striped tents, pennants that lean with the wind, a hedge and villagers behind a rope.
+
+## Keepy Uppy (60 s, `point`)
+
+- Everyone keeps their own balls up on the whole board. One ball at Go, more at 7, 18, 31 and 45 s, thrown in from a side, the same for everyone.
+- A beach ball first, then four of seven others (`makes`), shuffled: a heavy ball that hardly rises, a slow balloon, a small tennis ball and a frisbee that fly far aside, a rugby ball that goes where it likes, a moon ball that leaves the sky for a while, and twins that the first kick sends apart as two balls. A new one shows its name as it comes in.
+- A falling ball low enough can be kicked, which a ring shows, within 62 to 84 px of its middle. It goes up and away from the side it was hit on. A rising ball cannot be kicked, so clicking on wins nothing. Balls spring off the sides.
+- A kick pays as many points as you have balls in the air. A ball that lands is back 2.5 s later.
+- Gravity grows from 720 to 1080 px/s² (`quickest`) over the game, times the ball's own weight, set for a ball at each kick.
+- A flight is a formula from its last kick (`placeOf`). A kick counts by seen time up to the splash, and the page kicks at your click with the same function (`kicked`).
+- Your balls live in `secret`, the view only says how many each has up. Who watches sees the leader's.
+- Pointers are hidden. Ranked by points; the most kicks in a row without a drop, 8 at least, feed Juggler.
+- The place is one of four pools: a village lido with a slide, a tropical bay with a volcano and surfboards, a duck pond by a church, and a hot spring in the snow with a log cabin.
+
+## Untangle (5 rounds, `point`)
+
+- The same net for everyone, sized by 6 to 10 buttons over 17, 20, 22, 24 and 26 s. Built without crossings from the seed, then shuffled onto its start until at least 4 to 8 cross and no single move undoes it.
+- Five of 10 weaves a game (`weaves`): a loose net, one with three buttons sewn fast, two nets in one, one long loop, a wheel, a ladder, a net without loops, a small hoop to stay inside, a bridge and a clover. Five of 10 starts (ring, star, grid, two rows, cross, arch, wave, spiral, triangle, heart) and five of 7 cloths, none twice.
+- A click within 42 px lifts a button, the next puts it down, at least 76 px from any other and kept on the mat.
+- Threads cross when they meet or one runs within 32 px of a button it is not sewn to. Those show in `colours.danger`, a second net's in pink.
+- 4, 3 and 2 for the first three, 1 for anyone else who gets done. A round ends 5 s after the third, once everyone present is done, or at the time, each limit with 150 ms grace.
+- Clicks count by seen time. `pressed` is shared by host and page, so a button lifts and drops at your click.
+- Your own net is in `secret`; the view holds finish times and crossings left, and one solution once the round is over, into which unfinished nets slide.
+- Ranked by points, a tie by the fewest crossings left over all rounds; the fastest net feeds Unraveller.
+- The place: a sewing table by a window, a basket of wool with needles, scissors, spools, a pin cushion, a steaming cup of tea and a sleeping cat whose tail moves.
+
+## Safe Cracker (6 safes, `point`)
+
+- Everyone cracks their own copy of the same safe, announced, the first 600 ms after Go: 2, 2, 3, 3, 3 and 4 bolts with 14, 14, 18, 18, 18 and 22 s. A safe's numbers lie 15 or more apart.
+- The pointer's angle round the dial turns it, 0 to 99. Within 18 of the next number the needle swings, wider and quicker the nearer, never saying which side, and the dial's ticks sound fuller.
+- The first safe is plain, the other five are each another of 10 kinds with their own door and a sign: a slow needle (600 ms behind), a dial that turns 3 a second with its numbers, numbers that creep 1.8 a second, a needle that points the way, a thermometer over the whole dial, two lies that swing half as far, a needle that swings only while you turn, three rings of which one is right, any order, lights out.
+- A click by seen time within 2 of the number slides that bolt back; one further off jams the dial 0.8 s. The 40 px in the middle of the dial takes no click.
+- Each bolt pays 1 at once, the first three to open the safe 3, 2 and 1 more. It closes 150 ms after the third, once everyone present is done or 150 ms after time; the result shows 2.6 s.
+- The view holds the numbers so every page moves its own needle at once: a modified client's limit, like Cup Shuffle's. `secret` holds your own bolts and jam, the view how many bolts each has, shown on their deposit box. Hidden pointers.
+- Ranked by points; the fastest safe feeds Light Fingers. A lucky star lands on the walls or the floor beside the door.
+- The place: a bank's strong room by torch light, with another of 144 pictures on the gold behind every door, deposit boxes, a lantern, a mouse and a sack with a hole.
+
+## Blind Auction (8 lots, `point`)
+
+- 50 things with their own picture, 8 a game. The same eight worths every game, 2, 4, 5, 6, 7, 8, 10 and 12 points, in a fresh order.
+- Four of lots 2 to 7 are special, each another of 7 kinds, said on a sign: the mystery box (its worth reaches the view only once it is sold), the lowest bid wins, the winner pays the next lower bid, everyone pays, two for one (double the points), a chest of 60 coins instead of points, half price.
+- One of each lot up to 5 players, two up to 8, three from 9, each to another bidder.
+- 8 s to bid on a rail from 0 to the coins you have left, 100 at most, in steps of 5. A click by seen time sets the bid, a second click on it locks it, one elsewhere opens it again; your own page shows it at once. Once everyone present has bid it closes within 3 s, at once when all locked in, else 150 ms after time.
+- Equal bids cancel out, the best one left wins. A pass or an Away or gone player's bid buys nothing. Everyone gets 10 coins with every lot after the first, so nobody is ever out of it.
+- The view says who bid and who locked, `secret` your own bid; everyone's coins are shown. Hidden pointers.
+- The reveal (3.4 s) raises the paddles from the lowest bid up, crosses the canceled ones at 1.15 s and drops the gavel at 1.5 s; scores and coins wait for the gavel.
+- After the last lot every 20 coins left pay 1. Ranked by points; the most points for each coin in one buy feed Bargain Hunter. A lucky star lands on the paintings, the clock or beside the carpet.
+- The place: an old auction room in one of four colors by seed, with the lot on velvet under a lamp, a walrus with a gavel, paintings, a grandfather clock and chairs seen from behind.
 
 ## Boss Battle (120 s at most, `run`, levelled)
 

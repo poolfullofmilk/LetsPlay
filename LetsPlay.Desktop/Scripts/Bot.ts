@@ -1,4 +1,5 @@
 import { seeded } from "./Games/Random.ts";
+import { tickFor } from "./Games/Rounds.ts";
 import { apart, clamp } from "./Games/Geometry.ts";
 import { newRunner, shove, startDash, step as stepRunner } from "./Games/Runner.ts";
 import { boardHeight, boardWidth } from "./Games/Theme.ts";
@@ -10,8 +11,6 @@ export interface Bot {
     step(ask: (page: BotPage) => BotMove | null, control: Control, positions: Positions, time: number): void;
     effect(effect: Effect, time: number): void;
 }
-
-const tickMilliseconds = 1000 / 60;
 
 const glideShare = 0.15;
 const glideLeast = 2;
@@ -44,7 +43,7 @@ export const botOf = (slot: number, seed: number, send: (message: GameMessage) =
             if (runner) {
                 Object.assign(aim, target);
                 const dash = move.dash === true && !control.frozen && startDash(runner, time, control.dash?.cooldown);
-                stepRunner(runner, target, tickMilliseconds, time, control);
+                stepRunner(runner, target, tickFor, time, control);
                 send({ kind: "run", x: runner.x, y: runner.y, dash, snap, at: time });
             } else if (control.mode === "point") {
                 const distance = apart(target, aim);

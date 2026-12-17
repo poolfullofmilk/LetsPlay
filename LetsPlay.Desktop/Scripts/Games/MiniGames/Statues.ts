@@ -1,4 +1,4 @@
-import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { between, seeded } from "../Random.ts";
@@ -18,8 +18,8 @@ export interface StatuesGame extends MiniGameState {
     anchors: { [slot: number]: Point | undefined };
     held: number[];
     caught: BySlot;
-    caughtAt: { [slot: number]: number | undefined };
-    finished: { [slot: number]: number | undefined };
+    caughtAt: SomeSlots;
+    finished: SomeSlots;
     progress: BySlot;
     wasAway: { [slot: number]: boolean | undefined };
 }
@@ -31,7 +31,7 @@ interface StatuesView {
     stopAt: number | null;
     restartAt: number | null;
     starts: { [slot: number]: Point };
-    finished: { [slot: number]: number | undefined };
+    finished: SomeSlots;
     progress: BySlot;
     held: number[];
 }
@@ -55,8 +55,8 @@ const startsOf = (slots: number[]) =>
     Object.fromEntries(slots.map((slot, place) => [slot, { x: startX, y: Math.round(hudHeight + ((place + 0.5) * (boardHeight - hudHeight * 2)) / slots.length) }]));
 
 const cycleOf = (random: Random, from: number): CycleFields => {
-    const stopAt = Math.round(from + between(random, playFor[0], playFor[1]));
-    return { stopAt, restartAt: Math.round(stopAt + between(random, stopFor[0], stopFor[1])), stopSent: false, goSent: false, anchors: {}, held: [] };
+    const stopAt = Math.round(from + between(random, ...playFor));
+    return { stopAt, restartAt: Math.round(stopAt + between(random, ...stopFor)), stopSent: false, goSent: false, anchors: {}, held: [] };
 };
 
 const stoppedAt = (view: StatuesView, now: number) => view.stopAt !== null && now >= view.stopAt && (view.restartAt === null || now < view.restartAt);

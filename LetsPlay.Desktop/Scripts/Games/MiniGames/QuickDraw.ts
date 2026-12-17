@@ -1,11 +1,11 @@
-import type { Control, Effect, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
+import type { Control, Effect, MiniGame, MiniGameState, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { isClick } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { block, cloud, disc, fadeDown, line, shadow, shape, stars, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, revealFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
-import { grace, zeros } from "../Rounds.ts";
+import { grace, zeros, placePoints } from "../Rounds.ts";
 
 export interface QuickDrawGame extends MiniGameState {
     random: Random;
@@ -21,7 +21,7 @@ export interface QuickDrawGame extends MiniGameState {
     reactions: BySlot;
     early: number[];
     totals: BySlot;
-    best: { [slot: number]: number | undefined };
+    best: SomeSlots;
 }
 
 export interface QuickDrawView {
@@ -48,15 +48,13 @@ const fakeColours = [colours.warning, colours.accent];
 export const signalLead = 200;
 export const clickFor = 1500;
 export const guessUnder = 100;
-export const resultFor = revealFor;
-const pointsByPlace = [3, 2, 1];
 
 const middle = boardWidth / 2;
 export const lampY = 540;
 export const lampRadius = 150;
 
 const rimRadius = lampRadius + ringGap;
-export const pointer: Control = { mode: "point", walls: [{ x: middle, y: lampY, radius: rimRadius }] };
+const pointer: Control = { mode: "point", walls: [{ x: middle, y: lampY, radius: rimRadius }] };
 
 const fakesOf = (random: Random, from: number, signalAt: number) => {
     if (random() < 0.5) return [];
@@ -70,7 +68,7 @@ const roundFrom = (random: Random, now: number) => {
     return { roundStart: now, signalAt, fakes: fakesOf(random, now, signalAt), told: 0, announced: false, endedAt: null, reactions: {}, early: [] };
 };
 
-export const pointsOf = (reactions: BySlot, slot: number) => pointsByPlace[Object.values(reactions).filter((other) => other < reactions[slot]).length] ?? 0;
+export const pointsOf = (reactions: BySlot, slot: number) => placePoints[Object.values(reactions).filter((other) => other < reactions[slot]).length] ?? 0;
 
 const settle = (game: QuickDrawGame, now: number, effects: Effect[]) => {
     for (const slot of Object.keys(game.reactions).map(Number)) {
@@ -78,7 +76,7 @@ const settle = (game: QuickDrawGame, now: number, effects: Effect[]) => {
         game.best[slot] = Math.min(game.best[slot] ?? Infinity, game.reactions[slot]);
     }
     game.endedAt = now;
-    game.nextAt = now + resultFor;
+    game.nextAt = now + revealFor;
     const quickest = Math.min(...Object.values(game.reactions));
     effects.push({ kind: "note", text: `Finished Round ${game.round} Of ${rounds}, ${Number.isFinite(quickest) ? `Fastest ${quickest}ms` : "Nobody Reacted"}` });
 };

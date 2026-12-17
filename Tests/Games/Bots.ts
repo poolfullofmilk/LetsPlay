@@ -6,7 +6,7 @@ import type { CursorPartyState } from "../../LetsPlay.Desktop/Scripts/Games/Curs
 import { boards } from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/Map.ts";
 import treasureTrail from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/TreasureTrail.ts";
 import type { Harness } from "../Shared.ts";
-import { frame } from "../Shared.ts";
+import { frame, playersOf, slotsOf } from "../Shared.ts";
 
 const longest = 200000;
 
@@ -17,8 +17,6 @@ interface Played {
     faults: string[];
 }
 
-const seats = (count: number) => Array.from({ length: count }, (_, slot) => ({ slot, name: `Bot ${slot}` }));
-
 const host = (module: typeof cursorParty, started: CursorPartyState, count: number, seed: number, over: (state: CursorPartyState) => boolean, most: number): Played => {
     let state = started;
     const moved = Array.from({ length: count }, () => 0);
@@ -28,7 +26,7 @@ const host = (module: typeof cursorParty, started: CursorPartyState, count: numb
     const reported: Positions = {};
     const dashed: { [slot: number]: number } = {};
     let now = 0;
-    const bots = seats(count).map(({ slot }) =>
+    const bots = slotsOf(count).map((slot) =>
         botOf(slot, seed, (message) => {
             if (message.kind === "run" || message.kind === "point") {
                 const spot = { x: Number(message.x), y: Number(message.y) };
@@ -63,16 +61,16 @@ const host = (module: typeof cursorParty, started: CursorPartyState, count: numb
 };
 
 const play = (id: string, count: number, seed: number) => {
-    const state = cursorParty.start(seats(count), { seed, now: 0 });
+    const state = cursorParty.start(playersOf(count), { seed, now: 0 });
     state.offer = [id];
     cursorParty.input(state, state.chooser!, { kind: "pick", game: id }, 0);
-    state.ready = seats(count).map((seat) => seat.slot);
+    state.ready = slotsOf(count);
     const played = host(cursorParty, state, count, seed, (current) => current.phase === "results", longest);
     return { ...played, rows: state.results?.rows ?? [] };
 };
 
 const party = (module: typeof cursorParty, count: number, seed: number, length: string, map?: string) => {
-    const state = module.start(seats(count), { seed, now: 0, length, map });
+    const state = module.start(playersOf(count), { seed, now: 0, length, map });
     return { ...host(module, state, count, seed, (current) => current.over, 2 * 3600 * 1000), state };
 };
 

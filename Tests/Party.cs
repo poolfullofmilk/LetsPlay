@@ -84,6 +84,19 @@ try
         (await Task.WhenAll(sides.Select(side => TalksAsync(side, "back")))).All(talks => talks)
     );
 
+    var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    (Side Host, Side Friend) handed = (
+        new(90, SecureChannel.FromKey(key, isHost: true)!, isHost: true, server),
+        new(90, SecureChannel.FromKey(key, isHost: false)!, isHost: false, server)
+    );
+    Check(
+        "Links Two Friends By A Key Alone",
+        await WithinAsync(handed.Host.Links.Reader, 10) is not null
+            && await WithinAsync(handed.Friend.Links.Reader, 10) is not null
+            && await TalksAsync(handed, "handed over")
+    );
+    await handed.Friend.Link.StopAsync();
+
     await sides[2].Friend.Link.StopAsync();
     Check("Hears A Goodbye", await EndedAsync(sides[2].Host) == "bye");
     Check("Leaves Quietly", await EndedAsync(sides[2].Friend) == "stopped");
@@ -177,6 +190,16 @@ void CheckHelpers()
                 .SequenceEqual(["Sam"])
             && counted.BeatenBy(new("", [new("Sam", true, "", null)])).Length == 0
     );
+    var picks = new Stats([]).WithPick("hoops", "timber").WithPick("plinko", "hoops");
+    Check(
+        "Counts What Was Offered And What Was Picked",
+        picks.Picks is { } counts
+            && counts["hoops"] == new PickStats(2, 1)
+            && counts["timber"] == new PickStats(1, 0)
+            && picks.With(first).Picks == counts
+            && !Stats.IsGame("../x")
+            && !Stats.IsGame("")
+    );
     var ice = IceList.For(
         [
             new(["turn:turn.cloudflare.com:80?transport=tcp"], "", "secret"),
@@ -233,6 +256,21 @@ async Task CheckSecureChannelAsync()
     var nonces = RandomNumberGenerator.GetBytes(64);
     var (there, back) = (host.Linked(nonces), friend.Linked(nonces));
     Check("Links Under New Keys", Opens(there, back) && Opens(back, there));
+    var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    var (next, follower) = (
+        SecureChannel.FromKey(key, isHost: true),
+        SecureChannel.FromKey(key, isHost: false)
+    );
+    Check(
+        "Opens A Channel From The Next Host's Key, Never From A Bad One",
+        next is not null
+            && follower is not null
+            && next.LinkId == follower.LinkId
+            && Opens(next, follower)
+            && Opens(follower, next)
+            && SecureChannel.FromKey("bad", isHost: true) is null
+            && SecureChannel.FromKey(Convert.ToBase64String(new byte[16]), isHost: true) is null
+    );
     Check(
         "Fails Both Sides On A Wrong Code",
         await AgreeAsync("482913275", "482913276") == (null, null)

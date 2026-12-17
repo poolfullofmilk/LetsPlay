@@ -2,6 +2,7 @@ import type { Effect, Point, Positions, Random } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick } from "../Random.ts";
+import { tickFor } from "../Rounds.ts";
 import type { Paint } from "../Scenery.ts";
 import { boardHeight, boardWidth, colours, drawGlow, drawPop, drawProgressRing, ease, popFor } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
@@ -49,7 +50,7 @@ const landing = ({ random, seen }: Luck, { runs, spots }: Place, players: readon
 
 export const tickLuck = (luck: Luck, positions: Positions, place: Place, now: number, effects: Effect[]): number | null => {
     const spots = Object.entries(positions).flatMap(([slot, spot]) => (spot ? [{ slot: Number(slot), x: spot.x, y: spot.y }] : []));
-    if (place.runs && spots.length && Math.floor(now / seenEvery) !== Math.floor((now - 1000 / 60) / seenEvery)) luck.seen = [...luck.seen, pick(luck.random, spots)].slice(-seenMost);
+    if (place.runs && spots.length && Math.floor(now / seenEvery) !== Math.floor((now - tickFor) / seenEvery)) luck.seen = [...luck.seen, pick(luck.random, spots)].slice(-seenMost);
     const { lucky } = luck;
     if (lucky && now >= lucky.until) luck.lucky = null;
     if (lucky && lucky.by === null) {

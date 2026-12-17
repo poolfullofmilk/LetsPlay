@@ -1,14 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import type { FakeContext, Harness } from "../Shared.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import BlindStop, { type BlindStopGame, type BlindStopView, ballAt, errorText, flagFrom, flagTo, fogEarly, fogLate, lateFor, readyFor, resultFor, roundOf, rounds, startLead, startX, stopX, travelFrom, travelTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlindStop.ts";
+import BlindStop, { type BlindStopGame, type BlindStopView, ballAt, errorText, flagFrom, flagTo, fogEarly, fogLate, lateFor, readyFor, roundOf, rounds, startLead, startX, stopX, travelFrom, travelTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlindStop.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { frame, numbersIn, survivesJson } from "../Shared.ts";
+import { frame, goAt, numbersIn, playersOf, slotsOf, survivesJson } from "../Shared.ts";
 import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
+import { revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
-const goAt = 5000;
-
-const fresh = (count = 3, seed = 1): BlindStopGame => BlindStop.start([...Array(count).keys()], seeded(seed), goAt);
+const fresh = (count = 3, seed = 1): BlindStopGame => BlindStop.start(slotsOf(count), seeded(seed), goAt);
 
 const tick = (game: BlindStopGame, now: number) => {
     const effects: Effect[] = [];
@@ -28,8 +27,6 @@ const click = (game: BlindStopGame, slot: number, now: number, lag = 0) => {
     return effects;
 };
 
-const playersOf = (count: number) => [...Array(count).keys()].map((slot) => ({ slot, name: `Player ${slot}` }));
-
 const textsFor = (view: BlindStopView, you: number | undefined, now: number) => {
     const texts: string[] = [];
     const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), fillText: (text: string) => texts.push(text) };
@@ -44,7 +41,7 @@ const textsFor = (view: BlindStopView, you: number | undefined, now: number) => 
 const playOut = (count: number, seed: number, context?: FakeContext) => {
     const game = fresh(count, seed);
     const aim = seeded(seed + 1000);
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     const flags: number[] = [];
     const best: { [slot: number]: number } = {};
     const faults: string[] = [];
@@ -142,7 +139,7 @@ export async function run({ check, fakeContext }: Harness) {
     click(prompt, 0, prompt.arriveAt - 60);
     click(prompt, 1, prompt.arriveAt + 90);
     const notes = simulate(prompt, prompt.arriveAt + 90, prompt.arriveAt + 90 + frame);
-    check("a round ends once everyone present stopped, an away player never holds it up", prompt.endedAt !== null && prompt.endedAt < prompt.arriveAt + 90 + frame && prompt.nextAt === prompt.endedAt + resultFor && prompt.totals[0] === 3 && prompt.totals[1] === 2 && prompt.totals[2] === 0 && notes.some((effect) => effect.kind === "note" && effect.text === `Finished Round 1 Of ${rounds}, Closest 60ms`), JSON.stringify(prompt.totals));
+    check("a round ends once everyone present stopped, an away player never holds it up", prompt.endedAt !== null && prompt.endedAt < prompt.arriveAt + 90 + frame && prompt.nextAt === prompt.endedAt + revealFor && prompt.totals[0] === 3 && prompt.totals[1] === 2 && prompt.totals[2] === 0 && notes.some((effect) => effect.kind === "note" && effect.text === `Finished Round 1 Of ${rounds}, Closest 60ms`), JSON.stringify(prompt.totals));
 
     const slow = fresh(2, 6);
     simulate(slow, goAt, slow.arriveAt + lateFor + grace - frame);
@@ -177,15 +174,15 @@ export async function run({ check, fakeContext }: Harness) {
     click(next, 1, next.arriveAt + 10);
     simulate(next, next.arriveAt, next.arriveAt + 10 + frame);
     const endedAt = next.endedAt!;
-    simulate(next, next.arriveAt + 10 + frame, endedAt + resultFor + 100);
+    simulate(next, next.arriveAt + 10 + frame, endedAt + revealFor + 100);
     const second = BlindStop.view(next);
-    check("the next round begins 1.5 s after the results, its roll hidden again", next.round === 2 && next.roundStart >= endedAt + resultFor && next.roundStart < endedAt + resultFor + frame && second.endedAt === null && second.startAt === null && second.arriveAt === null && Object.keys(second.stops).length === 0, `${(next.roundStart - endedAt).toFixed(0)} ms after`);
+    check("the next round begins 1.5 s after the results, its roll hidden again", next.round === 2 && next.roundStart >= endedAt + revealFor && next.roundStart < endedAt + revealFor + frame && second.endedAt === null && second.startAt === null && second.arriveAt === null && Object.keys(second.stops).length === 0, `${(next.roundStart - endedAt).toFixed(0)} ms after`);
 
     const context = fakeContext();
     const pair = playOut(2, 11, context);
     const crowd = playOut(8, 12, context);
     const lengths = `${(pair.length / 1000).toFixed(1)} s for 2, ${(crowd.length / 1000).toFixed(1)} s for 8`;
-    check("six rounds for 2 and 8 players in 30 to 50 s, done after the last results", [pair, crowd].every((played) => played.flags.length === rounds && played.game.round === rounds && played.doneAt >= played.game.endedAt! + resultFor && played.doneAt < played.game.endedAt! + resultFor + frame && played.length >= 30000 && played.length <= 50000), lengths);
+    check("six rounds for 2 and 8 players in 30 to 50 s, done after the last results", [pair, crowd].every((played) => played.flags.length === rounds && played.game.round === rounds && played.doneAt >= played.game.endedAt! + revealFor && played.doneAt < played.game.endedAt! + revealFor + frame && played.length >= 30000 && played.length <= 50000), lengths);
     check("blind stop views survive JSON and draw in every phase", !pair.faults.length && !crowd.faults.length && context.calls.count > 0 && BlindStop.control().mode === "point" && BlindStop.view(crowd.game).endsAt === null && BlindStop.scoreOf(BlindStop.view(crowd.game), 0) === String(crowd.game.totals[0]), [...new Set([...pair.faults, ...crowd.faults])].join("; "));
 
     const clockwork = BlindStop.award(crowd.game);

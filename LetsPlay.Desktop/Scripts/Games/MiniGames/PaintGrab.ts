@@ -1,11 +1,10 @@
 import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
-import { apart } from "../Geometry.ts";
+import { apart, clamp, roomiest, tilesOf } from "../Geometry.ts";
 import type { Corner } from "../Outline.ts";
 import { outlinesOf, traceSoft } from "../Outline.ts";
-import type { Shape } from "../Players.ts";
 import { lookOf, trace } from "../Players.ts";
 import { between, seeded, whole } from "../Random.ts";
-import { runnerRadius } from "../Runner.ts";
+import { nearestTo, runnerRadius } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
 import { beam, block, disc, lamp, line, pool, shadow, shape, underfoot, vignette, wash, shade } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, ease, edge, gap, hudHeight, strokes, terrain } from "../Theme.ts";
@@ -36,12 +35,13 @@ export interface PaintGrabView {
     counts: BySlot;
 }
 
-export const length = 45000;
+const length = 45000;
 export const columns = 48;
-export const rows = 24;
+const rows = 24;
 export const cellSize = 40;
 
 export const gridTop = boardHeight - rows * cellSize;
+const { tileAt, centreOf } = tilesOf(0, gridTop, cellSize, columns, rows);
 const ceiling = { x: 0, y: 0, width: boardWidth, height: gridTop };
 const wetFor = 1500;
 const bucketEvery = 10000;
@@ -49,13 +49,6 @@ const bucketRadius = 26;
 export const splashReach = 2;
 const spotTries = 16;
 const shareHeight = 16;
-
-const drawShapeAt = (context: Paint, mark: Shape, x: number, y: number) => {
-    context.fillStyle = colours.chrome;
-    context.beginPath();
-    trace(context, mark, x, y, 5);
-    context.fill();
-};
 
 const dry = 97;
 const wet = 65;
@@ -83,9 +76,8 @@ export const covered = (position: Point, radius: number, grid: Grid = paintGrid)
     for (let row = Math.floor((position.y - grid.top - radius) / grid.cell); row <= Math.floor((position.y - grid.top + radius) / grid.cell); row++) {
         for (let column = Math.floor((position.x - radius) / grid.cell); column <= Math.floor((position.x + radius) / grid.cell); column++) {
             if (row < 0 || row >= grid.rows || column < 0 || column >= grid.columns) continue;
-            const nearestX = Math.max(column * grid.cell, Math.min(position.x, (column + 1) * grid.cell));
-            const nearestY = Math.max(grid.top + row * grid.cell, Math.min(position.y, grid.top + (row + 1) * grid.cell));
-            if (Math.hypot(position.x - nearestX, position.y - nearestY) < radius) cells.push(row * grid.columns + column);
+            const nearest = { x: clamp(position.x, column * grid.cell, (column + 1) * grid.cell), y: clamp(position.y, grid.top + row * grid.cell, grid.top + (row + 1) * grid.cell) };
+            if (apart(position, nearest) < radius) cells.push(row * grid.columns + column);
         }
     }
     return cells;
@@ -93,19 +85,9 @@ export const covered = (position: Point, radius: number, grid: Grid = paintGrid)
 
 const dropBucket = (game: PaintGrabGame) => {
     const leader = game.slots.reduce((best, slot) => (game.counts[slot] > game.counts[best] ? slot : best));
-    const leaderCells = game.owners.flatMap((owner, index) => (owner === leader ? [index] : []));
-    let best: { column: number; row: number } | null = null;
-    let bestRoom = -1;
-    for (let attempt = 0; attempt < spotTries; attempt++) {
-        const column = whole(game.random, splashReach, columns - 1 - splashReach);
-        const row = whole(game.random, splashReach, rows - 1 - splashReach);
-        const room = Math.min(Infinity, ...leaderCells.map((index) => Math.hypot((index % columns) - column, Math.floor(index / columns) - row)));
-        if (room > bestRoom) {
-            best = { column, row };
-            bestRoom = room;
-        }
-    }
-    game.buckets.push({ column: best!.column, row: best!.row, x: (best!.column + 0.5) * cellSize, y: gridTop + (best!.row + 0.5) * cellSize });
+    const leaderCells = game.owners.flatMap((owner, index) => (owner === leader ? [{ x: index % columns, y: Math.floor(index / columns) }] : []));
+    const { x: column, y: row } = roomiest(spotTries, leaderCells, () => ({ x: whole(game.random, splashReach, columns - 1 - splashReach), y: whole(game.random, splashReach, rows - 1 - splashReach) }));
+    game.buckets.push({ column, row, ...centreOf(row * columns + column) });
 };
 
 const splash = (game: PaintGrabGame, bucket: Bucket, slot: number, now: number) => {
@@ -415,9 +397,7 @@ const drawPaint = (context: Paint, grid: string) => {
         for (let index = 0; index < fresh.length; index++) {
             if (fresh[index] < 0) continue;
             const [x, y] = [(index % columns) * cellSize, gridTop + Math.floor(index / columns) * cellSize];
-            if (fresh[above ? index - columns : index + columns] === fresh[index]) {
-                continue;
-            }
+            if (fresh[above ? index - columns : index + columns] === fresh[index]) continue;
             const [first, last] = [fresh[index - 1] !== fresh[index], fresh[index + 1] !== fresh[index]];
             context.rect(x + (first ? soft : 0), above ? y + 4 : y + cellSize - 5, cellSize - (first ? soft : 0) - (last ? soft : 0), above ? 4 : 5);
         }
@@ -481,15 +461,7 @@ export default {
             if (position) for (const index of covered(position, runnerRadius)) paint(game, index, slot, now);
         }
         for (const bucket of [...game.buckets]) {
-            let taker: number | null = null;
-            let nearest = runnerRadius + bucketRadius;
-            for (const slot of game.slots) {
-                const position = positions[slot];
-                const distance = position ? apart(position, bucket) : Infinity;
-                if (distance >= nearest) continue;
-                nearest = distance;
-                taker = slot;
-            }
+            const taker = nearestTo(bucket, game.slots, positions, runnerRadius + bucketRadius);
             if (taker === null) continue;
             splash(game, bucket, taker, now);
             game.buckets = game.buckets.filter((other) => other !== bucket);
@@ -511,10 +483,8 @@ export default {
         const bucket = view.buckets.find((candidate) => apart(candidate, at) < 400 + luck(`near ${candidate.column} ${candidate.row}`) * 900 && luck(`take ${candidate.column} ${candidate.row}`) < 0.7);
         if (bucket) return { x: bucket.x, y: bucket.y };
         const unpainted = (spot: Point) => {
-            const column = Math.floor(spot.x / cellSize);
-            const row = Math.floor((spot.y - gridTop) / cellSize);
-            const cell = column < 0 || column >= columns || row < 0 || row >= rows ? "?" : view.grid[row * columns + column];
-            return cell === "?" || cell.toLowerCase() === String.fromCharCode(97 + slot) ? 0 : 1;
+            const cell = tileAt(spot);
+            return cell < 0 || view.grid[cell].toLowerCase() === String.fromCharCode(dry + slot) ? 0 : 1;
         };
         const ways = [...Array(12).keys()].map((index) => {
             const angle = (index * Math.PI) / 6;
@@ -547,9 +517,12 @@ export default {
             const look = lookOf(Number(slot));
             context.fillStyle = look.colour;
             context.fillRect(left, top, share, shareHeight);
-            context.globalAlpha = alphas.soft;
-            if (share > 28) drawShapeAt(context, look.shape, left + share / 2, top + shareHeight / 2);
-            context.globalAlpha = 1;
+            if (share > 28) {
+                context.fillStyle = alpha(colours.chrome, alphas.soft);
+                context.beginPath();
+                trace(context, look.shape, left + share / 2, top + shareHeight / 2, 5);
+                context.fill();
+            }
             left += share;
         }
         context.restore();

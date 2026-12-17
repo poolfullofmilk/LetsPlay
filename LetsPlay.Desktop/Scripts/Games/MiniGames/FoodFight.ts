@@ -5,8 +5,8 @@ import { lookOf } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
 import { block, disc, glint, line, type Paint, shape, smoke, type Spot, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, drawZone, ease, fadeFor, hudHeight, popFor, ringGap, strokes, terrain } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, drawZone, ease, fadeFor, gap, hudHeight, popFor, ringGap, strokes, terrain } from "../Theme.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 export interface Pie extends Point {
     slot: number;
@@ -87,8 +87,6 @@ export const cakeFirst = 6000;
 export const cakeEvery = 9000;
 export const cakeReach = 44;
 export const burstReach = 130;
-
-export const cakeLead = 150;
 
 export const judgeWindow = 100;
 export const splatsKept = 16;
@@ -196,8 +194,8 @@ const fly = (game: FoodFightGame, pie: Thrown, present: number[], positions: Pos
 };
 
 const serve = (game: FoodFightGame, present: number[], positions: Positions, now: number) => {
-    const lead = Math.max(...present.map((slot) => game.points[slot]));
-    const leaders = present.filter((slot) => game.points[slot] === lead).map((slot) => positions[slot]!);
+    const most = Math.max(...present.map((slot) => game.points[slot]));
+    const leaders = present.filter((slot) => game.points[slot] === most).map((slot) => positions[slot]!);
     let best = { x: boardWidth / 2, y: 579 };
     let bestRoom = 0;
     for (let attempt = 0; attempt < spotTries; attempt++) {
@@ -208,7 +206,7 @@ const serve = (game: FoodFightGame, present: number[], positions: Positions, now
             bestRoom = open;
         }
     }
-    return { ...best, born: Math.round(now) + cakeLead };
+    return { ...best, born: Math.round(now) + lead };
 };
 
 const paintTray = (context: Paint, x: number, y: number, long: boolean, random: Random) => {
@@ -478,7 +476,7 @@ const drawCanteen = (context: Paint, view: FoodFightView, page: DrawPage) => {
     }
     drawPies(context, view, page);
     for (const { slot, x, y, at, points, cake } of mess.values()) {
-        if (points) drawPop(context, `+${points}`, x, y - 40, now - at, lookOf(slot).colour);
+        if (points) drawPop(context, `+${points}`, x, y - runnerRadius - gap, now - at, lookOf(slot).colour);
         if (cake && now >= at && now - at < popFor) glint(context, alpha(terrain.cap, 1 - (now - at) / popFor), x, y, burstReach * ease((now - at) / popFor));
     }
 };

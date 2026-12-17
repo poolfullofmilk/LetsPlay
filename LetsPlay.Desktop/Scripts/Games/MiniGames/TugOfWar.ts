@@ -3,7 +3,7 @@ import { isClick, pointing } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
 import { drawMarker } from "../Players.ts";
 import { whole } from "../Random.ts";
-import { endRound, grace, zeros } from "../Rounds.ts";
+import { endRound, grace, zeros, allHidden } from "../Rounds.ts";
 import { block, cloud, disc, dust, fadeDown, house, line, oak, type Paint, shape, type Spot, tuft, flood, ring, shade } from "../Scenery.ts";
 import { both, drawTeamBanner, drawTeams, squads, type Team, type TeamGame, type Teams } from "../Teams.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCount, drawGlow, drawLayer, drawPlate, drawPop, drawRound, drawText, ease, fadeFor, fitText, goFor, hudHeight, isWatching, named, popFor, sizes, strokes, terrain } from "../Theme.ts";
@@ -416,7 +416,7 @@ export default {
         last: game.last,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 

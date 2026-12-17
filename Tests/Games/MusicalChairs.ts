@@ -5,12 +5,10 @@ import MusicalChairs, { type MusicalChairsGame, chairClear, chairGap, chairRadiu
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, edge, gap, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { average, frame, names, spotsOf, toward } from "../Shared.ts";
+import { average, frame, goAt, names, slotsOf, spotsOf, toward } from "../Shared.ts";
 import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
 
 type Stamped = Effect & { name?: string; x?: number; y?: number; at?: number; now: number };
-
-const goAt = 5000;
 
 const rim: Point[] = [
     { x: 20, y: 90 },
@@ -23,10 +21,10 @@ const rim: Point[] = [
     { x: 1900, y: 576 },
 ];
 
-const idle = (count: number, moved: Positions = {}): Positions => ({ ...Object.fromEntries([...Array(count).keys()].map((slot) => [slot, rim[slot]])), ...moved });
+const idle = (count: number, moved: Positions = {}): Positions => ({ ...Object.fromEntries(slotsOf(count).map((slot) => [slot, rim[slot]])), ...moved });
 
 const fresh = (count: number, seed: number): MusicalChairsGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     return MusicalChairs.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 

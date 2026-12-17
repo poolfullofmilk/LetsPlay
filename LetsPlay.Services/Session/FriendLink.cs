@@ -103,10 +103,14 @@ public sealed class FriendLink(int id, SecureChannel channel, bool isHost, Uri s
         }
     }
 
-    public async Task StopAsync()
+    public async Task StopAsync(bool saysBye = true)
     {
-        using var limit = new CancellationTokenSource(Peer.GoodbyeLimit);
-        await SendAsync(new { kind = "bye" }, limit.Token);
+        if (saysBye)
+        {
+            using var limit = new CancellationTokenSource(Peer.GoodbyeLimit);
+            await SendAsync(new { kind = "bye" }, limit.Token);
+        }
+
         try
         {
             await _stop.CancelAsync();

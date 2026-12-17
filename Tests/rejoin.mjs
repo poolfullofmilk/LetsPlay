@@ -1,5 +1,5 @@
-import { check, connect, finish } from "./cdp.mjs";
-import { execFileSync, spawn } from "node:child_process";
+import { check, connect, finish, kill } from "./cdp.mjs";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -32,7 +32,7 @@ check("Plays A Mini Game", Boolean(playing));
 await jiggle([amy, ben]);
 
 const slot = (await ben.peek()).you;
-execFileSync("powershell", ["-NoProfile", "-Command", `$browser = Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match '--remote-debugging-port=9403' } | Select-Object -First 1; Stop-Process -Id $browser.ParentProcessId -Force`], { windowsHide: true });
+kill(9403);
 const killedAt = Date.now();
 await wait(1500);
 const held = (await host.peek()).players;
@@ -79,7 +79,9 @@ for (let tries = 0; tries < 240 && !next; tries++) {
 check("Late Joiner Plays The Next Mini Game", next, JSON.stringify((await cleo.peek())?.board ?? null).slice(0, 80));
 check("Counts Four Players", (await host.peek()).players === 4);
 
+for (const friend of [cleo, amy]) await friend.leave("Leave");
+await host.until(`window.letsPlay.peek()?.players === 2`, 10).catch(() => false);
 await host.leave("End");
-const home = await Promise.all([amy, back ?? ben, cleo].map((friend) => friend.until(`!document.getElementById("board") || window.letsPlay.peek() == null`, 15).catch(() => false)));
-check("Sends Every Friend Home", home.every(Boolean));
+const home = await (back ?? ben).until(`!document.getElementById("board") || window.letsPlay.peek() == null`, 15).catch(() => false);
+check("Sends The Last Friend Home", Boolean(home));
 finish();

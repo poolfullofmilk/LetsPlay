@@ -1,5 +1,5 @@
-import type { Control, Effect, Lags, Point, Position, Positions, Wall } from "./Contract.ts";
-import { apart, clamp, nearestOn } from "./Geometry.ts";
+import type { Control, Effect, Lags, Point, Position, Positions, Rectangle, Wall } from "./Contract.ts";
+import { angleBetween, apart, clamp, nearestOn } from "./Geometry.ts";
 import { boardHeight, boardWidth, hudHeight } from "./Theme.ts";
 
 export interface Runner extends Point {
@@ -47,11 +47,11 @@ const inBoard = (point: Point, radius: number): Point => ({
     y: clamp(point.y, hudHeight + radius, boardHeight - radius),
 });
 
+const nearestIn = (wall: Rectangle, point: Point): Point => ({ x: clamp(point.x, wall.x, wall.x + wall.width), y: clamp(point.y, wall.y, wall.y + wall.height) });
+
 export const touches = (point: Point, radius: number, wall: Wall): boolean => {
     if (wall.radius != null) return apart(point, wall) < wall.radius + radius;
-    const nearestX = Math.max(wall.x, Math.min(point.x, wall.x + wall.width));
-    const nearestY = Math.max(wall.y, Math.min(point.y, wall.y + wall.height));
-    return Math.hypot(point.x - nearestX, point.y - nearestY) < radius;
+    return apart(point, nearestIn(wall, point)) < radius;
 };
 
 export const touchesAny = (point: Point, radius: number, walls?: readonly Wall[]): boolean => (walls ?? []).some((wall) => touches(point, radius, wall));
@@ -62,10 +62,9 @@ const pushOut = (point: Point, radius: number, wall: Wall): Point => {
         const reach = wall.radius + radius + clear;
         return { x: wall.x + ((point.x - wall.x) / distance) * reach, y: wall.y + ((point.y - wall.y) / distance) * reach };
     }
-    const nearestX = Math.max(wall.x, Math.min(point.x, wall.x + wall.width));
-    const nearestY = Math.max(wall.y, Math.min(point.y, wall.y + wall.height));
-    const distance = Math.hypot(point.x - nearestX, point.y - nearestY);
-    if (distance > 0) return { x: nearestX + ((point.x - nearestX) / distance) * (radius + clear), y: nearestY + ((point.y - nearestY) / distance) * (radius + clear) };
+    const near = nearestIn(wall, point);
+    const distance = apart(point, near);
+    if (distance > 0) return { x: near.x + ((point.x - near.x) / distance) * (radius + clear), y: near.y + ((point.y - near.y) / distance) * (radius + clear) };
     const exits = [
         { x: wall.x - radius, y: point.y, cost: point.x - wall.x },
         { x: wall.x + wall.width + radius, y: point.y, cost: wall.x + wall.width - point.x },
@@ -131,8 +130,8 @@ export const step = (runner: Runner, target: Point, milliseconds: number, now: n
     if (rules.steer) {
         runner.heading ??= rules.steer.heading;
         const want = distance > 1 ? Math.atan2(towardY, towardX) : runner.heading;
-        const off = Math.atan2(Math.sin(want - runner.heading), Math.cos(want - runner.heading));
-        runner.heading += Math.max(-rules.steer.turn * seconds, Math.min(rules.steer.turn * seconds, off));
+        const most = rules.steer.turn * seconds;
+        runner.heading += clamp(angleBetween(runner.heading, want), -most, most);
         moveX = Math.cos(runner.heading) * speed * seconds;
         moveY = Math.sin(runner.heading) * speed * seconds;
     }

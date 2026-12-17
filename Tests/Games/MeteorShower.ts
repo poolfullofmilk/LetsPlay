@@ -1,15 +1,16 @@
 import type { Harness, Check, FakeContext } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import MeteorShower, { type Meteor, type MeteorShowerGame, aimShare, bigShare, blockFor, judgeWindow, kinds, length, perPlayer, rateAt, rates, safeFor, shortest, spawnLead, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MeteorShower.ts";
+import MeteorShower, { type Meteor, type MeteorShowerGame, aimShare, bigShare, blockFor, judgeWindow, kinds, length, perPlayer, rateAt, rates, safeFor, shortest, stunFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/MeteorShower.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { average, frame, goAt, near, spotsOf, survivesJson } from "../Shared.ts";
+import { average, frame, goAt, near, slotsOf, spotsOf, survivesJson } from "../Shared.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const reach = kinds.normal.radius + runnerRadius;
 
 const gameOf = (count: number, seed = 1): MeteorShowerGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     return MeteorShower.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
@@ -33,7 +34,7 @@ const simulate = (game: MeteorShowerGame, from: number, to: number, positionsAt:
 const wanderers = (count: number, seed: number) => {
     const random = seeded(seed);
     const spotIn = () => ({ x: between(random, 40, boardWidth - 40), y: between(random, hudHeight + 40, boardHeight - hudHeight - 40) });
-    const runners = [...Array(count).keys()].map(() => ({ ...spotIn(), goal: spotIn() }));
+    const runners = slotsOf(count).map(() => ({ ...spotIn(), goal: spotIn() }));
     return (): Positions => {
         for (const runner of runners) {
             const distance = Math.hypot(runner.goal.x - runner.x, runner.goal.y - runner.y);
@@ -117,13 +118,13 @@ const spawnChecks = (check: Check) => {
         MeteorShower.tick(watched, now, standing, {}, []);
         for (const [id, meteor] of Object.entries(MeteorShower.view(watched).meteors)) if (!announced.has(id)) announced.set(id, meteor.shows - now);
     }
-    check("every meteor reaches the view 150 ms before its shadow shows", announced.size > 80 && [...announced.values()].every((ahead) => ahead > spawnLead - frame * 2), `${announced.size} meteors, least ${Math.min(...announced.values()).toFixed(0)} ms ahead`);
+    check("every meteor reaches the view 150 ms before its shadow shows", announced.size > 80 && [...announced.values()].every((ahead) => ahead > lead - frame * 2), `${announced.size} meteors, least ${Math.min(...announced.values()).toFixed(0)} ms ahead`);
 
     const runs = [1, 2, 3, 4].map((seed) => play(gameOf(4, seed), () => standing).spawned);
     const meteors = runs.flat().map((entry) => entry.meteor);
     const big = meteors.filter((meteor) => meteor.radius === kinds.big.radius);
     const warned = (meteor: Meteor) => (meteor.lands - meteor.shows) / (meteor.radius === kinds.big.radius ? kinds.big.warning : kinds.normal.warning);
-    const expectedWarning = (meteor: Meteor) => 1 - (1 - shortest) * Math.min(1, (meteor.shows - spawnLead - goAt) / length);
+    const expectedWarning = (meteor: Meteor) => 1 - (1 - shortest) * Math.min(1, (meteor.shows - lead - goAt) / length);
     const shaped = meteors.every((meteor) => Math.abs(warned(meteor) - expectedWarning(meteor)) < 0.002 && [kinds.big.radius, kinds.normal.radius].includes(meteor.radius));
     check("about 20% big meteors, radius 150 with 1.3 s of warning, the rest 90 with 0.95 s, down to 72% by the end", shaped && kinds.big.warning === 1300 && kinds.normal.warning === 950 && bigShare === 0.2 && near(big.length / meteors.length, bigShare, 0.3), `${((big.length / meteors.length) * 100).toFixed(1)}% big of ${meteors.length}`);
     const onRunner = (meteor: Meteor) => Object.values(standing).some((spot) => spot.x === meteor.x && spot.y === meteor.y);

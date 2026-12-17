@@ -8,7 +8,7 @@ import { type Paint, beam, block, disc, line, shadow, vignette, wash } from "../
 import type { Box } from "../Theme.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, durationText, ease, fadeFor, fitText, gap, named, padding, pointerSize, radii, ringGap, shownFor, sizes, tagHeight, terrain, drawOutline } from "../Theme.ts";
 import { closeness, curveOf, doodles, extend, mostInk } from "./Drawings.ts";
-import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
+import { firstAfter, grace, lead, zeros, allHidden, placePoints } from "../Rounds.ts";
 
 interface Turn {
     artists: number[];
@@ -80,7 +80,6 @@ interface DrawAndGuessView {
 const aloneUpTo = 4;
 export const drawFor = 15000;
 export const revealFor = 4000;
-const placePoints = [3, 2, 1];
 
 export const holdLeast = 80;
 
@@ -105,7 +104,7 @@ const onSheet = (sheet: Box, { x, y }: Point): Point => ({ x: Math.round(clamp(x
 const pressOf = (sheet: Box, spot: Point, down: boolean) => (inside(clearBox, spot) ? "clear" : down ? "up" : inside(sheet, spot) ? "down" : null);
 const spotsIn = (strokes: readonly Point[][]) => strokes.reduce((sum, stroke) => sum + stroke.length, 0);
 
-export const teamsOf = (order: readonly number[]): number[][] => {
+const teamsOf = (order: readonly number[]): number[][] => {
     const size = order.length > aloneUpTo ? 2 : 1;
     const turns = Array.from({ length: order.length < 3 ? 3 : 2 }, (_, time) => (order.length % 2 ? order : [...order.slice(time), ...order.slice(0, time)])).flat();
     return Array.from({ length: Math.ceil(turns.length / size) }, (_, round) => turns.slice(round * size, (round + 1) * size));
@@ -372,7 +371,7 @@ const drawAnswers = (context: Paint, view: DrawAndGuessView, turn: Turn, page: D
         context.globalAlpha = base * (typeof chosen === "number" && chosen !== index ? 1 - (1 - alphas.faded) * shown : 1);
         if (reveal?.right === index) drawGlow(context, middle.x, middle.y, 230, colours.good);
         slate(context, box);
-        drawText(context, fitText(context, word, box.width - padding * 2, sizes.title, 700), middle.x, middle.y + 1, { size: sizes.title, weight: 700, align: "center" });
+        drawText(context, fitText(context, word, box.width - padding * 2, sizes.title, 700), middle.x, middle.y, { size: sizes.title, weight: 700, align: "center" });
         context.globalAlpha = base * shown;
         if (chosen === index) drawOutline(context, box, reveal ? colours.good : colours.accent);
         if (!reveal) return;
@@ -387,10 +386,10 @@ const drawWord = (context: Paint, view: DrawAndGuessView, { word }: ArtistSecret
     const box = { x: 410, y: padTop, width: 890, height: padHeight, radius: radii.panel };
     drawBoxes(context, [box], { fill: colours.popover });
     drawText(context, "Draw This", box.x + padding * 1.5, padTop + padHeight / 2, { size: sizes.body, weight: 700, colour: colours.textSoft });
-    drawText(context, word, box.x + box.width / 2, padTop + padHeight / 2 + 2, { size: sizes.heading, weight: 700, align: "center" });
+    drawText(context, word, box.x + box.width / 2, padTop + padHeight / 2, { size: sizes.heading, weight: 700, align: "center" });
     drawText(context, full ? "Out of Chalk" : hand.down ? "Click to lift" : "Click to draw", box.x + box.width - padding * 1.5, padTop + padHeight / 2, { size: sizes.body, weight: 700, colour: hand.down && !full ? colours.textSoft : colours.text, align: "right" });
     slate(context, clearBox);
-    drawText(context, "Clear", clearBox.x + clearBox.width / 2, padTop + padHeight / 2 + 1, { size: sizes.title, weight: 700, align: "center" });
+    drawText(context, "Clear", clearBox.x + clearBox.width / 2, padTop + padHeight / 2, { size: sizes.title, weight: 700, align: "center" });
 };
 
 export default {
@@ -482,7 +481,7 @@ export default {
         return pen ? { word: game.word, down: pen.down, at: pen.at, strokes: pen.strokes.length } : { guess: game.guesses.find((guess) => guess.slot === slot)?.answer ?? null };
     },
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -520,9 +519,9 @@ export default {
 
     done: (game, now) => game.round === game.teams.length && game.endedAt !== null && now >= game.nextAt,
 
-    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] ?? 0 })),
+    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Point"),
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
 
     award: (game) => ({
         title: "Crystal Ball",

@@ -1,9 +1,12 @@
 :root {
     --row-height: 48px;
+    --lobby-width: 880px;
+    --disc: 80px;
+    --page-room: calc(100vh - var(--page-top) - var(--page-bottom));
 }
 
 .lobby {
-    min-height: calc(100vh - var(--page-top) - var(--page-bottom));
+    min-height: var(--page-room);
 }
 
 .backdrop {
@@ -25,7 +28,7 @@
     grid-template-columns: 272px minmax(0, 1fr);
     align-items: center;
     gap: 20px;
-    width: min(100%, 880px);
+    width: min(100%, var(--lobby-width));
 }
 
     .lobby-fields {
@@ -86,15 +89,6 @@
         overflow-y: auto;
     }
 
-    .guide-picture {
-        display: block;
-        width: 100%;
-        height: auto;
-        aspect-ratio: 16 / 9;
-        border-radius: var(--radius-panel);
-        box-shadow: var(--mud-elevation-1);
-    }
-
     .guide-lines {
         columns: 2;
         column-gap: 32px;
@@ -110,6 +104,7 @@
                 color: var(--mud-palette-info);
             }
 
+.guide-picture,
 .map-preview {
     display: block;
     width: 100%;
@@ -153,7 +148,7 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 24px 16px;
-    max-width: 880px;
+    max-width: var(--lobby-width);
 }
 
 .player-row {
@@ -167,8 +162,8 @@
     .player-mark {
         display: grid;
         place-items: center;
-        width: 80px;
-        height: 80px;
+        width: var(--disc);
+        height: var(--disc);
         margin-bottom: 8px;
         border-radius: 50%;
         background-color: color-mix(in srgb, currentColor 20%, transparent);
@@ -182,24 +177,22 @@
         }
 
         .player-mark .mud-icon-button {
-            width: 80px;
-            height: 80px;
+            width: var(--disc);
+            height: var(--disc);
             padding: 0;
         }
 
 @media (max-height: 800px) {
+    :root {
+        --disc: 56px;
+    }
+
     .lobby {
         gap: 20px !important;
     }
 
     .player-list {
         row-gap: 12px;
-    }
-
-    .player-mark,
-    .player-mark .mud-icon-button {
-        width: 56px;
-        height: 56px;
     }
 }
 
@@ -263,7 +256,7 @@ canvas[data-look] {
 
 .board {
     display: block;
-    width: min(100%, calc((100vh - var(--page-top) - var(--page-bottom)) * 16 / 9));
+    width: min(100%, calc(var(--page-room) * 16 / 9));
     aspect-ratio: 16 / 9;
     margin: 0 auto;
     border-radius: var(--radius-video);
@@ -283,17 +276,14 @@ canvas[data-look] {
     display: none;
 }
 
-.app-bar .mud-button-root {
-    animation: fade-in var(--fade);
-}
-
-.lobby :is(.mud-select, .setting-row) {
+.app-bar .mud-button-root,
+.lobby .mud-select {
     animation: fade-in var(--fade);
 }
 
 @media (prefers-reduced-motion: reduce) {
     .app-bar .mud-button-root,
-    .lobby :is(.mud-select, .setting-row) {
+    .lobby .mud-select {
         animation: none;
     }
 }

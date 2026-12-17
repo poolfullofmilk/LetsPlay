@@ -1,4 +1,4 @@
-import type { DrawPage, Effect, Marks, MiniGame, MiniGameState, Point, Random, Wall, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, Marks, MiniGame, MiniGameState, Point, Random, Wall, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp, fenceOf } from "../Geometry.ts";
 import { drawCoin } from "../Icons.ts";
@@ -6,8 +6,8 @@ import { drawMarker } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
 import { type Spot, beam, block, disc, glint, line, pool, shape, vignette, flood, ring, shade } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, drawGlow, drawLayer, drawPop, drawShield, durationText, ease, gap, markers, popFor, popRise, radii, ringGap, strokes, terrain, drawShadows } from "../Theme.ts";
-import { lead } from "../Rounds.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, drawGlow, drawLayer, drawPop, drawShield, durationText, ease, gap, markers, popFor, popRise, radii, ringGap, sizes, strokes, terrain, textWidth, tileGap, drawShadows } from "../Theme.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 interface Bomb {
     id: number;
@@ -18,7 +18,7 @@ interface Bomb {
     longer: number;
 }
 
-export interface Blast extends Bomb {
+interface Blast extends Bomb {
     arms: number[];
     broken: number[];
 }
@@ -49,7 +49,7 @@ export interface ShortFuseGame extends MiniGameState, Field {
     nextId: number;
     lives: BySlot;
     hits: { [slot: number]: { at: number; by: number; blocked: boolean } | undefined };
-    out: { [slot: number]: number | undefined };
+    out: SomeSlots;
     finds: { [cell: number]: Find };
     held: { [slot: number]: { [boost in Boost]: number } };
     found: { [slot: number]: Find | undefined };
@@ -65,7 +65,7 @@ export interface ShortFuseView extends Field, Pick<ShortFuseGame, "starts" | "li
 export const length = 60000;
 export const speed = 430;
 export const startLives = 3;
-export const findShare = 0.35;
+const findShare = 0.35;
 export const boostMost = { reach: 3, speed: 3, shield: 1 };
 export const speedStep = 45;
 export const fuseFor = 2000;
@@ -671,7 +671,6 @@ export default {
         const columns = columnsFor(slots.length);
         const homes = shuffle(random, layouts[Math.max(0, slots.length - 2)].map(([column, row]) => row * columns + column));
         const clear = new Set(homes.flatMap((home) => clearOf(home, columns)));
-        const every = (value: number) => Object.fromEntries(slots.map((slot) => [slot, value]));
         return {
             slots,
             goAt,
@@ -681,15 +680,15 @@ export default {
             bombs: {},
             blasts: {},
             nextId: 0,
-            lives: every(startLives),
+            lives: Object.fromEntries(slots.map((slot) => [slot, startLives])),
             finds: {},
             held: Object.fromEntries(slots.map((slot) => [slot, { reach: 0, speed: 0, shield: 0 }])),
             found: {},
             random,
             hits: {},
             out: {},
-            blasted: every(0),
-            backfires: every(0),
+            blasted: zeros(slots),
+            backfires: zeros(slots),
             signalled: {},
             sounded: {},
         };
@@ -774,9 +773,10 @@ export default {
             if (found) drawPop(context, boosts[found.kind].name, spot.x, popY, now - found.at, colours.good);
             if (!hit) continue;
             const age = now - hit.at;
-            drawPop(context, hit.blocked ? "Blocked" : "-1 Life", spot.x, popY, age, hit.blocked ? colours.accent : colours.danger);
+            const text = hit.blocked ? "Blocked" : "-1 Life";
+            drawPop(context, text, spot.x, popY, age, hit.blocked ? colours.accent : colours.danger);
             const share = ease(age / popFor);
-            if (share < 1) drawMarker(context, hit.by, spot.x - 64, popY - 9 - share * popRise, markers.small, 1 - share);
+            if (share < 1) drawMarker(context, hit.by, spot.x - textWidth(context, text, sizes.body, 700) / 2 - tileGap - markers.small, popY - share * popRise, markers.small, 1 - share);
         }
     },
 

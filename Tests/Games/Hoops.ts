@@ -4,12 +4,12 @@ import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, GameMessage, Point, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import Hoops, { type HoopsGame, apart, armFor, ballRadius, board, flightMost, flightOf, furthest, goldsOf, gravity, handsY, hoop, leastFor, mostTries, nearest, pageAhead, playFor, pull, quickest, ringAt, shotOf, slideBy, slideFor, spotsOf, standing, threeFrom, yourThrow } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Hoops.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { frame, goAt, names, survivesJson } from "../Shared.ts";
+import { frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
 
 const stepFor = 1000 / 120;
 const endsAt = goAt + playFor;
 
-const gameOf = (count: number, seed = count): HoopsGame => Hoops.start([...Array(count).keys()], seeded(seed), goAt);
+const gameOf = (count: number, seed = count): HoopsGame => Hoops.start(slotsOf(count), seeded(seed), goAt);
 const clickAt = ({ x, y }: Point, lag = 0): GameMessage => ({ kind: "click", x, y, lag });
 
 const goodAim = (x: number, over = 260): Point => {

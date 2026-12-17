@@ -16,7 +16,7 @@ public partial class GuideDialog
             false,
             ["2 to 10 Players", "5 to 50 Mini Games"],
             [
-                "You play 5 to 50 of the 51 mini games",
+                "You play 5 to 50 of the 76 mini games",
                 "Everyone takes turns to pick one of two",
                 "You win a star for every player you beat",
                 "The last game pays double",
@@ -513,7 +513,7 @@ public partial class GuideDialog
             "fruitSlice",
             "Fruit Slice",
             true,
-            ["65s", "Pointer"],
+            ["1m5s", "Pointer"],
             [
                 "Swipe quickly through the fruit without clicking",
                 "From the third fruit in one swipe each counts 2",
@@ -635,6 +635,355 @@ public partial class GuideDialog
                 "The closer to the beat the harder you pull",
                 "A click off the beat slips",
                 "A round pays your side 3 points",
+            ]
+        ),
+        new(
+            "rockPaperScissors",
+            "Rock Paper Scissors",
+            true,
+            ["1m5s", "Runner"],
+            [
+                "Everyone carries rock, paper or scissors",
+                "Catch whoever your sign beats for a point",
+                "Green rings can be caught and red rings catch you",
+                "Whoever you catch comes back with a sign that beats you",
+                "Everyone gets a new sign every 12s",
+                "Every game has another playground to run round",
+            ]
+        ),
+        new(
+            "miniGolf",
+            "Mini Golf",
+            true,
+            ["6 Holes", "Pointer"],
+            [
+                "Point where the ball should roll and click",
+                "Further away means a harder putt",
+                "The fewest putts on a hole pay 6",
+                "The first ball in earns 1 extra",
+                "Arrows pull the ball and pipes carry it on",
+                "Water puts the ball back where you putted",
+            ]
+        ),
+        new(
+            "duckLine",
+            "Duck Line",
+            true,
+            ["1m10s", "Runner"],
+            [
+                "Swim into ducklings to add them to your line",
+                "Lead them to the nest in your color",
+                "Every duckling home is a point",
+                "A line of 5 or more pays double",
+                "Swim through a rival's line to cut it loose",
+                "Every game has another pond to swim round",
+            ]
+        ),
+        new(
+            "hotPotato",
+            "Hot Potato",
+            true,
+            ["1m30s", "Pointer"],
+            [
+                "Holding a hot thing pays a point every half second",
+                "Click a rival to throw it to them",
+                "Whoever holds it when it bursts is out",
+                "Being out costs half of what you held for",
+                "Everyone else gets 2 and the last one left 3 more",
+                "Every other thing has a trick said on its sign",
+            ]
+        ),
+        new(
+            "bigFish",
+            "Big Fish",
+            true,
+            ["1m10s", "Runner"],
+            [
+                "Swim through small fry to grow",
+                "Eat a striped bream once you are heavier",
+                "A green ring is food and a red ring eats you",
+                "A bite takes a fifth of a smaller rival",
+                "Only fish up to 20 kg fit in the hiding place",
+                "Three of six happenings come by in every game",
+            ]
+        ),
+        new(
+            "timber",
+            "Timber",
+            true,
+            ["4 Trees", "Pointer"],
+            [
+                "Click left or right of the tree to chop from that side",
+                "Every piece is a point and a golden one is 3",
+                "A branch on your side knocks you dizzy for 1s",
+                "Every tree grows its branches in its own way",
+                "Pieces in ice take two chops and pay 2",
+            ]
+        ),
+        new(
+            "ghostMunch",
+            "Ghost Munch",
+            true,
+            ["2 Mazes", "Runner"],
+            [
+                "Every dot is worth 1 point",
+                "A ghost's touch costs 3 points",
+                "Every kind of ghost hunts in its own way",
+                "Take a lantern and ghosts near you are worth 4",
+                "Touch a rival while you glow to take 3 points",
+                "The second maze has another shape and one more ghost",
+            ]
+        ),
+        new(
+            "mineSweep",
+            "Mine Sweep",
+            true,
+            ["1m15s", "Pointer"],
+            [
+                "Everyone clears the same minefield",
+                "A number counts the mines around its tile",
+                "Every tile you open pays 1",
+                "A tile without mines opens its neighbors for free",
+                "A mine costs 3 and stops your clicks for 2.5s",
+                "A cleared field makes way for one of another shape",
+            ]
+        ),
+        new(
+            "broadside",
+            "Broadside",
+            true,
+            ["1m10s", "Runner"],
+            [
+                "Your ship never stops and turns toward your mouse",
+                "Right click fires three balls from each side",
+                "A hit scores 1 and sinking a ship 2 more",
+                "Islets stop cannonballs and crates pay 2",
+                "Two of six perils come up in every game",
+                "A sunk ship is back after 1.5s",
+            ]
+        ),
+        new(
+            "greatMinds",
+            "Great Minds",
+            true,
+            ["10 Rounds", "Pointer"],
+            [
+                "Everyone gets the same question and pictures",
+                "Pick the one you think the others pick",
+                "Each other player on your picture is a point",
+                "The first of a matching group gets one more",
+                "It starts with three pictures and ends with five",
+                "The last round counts double",
+            ]
+        ),
+        new(
+            "highTide",
+            "High Tide",
+            true,
+            ["1m10s", "Runner"],
+            [
+                "Shells further out are worth more",
+                "Shells count once you stand on the dry sand",
+                "A heavy load slows you",
+                "The sea draws back in the shape of the next wave",
+                "A wave takes everything you carry",
+                "Rocks, piers and boats break a wave",
+            ]
+        ),
+        new(
+            "goneFishing",
+            "Gone Fishing",
+            true,
+            ["1m5s", "Pointer"],
+            [
+                "Click to drop your hook where you point",
+                "It takes the first catch it meets",
+                "Deeper fish pay more and the golden one pays 6",
+                "Old shoes are worth nothing and come up slowly",
+                "What stings or pinches holds your line for 1.5s",
+                "Every water has its own fish and its own trick",
+            ]
+        ),
+        new(
+            "midnightSnack",
+            "Midnight Snack",
+            true,
+            ["1m10s", "Runner"],
+            [
+                "Crumbs are worth 1 and the cheese 4",
+                "Stay out of the cats' light",
+                "Hide behind the furniture or in a mouse hole",
+                "Getting caught costs 3 points and sends you home",
+                "Every cat has its own habits and one more joins later",
+                "Lights, plates and cookie jars stir up the kitchen",
+            ]
+        ),
+        new(
+            "jellyPop",
+            "Jelly Pop",
+            true,
+            ["1m6s", "Pointer"],
+            [
+                "Click a group of the same jellies that touch",
+                "Hold the pointer on a group to see what it pays",
+                "Two pay 1 and six pay 9",
+                "A bomb takes all around it and a rainbow joins any kind",
+                "A lone jelly stops your clicks for 0.4s",
+                "Every 22s another box comes in and slides another way",
+            ]
+        ),
+        new(
+            "balloonBash",
+            "Balloon Bash",
+            true,
+            ["4 Rounds", "Runner"],
+            [
+                "Three balloons trail behind you",
+                "Dash through a rival's balloon for a point",
+                "Without a balloon you are out for the round",
+                "Everyone you outlast is a point too",
+                "From 12s a bird pops a balloon of whoever has most",
+                "Wind, thorns and small rings change every round",
+            ]
+        ),
+        new(
+            "plinko",
+            "Plinko",
+            true,
+            ["8 Rounds", "Pointer"],
+            [
+                "Click a spot above the board within 5s",
+                "You can still move it until time is up",
+                "All balls drop at once and bump each other",
+                "The slot you land in is what you score",
+                "Every round has another kind of board",
+                "Round 8 pays double",
+            ]
+        ),
+        new(
+            "dontSpill",
+            "Don't Spill",
+            true,
+            ["1m10s", "Runner"],
+            [
+                "Touch the bar to take 5 full glasses",
+                "Bring them to a table with its lamp on",
+                "Every full glass is worth 1 point",
+                "Sudden moves tip your glasses over",
+                "Bump a rival to spill their tray",
+                "Rain, wind, a dog or dancers get in your way",
+            ]
+        ),
+        new(
+            "switchTrack",
+            "Switch Track",
+            true,
+            ["2 Rounds", "Pointer"],
+            [
+                "Everyone gets the same trains on their own tracks",
+                "Click a switch to turn it",
+                "A train in the station with its sign pays 1",
+                "Every fifth in a row pays 2 more",
+                "A switch under a train cannot turn",
+                "The second table has other tracks and faster trains",
+            ]
+        ),
+        new(
+            "spotTheDifference",
+            "Spot the Difference",
+            true,
+            ["7 Rounds", "Pointer"],
+            [
+                "Two pictures differ in 4 or 5 places",
+                "Something is gone, new, bigger, turned or another color",
+                "Click a difference in either picture",
+                "The first to click it gets 1 point",
+                "A wrong click stops your clicks for 1s",
+                "Every round is another scene with more in it",
+            ]
+        ),
+        new(
+            "numberRush",
+            "Number Rush",
+            true,
+            ["6 Rounds", "Pointer"],
+            [
+                "Every round has another way of counting",
+                "The order shows just before the stars do",
+                "Click the stars in that order",
+                "Every right star is a point",
+                "A wrong star stops your clicks for 0.6s",
+                "The first three to finish get 5, 3 and 1 more",
+            ]
+        ),
+        new(
+            "windShot",
+            "Wind Shot",
+            true,
+            ["10 Rounds", "Pointer"],
+            [
+                "One arrow each round within 7s",
+                "The wind carries it aside by the number on the sign",
+                "A wind of 3 is 3 rings so aim that far against it",
+                "Your aim sways so time your click",
+                "Every round has another target",
+                "The wind turns in every even round from 4",
+            ]
+        ),
+        new(
+            "keepyUppy",
+            "Keepy Uppy",
+            true,
+            ["60s", "Pointer"],
+            [
+                "Click a falling ball to kick it back up",
+                "It flies away from the side you hit",
+                "A kick pays as many points as you have balls up",
+                "More balls come in and each flies its own way",
+                "Twins part at the first kick and then count as two",
+                "A ball in the water is gone for 2.5s",
+            ]
+        ),
+        new(
+            "untangle",
+            "Untangle",
+            true,
+            ["5 Rounds", "Pointer"],
+            [
+                "Click a button to lift it and click again to drop it",
+                "Red threads cross or run under a button",
+                "Be done when no thread is red",
+                "Buttons with stitches around them are sewn fast",
+                "The first three get 4, 3 and 2 and the rest 1",
+                "A tie goes to the fewest crossings left",
+            ]
+        ),
+        new(
+            "safeCracker",
+            "Safe Cracker",
+            true,
+            ["6 Safes", "Pointer"],
+            [
+                "Move round the dial to turn it",
+                "The needle swings when a number is near",
+                "Click where it swings most to slide a bolt back",
+                "A wrong click jams the dial for 0.8s",
+                "Each bolt is a point and the first three get 3, 2 and 1",
+                "Every safe has a trick of its own",
+            ]
+        ),
+        new(
+            "blindAuction",
+            "Blind Auction",
+            true,
+            ["8 Lots", "Pointer"],
+            [
+                "Everyone starts with 100 coins and gets 10 each lot",
+                "Click the slider to bid and again to lock it in",
+                "The highest bid wins and only the winner pays",
+                "Equal bids cancel each other out",
+                "Half of the lots have a rule of their own on a sign",
+                "Every 20 coins left at the end are a point",
             ]
         ),
         new(

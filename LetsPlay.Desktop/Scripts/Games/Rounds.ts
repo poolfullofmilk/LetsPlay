@@ -1,12 +1,15 @@
 import type { BySlot, Effect, Point } from "./Contract.ts";
-import { countFrom } from "./Theme.ts";
+import { countFrom, revealFor } from "./Theme.ts";
 
 export const lead = 150;
 export const grace = 150;
+export const roundBreak = revealFor + countFrom * 1000;
+export const placePoints = [3, 2, 1];
 export const firstAfter = 600;
 export const answerFor = 600;
 export const answerSlack = 40;
-export const clickBehind = 2000 / 60;
+export const tickFor = 1000 / 60;
+export const clickBehind = tickFor * 2;
 
 export const zeros = (slots: readonly number[]): BySlot => Object.fromEntries(slots.map((slot) => [slot, 0]));
 
@@ -27,3 +30,5 @@ export const startRound = (slots: readonly number[], starts: { [slot: number]: P
     for (const slot of slots) effects.push({ slot, kind: "snap", x: starts[slot].x, y: starts[slot].y });
     effects.push({ kind: "note", text: `Started ${text}` });
 };
+
+export const allHidden = (game: { slots: readonly number[] }) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }]));

@@ -1,13 +1,14 @@
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ThinIce, { type ThinIceGame, banks, breakBetween, breakFor, crackPause, graceFor, holdFor, iceShove, leap, middle, nudge, openAt, roundFor, rounds, showFor, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ThinIce.ts";
+import ThinIce, { type ThinIceGame, banks, breakFor, crackPause, graceFor, holdFor, iceShove, leap, middle, nudge, openAt, roundFor, rounds, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ThinIce.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bumpSpeed, dashMilliseconds, newRunner, pushMilliseconds, runnerRadius, shove, startDash, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { boardHeight, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, goAt, names, survivesJson } from "../Shared.ts";
+import { boardHeight, hudHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
+import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const gameOf = (count: number): ThinIceGame => ThinIce.start([...Array(count).keys()], seeded(count), goAt);
+const gameOf = (count: number): ThinIceGame => ThinIce.start(slotsOf(count), seeded(count), goAt);
 
 const play = (game: ThinIceGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Effect[] = [];
@@ -110,7 +111,7 @@ const roundChecks = (check: Check) => {
     const endedAt = game.endedAt ?? 0;
     check("a round ends at 30 s whatever happens, nobody scoring with nobody out", Math.abs(endedAt - goAt - roundFor) <= frame && game.winner === null && game.points[0] === 0);
     wearOut(game, 3, endedAt);
-    const next = endedAt + breakBetween;
+    const next = endedAt + roundBreak;
     const effects = play(game, endedAt + frame, next - 2000, () => ({}));
     const refreezing = game.round === 2 && game.goAt === next && game.iceAt === goAt && effects.filter((effect) => effect.kind === "snap").length === 2;
     play(game, next - 2000, next - 1000, () => ({}));
@@ -186,7 +187,7 @@ const viewChecks = (check: Check) => {
     const bytes = JSON.stringify(ThinIce.view(game, goAt)).length;
     check("the view stays under 8,000 bytes with every tile cracked through", bytes < 8000, `${bytes} bytes`);
     game.points[0] = 7;
-    check("ranked by rivals outlasted, done after the last result", ThinIce.resultOf(game, 0) === "7 Outlasted" && ThinIce.scoreOf(ThinIce.view(game, goAt), 0) === "7" && !ThinIce.done({ ...game, round: rounds, endedAt: goAt }, goAt + showFor - 1) && ThinIce.done({ ...game, round: rounds, endedAt: goAt }, goAt + showFor));
+    check("ranked by rivals outlasted, done after the last result", ThinIce.resultOf(game, 0) === "7 Outlasted" && ThinIce.scoreOf(ThinIce.view(game, goAt), 0) === "7" && !ThinIce.done({ ...game, round: rounds, endedAt: goAt }, goAt + revealFor - 1) && ThinIce.done({ ...game, round: rounds, endedAt: goAt }, goAt + revealFor));
 };
 
 export async function run({ check, fakeContext }: Harness) {

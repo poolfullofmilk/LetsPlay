@@ -2,10 +2,11 @@ import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { Shape } from "../../LetsPlay.Desktop/Scripts/Games/Players.ts";
-import WordTrap, { type Field, type WordTrapGame, answerOf, claimWindow, fieldOf, padBoxes, revealFor, roundFor, rounds, seeFirst, shapes } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/WordTrap.ts";
+import WordTrap, { type Field, type WordTrapGame, answerOf, claimWindow, fieldOf, padBoxes, roundFor, rounds, seeFirst, shapes } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/WordTrap.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 import { firstAfter, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
+import { revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 const gameOf = (count: number, seed: number): WordTrapGame => WordTrap.start(slotsOf(count), seeded(seed), goAt);
 const padOf = (field: Field, shape: Shape): Point => {

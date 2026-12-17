@@ -4,13 +4,13 @@ import type { BotPage, Effect, Lags, Point, Positions } from "../../LetsPlay.Des
 import BossBattle, { armsOf, type Attack, bossRadius, type BossBattleGame, catches, crystalAt, crystalRadius, crystalsFor, fallFor, firstAfter, floorOf, gapHalf, gapsOf, healthFor, hopAfter, hunterAt, lastWorth, length, middle, moves, paces, rockRadius, safeFor, slamReach, sliceEvery, slices, smashWorth, stageFor, stages, strikeFor, stunFor, waveAt, waveHalf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BossBattle.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { frame, goAt, survivesJson } from "../Shared.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 
 const corner = { x: 200, y: 900 };
 const around = (turn: number, reach: number): Point => ({ x: middle.x + Math.cos(turn) * reach, y: middle.y + Math.sin(turn) * reach });
 
 const gameOf = (count: number, seed = 1, away = new Set<number>()): BossBattleGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     const spots = Object.fromEntries(slots.map((slot) => [slot, { x: Math.round(960 + Math.cos((slot * Math.PI * 2) / count) * 760), y: Math.round(576 + Math.sin((slot * Math.PI * 2) / count) * 400) }]));
     return Object.assign(BossBattle.start(slots, seeded(seed), goAt, spots, away), { away });
 };

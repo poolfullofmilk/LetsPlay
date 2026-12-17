@@ -1,5 +1,5 @@
 import type { DrawPage, MiniGame, MiniGameState, Random, BySlot, SomeSlots } from "../Contract.ts";
-import { endRound, lastStanding, grace, zeros } from "../Rounds.ts";
+import { endRound, lastStanding, grace, tickFor, zeros, allHidden, roundBreak } from "../Rounds.ts";
 import { clamp } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
@@ -46,8 +46,6 @@ interface CaveFlightView {
 export const rounds = 3;
 export const roundFor = 16000;
 
-export const showFor = revealFor;
-export const breakFor = showFor + countFrom * 1000;
 
 export const gravity = 2400;
 export const lift = 620;
@@ -207,7 +205,7 @@ const ownFlaps = (view: CaveFlightView, known: Flap[], time: number, page: DrawP
 };
 
 const crashSeen = (cave: Cave, flaps: readonly Flap[], time: number): number | undefined => {
-    for (let moment = Math.max(flaps[0][0], time - foreseeFor); moment <= time; moment += 1000 / 60) if (touches(cave, travelled(moment), heightAt(flaps, moment))) return moment;
+    for (let moment = Math.max(flaps[0][0], time - foreseeFor); moment <= time; moment += tickFor) if (touches(cave, travelled(moment), heightAt(flaps, moment))) return moment;
     return undefined;
 };
 
@@ -402,8 +400,8 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
-            if (game.round === rounds || now < game.endedAt + showFor) return;
-            Object.assign(game, { goAt: game.endedAt + breakFor }, freshRound(game.random, game.slots, game.round + 1));
+            if (game.round === rounds || now < game.endedAt + revealFor) return;
+            Object.assign(game, { goAt: game.endedAt + roundBreak }, freshRound(game.random, game.slots, game.round + 1));
             effects.push({ kind: "note", text: `Started Round ${game.round}` });
             return;
         }
@@ -429,7 +427,7 @@ export default {
         game.fallen = [];
         if (left.length <= 1 || time >= roundFor) {
             game.winner = lastStanding(left);
-            endRound(game, rounds, breakFor, Math.round(now), effects);
+            endRound(game, rounds, roundBreak, Math.round(now), effects);
         }
     },
 
@@ -445,7 +443,7 @@ export default {
     },
 
     view: (game, now) => ({
-        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? breakFor : showFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
+        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
         round: game.round,
         goAt: game.goAt,
         endedAt: game.endedAt,
@@ -456,7 +454,7 @@ export default {
         points: game.points,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -522,7 +520,7 @@ export default {
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
-    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + showFor,
+    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + revealFor,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 

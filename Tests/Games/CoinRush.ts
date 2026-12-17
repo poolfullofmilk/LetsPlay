@@ -1,16 +1,17 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../Shared.ts";
 import type { Effect, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import CoinRush, { type Coin, type CoinKind, type CoinRushGame, coinAt, dropMost, fadeOutFor, flyFor, goldShare, kinds, length, most, rateOf, scatter, spawnLead } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CoinRush.ts";
+import CoinRush, { type Coin, type CoinKind, type CoinRushGame, coinAt, dropMost, flyFor, goldShare, kinds, length, most, rateOf, scatter } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CoinRush.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { bumpSpeed, newRunner, shove, shoveSpeed, shoveStun, startDash, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { boardHeight, boardWidth, fadeFor, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { average, frame, goAt, near, spotsOf, survivesJson } from "../Shared.ts";
+import { boardHeight, boardWidth, fadeFor, fadeOutFor, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { average, frame, goAt, near, slotsOf, sounds, spotsOf, survivesJson } from "../Shared.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const inBand = (coin: Coin) => coin.x - kinds[coin.kind].radius >= 0 && coin.x + kinds[coin.kind].radius <= boardWidth && coin.y - kinds[coin.kind].radius >= hudHeight && coin.y + kinds[coin.kind].radius <= boardHeight - hudHeight;
 
 const gameOf = (count: number, seed = 1): CoinRushGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     return CoinRush.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
@@ -31,8 +32,6 @@ const simulate = (game: CoinRushGame, from: number, to: number, positionsAt: (no
     for (let now = from; now < to; now += frame) CoinRush.tick(game, now, positionsAt(now), {}, effects);
     return effects;
 };
-
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot}`] : [])).join();
 
 const nearest = (runner: Point, points: Point[]) => points.reduce<Point | undefined>((best, point) => (!best || Math.hypot(point.x - runner.x, point.y - runner.y) < Math.hypot(best.x - runner.x, best.y - runner.y) ? point : best), undefined);
 
@@ -84,7 +83,7 @@ const spawnChecks = (check: Check) => {
         CoinRush.tick(watched, now, {}, {}, []);
         for (const [id, coin] of Object.entries(CoinRush.view(watched).coins)) if (!announced.has(id)) announced.set(id, coin.born - now);
     }
-    check("every coin reaches the view 150 ms before it shows", announced.size > 60 && [...announced.values()].every((ahead) => ahead > spawnLead - frame * 2), `${announced.size} coins, least ${Math.min(...announced.values()).toFixed(0)} ms ahead`);
+    check("every coin reaches the view 150 ms before it shows", announced.size > 60 && [...announced.values()].every((ahead) => ahead > lead - frame * 2), `${announced.size} coins, least ${Math.min(...announced.values()).toFixed(0)} ms ahead`);
 
     const rateFor = (count: number, away: number[] = []) => {
         let spawned = 0;
@@ -163,7 +162,7 @@ const shoveChecks = (check: Check) => {
     simulate(scattered, 5000, 5000 + frame, () => ({ 0: { x: 940, y: 540, dashing: true }, 1: { x: 960, y: 540 } }));
     const loose = [...scattered.coins];
     const spread = loose.map((coin) => Math.hypot(coin.x - 960, coin.y - 540));
-    const flying = loose.every((coin) => coin.from?.x === 960 && coin.from.y === 540 && coin.born === 5000 + spawnLead && isDeepStrictEqual(coinAt(coin, coin.born), { kind: "silver", x: 960, y: 540, radius: kinds.silver.radius, alpha: 0 }));
+    const flying = loose.every((coin) => coin.from?.x === 960 && coin.from.y === 540 && coin.born === 5000 + lead && isDeepStrictEqual(coinAt(coin, coin.born), { kind: "silver", x: 960, y: 540, radius: kinds.silver.radius, alpha: 0 }));
     const [first] = loose;
     simulate(scattered, 5100, first.born + flyFor - 5, () => ({ 1: { x: first.x, y: first.y } }));
     const early = first.takenAt === undefined;
@@ -194,7 +193,7 @@ const roundChecks = (check: Check) => {
         }
         return {};
     });
-    check("nothing shows before go or after the end, done at 45 s", first >= goAt + spawnLead && last < timed.endsAt && !CoinRush.done(timed, timed.endsAt - 1) && CoinRush.done(timed, timed.endsAt), `first at ${first}, last at ${last}, ends ${timed.endsAt}`);
+    check("nothing shows before go or after the end, done at 45 s", first >= goAt + lead && last < timed.endsAt && !CoinRush.done(timed, timed.endsAt - 1) && CoinRush.done(timed, timed.endsAt), `first at ${first}, last at ${last}, ends ${timed.endsAt}`);
 };
 
 const drawChecks = (check: Check, fakeContext: () => FakeContext) => {

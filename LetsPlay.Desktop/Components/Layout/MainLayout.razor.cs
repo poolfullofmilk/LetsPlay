@@ -38,7 +38,7 @@ public partial class MainLayout : IDisposable
 
     private string LeaveText =>
         Party.Practising ? "Stop Practice"
-        : Party.IsHost ? "End Party"
+        : Party.EndsWithMe ? "End Party"
         : "Leave Party";
 
     private bool IsAlone => Party.Practising || Party.Lobby is not { Players.Length: > 1 };
@@ -96,7 +96,9 @@ public partial class MainLayout : IDisposable
             && !await ConfirmDialog.AskAsync(
                 dialogs,
                 "Update LetsPlay",
-                "Updating restarts LetsPlay and ends the party",
+                party.EndsWithMe
+                    ? "Updating restarts LetsPlay and ends the party"
+                    : "Updating restarts LetsPlay so you leave the party",
                 removes: true
             )
         )
@@ -205,15 +207,20 @@ public partial class MainLayout : IDisposable
             };
         }
 
-        yield return new(LeaveText, Party.IsHost ? "End" : "Leave", LeaveAsync) { Removes = true };
+        yield return new(LeaveText, Party.EndsWithMe ? "End" : "Leave", LeaveAsync)
+        {
+            Removes = true,
+        };
     }
 
     private async Task<bool> AskLeaveAsync() =>
         (Party.IsHost ? IsAlone : !InGame)
         || await ConfirmDialog.AskAsync(
             DialogService,
-            Party.IsHost ? "End the Party" : "Leave the Party",
-            Party.IsHost ? "Every friend goes home" : "You can rejoin and play on with your score",
+            Party.EndsWithMe ? "End the Party" : "Leave the Party",
+            Party.EndsWithMe ? "Every friend goes home"
+                : Party.IsHost ? "Your friends play on and one of them hosts"
+                : "You can rejoin and play on with your score",
             removes: true
         );
 

@@ -5,9 +5,9 @@ import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, newRunner, pushMilliseconds, runnerRadius, shove, startDash, step, sweep, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, goAt, names, survivesJson } from "../Shared.ts";
+import { frame, goAt, names, slotsOf, sounds, survivesJson } from "../Shared.ts";
 
-const gameOf = (count: number, seed = 1): LapDashGame => LapDash.start([...Array(count).keys()], seeded(seed), goAt);
+const gameOf = (count: number, seed = 1): LapDashGame => LapDash.start(slotsOf(count), seeded(seed), goAt);
 
 const harbour = tracks.findIndex((track) => track.id === "harbour");
 const raceOf = (count: number) => {
@@ -25,7 +25,6 @@ const tickAt = (game: LapDashGame, now: number, positions: Positions, lags: Lags
     LapDash.tick(game, now, positions, lags, effects);
     return effects;
 };
-const sounds = (effects: readonly Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot}`] : [])).join();
 const paceOf = (game: LapDashGame, slot: number, now: number) => LapDash.control(LapDash.view(game), slot, now).speed;
 
 const use = (game: LapDashGame, slot: number, item: Item, now: number, spot: Point, others: Positions = {}, lags: Lags = {}) => {

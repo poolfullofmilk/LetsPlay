@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, MiniGame, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import BlendIn, { type BlendInGame, type BlendInView, type Crowd, botAt, botCost, botsAt, catchPoints, caughtReveal, caughtStun, crowdOf, firstPause, immuneFor, length, levelMost, missReveal, missStun, pauses, pedestalCount, pedestalDrift, pedestalGap, pedestalInset, pedestalShare, relightAfter, room, spawnLead, starCount, starReach, startGap, tacklePause, tackleReach, walkSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlendIn.ts";
+import BlendIn, { type BlendInGame, type BlendInView, type Crowd, botAt, botCost, botsAt, catchPoints, caughtReveal, caughtStun, crowdOf, firstPause, immuneFor, length, levelMost, missReveal, missStun, pauses, pedestalCount, pedestalDrift, pedestalGap, pedestalInset, pedestalShare, relightAfter, room, starCount, starReach, startGap, tacklePause, tackleReach, walkSpeed } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlendIn.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, runnerRadius, startDash, step, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { hitFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, goAt, names, survivesJson } from "../Shared.ts";
+import { frame, goAt, names, slotsOf, sounds, survivesJson } from "../Shared.ts";
 import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const inRoom = (spot: Point) => spot.x >= room.left && spot.x <= room.right && spot.y >= room.top && spot.y <= room.bottom;
 
@@ -15,7 +16,7 @@ const corners: Point[] = [elsewhere, { x: room.right, y: room.top }, { x: room.l
 
 const awayFrom = (spot: Point) => [...corners].sort((first, second) => apart(second, spot) - apart(first, spot));
 
-const gameOf = (count: number, seed = 1): BlendInGame => BlendIn.start([...Array(count).keys()], seeded(seed), goAt);
+const gameOf = (count: number, seed = 1): BlendInGame => BlendIn.start(slotsOf(count), seeded(seed), goAt);
 
 const bare = (count: number, { crowd = 0, stars = false, seed = 1 } = {}) => {
     const game = gameOf(count, seed);
@@ -30,7 +31,6 @@ const tickAt = (game: BlendInGame, now: number, positions: Positions, lags: Lags
     return effects;
 };
 
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot}`] : [])).join();
 const stuns = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "stun" ? [`${effect.slot} ${effect.until}`] : [])).join();
 const nearest = <Spot extends Point>(from: Point, spots: readonly Spot[]) => spots.reduce<Spot | undefined>((best, spot) => (!best || apart(spot, from) < apart(best, from) ? spot : best), undefined);
 
@@ -185,7 +185,7 @@ const starChecks = (check: Check) => {
     const game = bare(3, { stars: true, seed: 4 });
     const lit = Object.keys(game.stars).map(Number);
     const firsts = new Set([...Array(30).keys()].map((seed) => Object.keys(gameOf(2, seed + 1).stars).join()));
-    check("three pedestals hold a star from Go, in the view only 150 ms ahead", lit.length === starCount && starCount === 3 && lit.every((index) => game.stars[index] === goAt) && !Object.keys(BlendIn.view(game, goAt - spawnLead - 1).stars).length && isDeepStrictEqual(BlendIn.view(game, goAt - spawnLead).stars, game.stars) && firsts.size > 10 && spawnLead === 150, `${firsts.size} first sets over 30 seeds`);
+    check("three pedestals hold a star from Go, in the view only 150 ms ahead", lit.length === starCount && starCount === 3 && lit.every((index) => game.stars[index] === goAt) && !Object.keys(BlendIn.view(game, goAt - lead - 1).stars).length && isDeepStrictEqual(BlendIn.view(game, goAt - lead).stars, game.stars) && firsts.size > 10 && lead === 150, `${firsts.size} first sets over 30 seeds`);
 
     const pedestal = game.pedestals[lit[0]];
     const beside = (distance: number): Point => ({ x: pedestal.x + distance, y: pedestal.y });
@@ -226,7 +226,7 @@ const starChecks = (check: Check) => {
     for (let now = late.endsAt - 500 + frame; now < late.endsAt + 1000; now += frame) tickAt(late, now, { 0: elsewhere });
     check(
         "another pedestal lights 1 s after a star is taken, in the view 150 ms ahead, never the one just emptied and none after the end",
-        game.stars[fresh] === takenAt + relightAfter && game.stars[fresh] - seenAt > spawnLead - frame && game.stars[fresh] - seenAt <= spawnLead && fresh !== lit[0] && relit.length > 20 && relit.every((line) => line === "fine") && chain.points[0] >= relit.length && late.points[0] === 1 && Object.keys(late.stars).length === starCount - 1 && relightAfter === 1000,
+        game.stars[fresh] === takenAt + relightAfter && game.stars[fresh] - seenAt > lead - frame && game.stars[fresh] - seenAt <= lead && fresh !== lit[0] && relit.length > 20 && relit.every((line) => line === "fine") && chain.points[0] >= relit.length && late.points[0] === 1 && Object.keys(late.stars).length === starCount - 1 && relightAfter === 1000,
         `lit at ${game.stars[fresh]}, in the view at ${seenAt.toFixed(0)}; ${relit.length} relit in 30 s${relit.find((line) => line !== "fine") ?? ""}`,
     );
 };

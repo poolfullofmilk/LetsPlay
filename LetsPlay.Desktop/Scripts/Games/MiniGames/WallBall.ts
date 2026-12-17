@@ -1,13 +1,13 @@
-import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
 import { between, pick } from "../Random.ts";
 import { type Paint, block, disc, glint, line, stands, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardWidth, colours, countText, drawCross, drawGlow, drawLayer, durationText, ease, fadeFor, markers, strokes, terrain, strokeGlow } from "../Theme.ts";
+import { alpha, alphas, boardWidth, colours, countText, drawCross, drawGlow, drawLayer, durationText, ease, fadeFor, pointerSize, strokes, terrain, strokeGlow } from "../Theme.ts";
 import { pointing } from "../Contract.ts";
-import { lead, zeros } from "../Rounds.ts";
+import { lead, zeros, allHidden } from "../Rounds.ts";
 
 export interface Leg extends Point {
     speedX: number;
@@ -36,8 +36,6 @@ export interface Side extends Point {
     length: number;
 }
 
-type Sometimes = { [key: number]: number | undefined };
-
 export interface WallBallGame extends MiniGameState {
     random: Random;
     goAt: number;
@@ -51,9 +49,9 @@ export interface WallBallGame extends MiniGameState {
     launched: number;
     relaunches: { at: number; avoid: number }[];
     lives: BySlot;
-    out: Sometimes;
+    out: SomeSlots;
     saves: BySlot;
-    goals: Sometimes;
+    goals: { [side: number]: number | undefined };
     swept: { [slot: number]: Sweep | undefined };
 }
 
@@ -66,8 +64,8 @@ interface WallBallView {
     owners: (number | null)[];
     balls: { [id: string]: BallView };
     lives: BySlot;
-    out: Sometimes;
-    goals: Sometimes;
+    out: SomeSlots;
+    goals: { [side: number]: number | undefined };
     away: number[];
 }
 
@@ -148,6 +146,8 @@ export const sidesOf = (arena: readonly Point[]): Side[] =>
     });
 
 const alongOf = (side: Side, spot: Point) => (spot.x - side.x) * side.alongX + (spot.y - side.y) * side.alongY;
+const roomOf = (side: Side, spot: Point) => (spot.x - side.x) * side.inX + (spot.y - side.y) * side.inY - ballRadius;
+const isOn = (side: Side, spot: Point) => Math.abs(roomOf(side, spot)) < 2;
 
 export const paddleOf = (side: Side, pointer: Point | undefined, share = paddleShare) => {
     const half = Math.max(leastPaddle, side.length * share);
@@ -183,8 +183,7 @@ const meet = (sides: readonly Side[], leg: Leg) => {
     sides.forEach((each, index) => {
         const closing = -(leg.speedX * each.inX + leg.speedY * each.inY);
         if (closing <= 1e-9) return;
-        const room = (leg.x - each.x) * each.inX + (leg.y - each.y) * each.inY - ballRadius;
-        const within = Math.max(0, room / closing);
+        const within = Math.max(0, roomOf(each, leg) / closing);
         if (within >= seconds) return;
         side = index;
         seconds = within;
@@ -328,7 +327,7 @@ const touchesOf = (balls: readonly BallView[], sides: readonly Side[], now: numb
         ball.legs.flatMap((leg) => {
             const age = now - leg.at;
             if (age < 0 || age >= sparkFor) return [];
-            const index = sides.findIndex((side) => Math.abs((leg.x - side.x) * side.inX + (leg.y - side.y) * side.inY - ballRadius) < 2);
+            const index = sides.findIndex((side) => isOn(side, leg));
             return [{ index, along: index < 0 ? 0 : alongOf(sides[index], leg), age, leg }];
         }),
     );
@@ -447,9 +446,9 @@ const drawNet = (context: Paint, side: Side, goals: readonly { along: number; pu
     for (let column = 0; column <= columns; column++) line(context, alpha(terrain.cap, 0.22), 1.5, [0, 1, 2, 3].map((index) => at(column, index)));
 };
 
-const drawLine = (context: Paint, side: Side, colour: string, strength: number) => {
+const drawLine = (context: Paint, side: Side, colour: string, strength: number, widths = [[18, 0.14], [strokes.ring, 1]]) => {
     context.lineCap = "round";
-    for (const [width, share] of [[18, 0.14], [strokes.ring, 1]]) {
+    for (const [width, share] of widths) {
         context.beginPath();
         traceAlong(context, side, 0, side.length);
         context.lineWidth = width;
@@ -499,9 +498,13 @@ const drawBalls = (context: CanvasRenderingContext2D, balls: readonly (BallView 
             disc(context, alpha(terrain.cap, strength * left * 0.13), spot.x + ball.off.x * left, spot.y + ball.off.y * left, ballRadius * (0.2 + 0.7 * left));
         }
     }
+    const shade = context.createRadialGradient(-ballRadius * 0.4, -ballRadius * 0.5, ballRadius * 0.2, 0, 0, ballRadius);
+    shade.addColorStop(0, alpha("#ffffff", 0.5));
+    shade.addColorStop(0.5, alpha("#ffffff", 0));
+    shade.addColorStop(1, alpha(colours.chrome, 0.5));
     for (const { leg, speed, strength, x, y } of shown) {
         const age = now - leg.at;
-        const side = age >= 0 && age < squashFor ? sides.find((each) => Math.abs((leg.x - each.x) * each.inX + (leg.y - each.y) * each.inY - ballRadius) < 2) : undefined;
+        const side = age >= 0 && age < squashFor ? sides.find((each) => isOn(each, leg)) : undefined;
         const press = side ? (1 - age / squashFor) ** 2 * 0.34 : 0;
         const heading = Math.atan2(leg.speedY, leg.speedX);
         context.save();
@@ -525,10 +528,6 @@ const drawBalls = (context: CanvasRenderingContext2D, balls: readonly (BallView 
             const [along, aside] = [Math.sin(turn) * ballRadius, (patch > 2 ? 0.5 : -0.5) * ballRadius];
             disc(context, colours.lifted, Math.cos(heading) * along - Math.sin(heading) * aside, Math.sin(heading) * along + Math.cos(heading) * aside, ballRadius * 0.34 * Math.cos(turn));
         }
-        const shade = context.createRadialGradient(-ballRadius * 0.4, -ballRadius * 0.5, ballRadius * 0.2, 0, 0, ballRadius);
-        shade.addColorStop(0, alpha("#ffffff", 0.5));
-        shade.addColorStop(0.5, alpha("#ffffff", 0));
-        shade.addColorStop(1, alpha(colours.chrome, 0.5));
         context.fillStyle = shade;
         context.fillRect(-ballRadius, -ballRadius, ballRadius * 2, ballRadius * 2);
         context.restore();
@@ -618,7 +617,7 @@ export default {
         away: game.slots.filter((slot) => game.away?.has(slot)),
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -629,7 +628,7 @@ export default {
         const arrivals = Object.entries(view.balls).flatMap(([key, ball]) =>
             ball.goneAt !== null || page.now >= (ball.holdAt ?? Infinity) ? [] : ball.legs.flatMap((leg, place) => {
                 const closing = -(leg.speedX * side.inX + leg.speedY * side.inY);
-                const seconds = Math.max(0, ((leg.x - side.x) * side.inX + (leg.y - side.y) * side.inY - ballRadius) / closing);
+                const seconds = Math.max(0, roomOf(side, leg) / closing);
                 const arrives = leg.at + seconds * 1000;
                 const late = page.now < leg.at + 250 + page.luck(`react ${key} ${leg.at}`) * 450;
                 return closing <= 1e-9 || late || arrives < page.now || arrives >= (ball.legs[place + 1]?.at ?? Infinity) ? [] : [{ key, arrives, along: alongOf(side, spotOn(leg, arrives)) }];
@@ -668,7 +667,7 @@ export default {
                 const goals = balls.flatMap((ball) => {
                     const sunk = sunkAt(ball, now);
                     const spot = ballAt(ball, now);
-                    return sunk > 0 && Math.abs((spot.x - side.x) * side.inX + (spot.y - side.y) * side.inY - ballRadius) < 2 ? [{ along: alongOf(side, spot), push: 18 * Math.sin(Math.PI * sunk) }] : [];
+                    return sunk > 0 && isOn(side, spot) ? [{ along: alongOf(side, spot), push: 18 * Math.sin(Math.PI * sunk) }] : [];
                 });
                 drawNet(context, side, goals);
                 drawLine(context, side, lookOf(owner).colour, owner === you ? 1 : alphas.others);
@@ -681,13 +680,7 @@ export default {
             const age = now - (view.goals[index] ?? Infinity);
             if (age < 0 || age >= flashFor) return;
             context.globalAlpha = 1 - ease(age / flashFor);
-            for (const [width, strength] of [[70, 0.16], [34, 0.3], [strokes.bold, 1]]) {
-                context.beginPath();
-                traceAlong(context, side, 0, side.length);
-                context.lineWidth = width;
-                context.strokeStyle = alpha(colours.danger, strength);
-                context.stroke();
-            }
+            drawLine(context, side, colours.danger, 1, [[70, 0.16], [34, 0.3], [strokes.bold, 1]]);
         });
         context.globalAlpha = 1;
         drawTouches(context, touches, sides);
@@ -710,7 +703,7 @@ export default {
         context.globalAlpha = 1;
         drawBalls(context, balls, sides, now);
         const spot = you === undefined ? undefined : page.positions?.[you];
-        if (you !== undefined && spot) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: markers.small }]);
+        if (you !== undefined && spot) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
     },
 
     outs: (view, now) => view.owners.filter((owner): owner is number => owner !== null && outAt(view, owner, now)),
@@ -721,7 +714,7 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.out[slot] === undefined ? 1000000 + game.lives[slot] : Math.round(game.out[slot] - game.goAt) })),
 
-    resultOf: (game, slot) => (game.out[slot] === undefined ? `${countText(game.lives[slot], "Life", "Lives")} Left` : `Out After ${durationText(Math.round((game.out[slot] - game.goAt) / 1000) * 1000)}`),
+    resultOf: (game, slot) => (game.out[slot] === undefined ? `${countText(game.lives[slot], "Life", "Lives")} Left` : `Out After ${durationText(game.out[slot] - game.goAt)}`),
 
     award: (game) => ({
         title: "Brick Wall",

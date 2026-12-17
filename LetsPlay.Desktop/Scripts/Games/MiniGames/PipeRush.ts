@@ -1,11 +1,12 @@
-import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
+import { tilesOf } from "../Geometry.ts";
 import { drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { type Paint, block, disc, line, nightfall, shape, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawNotice, drawResultCards, drawRound, drawShadowOf, drawText, durationText, ease, edge, fadeFor, gap, hudHeight, markers, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain, tileGap, tagHeight } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawNotice, drawResultCards, drawRound, drawShadowOf, drawText, durationText, ease, edge, fadeFor, gap, hudHeight, markers, pointerSize, pressFor, radii, shownFor, sizes, softLines, strokes, terrain, tileGap, tagHeight } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
-import { firstAfter, grace, lead, answerFor, answerSlack, clickBehind, zeros } from "../Rounds.ts";
+import { firstAfter, grace, lead, answerFor, answerSlack, clickBehind, zeros, allHidden } from "../Rounds.ts";
 
 export interface Field {
     round: number;
@@ -33,7 +34,7 @@ export interface PipeRushGame extends MiniGameState {
     endedAt: number | null;
     nextAt: number;
     points: BySlot;
-    fastest: { [slot: number]: number | undefined };
+    fastest: SomeSlots;
 }
 
 interface PipeRushView {
@@ -59,8 +60,6 @@ const runFor = 900;
 export const revealFor = 3500;
 
 export const places = 3;
-
-
 
 const largestTile = 176;
 const boardRoom = { width: 1040, height: boardHeight - hudHeight - gap * 3 - belowRound };
@@ -176,16 +175,12 @@ export const layoutOf = ({ columns, rows }: Grid) => {
     return { size, left: middle.x - (size * columns) / 2, top: middle.y - (size * rows) / 2 };
 };
 
-export const centreOf = (grid: Grid, tile: number): Point => {
+const tilesIn = (grid: Grid) => {
     const { size, left, top } = layoutOf(grid);
-    return { x: left + ((tile % grid.columns) + 0.5) * size, y: top + (Math.floor(tile / grid.columns) + 0.5) * size };
+    return tilesOf(left, top, size, grid.columns, grid.rows);
 };
-
-export const tileAt = (grid: Grid, spot: Point): number => {
-    const { size, left, top } = layoutOf(grid);
-    const [column, row] = [Math.floor((spot.x - left) / size), Math.floor((spot.y - top) / size)];
-    return column < 0 || row < 0 || column >= grid.columns || row >= grid.rows ? -1 : row * grid.columns + column;
-};
+export const centreOf = (grid: Grid, tile: number): Point => tilesIn(grid).centreOf(tile);
+export const tileAt = (grid: Grid, spot: Point): number => tilesIn(grid).tileAt(spot);
 
 const startRound = (game: PipeRushGame, effects: Effect[]) => {
     game.round += 1;
@@ -199,7 +194,7 @@ const settle = (game: PipeRushGame, now: number, effects: Effect[]) => {
     for (const slot of game.slots) {
         const time = game.times[slot];
         if (time === undefined) continue;
-        game.points[slot] = (game.points[slot] ?? 0) + pointsOf(game.times, slot);
+        game.points[slot] += pointsOf(game.times, slot);
         game.fastest[slot] = Math.min(game.fastest[slot] ?? time, time);
     }
     game.endedAt = Math.round(now);
@@ -329,8 +324,7 @@ const drawWell = (context: CanvasRenderingContext2D, field: Field, side: -1 | 1,
         context.lineTo(x - 4, y + 11);
         context.lineTo(x + 14, y - 9);
         context.lineWidth = strokes.bold;
-        context.lineCap = "round";
-        context.lineJoin = "round";
+        softLines(context);
         context.strokeStyle = colours.chrome;
         context.stroke();
     }
@@ -623,7 +617,7 @@ export default {
 
     secret: (game, slot): Bench => benchOf(game, slot),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -679,9 +673,9 @@ export default {
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.nextAt,
 
-    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] ?? 0 })),
+    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Point"),
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
 
     award: (game) => ({
         title: "Master Plumber",

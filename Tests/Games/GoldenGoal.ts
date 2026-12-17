@@ -2,14 +2,16 @@ import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Lags, Point, Positions, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import GoldenGoal, { type GoldenGoalGame, type Leg, type Mouths, ballAt, ballMost, ballRadius, breakFor, cut, dropAfter, goldenFor, halfFor, halves, kicked, middle, mouth, newBall, pitch, secondAfter, seeBall, shoveWith, showFor, speed, touchReach, twoFrom } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GoldenGoal.ts";
+import GoldenGoal, { type GoldenGoalGame, type Leg, type Mouths, ballAt, ballMost, ballRadius, cut, dropAfter, goldenFor, halfFor, halves, kicked, middle, mouth, newBall, pitch, secondAfter, seeBall, shoveWith, speed, touchReach, twoFrom } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GoldenGoal.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { bumpSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { type Timed, frame, goAt, names, survivesJson } from "../Shared.ts";
+import { type Timed, frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
+import { revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const open: Mouths = [mouth, mouth];
 
-const gameOf = (count: number, seed = count): GoldenGoalGame => GoldenGoal.start([...Array(count).keys()], seeded(seed), goAt);
+const gameOf = (count: number, seed = count): GoldenGoalGame => GoldenGoal.start(slotsOf(count), seeded(seed), goAt);
 const legOf = (x: number, y: number, speedX = 0, speedY = 0, at = goAt): Leg => ({ x, y, speedX, speedY, at });
 
 const matchOf = (blue: number[], amber: number[], ball: Leg): GoldenGoalGame => Object.assign(gameOf(blue.length + amber.length), { teams: [blue, amber], mouths: [...open], balls: [{ ...newBall(goAt), leg: ball }] });
@@ -46,19 +48,19 @@ const teamChecks = (check: Check) => {
                     const start = game.starts[slot];
                     if (start.x < middle.x !== blue.includes(slot) || Math.abs(Math.hypot(start.x - middle.x, start.y - middle.y) - 400) > 1) faults.push(`${count} players, slot ${slot} starts at ${start.x},${start.y}`);
                 }
-                play(game, game.goAt + halfFor - frame, game.goAt + halfFor + showFor + frame * 2);
+                play(game, game.goAt + halfFor - frame, game.goAt + halfFor + revealFor + frame * 2);
             }
             if (count % 2 && Math.max(...few) - Math.min(...few) > 1) faults.push(`${count} players outnumbered ${few.join()}`);
             if (count === 4 && beside.size !== 6) faults.push(`4 players, pairs ${[...beside.keys()].join()}`);
         }
     }
     check("fresh even teams each half: the smaller team's goal shrinks by the ratio, three are each alone once, four play with everyone, starts equally far from the ball", !faults.length, faults.slice(0, 3).join("; "));
-    const absent = [4, 5].map((count) => GoldenGoal.start([...Array(count).keys()], seeded(count), goAt, {}, new Set([1])));
+    const absent = [4, 5].map((count) => GoldenGoal.start(slotsOf(count), seeded(count), goAt, {}, new Set([1])));
     check("whoever is Away at the start is in neither team, and the others stay even", absent.map(({ teams }) => teams.map((team) => team.length).sort().join(" to ")).join() === "1 to 2,2 to 2" && absent.every(({ teams }) => !teams.flat().includes(1)), absent.map(({ teams }) => teams.join(" against ")).join("; "));
     const game = gameOf(6);
     game.away = new Set([2]);
     game.slots = game.slots.filter((slot) => slot !== 5);
-    play(game, goAt + halfFor - frame, goAt + halfFor + showFor + frame * 2);
+    play(game, goAt + halfFor - frame, goAt + halfFor + revealFor + frame * 2);
     const waits = GoldenGoal.marks(game, game.goAt);
     check("someone Away or gone is left out of the next draw, and waits as a ghost beside the pitch", game.half === 2 && game.teams.flat().sort().join() === "0,1,3,4" && waits[2].ghost && !waits[0].ghost && GoldenGoal.control(GoldenGoal.view(game, game.goAt), 2, game.goAt).at !== undefined, game.teams.join(" against "));
 };
@@ -150,7 +152,7 @@ const secondChecks = (check: Check) => {
     });
     const [drop] = many.drops;
     check("from 8 players a second ball drops on the spot 3 s into the half, announced like the first", few.game.balls.length === 1 && !few.drops.length && many.game.balls.length === 2 && many.drops.length === 1 && drop.at === goAt + secondAfter && drop.at - drop.now > 125 && many.game.balls[1].leg.x === middle.x && many.game.balls[1].leg.at === drop.at);
-    play(many.game, goAt + halfFor - frame, goAt + halfFor + showFor + frame * 2);
+    play(many.game, goAt + halfFor - frame, goAt + halfFor + revealFor + frame * 2);
     check("every half starts with one ball again", many.game.half === 2 && many.game.balls.length === 1);
 
     const both = matchOf([0, 2], [1, 3], legOf(pitch.right - 100, 540, 1000));
@@ -198,19 +200,19 @@ const runnerChecks = (check: Check) => {
 const halfChecks = (check: Check) => {
     const game = gameOf(4);
     const end = goAt + halfFor;
-    const next = end + breakFor;
+    const next = end + roundBreak;
     const effects = play(game, goAt, next);
     const counts = [...sounds(effects, "count"), ...sounds(effects, "go")].map((sound) => Math.round(sound.at! - next));
     const snaps = effects.filter((effect) => effect.kind === "snap");
-    check("a half lasts 16s, shows its result 1.5s, then new teams stand at their starts for 3 2 1 Go", game.half === 2 && game.goAt === next && counts.join() === "-3000,-2000,-1000,0" && snaps.length === 4 && snaps.every((snap) => Math.abs(snap.now - end - showFor) < 20 && snap.x === game.starts[snap.slot].x), counts.join());
+    check("a half lasts 16s, shows its result 1.5s, then new teams stand at their starts for 3 2 1 Go", game.half === 2 && game.goAt === next && counts.join() === "-3000,-2000,-1000,0" && snaps.length === 4 && snaps.every((snap) => Math.abs(snap.now - end - revealFor) < 20 && snap.x === game.starts[snap.slot].x), counts.join());
     const [gold] = sounds(effects, "whistle");
     check("the golden seconds are heard as they begin, once a half", sounds(effects, "whistle").length === 1 && gold.at === end - goldenFor && gold.at - gold.now > 130);
     const frozen = (view: GoldenGoalGame, now: number) => GoldenGoal.control(GoldenGoal.view(view, now), 0, now).frozen;
     check("runners stand still until Go and from the final whistle", frozen(game, next - 1) === true && frozen(game, next) === false && frozen(game, next + halfFor) === true && GoldenGoal.view(game, next - 1).endsAt === next && GoldenGoal.view(game, next).endsAt === next + halfFor);
     const named = (now: number) => GoldenGoal.marks(game, now)[0].unnamed;
     check("names are off while the ball rolls", !named(next - 1) && named(next));
-    play(game, next, next + halfFor * 2 + breakFor + 200);
-    check("three halves, then it is done after the last result", game.half === halves && game.endedAt !== null && !GoldenGoal.done(game, game.endedAt + showFor - 1) && GoldenGoal.done(game, game.endedAt + showFor));
+    play(game, next, next + halfFor * 2 + roundBreak + 200);
+    check("three halves, then it is done after the last result", game.half === halves && game.endedAt !== null && !GoldenGoal.done(game, game.endedAt + revealFor - 1) && GoldenGoal.done(game, game.endedAt + revealFor));
 
     Object.assign(game, { points: { 0: 4, 1: 4, 2: 1, 3: 0 }, scored: { 0: 1, 1: 0, 2: 1, 3: 0 } });
     const places = GoldenGoal.standings(game);
@@ -312,7 +314,7 @@ const wholeGame = (count: number, seed: number, fakeContext?: () => FakeContext)
 const botChecks = (check: Check, fakeContext: () => FakeContext) => {
     for (const count of [2, 10]) {
         const { game, faults, size, seconds } = wholeGame(count, 3, fakeContext);
-        check(`a whole game with ${count} players draws on every page and ends after 58s`, !faults.length && game.half === halves && Math.abs(seconds - (halfFor * 3 + breakFor * 2 + showFor) / 1000) < 0.1 && size < 1000, faults.length ? faults.slice(0, 2).join("; ") : `${seconds.toFixed(1)}s, largest view ${size} bytes`);
+        check(`a whole game with ${count} players draws on every page and ends after 58s`, !faults.length && game.half === halves && Math.abs(seconds - (halfFor * 3 + roundBreak * 2 + revealFor) / 1000) < 0.1 && size < 1000, faults.length ? faults.slice(0, 2).join("; ") : `${seconds.toFixed(1)}s, largest view ${size} bytes`);
     }
     for (const count of [2, 6, 10]) {
         const games = Array.from({ length: 20 }, (_, seed) => wholeGame(count, seed + 1));

@@ -5,9 +5,9 @@ import { between, seeded } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, cloud, disc, fadeDown, line, moon, shadow, shape, stars, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawCross, drawLayer, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, namedPills, radii, sizes, strokes, terrain, textWidth } from "../Theme.ts";
-import { grace, zeros } from "../Rounds.ts";
+import { grace, zeros, allHidden } from "../Rounds.ts";
 
-export type Block = [centre: number, width: number];
+type Block = [centre: number, width: number];
 
 interface Slide {
     spawnAt: number;
@@ -338,7 +338,7 @@ export default {
 
     view: (game) => ({ endsAt: game.endsAt, order: game.order, towers: game.towers }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 

@@ -1,8 +1,10 @@
 import { looks, playerColours, playerShapes, useLooks } from "./Games/Players.ts";
 import { durationText } from "./Games/Theme.ts";
 import { hats } from "./Games/Toon.ts";
-import { createBoard, mostLag, patched } from "./Board.ts";
+import treasureTrail from "./Games/TreasureTrail/TreasureTrail.ts";
+import { createBoard, hostFrame, mostLag, patched } from "./Board.ts";
 import type { BoardMessage, BoardView, GuestBoard, HostBoard, PageInput, ViewMessage } from "./Board.ts";
+import cursorParty from "./Games/CursorParty/CursorParty.ts";
 import type { CursorPartyView } from "./Games/CursorParty/CursorParty.ts";
 import type { Choice, Effect, GameModule, Tally } from "./Games/Contract.ts";
 
@@ -58,12 +60,15 @@ export interface Player {
     lastInput: number;
     measuredAt: number;
     follows: boolean;
+    key: string;
+    told: string;
 }
 
 type LobbyPlayer = Pick<Player, "slot" | "name" | "bot" | "shape" | "colour" | "hat" | "ready" | "away" | "watching" | "reconnecting" | "ping" | "route">;
 
 type Lobby = {
     phase: Phase;
+    hostSlot: number;
     game: string;
     length: string;
     map: string;
@@ -73,6 +78,15 @@ type Lobby = {
 };
 
 type LobbyMessage = { t: "lobby" } & Lobby;
+
+interface Estate {
+    ids: { [slot: number]: string };
+    skip: string[];
+    surprises: boolean;
+    freed: Pick<Player, "slot" | "name" | "installId" | "shape" | "colour" | "hat">[];
+}
+
+type Will = { slot: number; keys: string[]; estate?: Estate };
 
 type WireMessage =
     | { t: "hello"; name: string; id: string; version: string; protocol: number }
@@ -90,6 +104,8 @@ type WireMessage =
     | { t: "measured"; text: string }
     | { t: "note"; text: string }
     | { t: "alive" }
+    | ({ t: "heir" } & Will)
+    | { t: "kept"; kept: object | null }
     | BoardMessage;
 
 type CandidateStats = { candidateType?: string; protocol?: string; relayProtocol?: string };
@@ -115,6 +131,13 @@ export interface Party {
     practice: string | null;
     nonce: string;
     counted: string;
+    pickCounted: string;
+    heir: number | null;
+    will: Will | null;
+    kept: object | null;
+    handing: boolean;
+    ended: boolean;
+    resumeAt: number | null;
     board: EitherBoard | null;
     held: { view?: ViewMessage };
     freed: Map<number, Player>;
@@ -142,6 +165,7 @@ export interface LetsPlayApi {
     link(id: number, ice: string): void;
     signal(id: number, json: string): void;
     left(id: number): void;
+    takeOver(leads: boolean): void;
     stop(): void;
     ready(ready: boolean): void;
     choose(id: string): void;
@@ -173,10 +197,11 @@ declare global {
     }
 }
 
-const gamePaths = ["./Games/CursorParty/CursorParty.ts", "./Games/TreasureTrail/TreasureTrail.ts"];
-const games = (await Promise.all(gamePaths.map((path) => import(path).then((module: { default: Game }) => module.default, () => null)))).filter(Boolean) as Game[];
+const games = [cursorParty, treasureTrail] as Game[];
 
 const holdSeat = 30000;
+const handAfter = 8000;
+const resumeAfter = 5000;
 const awayAfter = 60000;
 const startDelay = 3000;
 const mostPlayers = 10;
@@ -185,7 +210,7 @@ const measureLeast = 5000;
 
 const retryAfter = 15000;
 
-const protocol = 14;
+const protocol = 15;
 
 const tallyKey = "letsPlayTally";
 const tallyOf = (): Tally => {
@@ -336,7 +361,7 @@ const wire = (peer: Peer, channel: RTCDataChannel) => {
     };
     channel.onclose = () => watch(peer);
     channel.onmessage = ({ data }) => {
-        if (!party || typeof data !== "string" || data.length > 65536) return;
+        if (!party || !isOurs(peer) || typeof data !== "string" || data.length > 65536) return;
         let message: HeardMessage;
         try {
             message = JSON.parse(data);
@@ -371,10 +396,12 @@ const signalIn = (peer: Peer, message: Signal) => {
         .catch(() => {});
 };
 
+const isOurs = (peer: Peer) => (party?.isHost ? party.peers.get(peer.id) : party?.host) === peer;
+
 const isUp = (peer: Peer) => peer?.connection?.connectionState === "connected" && peer.reliable?.readyState === "open";
 
 const watch = (peer: Peer) => {
-    if (!party) return;
+    if (!party || !isOurs(peer)) return;
     const up = isUp(peer);
     const state = peer.connection?.connectionState;
     peer.upOnce ||= up;
@@ -382,6 +409,10 @@ const watch = (peer: Peer) => {
     if (party.isHost && state === "failed") {
         if (peer.upOnce || peer.retried) peer.connection!.restartIce();
         else return retry(peer);
+    }
+    if (up && party.handing && !party.ended) {
+        party.handing = false;
+        tell("Stay");
     }
     if (!party.isHost) {
         party.hostLostAt = up ? null : (party.hostLostAt ?? now());
@@ -447,6 +478,7 @@ const changed = (everyone = false) => {
 
 const lobbyOf = (): Lobby => ({
     phase: party!.phase,
+    hostSlot: party!.you!,
     game: party!.game,
     length: party!.length,
     map: party!.map,
@@ -497,7 +529,7 @@ const freeName = (name: string) => {
     return seatName;
 };
 
-const freeSeats = () => Array.from({ length: mostPlayers - 1 }, (_, index) => index + 1).filter((seat) => !party!.players.has(seat));
+const freeSeats = () => Array.from({ length: mostPlayers }, (_, index) => index).filter((seat) => !party!.players.has(seat));
 
 const botSeat = () => everyone().find((player) => player.bot);
 
@@ -519,7 +551,9 @@ const dropBot = () => {
     party!.board?.leave(slot);
 };
 
-const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, bot: false, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, shape: freeOf("shape", slot), colour: freeOf("colour", slot), hat: 0, ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now(), measuredAt: 0, follows: false });
+const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+
+const newPlayer = (slot: number, name: string, peerId: number | null, installId: string): Player => ({ slot, name, installId, peerId, bot: false, ready: false, away: false, watching: party!.phase === "game", reconnecting: false, heldUntil: 0, shape: freeOf("shape", slot), colour: freeOf("colour", slot), hat: 0, ping: null, route: null, detail: null, pings: [], trips: [], lag: 0, lastInput: now(), measuredAt: 0, follows: false, key: newKey(), told: "" });
 
 const welcome = (peer: Peer, hello: HeardMessage) => {
     const name = cleanName(hello.name);
@@ -531,11 +565,11 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
     const installId = typeof hello.id === "string" ? hello.id.slice(0, 64) : "";
     let player = playerOf(peer);
 
-    const held = player ?? everyone().find((other) => other.slot !== 0 && installId !== "" && other.installId === installId);
+    const held = player ?? everyone().find((other) => other.slot !== party!.you && installId !== "" && other.installId === installId);
     if (held) {
         if (held.peerId !== peer.id) drop(held.peerId!, true, false);
         player = held;
-        Object.assign(player, { peerId: peer.id, reconnecting: false, heldUntil: 0, lastInput: now() });
+        Object.assign(player, { peerId: peer.id, reconnecting: false, heldUntil: 0, lastInput: now(), told: "" });
         party!.board?.away(player.slot, player.away);
         note(`Gave ${player.name} Seat ${player.slot} Back`);
     } else {
@@ -566,18 +600,21 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
     changed(true);
 };
 
-const drop = (id: number, tellApp: boolean, freeSeat = true, why = "") => {
+const freeSeat = (player: Player, why = "") => {
+    if (why) note(`Freed ${player.name}'s Seat, ${why}`);
+    party!.players.delete(player.slot);
+    if (party!.heir === player.slot) party!.heir = null;
+    if (party!.phase === "game") party!.freed.set(player.slot, player);
+    party!.board?.leave(player.slot);
+};
+
+const drop = (id: number, tellApp: boolean, frees = true, why = "") => {
     const peer = party?.peers.get(id);
     if (!peer) return;
     party!.peers.delete(id);
     peer.connection?.close();
     const player = playerOf(peer);
-    if (player && freeSeat) {
-        if (why) note(`Freed ${player.name}'s Seat, ${why}`);
-        party!.players.delete(player.slot);
-        if (party!.board) party!.freed.set(player.slot, player);
-        party!.board?.leave(player.slot);
-    }
+    if (player && frees) freeSeat(player, why);
 
     if (tellApp) tell("Drop", id);
     checkStart();
@@ -605,6 +642,13 @@ const setAway = (player: Player, away: boolean) => {
     changed();
 };
 
+const levelHost = () => {
+    const lags = everyone().filter((player) => player.peerId !== null && player.trips.length && !player.reconnecting && !player.away).map((player) => player.lag).sort((one, other) => one - other);
+    const host = party!.players.get(party!.you!)!;
+    host.lag = lags[(lags.length - 1) >> 1] ?? hostFrame;
+    party!.board?.lag(host.slot, host.lag);
+};
+
 const checkStart = () => {
     const game = gameOf(party!.game);
     const playing = everyone().filter((player) => !player.away);
@@ -613,12 +657,93 @@ const checkStart = () => {
     party!.startsAt = party!.phase === "lobby" && fits && ready ? (party!.startsAt ?? now() + startDelay) : null;
 };
 
-const startGame = () => {
+const nameHeir = () => {
+    const friends = everyone().filter((player) => isUp(peerOf(player.slot)!));
+    const heir = friends.find((player) => player.slot === party!.heir) ?? friends.filter((player) => !player.away).sort((one, other) => one.lag - other.lag)[0];
+    if (!heir || friends.length < 2) return;
+    if (party!.heir !== heir.slot) for (const player of everyone()) player.key = newKey();
+    party!.heir = heir.slot;
+    const people = everyone().filter((player) => !player.bot);
+    const estate: Estate = {
+        ids: Object.fromEntries(people.map((player) => [player.slot, player.installId])),
+        skip: party!.skip,
+        surprises: party!.surprises,
+        freed: [...party!.freed.values()].map(({ slot, name, installId, shape, colour, hat }) => ({ slot, name, installId, shape, colour, hat })),
+    };
+    for (const player of friends) {
+        const will: Will = player === heir ? { slot: heir.slot, keys: people.filter((other) => other !== heir).map((other) => other.key), estate } : { slot: heir.slot, keys: [player.key] };
+        const json = JSON.stringify(will);
+        if (player.told === json) continue;
+        player.told = json;
+        send(peerOf(player.slot), { t: "heir", ...will });
+        if (player === heir) send(peerOf(player.slot), { t: "kept", kept: party!.kept });
+    }
+};
+
+const keep = (kept: object | null) => {
+    party!.kept = structuredClone(kept);
+    if (party!.heir !== null) send(peerOf(party!.heir), { t: "kept", kept });
+};
+
+const handOver = (slot: number, keys: string[]) => {
+    party!.handing = true;
+    note("Looks For The Next Host");
+    tell("HandOver", slot, keys, party!.ended);
+};
+
+const followHeir = (): boolean => {
+    const { will, lobby } = party!;
+    const here = (lobby?.players ?? []).filter((player) => !player.bot && !player.reconnecting && player.slot !== lobby!.hostSlot);
+    if (!will || (will.slot === party!.you && !will.estate) || here.length < 2 || !here.some((player) => player.slot === will.slot)) return false;
+    handOver(will.slot, will.keys);
+    return true;
+};
+
+const hostLeft = () => {
+    party!.ended = true;
+    party!.hostLostAt ??= now();
+    if (!party!.handing && !followHeir()) lost("ended");
+};
+
+const followLost = () => {
+    const friends = everyone().filter((player) => player.peerId !== null);
+    if (party!.handing || party!.heir === null || friends.length < 2) return;
+    if (friends.every((player) => player.reconnecting && now() > player.heldUntil - holdSeat + handAfter)) handOver(party!.heir, [party!.players.get(party!.you!)!.key]);
+};
+
+const inherit = ({ will, kept, lobby, you, ended }: Party) => {
+    const { ids, skip, surprises, freed } = will!.estate!;
+    const { players, freed: left } = party!;
+    party!.you = you;
+    players.clear();
+    for (const { slot, name, bot, shape, colour, hat, away } of lobby!.players) {
+        const waits = slot !== you && !bot;
+        const player: Player = { ...newPlayer(slot, name, null, ids[slot] ?? ""), bot, shape, colour, hat, away, ready: bot, reconnecting: waits, heldUntil: waits ? now() + holdSeat : 0 };
+        (ended && slot === lobby!.hostSlot ? left : players).set(slot, player);
+    }
+    for (const seat of freed) left.set(seat.slot, { ...newPlayer(seat.slot, seat.name, null, seat.installId), ...seat });
+    Object.assign(party!, { game: lobby!.game, length: lobby!.length, map: lobby!.map, skip, surprises });
+    if (lobby!.phase === "game" && kept) Object.assign(party!, { phase: "game", kept, resumeAt: now() + resumeAfter });
+};
+
+const resume = () => {
+    if (party!.resumeAt === null || (now() < party!.resumeAt && everyone().some((player) => player.reconnecting))) return;
+    party!.resumeAt = null;
+    try {
+        startGame(structuredClone(party!.kept));
+    } catch {
+        note("Failed To Go On With The Game");
+        endGame();
+    }
+};
+
+const startGame = (kept: object | null = null) => {
     const module = gameOf(party!.game)!;
+    levelHost();
     party!.phase = "game";
     party!.startsAt = null;
     party!.startedAt = now();
-    party!.freed.clear();
+    if (!kept) party!.freed.clear();
     for (const player of everyone()) if (player.ready && !player.reconnecting) Object.assign(player, { away: false, lastInput: now() });
     for (const player of everyone()) Object.assign(player, { ready: player.bot, watching: false });
     const players = everyone().sort((first, second) => first.slot - second.slot).map(({ slot, name, bot, away, reconnecting }) => ({ slot, name, bot, away: away || reconnecting }));
@@ -626,7 +751,7 @@ const startGame = () => {
         host: true,
         module,
         canvas: document.getElementById("board") as HTMLCanvasElement,
-        you: 0,
+        you: party!.you!,
         players,
         seed: crypto.getRandomValues(new Uint32Array(1))[0] || 1,
         length: party!.length,
@@ -636,13 +761,15 @@ const startGame = () => {
         surprises: party!.surprises && !party!.practice,
         tally: tallyOf(),
         remember,
+        kept,
+        keep,
         lags: Object.fromEntries(everyone().map((player) => [player.slot, player.lag])),
         send: (slot, message, fast) => send(peerOf(slot), message, fast),
         over: endGame,
         note,
         nameOf,
     }) as EitherBoard;
-    note(`Started ${module.title} With ${players.map((player) => player.name).join(", ")}`);
+    note(`${kept ? "Went On With" : "Started"} ${module.title} With ${players.map((player) => player.name).join(", ")}`);
     changed();
 };
 
@@ -651,6 +778,8 @@ const endGame = () => {
     party!.board?.stop();
     party!.board = null;
     party!.phase = "lobby";
+    party!.resumeAt = null;
+    keep(null);
     for (const player of everyone()) player.watching = false;
     if (party!.practice) return void tell("Practised");
     checkStart();
@@ -660,6 +789,11 @@ const endGame = () => {
 const countStats = async () => {
     const seen = party!.board?.seen() as Partial<CursorPartyView> | null | undefined;
     if (!seen || party!.practice || !Array.isArray(seen.players)) return;
+    const pickKey = `${party!.startedAt} ${seen.picked?.game}`;
+    if (seen.picked && party!.pickCounted !== pickKey) {
+        party!.pickCounted = pickKey;
+        tell("Picked", seen.picked.game, seen.picked.over);
+    }
     const bots = new Set((party!.isHost ? everyone() : (party!.lobby?.players ?? [])).filter((player) => player.bot).map((player) => player.slot));
     const people = seen.players.filter((player) => !bots.has(player.slot) && !player.gone);
     const results = seen.phase === "results" ? seen.results : null;
@@ -676,12 +810,15 @@ const countStats = async () => {
 
 const tick = async () => {
     if (!party) return;
+    const mine = party;
     void countStats();
     if (!party.isHost) {
-        if (party.hostLostAt != null && now() - party.hostLostAt > holdSeat) lost("lost");
+        const lostFor = party.hostLostAt === null ? 0 : now() - party.hostLostAt;
+        if (lostFor > holdSeat) lost("lost");
+        else if (lostFor > handAfter && !party.handing) followHeir();
         if (party.host && isUp(party.host)) {
             await followRoute(party.host, party, "The Host");
-            if (!party) return;
+            if (party !== mine) return;
         }
 
         minute();
@@ -689,18 +826,31 @@ const tick = async () => {
         return;
     }
 
-    for (const peer of party.peers.values()) if (!peer.upOnce && !peer.retried && now() - peer.since > retryAfter) retry(peer);
+    for (const peer of party.peers.values()) {
+        const waited = now() - peer.since;
+        if (!peer.upOnce && !peer.retried && waited > retryAfter) retry(peer);
+        else if (waited > holdSeat && !playerOf(peer)) {
+            note("Let A Joining Friend Go, Not Seated Within 30s");
+            drop(peer.id, true);
+        }
+    }
     for (const player of everyone()) {
         const peer = party.peers.get(player.peerId!);
-        if (player.reconnecting && now() > player.heldUntil) drop(player.peerId!, true, true, "Not Back Within 30s");
-        else if (!player.away && !player.bot && now() - player.lastInput > awayAfter) setAway(player, true);
+        if (player.reconnecting && now() > player.heldUntil) {
+            if (player.peerId === null) freeSeat(player, "Not Back Within 30s");
+            else drop(player.peerId, true, true, "Not Back Within 30s");
+        } else if (!player.away && !player.bot && now() - player.lastInput > awayAfter) setAway(player, true);
         if (peer && isUp(peer)) {
             send(peer, { t: "ping", at: now(), lag: player.lag, ping: player.ping });
             await followRoute(peer, player, player.name);
-            if (!party) return;
+            if (party !== mine) return;
         }
     }
 
+    levelHost();
+    nameHeir();
+    followLost();
+    resume();
     if (party.startsAt && now() >= party.startsAt) startGame();
     minute();
     changed();
@@ -761,7 +911,7 @@ const fromFriend = (peer: Peer, message: HeardMessage, label: string) => {
         player.ping = Math.round(roundTrip);
         player.pings.push(player.ping);
         player.trips = [...player.trips.slice(-7), roundTrip];
-        player.lag = Math.min(mostLag, Math.min(...player.trips) / 2 + 16);
+        player.lag = Math.min(mostLag, Math.min(...player.trips) / 2 + hostFrame);
         party!.board?.lag(player.slot, player.lag);
     } else if (message.t === "input") {
         party!.board?.input(player.slot, message.m);
@@ -788,10 +938,14 @@ const fromHost = (peer: Peer, message: HeardMessage, label: string) => {
         send(peer, { t: "pong", at: message.at });
         party!.board?.lag(party!.you!, message.lag);
         if (typeof message.ping === "number") party!.pings.push(message.ping);
+    } else if (message.t === "heir" && Number.isInteger(message.slot) && Array.isArray(message.keys)) {
+        party!.will = { slot: message.slot as number, keys: message.keys.map(String), estate: message.estate as Estate | undefined };
+    } else if (message.t === "kept") {
+        party!.kept = message.kept as object | null;
     } else if (message.t === "note") {
         if (party!.follows) note(`The Host: ${String(message.text)}`);
     } else if (message.t === "full" || message.t === "mismatch") lost(message.t);
-    else if (message.t === "bye") lost("ended");
+    else if (message.t === "bye") hostLeft();
     else {
         if (message.t === "view" && !party!.board) {
             const view = message as ViewMessage;
@@ -841,7 +995,7 @@ const pick = (field: "length" | "map", id: string) => {
 
 const markActive = () => {
     if (!party) return;
-    if (party.isHost) return active(party.players.get(0));
+    if (party.isHost) return active(party.players.get(party.you!));
     if (now() - party.lastAlive < aliveEvery) return;
     party.lastAlive = now();
     send(party.host, { t: "alive" });
@@ -866,17 +1020,19 @@ const stopAll = () => {
     party = null;
 };
 
+const start = (...[dotnet, isHost, name, version, installId]: StartDetails) => {
+    stopAll();
+    party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0].id, length: offered(games[0].lengths, firstLength), map: offered(games[0].maps, firstMap), startsAt: null, skip: [], surprises: false, practice: null, nonce: crypto.randomUUID(), counted: "", pickCounted: "", heir: null, will: null, kept: null, handing: false, ended: false, resumeAt: null, notes: [], follows: false, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
+    if (isHost) party.players.set(0, newPlayer(0, party.name, null, party.installId));
+    party.timer = setInterval(tick, 1000);
+    void measurePage();
+    changed();
+};
+
 queueMicrotask(() => window.letsPlayLoaded?.());
 
 window.letsPlay = {
-    start: (dotnet, isHost, name, version, installId) => {
-        stopAll();
-        party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0]?.id ?? "", length: offered(games[0]?.lengths, firstLength), map: offered(games[0]?.maps, firstMap), startsAt: null, skip: [], surprises: false, practice: null, nonce: crypto.randomUUID(), counted: "", notes: [], follows: false, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
-        if (isHost) party.players.set(0, newPlayer(0, party.name, null, party.installId));
-        party.timer = setInterval(tick, 1000);
-        void measurePage();
-        changed();
-    },
+    start,
     link: (id, ice) => {
         if (!party) return;
         const config: RTCConfiguration = JSON.parse(ice);
@@ -911,11 +1067,21 @@ window.letsPlay = {
         } catch {
         }
     },
-    left: (id) => party?.isHost && drop(id, false, true, "Their Link Ended"),
+    left: (id) => {
+        if (party?.isHost) drop(id, false, true, "Their Link Ended");
+        else if (party) hostLeft();
+    },
+    takeOver: (leads) => {
+        const was = party;
+        if (!was) return;
+        start(was.dotnet, leads, was.name, was.version, was.installId);
+        if (leads) inherit(was);
+        else party!.hostLostAt = now();
+    },
     stop: stopAll,
     ready: (ready) => {
         if (!party) return;
-        if (party.isHost) setReady(party.players.get(0), ready);
+        if (party.isHost) setReady(party.players.get(party.you!), ready);
         else send(party.host, { t: "ready", ready });
     },
     choose: (id) => {
@@ -933,7 +1099,7 @@ window.letsPlay = {
     look: (shape, colour, hat) => {
         if (!party) return;
         const look = { shape: shape ?? undefined, colour: colour ?? undefined, hat: hat ?? undefined };
-        if (party.isHost) dress(party.players.get(0), look);
+        if (party.isHost) dress(party.players.get(party.you!), look);
         else send(party.host, { t: "look", ...look });
     },
     skip: (ids) => {
@@ -956,7 +1122,7 @@ window.letsPlay = {
     force: (what, proof) => {
         if (!party) return;
         party.follows ||= what === "log";
-        if (party.isHost) void forced(party.players.get(0), what, proof);
+        if (party.isHost) void forced(party.players.get(party.you!), what, proof);
         else send(party.host, { t: "force", what, proof });
     },
     bot: seatBot,

@@ -1,15 +1,16 @@
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point, Positions, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import LightTrails, { type LightTrailsGame, breakFor, brush, cellSize, columns, forgiveFor, gridTop, ownFor, rimGap, roundFor, rounds, rows, showFor, speed, stallFor, turn } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LightTrails.ts";
+import LightTrails, { type LightTrailsGame, brush, cellSize, columns, forgiveFor, gridTop, ownFor, rimGap, roundFor, rounds, rows, speed, stallFor, turn } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LightTrails.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, runnerRadius, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import type { Runner } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { type Timed, frame, goAt, names, survivesJson } from "../Shared.ts";
+import { boardWidth, hudHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { type Timed, frame, goAt, playersOf, slotsOf, survivesJson } from "../Shared.ts";
+import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const gridBottom = gridTop + rows * cellSize;
 
-const gameOf = (count: number): LightTrailsGame => LightTrails.start([...Array(count).keys()], seeded(1), goAt);
+const gameOf = (count: number): LightTrailsGame => LightTrails.start(slotsOf(count), seeded(1), goAt);
 
 const gameAt = (spots: { [slot: number]: Point }): LightTrailsGame => {
     const game = gameOf(Object.keys(spots).length);
@@ -188,13 +189,13 @@ const roundChecks = (check: Check) => {
     const lanesAt = (now: number) => Object.fromEntries(creepers.map((path, slot) => [slot, path(now)]));
     const first = play(lanes, goAt, goAt + roundFor + frame * 2, lanesAt);
     const endedAt = lanes.endedAt ?? 0;
-    const next = endedAt + breakFor;
+    const next = endedAt + roundBreak;
     check("a round runs out after 20 s, nobody scores when nobody goes out", Math.abs(endedAt - goAt - roundFor) <= frame && lanes.winner === null && [0, 1, 2].every((slot) => lanes.points[slot] === 0), JSON.stringify(lanes.points));
     const counts = sounds(first, "count").map((effect) => effect.at);
     check("the next count plays together on every page", counts.join() === [next - 3000, next - 2000, next - 1000].join() && sounds(first, "go")[0]?.at === next && sounds(first, "finish").length === 1, counts.join());
     const ended = LightTrails.view(lanes, endedAt + 10);
     check("runners hold still once a round ends, the timer counts to the next go", LightTrails.control(ended, 0, endedAt + 10).frozen === true && ended.endsAt === next);
-    const between = play(lanes, endedAt + frame, endedAt + showFor + frame * 3, lanesAt);
+    const between = play(lanes, endedAt + frame, endedAt + revealFor + frame * 3, lanesAt);
     const snaps = between.filter((effect) => effect.kind === "snap");
     check("the next round clears the grid and snaps runners home", lanes.round === 2 && lanes.goAt === next && lanes.endedAt === null && snaps.length === 3 && snaps.every((effect) => effect.kind === "snap" && effect.x === lanes.starts[effect.slot].x && effect.y === lanes.starts[effect.slot].y) && lanes.owners.every((owner) => owner === -1) && between.some((effect) => effect.kind === "note" && effect.text === "Started Round 2"));
     const counting = LightTrails.view(lanes, next - 1);
@@ -208,10 +209,10 @@ const roundChecks = (check: Check) => {
     play(lanes, next + 2000, next + 2100, (now) => ({ 2: late[2](now) }));
     check("away players are out, leaving one standing who outlasted nobody", lanes.endedAt !== null && lanes.winner === 2 && lanes.points[2] === 0);
     lanes.away = new Set();
-    const lastGo = (lanes.endedAt ?? 0) + breakFor;
+    const lastGo = (lanes.endedAt ?? 0) + roundBreak;
     const last = [0, 1, 2].map((slot) => creep(lanes.starts[slot], lane(slot), lastGo));
     play(lanes, lanes.endedAt ?? 0, lastGo + roundFor + frame * 2, (now) => Object.fromEntries(last.map((path, slot) => [slot, path(now)])));
-    check("three rounds, then the game is done after the last result", lanes.round === rounds && lanes.endedAt !== null && !LightTrails.done(lanes, lanes.endedAt + showFor - 1) && LightTrails.done(lanes, lanes.endedAt + showFor));
+    check("three rounds, then the game is done after the last result", lanes.round === rounds && lanes.endedAt !== null && !LightTrails.done(lanes, lanes.endedAt + revealFor - 1) && LightTrails.done(lanes, lanes.endedAt + revealFor));
 
     const sitting = gameOf(3);
     sitting.away = new Set([2]);
@@ -257,8 +258,8 @@ const botOf = (game: LightTrailsGame, slot: number) => {
 
 const wholeGame = (count: number, check: Check, fakeContext: () => FakeContext) => {
     const game = gameOf(count);
-    const bots = [...Array(count).keys()].map((slot) => botOf(game, slot));
-    const players = [...Array(count).keys()].map((slot) => ({ slot, name: names[slot] }));
+    const bots = slotsOf(count).map((slot) => botOf(game, slot));
+    const players = playersOf(count);
     const best: { [slot: number]: number } = {};
     const faults: string[] = [];
     let largestView = 0;

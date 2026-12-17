@@ -6,7 +6,7 @@ import { between, newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
 import { dashCooldown, dashMilliseconds, runnerRadius, contactOf } from "../Runner.ts";
 import { type Paint, block, bulbs, disc, fountain, glint, lamp, nightfall, shadow, shape, spray, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawShadowOf, drawShadows, drawText, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, popFor, radii, ringGap, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { lead, zeros, allHidden } from "../Rounds.ts";
 
 export interface Crowd {
     seed: number;
@@ -89,7 +89,6 @@ export const starCount = 3;
 export const starReach = 34;
 export const relightAfter = 1000;
 
-export const spawnLead = 150;
 
 export const tackleReach = runnerRadius * 2;
 export const tacklePause = 550;
@@ -201,7 +200,7 @@ export const botsAt = (crowd: Crowd, now: number, goAt: number, pedestals: reado
 const reachOf = (dasher: Position, spot: Point) => apart(contactOf(dasher, spot), spot);
 
 const relight = (game: BlendInGame, now: number) => {
-    while (game.relights.length && now >= game.relights[0].at - spawnLead) {
+    while (game.relights.length && now >= game.relights[0].at - lead) {
         const { at, from } = game.relights.shift()!;
         const dark = [...game.pedestals.keys()].filter((index) => game.stars[index] === undefined && index !== from);
         const lit = Math.round(Math.max(at, now));
@@ -565,7 +564,7 @@ export default {
         crowd: game.crowd,
         pedestals: game.pedestals,
         starts: game.starts,
-        stars: Object.fromEntries(Object.entries(game.stars).filter(([, lit]) => now >= lit - spawnLead)),
+        stars: Object.fromEntries(Object.entries(game.stars).filter(([, lit]) => now >= lit - lead)),
         points: game.points,
         struck: game.struck,
         revealed: game.revealed,
@@ -573,7 +572,7 @@ export default {
         away: [...(game.away ?? [])],
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot], speed: walkSpeed, walls: fence }),
 

@@ -6,7 +6,7 @@ import { shuffle, whole } from "../Random.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawText, ease, fadeFor, hudHeight, markers, popFor, ringGap, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
 import { beam, block, disc, line, ring, shade, flood } from "../Scenery.ts";
 import { steady } from "../Toon.ts";
-import { grace, zeros } from "../Rounds.ts";
+import { grace, zeros, allHidden } from "../Rounds.ts";
 
 type Note = [step: number, pad: number];
 
@@ -265,7 +265,7 @@ export default {
         last: game.last,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -328,7 +328,7 @@ export default {
             disc(context, alpha("#ffffff", 0.4), x - 9, target.y - 12, 11, 7);
             context.globalAlpha = 1;
         }
-        if (known === 0 && !doubled && (view.points[page.you ?? -1] ?? 0) < 6) drawText(context, "Click now", target.x, target.y + padRadius + 40, { size: sizes.title, weight: 700, colour: first >= 0 && Math.abs(noteAt(view, first) - now) <= goodWithin ? colours.text : colours.textFaint, align: "center" });
+        if (known === 0 && (view.points[page.you ?? -1] ?? 0) < 6) drawText(context, "Click now", target.x, target.y + padRadius + 40, { size: sizes.title, weight: 700, colour: first >= 0 && Math.abs(noteAt(view, first) - now) <= goodWithin ? colours.text : colours.textFaint, align: "center" });
 
         if (yours && age < popFor) {
             context.globalAlpha = 1 - ease(age / popFor) ** 3;

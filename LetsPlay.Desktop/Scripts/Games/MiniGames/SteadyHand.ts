@@ -1,9 +1,9 @@
-import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { type Paint, type Spot, block, disc, house, lamp, line, nightfall, oak, pool, road, shadow, shape, smoke, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawText, drawZone, durationText, ease, edge, fadeFor, gap, hudHeight, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawText, drawZone, durationText, ease, edge, fadeFor, gap, hudHeight, pointerSize, sizes, strokes, terrain } from "../Theme.ts";
 import { pointing } from "../Contract.ts";
 import { zeros } from "../Rounds.ts";
 import { behindHost } from "../Lag.ts";
@@ -23,7 +23,7 @@ export interface SteadyHandGame extends MiniGameState {
     goAt: number;
     path: Path;
     judgedAt: BySlot;
-    insideSince: { [slot: number]: number | undefined };
+    insideSince: SomeSlots;
     points: BySlot;
     longest: BySlot;
 }
@@ -33,7 +33,7 @@ interface SteadyHandView {
     goAt: number;
     path: Path;
     points: BySlot;
-    insideSince: { [slot: number]: number | undefined };
+    insideSince: SomeSlots;
 }
 
 export const length = 28000;
@@ -392,7 +392,7 @@ export default {
         const multiplier = multiplierOf(held);
         if (multiplier < 2) return;
         context.globalAlpha = ease((held - (multiplier === 3 ? tripleAfter : doubleAfter)) / fadeFor);
-        drawText(context, `×${multiplier}`, position.x + 22, position.y - 26, { size: sizes.title, weight: 700, colour: lookOf(you).colour });
+        drawText(context, `×${multiplier}`, position.x + pointerSize * 2, position.y - pointerSize * 2, { size: sizes.title, weight: 700, colour: lookOf(you).colour });
         context.globalAlpha = 1;
     },
 

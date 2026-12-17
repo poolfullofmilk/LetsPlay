@@ -102,7 +102,6 @@ const within = (spot: Point, ring: readonly Point[]) => {
 
 const scatter = (spaces: readonly Point[], trails: readonly Trail[], fills: readonly Point[][], { grow, bare, landmarks }: BoardSpec, seed: number) => {
     const random = seeded(seed);
-    const land = trails.filter((trail) => !trail.bridge);
     const clear = [...bare, ...landmarks.map(({ x, y, room }) => [x, y - room * 0.2, room] as const)];
     const props: Prop[] = [];
     const specks: Point[] = [];
@@ -112,8 +111,9 @@ const scatter = (spaces: readonly Point[], trails: readonly Trail[], fills: read
         const spot = { x: Math.round(20 + random() * (boardWidth - 40)), y: Math.round(100 + random() * (boardHeight - 170)) };
         const kind = random() < 0.72 ? 0 : 1;
         const size = 0.8 + random() * 0.4;
-        const offLand = Math.min(...land.map((trail) => offLine(spot, trail.points)));
-        const offAny = Math.min(...trails.map((trail) => offLine(spot, trail.points)));
+        const offs = trails.map((trail) => offLine(spot, trail.points));
+        const offLand = Math.min(...offs.filter((_, index) => !trails[index].bridge));
+        const offAny = Math.min(...offs);
         const offSpace = Math.min(...spaces.map((space) => apart(space, spot)));
         const filled = fills.some((fill) => within(spot, fill));
         if (offLand > beside.open && !filled && offAny > 60 && specks.length < 70 && specks.every((speck) => apart(speck, spot) > 70)) specks.push(spot);

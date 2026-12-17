@@ -1,6 +1,6 @@
 import type { DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Positions, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
-import { apart, clamp } from "../Geometry.ts";
+import { angleBetween, apart, clamp } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawShape, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
@@ -179,8 +179,6 @@ const plans: Plan[] = [
 ];
 
 const stepLength = 10;
-const angleBetween = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
-
 const samplesOf = ({ corners, line }: Plan): Sample[] => {
     const bends = corners.map(([x, y, radius], index) => {
         const [beforeX, beforeY] = corners.at(index - 1)!;
@@ -1360,7 +1358,7 @@ export default {
             const spot = placeOf(track, oil);
             across = spot.across + (spot.across > 0 ? -1 : 1) * (slickReach + 22);
         }
-        const target = spotAt(track, at.along + look, Math.max(30 - roadHalf, Math.min(roadHalf - 30, across)));
+        const target = spotAt(track, at.along + look, clamp(across, 30 - roadHalf, roadHalf - 30));
         const gaps = Object.entries(page.positions).flatMap(([key, spot]) => (spot && Number(key) !== page.slot ? [gapAlong(track.lap, at.along, placeOf(track, spot).along)] : []));
         const item = view.held[page.slot];
         const straight = Math.abs(angleBetween(at.heading, spotAt(track, at.along + 380).heading)) < 0.35;

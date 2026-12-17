@@ -1,12 +1,12 @@
 import type { Effect, Marks, MiniGame, MiniGameState, Point, Positions, Rectangle } from "../Contract.ts";
-import { endRound, startRound, zeros } from "../Rounds.ts";
+import { endRound, startRound, zeros, roundBreak, placePoints } from "../Rounds.ts";
 import { clamp, fenceOf } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawShape, lookOf } from "../Players.ts";
 import { between, seeded, whole } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
 import { block, disc, fadeDown, flame, frame, glint, house, lamp, line, oak, pine, shape, smoke, rocks, tuft, type Spot, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countFrom, countText, drawBetweenRounds, drawLayer, drawPop, drawText, ease, fadeFor, revealFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countFrom, countText, drawBetweenRounds, drawLayer, drawPop, drawText, ease, fadeFor, gap, hitGrowth, revealFor, sizes, strokes, terrain } from "../Theme.ts";
 
 interface Tried {
     at: number;
@@ -51,11 +51,8 @@ export const nudge = 0.3;
 export const weighFor = 80;
 export const fallFor = 1000;
 
-export const prizes = [3, 2, 1];
 export const closeFor = 1000;
 
-export const showFor = revealFor;
-export const breakBetween = showFor + countFrom * 1000;
 
 export const steps = 8;
 const paneLength = 134;
@@ -95,7 +92,7 @@ export const landings: Point[] = [...Array(10).keys()].map((place) => ({ x: 1742
 const isAcross = (game: Pick<GlassBridgeGame, "across">, slot: number) => game.across.some((runner) => runner.slot === slot);
 
 const nextRound = (game: GlassBridgeGame, effects: Effect[]) => {
-    const goAt = game.endedAt! + breakBetween;
+    const goAt = game.endedAt! + roundBreak;
     Object.assign(game, { round: game.round + 1, goAt, closesAt: goAt + roundFor, endedAt: null, tried: {}, falls: {}, across: [], stood: {}, knocked: {} });
     startRound(game.slots, game.starts, `Bridge ${game.round}`, effects);
 };
@@ -311,7 +308,7 @@ const drawLit = (context: CanvasRenderingContext2D, pane: number, box: Rectangle
 };
 
 const shownOf = (view: GlassBridgeView, step: number, now: number) => {
-    if (view.endedAt !== null) return view.round < rounds ? ease((view.endedAt + showFor - now) / fadeFor) : 1;
+    if (view.endedAt !== null) return view.round < rounds ? ease((view.endedAt + revealFor - now) / fadeFor) : 1;
     return view.round > 1 ? ease((now - view.goAt + countFrom * 1000 - step * 100) / (fadeFor * 2)) : 1;
 };
 
@@ -363,7 +360,7 @@ const drawReturns = (context: CanvasRenderingContext2D, view: GlassBridgeView, n
         const share = fall ? (now - fall.at - fallFor * 0.6) / (fallFor * 0.4) : 0;
         if (share <= 0 || share > 1) continue;
         const { x, y } = view.starts[Number(key)];
-        ring(context, alpha(lookOf(Number(key)).colour, share), strokes.thin, x, y, runnerRadius + (1 - ease(share)) * 40);
+        ring(context, alpha(lookOf(Number(key)).colour, share), strokes.thin, x, y, runnerRadius + (1 - ease(share)) * hitGrowth);
     }
 };
 
@@ -374,9 +371,9 @@ const drawLandings = (context: CanvasRenderingContext2D, view: GlassBridgeView, 
         disc(context, terrain.crag, x, y, 33, 29);
         disc(context, terrain.slab, x, y - 3, 31, 27);
         ring(context, tone, strokes.thin, x, y - 3, 25, 21);
-        drawText(context, String(place + 1), x, y - 2, { size: sizes.title, weight: 700, colour: colours.chrome, align: "center" });
+        drawText(context, String(place + 1), x, y, { size: sizes.title, weight: 700, colour: colours.chrome, align: "center" });
     }
-    for (const [place, { slot, at }] of view.across.entries()) if (place < prizes.length) drawPop(context, `+${prizes[place]}`, landings[place].x, landings[place].y - 44, now - at - 400, lookOf(slot).colour);
+    for (const [place, { slot, at }] of view.across.entries()) if (place < placePoints.length) drawPop(context, `+${placePoints[place]}`, landings[place].x, landings[place].y - 44, now - at - 400, lookOf(slot).colour);
 };
 
 const dareEvery = 400;
@@ -415,7 +412,7 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
-            if (game.round < rounds && now >= game.endedAt + showFor) nextRound(game, effects);
+            if (game.round < rounds && now >= game.endedAt + revealFor) nextRound(game, effects);
             return;
         }
         if (now < game.goAt) return;
@@ -432,16 +429,16 @@ export default {
             else if (game.stood[slot]?.pane !== pane) game.stood[slot] = { pane, at: now };
             else if (now - game.stood[slot].at >= weighFor) weigh(game, slot, pane, spot, now, effects);
             if (spot.x < deck.right) continue;
-            game.points[slot] += prizes[game.across.length] ?? 0;
+            game.points[slot] += placePoints[game.across.length] ?? 0;
             game.across.push({ slot, at: Math.round(now) });
             effects.push({ kind: "sound", name: "win", slot });
         }
-        if (game.across.length >= prizes.length || present.every((slot) => isAcross(game, slot))) game.closesAt = Math.min(game.closesAt, now + closeFor);
-        if (now >= game.closesAt) endRound(game, rounds, breakBetween, now, effects);
+        if (game.across.length >= placePoints.length || present.every((slot) => isAcross(game, slot))) game.closesAt = Math.min(game.closesAt, now + closeFor);
+        if (now >= game.closesAt) endRound(game, rounds, roundBreak, now, effects);
     },
 
     view: (game, now) => ({
-        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? breakBetween : showFor) : now < game.goAt ? game.goAt : game.closesAt,
+        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.closesAt,
         round: game.round,
         goAt: game.goAt,
         endedAt: game.endedAt,
@@ -485,7 +482,7 @@ export default {
         for (const [key, tried] of Object.entries(view.tried)) {
             if (!tried?.holds) continue;
             const box = boxOf(Number(key), view.rows);
-            drawPop(context, "+1", box.x + box.width / 2, box.y + box.height / 2 - 30, now - tried.at, lookOf(tried.slot).colour);
+            drawPop(context, "+1", box.x + box.width / 2, box.y + box.height / 2 - runnerRadius - gap, now - tried.at, lookOf(tried.slot).colour);
         }
         drawBetweenRounds(context, { ...view, out: {}, winner: view.across[0]?.slot ?? null }, page, rounds);
     },
@@ -512,7 +509,7 @@ export default {
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
-    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + showFor,
+    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + revealFor,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 

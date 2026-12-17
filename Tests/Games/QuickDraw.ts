@@ -1,15 +1,13 @@
 import type { Harness } from "../Shared.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import QuickDraw, { type QuickDrawGame, type QuickDrawView, clickFor, fakeClear, fakeFor, fakeFrom, guessUnder, lampRadius, lampY, pointsOf, resultFor, rounds, signalLead, waitFrom, waitTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/QuickDraw.ts";
+import QuickDraw, { type QuickDrawGame, type QuickDrawView, clickFor, fakeClear, fakeFor, fakeFrom, guessUnder, lampRadius, lampY, pointsOf, rounds, signalLead, waitFrom, waitTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/QuickDraw.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { keepOut } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { pointerSize, ringGap } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, numbersIn, survivesJson } from "../Shared.ts";
+import { pointerSize, revealFor, ringGap } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { frame, goAt, numbersIn, slotsOf, survivesJson } from "../Shared.ts";
 import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const goAt = 5000;
-
-const fresh = (count = 3, seed = 1): QuickDrawGame => QuickDraw.start([...Array(count).keys()], seeded(seed), goAt);
+const fresh = (count = 3, seed = 1): QuickDrawGame => QuickDraw.start(slotsOf(count), seeded(seed), goAt);
 
 const tick = (game: QuickDrawGame, now: number) => {
     const effects: Effect[] = [];
@@ -34,7 +32,7 @@ const lampFor = (view: QuickDrawView, you: number | undefined, now: number) => {
     const alphas: number[] = [];
     const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), globalAlpha: 1 };
     const context = new Proxy(target, {
-        get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string, x: number, y: number) => y === 540 && object.globalAlpha !== 0 && (texts.push(text), alphas.push(Number(object.globalAlpha))) : () => {}),
+        get: (object, name) => (name in object ? object[name] : name === "fillText" ? (text: string, x: number, y: number) => Math.abs(y - lampY) < 10 && object.globalAlpha !== 0 && (texts.push(text), alphas.push(Number(object.globalAlpha))) : () => {}),
         set: (object, name, value) => ((object[name] = value), true),
     }) as unknown as CanvasRenderingContext2D;
     QuickDraw.draw(context, view, { now, you, players: [0, 1, 2].map((slot) => ({ slot, name: `Player ${slot}` })) });
@@ -113,8 +111,8 @@ export async function run({ check, fakeContext }: Harness) {
     simulate(second, goAt, second.signalAt);
     click(second, 0, second.signalAt + 200);
     click(second, 1, second.signalAt + 250);
-    simulate(second, second.signalAt, second.signalAt + resultFor + 200);
-    const roundTwo = second.round === 2 && second.roundStart >= second.endedAt! + resultFor - 0.001;
+    simulate(second, second.signalAt, second.signalAt + revealFor + 200);
+    const roundTwo = second.round === 2 && second.roundStart >= second.endedAt! + revealFor - 0.001;
     click(second, 0, second.roundStart + 50, 100);
     const ignored = second.early.length === 0 && !(0 in second.reactions);
     click(second, 0, second.roundStart + 200, 100);
@@ -130,7 +128,7 @@ export async function run({ check, fakeContext }: Harness) {
     click(prompt, 0, prompt.signalAt + 100);
     click(prompt, 1, prompt.signalAt + 140);
     const notes = simulate(prompt, prompt.signalAt + 140, prompt.signalAt + 140 + frame);
-    check("a round ends once everyone present clicked, an away player never holds it up", prompt.endedAt !== null && prompt.endedAt < prompt.signalAt + 140 + frame && prompt.nextAt === prompt.endedAt + resultFor && prompt.totals[0] === 3 && prompt.totals[1] === 2 && notes.some((effect) => effect.kind === "note" && effect.text === `Finished Round 1 Of ${rounds}, Fastest 100ms`), JSON.stringify(prompt.totals));
+    check("a round ends once everyone present clicked, an away player never holds it up", prompt.endedAt !== null && prompt.endedAt < prompt.signalAt + 140 + frame && prompt.nextAt === prompt.endedAt + revealFor && prompt.totals[0] === 3 && prompt.totals[1] === 2 && notes.some((effect) => effect.kind === "note" && effect.text === `Finished Round 1 Of ${rounds}, Fastest 100ms`), JSON.stringify(prompt.totals));
 
     const slow = fresh(2, 6);
     simulate(slow, goAt, slow.signalAt + clickFor + grace - frame);
@@ -176,7 +174,7 @@ export async function run({ check, fakeContext }: Harness) {
         }
     }
     const standings = QuickDraw.standings(party);
-    check("seven rounds, the fastest scoring most, then done after the last results", roundsSeen === rounds && party.round === rounds && doneAt >= party.endedAt! + resultFor && doneAt < party.endedAt! + resultFor + frame && standings.map((standing) => standing.score).join() === "21,14,7", `${roundsSeen} rounds, ${standings.map((standing) => standing.score).join()}, ${((doneAt - goAt) / 1000).toFixed(1)} s`);
+    check("seven rounds, the fastest scoring most, then done after the last results", roundsSeen === rounds && party.round === rounds && doneAt >= party.endedAt! + revealFor && doneAt < party.endedAt! + revealFor + frame && standings.map((standing) => standing.score).join() === "21,14,7", `${roundsSeen} rounds, ${standings.map((standing) => standing.score).join()}, ${((doneAt - goAt) / 1000).toFixed(1)} s`);
     check("quick draw views survive JSON and draw in every phase", !faults.length && context.calls.count > 0 && QuickDraw.control().mode === "point" && QuickDraw.scoreOf(QuickDraw.view(party), 0) === "21" && QuickDraw.view(party).endsAt === null, [...new Set(faults)].join("; "));
 
     const lightning = QuickDraw.award(party);

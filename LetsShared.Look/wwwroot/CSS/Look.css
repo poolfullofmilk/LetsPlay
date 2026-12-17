@@ -273,7 +273,7 @@ body {
     padding-top: 24px;
 }
 
-/* Into Both Gutters, With Room Under Its Buttons */
+    /* Into Both Gutters, With Room Under Its Buttons */
     .scroll-header > .header-row {
         position: relative;
         margin-inline: calc(-1 * var(--page-gutter));
@@ -584,7 +584,7 @@ body {
         border-color: var(--lifted-surface) transparent transparent transparent;
     }
 
-/* Tooltips Step Aside While A Menu Is Open, A Form Keeps Its Own */
+/* Tooltips Step Aside For A Menu, Not A Form */
 .mud-popover-provider:has(.mud-popover-open .mud-menu-list) .mud-tooltip {
     visibility: hidden;
 }
@@ -920,6 +920,12 @@ body {
         animation-delay: 0ms;
     }
 
+/* MudBlazor's Wave Is Black And Late, Unseen On Dark */
+.mud-skeleton-wave::after {
+    background: linear-gradient(90deg, transparent, var(--mud-palette-skeleton), transparent);
+    animation-delay: 0s;
+}
+
 /* When Windows Shows No Animations, Neither Does The App */
 @media (prefers-reduced-motion: reduce) {
     .appear,
@@ -931,7 +937,8 @@ body {
     .leave,
     .fade-in,
     .page > *,
-    .mud-tab-panel-active > * {
+    .mud-tab-panel-active > *,
+    .mud-skeleton-wave::after {
         animation: none;
     }
 
@@ -1052,7 +1059,7 @@ body {
     min-width: initial !important;
 }
 
-/* A Tab Bar Is A Panel, Its End Tabs And Line Round With It */
+/* A Tab Bar Rounds Like A Panel, End Tabs Too */
 .mud-tabs-tabbar.mud-tabs-rounded {
     overflow: hidden;
     border-radius: var(--radius-panel);

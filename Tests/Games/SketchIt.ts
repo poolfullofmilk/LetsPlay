@@ -167,7 +167,6 @@ const rankChecks = (check: Check) => {
         { slot: 1, value: 81, text: "81% Alike" },
     ];
     check("ranked by points, Old Master to the best single drawing", SketchIt.standings(game).map((standing) => standing.score).join() === "210,355,210" && award.title === "Old Master" && !award.lowest && isDeepStrictEqual(award.entries, entries) && SketchIt.resultOf(game, 1) === "355 Points" && SketchIt.scoreOf(SketchIt.view(game, 0), 0) === "210");
-    check("the blurb fits", SketchIt.blurb.length <= 34);
 };
 
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {

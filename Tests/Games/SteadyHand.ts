@@ -3,12 +3,11 @@ import type { Effect, Lags, Positions } from "../../LetsPlay.Desktop/Scripts/Gam
 import SteadyHand, { type SteadyHandGame, bounds, fastest, largest, length, mostRewind, ringAt, slowest, smallest, surgeonFrom, tightest } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SteadyHand.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, gap, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, survivesJson } from "../Shared.ts";
+import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 
-const goAt = 5000;
 const corner = { x: 20, y: 1060 };
 
-const fresh = (count = 2, seed = 1): SteadyHandGame => SteadyHand.start([...Array(count).keys()], seeded(seed), goAt);
+const fresh = (count = 2, seed = 1): SteadyHandGame => SteadyHand.start(slotsOf(count), seeded(seed), goAt);
 
 const simulate = (game: SteadyHandGame, from: number, to: number, positionsAt: (now: number) => Positions, lags: Lags = {}) => {
     const effects: Effect[] = [];

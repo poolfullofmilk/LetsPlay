@@ -6,11 +6,11 @@ import { between, pick, seeded, shuffle } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, disc, line, oak, shape, rocks, tuft, shade, flood } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
-import { belowRound, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawLayer, drawPop, drawRound, drawText, drawTimerIn, ease, fadeFor, gap, padding, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, terrain, textWidth, timerWidth, drawOutline } from "../Theme.ts";
+import { belowRound, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawLayer, drawPop, drawRound, drawText, drawTimerIn, ease, fadeFor, gap, markers, padding, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, terrain, textWidth, timerWidth, drawOutline } from "../Theme.ts";
 import { bounceIn, drawHat, hats } from "../Toon.ts";
-import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
+import { firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
 
-export interface Ask {
+interface Ask {
     text: string;
     kinds?: number[];
     hat?: boolean | number;
@@ -239,7 +239,7 @@ const drawAsk = (context: Paint, { ask, at, opensAt, late }: Parade, now: number
     const width = textWidth(context, text, sizes.heading, 700) + 60 + icons * 92;
     const pop = bounceIn((now - (late && !waits ? opensAt : at)) / 350);
     context.save();
-    context.translate(boardWidth / 2, belowRound + 48);
+    context.translate(boardWidth / 2, belowRound + 44);
     context.scale(pop, pop);
     drawBoxes(context, [{ x: -width / 2, y: -44, width, height: 88, radius: radii.pill }], { fill: colours.popover, depth: depths.panel });
     if (icons > shown.length) drawHat(context, hat === true ? 2 : Number(hat), -width / 2 + 66, 20, 24);
@@ -262,7 +262,7 @@ const drawPads = (context: Paint, view: HeadCountView, parade: Parade, own: numb
         drawText(context, String(number), box.x + box.width / 2, box.y + box.height / 2 - up, { size: sizes.heading, weight: 700, colour: number === right && settled ? colours.good : mine ? colours.accent : colours.text, align: "center" });
         const spacing = Math.min(30, (box.width - 36) / Math.max(1, pickers.length - 1));
         context.globalAlpha = settled;
-        for (const [place, slot] of pickers.entries()) drawMarker(context, slot, box.x + box.width / 2 + (place - (pickers.length - 1) / 2) * spacing, box.y + box.height - 28, 11);
+        for (const [place, slot] of pickers.entries()) drawMarker(context, slot, box.x + box.width / 2 + (place - (pickers.length - 1) / 2) * spacing, box.y + box.height - 28, markers.small);
         context.globalAlpha = 1;
         if (number === right && settled) drawOutline(context, box, colours.good);
         else if (mine) drawOutline(context, box, colours.accent);
@@ -289,7 +289,7 @@ const drawLineOf = (context: Paint, view: HeadCountView, parade: Parade, own: nu
     context.restore();
     if (!playing || own === undefined) return;
     const off = Math.abs(own - count);
-    drawPop(context, `${off ? `Off by ${off}` : "Exact"} · +${pointsFor(own, count)}`, padBoxes[own - 1].x + pad.width / 2, padBoxes[own - 1].y - 14, (now - view.endedAt) / 3, off ? colours.warning : colours.good);
+    drawPop(context, `${off ? `Off by ${off}` : "Exact"} · +${pointsFor(own, count)}`, padBoxes[own - 1].x + pad.width / 2, padBoxes[own - 1].y - gap, (now - view.endedAt) / 3, off ? colours.warning : colours.good);
 };
 
 export default {
@@ -362,7 +362,7 @@ export default {
 
     luckySpots: () => [],
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -393,7 +393,7 @@ export default {
                 const own = typeof secret === "number" ? secret : undefined;
                 context.globalAlpha = ease((now - parade.opensAt) / fadeFor);
                 if (context.globalAlpha === 1) {
-                    drawPads(context, view, parade, own, spot ?? undefined, now);
+                    drawPads(context, view, parade, own, spot, now);
                     drawLineOf(context, view, parade, own, playing, now);
                 } else drawBoxes(context, padBoxes, { fill: colours.popover });
                 context.globalAlpha = 1;
@@ -410,7 +410,7 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Point"),
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
 
     award: (game) => ({
         title: "Bean Counter",

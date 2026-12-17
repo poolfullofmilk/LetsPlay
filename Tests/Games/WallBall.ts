@@ -460,7 +460,7 @@ const rankChecks = (check: Check) => {
     const results = [0, 1, 2, 3, 4].map((slot) => WallBall.resultOf(game, slot)).join();
     const award = WallBall.award(game);
     const brick = award.title === "Brick Wall" && !award.lowest && isDeepStrictEqual(award.lines, ["Nothing got past", "The ball gave up"]) && isDeepStrictEqual(award.entries, [{ slot: 0, value: 5, text: "5 Saves" }, { slot: 2, value: 2, text: "2 Saves" }, { slot: 3, value: 1, text: "1 Save" }]);
-    check("the pill shows lives or Out, the result lives left or how long they lasted, and brick wall goes to the most saves", pills === "2 Lives,3 Lives,Out,1 Life" && results === "2 Lives Left,3 Lives Left,Out After 34s,Out After 12s,1 Life Left" && brick, `${pills} | ${results} | ${JSON.stringify(award.entries)}`);
+    check("the pill shows lives or Out, the result lives left or how long they lasted, and brick wall goes to the most saves", pills === "2 Lives,3 Lives,Out,1 Life" && results === "2 Lives Left,3 Lives Left,Out After 34.2s,Out After 12s,1 Life Left" && brick, `${pills} | ${results} | ${JSON.stringify(award.entries)}`);
 };
 
 const record = (count: number, seed: number) => {

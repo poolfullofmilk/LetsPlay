@@ -12,8 +12,9 @@ namespace LetsPlay.Services.Session;
 public sealed class Party
 {
     public const string PageLogger = "LetsPlay.Page";
+    public const int MostPlayers = 10;
 
-    private const int MostFriends = 9;
+    private const int MostFriends = MostPlayers - 1;
     private const int LongestNote = 600;
 
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
@@ -28,6 +29,9 @@ public sealed class Party
     private DotNetObjectReference<Party>? _self;
     private CancellationTokenSource? _stop;
     private Hosting? _hosting;
+    private CancellationTokenSource? _hostingStop;
+    private Handover? _handover;
+    private bool _asksLog;
     private TaskCompletionSource? _shown;
 
     public event Action? Changed;
@@ -39,6 +43,8 @@ public sealed class Party
     public bool IsHost { get; private set; }
 
     public bool Practising { get; private set; }
+
+    public bool EndsWithMe => IsHost && Lobby is not { OutlivesHost: true };
 
     public bool CodeBurned { get; private set; }
 
@@ -65,17 +71,13 @@ public sealed class Party
 
         var settings = UserSettings.Load();
         var stop = Begin(page, isHost: true);
-        var hosting = new Hosting(channel => Welcome(channel, settings.ServerUri));
-        hosting.Changed += OnChanged;
-        hosting.Said += Say;
-        _hosting = hosting;
         s_logger.Info("Started A Party");
         await StartPageAsync(settings);
         await ChooseLookAsync(null, null, settings.Hat);
         await SkipGamesAsync(settings.SkippedGames ?? []);
         await SetSurprisesAsync(settings.Surprises);
+        StartHosting(settings.ServerUri, stop);
         Set(PartyState.Live);
-        _ = hosting.RunAsync(settings.ServerUri, stop);
     }
 
     public async Task PracticeAsync(IJSRuntime page, string game)
@@ -123,6 +125,7 @@ public sealed class Party
             );
             _shown = shown;
             await StartPageAsync(settings);
+            limit.Token.ThrowIfCancellationRequested();
             _ = RunLinkAsync(NewLink(channel, settings.ServerUri));
             await shown.Task.WaitAsync(limit.Token);
             KeepForRejoin(typed);
@@ -161,7 +164,7 @@ public sealed class Party
             return;
         }
 
-        s_logger.Info(IsHost ? "Ended The Party" : "Left The Party");
+        s_logger.Info(EndsWithMe ? "Ended The Party" : "Left The Party");
         if (!IsHost && Lobby is not { InGame: true })
         {
             KeepForRejoin(null);
@@ -177,14 +180,12 @@ public sealed class Party
             return;
         }
 
-        var hosted = IsHost;
+        var says =
+            EndsWithMe ? "The page restarted so host the party again"
+            : IsHost ? "The page restarted so ask a friend for the new code"
+            : "Rejoin to play on because the page restarted";
         await LeaveAsync();
-        Say(
-            hosted
-                ? "The page restarted so host the party again"
-                : "Rejoin to play on because the page restarted",
-            NoticeLevel.Warning
-        );
+        Say(says, NoticeLevel.Warning);
     }
 
     public void Lock(bool locked) => _hosting?.Lock(locked);
@@ -253,7 +254,7 @@ public sealed class Party
         if (
             State != PartyState.Off
             && Read<CountedView>(json)
-                is { Game: not null, Rows.Length: > 0 and <= MostFriends + 1 } counted
+                is { Game: not null, Rows.Length: > 0 and <= MostPlayers } counted
         )
         {
             var stats = Stats.Load();
@@ -262,6 +263,67 @@ public sealed class Party
         }
 
         return [];
+    }
+
+    [JSInvokable]
+    public void Picked(string game, string over)
+    {
+        if (State != PartyState.Off && Stats.IsGame(game) && Stats.IsGame(over))
+        {
+            Stats.Load().WithPick(game, over).Save();
+        }
+    }
+
+    [JSInvokable]
+    public async Task HandOver(int slot, string[] keys, bool hostLeft)
+    {
+        if (
+            _stop is null
+            || _handover is { IsTaken: false }
+            || keys.Length is 0 or > MostFriends
+            || Lobby?.Players.FirstOrDefault(player => player.Slot == slot) is not { } next
+        )
+        {
+            return;
+        }
+
+        var leads = slot == Lobby.You;
+        var server = UserSettings.Load().ServerUri;
+        FriendLink[] links =
+        [
+            .. keys.Select(key => SecureChannel.FromKey(key, leads))
+                .OfType<SecureChannel>()
+                .Select(channel => LinkOf(channel, leads, server)),
+        ];
+        var handover = new Handover(links, () =>
+            TakeOverAsync(links, leads, leads ? "You host now" : $"{next.Name} hosts now")
+        );
+        _handover = handover;
+        s_logger.Info(leads ? "Takes Over The Party" : "Follows The Next Host");
+        if (!hostLeft)
+        {
+            var lost = IsHost ? "your friends" : "the host";
+            Say($"Lost the connection to {lost} so hold on a moment", NoticeLevel.Warning);
+        }
+        else if (leads)
+        {
+            await handover.TakeAsync();
+        }
+
+        foreach (var link in links)
+        {
+            _ = RunLinkAsync(link);
+        }
+    }
+
+    [JSInvokable]
+    public async Task Stay()
+    {
+        if (_handover is { IsTaken: false } handover)
+        {
+            _handover = null;
+            await Task.WhenAll(handover.Links.Select(link => link.StopAsync()));
+        }
     }
 
     [JSInvokable]
@@ -330,8 +392,9 @@ public sealed class Party
         }
 
         Lobby = lobby;
-        if (State == PartyState.Joining)
+        if (_asksLog)
         {
+            _asksLog = false;
             _ = ForceAsync("log");
         }
 
@@ -373,7 +436,7 @@ public sealed class Party
         _page = page;
         _self = DotNetObjectReference.Create(this);
         _stop = new CancellationTokenSource();
-        (IsHost, Practising, Lobby) = (isHost, false, null);
+        (IsHost, _asksLog, Practising, Lobby) = (isHost, !isHost, false, null);
         return _stop.Token;
     }
 
@@ -389,6 +452,13 @@ public sealed class Party
 
     private void Welcome(SecureChannel channel, Uri server)
     {
+        // Proved just as the party ended or changed hosts, so nothing would ever stop its link
+        if (_stop is null || !IsHost)
+        {
+            channel.Dispose();
+            return;
+        }
+
         var link = NewLink(channel, server);
         UpdateFull();
         _ = RunLinkAsync(link);
@@ -396,13 +466,75 @@ public sealed class Party
 
     private FriendLink NewLink(SecureChannel channel, Uri server)
     {
-        var link = new FriendLink(Interlocked.Increment(ref s_lastLink), channel, IsHost, server)
+        var link = LinkOf(channel, IsHost, server);
+        _links[link.Id] = link;
+        return link;
+    }
+
+    private FriendLink LinkOf(SecureChannel channel, bool isHost, Uri server) =>
+        new(Interlocked.Increment(ref s_lastLink), channel, isHost, server)
         {
             Linked = LinkedAsync,
             Received = ReceivedAsync,
         };
-        _links[link.Id] = link;
-        return link;
+
+    private void StartHosting(Uri server, CancellationToken stop)
+    {
+        _hosting = new Hosting(channel => Welcome(channel, server));
+        _hosting.Changed += OnHostingChanged;
+        _hosting.Said += Say;
+        _hostingStop = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        _ = _hosting.RunAsync(server, _hostingStop.Token);
+    }
+
+    private async Task StopHostingAsync()
+    {
+        if (_hosting is { } hosting)
+        {
+            hosting.Changed -= OnHostingChanged;
+            hosting.Said -= Say;
+        }
+
+        if (_hostingStop is { } stop)
+        {
+            await stop.CancelAsync();
+        }
+
+        (_hosting, _hostingStop) = (null, null);
+    }
+
+    private async Task TakeOverAsync(FriendLink[] links, bool leads, string says)
+    {
+        if (_stop is not { } stop)
+        {
+            return;
+        }
+
+        // Without a goodbye: a host who lost everyone would free their seats on it instead of following them
+        _ = Task.WhenAll(_links.Values.Select(link => link.StopAsync(saysBye: false)));
+        _links.Clear();
+        foreach (var link in links)
+        {
+            _links[link.Id] = link;
+        }
+
+        (IsHost, _asksLog) = (leads, !leads);
+        KeepForRejoin(null);
+        await StopHostingAsync();
+        await CallAsync("letsPlay.takeOver", leads);
+        if (stop.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (leads)
+        {
+            StartHosting(UserSettings.Load().ServerUri, stop.Token);
+            UpdateFull();
+        }
+
+        Say(says, NoticeLevel.Info);
+        Changed?.Invoke();
     }
 
     private async Task RunLinkAsync(FriendLink link)
@@ -423,24 +555,57 @@ public sealed class Party
             return;
         }
 
-        if (IsHost)
+        if (IsHost || reason == "bye")
         {
             await CallAsync("letsPlay.left", link.Id);
             UpdateFull();
             return;
         }
 
-        await Lost(reason == "bye" ? "ended" : "lost");
+        await Lost("lost");
     }
 
-    private Task LinkedAsync(FriendLink link, IceServer[] ice) =>
-        CallAsync("letsPlay.link", link.Id, IceList.For(ice, AppInfo.ForceTurn));
+    private async Task LinkedAsync(FriendLink link, IceServer[] ice)
+    {
+        if (_handover is { } handover && handover.Links.Contains(link))
+        {
+            await handover.TakeAsync();
+        }
 
-    private Task ReceivedAsync(FriendLink link, JsonElement message) =>
-        FriendLink.KindOf(message) == "signal"
-        && message.TryGetProperty("data", out var data)
-        && data.ValueKind == JsonValueKind.String
-            ? CallAsync("letsPlay.signal", link.Id, data.GetString())
+        // A handover called off meanwhile, its link about to stop
+        if (!_links.ContainsKey(link.Id))
+        {
+            return;
+        }
+
+        await CallAsync("letsPlay.link", link.Id, IceList.For(ice, AppInfo.ForceTurn));
+        await TellCodeAsync(link);
+    }
+
+    private Task ReceivedAsync(FriendLink link, JsonElement message)
+    {
+        var kind = FriendLink.KindOf(message);
+        if (
+            kind is null
+            || !message.TryGetProperty("data", out var data)
+            || data.ValueKind != JsonValueKind.String
+            || data.GetString() is not { } text
+        )
+        {
+            return Task.CompletedTask;
+        }
+
+        if (kind == "code" && !IsHost && PartyCode.RoomOf(text) is not null)
+        {
+            KeepForRejoin(text);
+        }
+
+        return kind == "signal" ? CallAsync("letsPlay.signal", link.Id, text) : Task.CompletedTask;
+    }
+
+    private Task TellCodeAsync(FriendLink link) =>
+        IsHost && Code is { } code
+            ? link.SendAsync(new { kind = "code", data = code })
             : Task.CompletedTask;
 
     private void UpdateFull() => _hosting?.SetFull(_links.Count >= MostFriends);
@@ -452,20 +617,15 @@ public sealed class Party
             return;
         }
 
-        var links = _links.Values.ToList();
+        var links = _links.Values.Union(_handover?.Links ?? []).ToList();
         _links.Clear();
         await stop.CancelAsync();
         await CallAsync("letsPlay.stop");
         await Task.WhenAll(links.Select(link => link.StopAsync()));
-        if (_hosting is { } hosting)
-        {
-            hosting.Changed -= OnChanged;
-            hosting.Said -= Say;
-        }
-
+        await StopHostingAsync();
         _self?.Dispose();
         stop.Dispose();
-        (_hosting, _shown, _self, Lobby) = (null, null, null, null);
+        (_handover, _shown, _self, Lobby) = (null, null, null, null);
         Set(PartyState.Off);
     }
 
@@ -492,7 +652,14 @@ public sealed class Party
         }
     }
 
-    private void OnChanged() => Changed?.Invoke();
+    private void OnHostingChanged()
+    {
+        Changed?.Invoke();
+        foreach (var link in _links.Values)
+        {
+            _ = TellCodeAsync(link);
+        }
+    }
 
     private void KeepForRejoin(string? code)
     {
@@ -515,5 +682,16 @@ public sealed class Party
     {
         State = state;
         Changed?.Invoke();
+    }
+
+    private sealed class Handover(FriendLink[] links, Func<Task> takeAsync)
+    {
+        private readonly Lazy<Task> _taken = new(takeAsync);
+
+        public FriendLink[] Links { get; } = links;
+
+        public bool IsTaken => _taken.IsValueCreated;
+
+        public Task TakeAsync() => _taken.Value;
     }
 }

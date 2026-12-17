@@ -1,6 +1,7 @@
 import { alphas, boardHeight, boardWidth, colours, depths, drawBoxes, drawCross, drawNotice, drawPicture, drawProgressRing, drawRim, drawShadows, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, markers, named, noticeLog, overLayer, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, softLines, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
 import { apart, clamp } from "./Games/Geometry.ts";
 import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
+import { tickFor } from "./Games/Rounds.ts";
 import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, dashSlack, pushMilliseconds, keepOut } from "./Games/Runner.ts";
 import { drawEmote, emotes, shakeNow } from "./Games/Toon.ts";
 import { botOf } from "./Bot.ts";
@@ -75,7 +76,7 @@ interface Peek {
     others: number;
 }
 
-export interface Page<View extends BoardView = BoardView, Secret = unknown> {
+interface Page<View extends BoardView = BoardView, Secret = unknown> {
     view: View | null;
     secret: Secret | null;
     dots: Positions;
@@ -130,7 +131,7 @@ interface HostOptions<State extends BoardState, View extends BoardView, Secret> 
     host: true;
     module: GameModule<State, View, Secret>;
     canvas: HTMLCanvasElement;
-    you?: number;
+    you: number;
     players: Seat[];
     seed: number;
     length?: string;
@@ -141,6 +142,8 @@ interface HostOptions<State extends BoardState, View extends BoardView, Secret> 
     lags: Lags;
     tally?: Tally;
     remember?: (tally: Tally) => void;
+    kept?: unknown;
+    keep?: (kept: object | null) => void;
     send: (slot: number, message: BoardMessage<Secret>, fast?: boolean) => void;
     over: () => void;
     note: (text: string) => void;
@@ -179,20 +182,19 @@ export interface HostBoard {
 
 export type Board<View = BoardView, Secret = unknown> = HostBoard | GuestBoard<View, Secret>;
 
-const tickMilliseconds = 1000 / 60;
-
 const catchUp = 5;
 
 const drawEvery = 4;
 const snapDistance = 20;
 
-const sharpness = [1, 0.8, 0.65, 0.5];
+const sharpness = [1, 0.8, 0.65];
 const slowFrame = 20;
+const slowInARow = 2;
 const watched = 120;
 const easyFrame = 17.5;
 const easyFor = 20000;
 
-const sharp = { level: 0, before: Infinity, worthIt: true, easySince: 0, retries: 3 };
+const sharp = { level: 0, slow: 0, before: Infinity, worthIt: true, easySince: 0, retries: 3 };
 
 export const glide = 50;
 
@@ -200,7 +202,7 @@ export const mostLag = 150;
 
 const clockWindow = 2000;
 
-const hostFrame = 16;
+export const hostFrame = 16;
 const starTurn = 1200;
 const centre = { x: boardWidth / 2, y: boardHeight / 2 };
 
@@ -221,6 +223,7 @@ const pictureOf = (name: string) => {
 };
 
 const tableHeader = 32;
+const panelLine = 44;
 const cellWidths = [220, 100, 100];
 
 const hudWall = { x: 0, y: -boardHeight, width: boardWidth, height: boardHeight + hudHeight };
@@ -267,10 +270,22 @@ export const patched = (before: Fields, patch: Patch): Fields => {
     return after;
 };
 
+const delayedBy = (trip: () => number) => {
+    const waiting: { due: number; run: () => void }[] = [];
+    const drain = () => {
+        while (waiting.length && waiting[0].due <= now() + 1) waiting.shift()!.run();
+    };
+    return (run: () => void) => {
+        if (!waiting.length && trip() <= 0) return run();
+        waiting.push({ due: now() + trip(), run });
+        setTimeout(drain, trip());
+    };
+};
+
 const beatEvery = (beat: () => void) => {
     let timer: ReturnType<typeof setInterval> | undefined;
     let worker: Worker | undefined;
-    const ownTimer = () => (timer ??= setInterval(beat, tickMilliseconds));
+    const ownTimer = () => (timer ??= setInterval(beat, tickFor));
     if (typeof Worker === "undefined") ownTimer();
     else {
         worker = new Worker(new URL("./Beat.js", import.meta.url), { type: "module" });
@@ -287,7 +302,8 @@ const beatEvery = (beat: () => void) => {
 };
 
 const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canvas, you, module, send, nameOf }: PageOptions<State, View, Secret>): Page<View, Secret> => {
-    const context = canvas.getContext("2d", { alpha: false })!;
+    // Never opaque, or Windows draws every letter with coloured edges
+    const context = canvas.getContext("2d")!;
     const page = { view: null, secret: null, dots: {}, offset: null, lag: 0, pointer: { ...centre }, runner: null, dash: false, snap: 0, reports: 0, lastFrame: now(), moved: false, hits: [] as Hit[], control: { mode: "none" }, dotsCount: 0, frames: 0, slowestFrame: 0, countedAt: now(), paused: false, place: () => {} } as Page<View, Secret>;
     page.now = () => now() + (page.offset ?? 0);
 
@@ -328,6 +344,12 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         const scale = Math.min(rect.width / boardWidth, rect.height / boardHeight) || 1;
         return { left: rect.left + (rect.width - boardWidth * scale) / 2, top: rect.top + (rect.height - boardHeight * scale) / 2, scale };
     };
+
+    // The size as the screen snaps it, or every edge lands between two pixels and blurs
+    let onScreen: ResizeObserverSize | undefined;
+    const resizes = new ResizeObserver(([entry]) => (onScreen = entry.devicePixelContentBoxSize[0]));
+    resizes.observe(canvas, { box: "device-pixel-content-box" });
+    const pixelsOf = (size: number, snapped = size) => Math.max(1, Math.round((Math.abs(snapped - size) < 2 ? snapped : size) * sharpness[sharp.level]));
 
     const toBoard = (event: PointerEvent) => {
         const box = fit();
@@ -413,7 +435,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         const mode = control.mode;
         if (mode !== "run" && !control.capture && document.pointerLockElement === canvas) document.exitPointerLock();
         canvas.style.cursor = mode === "none" ? "default" : "none";
-        page.reports = Math.min(1, page.reports + milliseconds / tickMilliseconds);
+        page.reports = Math.min(1, page.reports + milliseconds / tickFor);
         const at = Math.round(time + (page.offset ?? 0));
         if (mode === "run") {
             page.runner ??= newRunner(control.at ?? centre);
@@ -442,9 +464,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
     const draw = () => {
         const { scale } = fit();
-        const pixels = scale * devicePixelRatio * sharpness[sharp.level];
-        const width = Math.max(1, Math.round(boardWidth * pixels));
-        const height = Math.max(1, Math.round(boardHeight * pixels));
+        const width = pixelsOf(boardWidth * scale * devicePixelRatio, onScreen?.inlineSize);
+        const height = pixelsOf(boardHeight * scale * devicePixelRatio, onScreen?.blockSize);
         if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
         const shake = shakeNow();
         context.setTransform(width / boardWidth, 0, 0, height / boardHeight, (shake.x * width) / boardWidth, (shake.y * height) / boardHeight);
@@ -557,8 +578,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             const name = mark.unnamed || quiet ? "" : fitText(context, named(slot, nameOf(slot) ?? ""), 240, sizes.label, 500);
             if (!name) continue;
             const tagWidth = textWidth(context, name, sizes.label, 500) + gap * 2;
-            const below = position.y + size + 12;
-            tags.push({ x: clamp(position.x - tagWidth / 2, gap, boardWidth - gap - tagWidth), y: below + tagHeight > boardHeight - hudHeight ? position.y - size - 12 - tagHeight : below, width: tagWidth, height: tagHeight, radius: radii.pill, tint: slot === you ? colours.tonal : null, name, you: slot === you, alpha });
+            const below = position.y + size + ringGap;
+            tags.push({ x: clamp(position.x - tagWidth / 2, gap, boardWidth - gap - tagWidth), y: below + tagHeight > boardHeight - hudHeight ? position.y - size - ringGap - tagHeight : below, width: tagWidth, height: tagHeight, radius: radii.pill, tint: slot === you ? colours.tonal : null, name, you: slot === you, alpha });
         }
 
         const drawStars = (front: boolean) => {
@@ -625,12 +646,11 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         const cards = items.some((item) => item.picture);
         const columns = cards ? items.length : !table && items.length > 6 ? 2 : 1;
         const perColumn = Math.ceil(items.length / columns);
-        const inside = 32;
+        const inside = gap * 2;
         const width = cards ? inside * 2 + columns * (picture.width + gap) - gap : table ? 960 : columns === 2 ? 1120 : 800;
         const rowHeight = cards ? picture.height + picture.text : pillHeight;
-        const rowGap = 12;
         const header = table ? tableHeader : 0;
-        const height = inside * 2 + pillHeight + lines.length * 44 + (items.length ? 24 + header + perColumn * (rowHeight + rowGap) - rowGap : 0) + (panel.action ? 24 + pillHeight : 0);
+        const height = inside * 2 + pillHeight + lines.length * panelLine + (items.length ? 24 + header + perColumn * (rowHeight + ringGap) - ringGap : 0) + (panel.action ? 24 + pillHeight : 0);
         const left = (boardWidth - width) / 2;
         const top = Math.max(hudHeight + gap, boardHeight * (cards ? 0.4 : 0.5) - height / 2);
         context.globalAlpha = ease((time - page.panelSince!) / fadeFor);
@@ -650,8 +670,8 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
         y += pillHeight;
         for (const line of lines) {
-            drawText(context, fitText(context, line, width - inside * 2, sizes.body), left + inside, y + 8 + 18, { size: sizes.body, colour: colours.textSoft });
-            y += 44;
+            drawText(context, fitText(context, line, width - inside * 2, sizes.body), left + inside, y + panelLine / 2, { size: sizes.body, colour: colours.textSoft });
+            y += panelLine;
         }
 
         y += 24;
@@ -663,7 +683,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         }
         items.forEach((item, index) => {
             const column = Math.floor(index / perColumn);
-            const box = { x: left + inside + column * (columnWidth + gap), y: y + (index % perColumn) * (rowHeight + rowGap), width: columnWidth, height: rowHeight };
+            const box = { x: left + inside + column * (columnWidth + gap), y: y + (index % perColumn) * (rowHeight + ringGap), width: columnWidth, height: rowHeight };
             const [fill, ink] = states[item.state as string] ?? [colours.line, colours.text];
             context.fillStyle = fill;
             context.beginPath();
@@ -683,7 +703,12 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
             let textLeft = box.x + padding;
             if (Number.isInteger(item.slot)) {
                 drawMarker(context, item.slot!, box.x + padding + markers.small, box.y + rowHeight / 2, markers.small);
-                textLeft = box.x + padding + 32;
+                textLeft += markers.small * 2 + ringGap;
+            }
+
+            if (item.place) {
+                drawText(context, item.place, textLeft, box.y + rowHeight / 2, { size: sizes.body, weight: 500, colour: ink });
+                textLeft += textWidth(context, "10th", sizes.body, 500) + gap;
             }
 
             const detailWidth = item.detail ? textWidth(context, item.detail, sizes.label) : 0;
@@ -696,7 +721,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
         if (panel.action) {
             const label = panel.action.label ?? "";
-            const buttonWidth = Math.max(200, textWidth(context, label, sizes.body, 500) + 64);
+            const buttonWidth = Math.max(200, textWidth(context, label, sizes.body, 500) + gap * 4);
             const box = { x: left + width - inside - buttonWidth, y: top + height - inside - pillHeight, width: buttonWidth, height: pillHeight, radius: radii.pill };
             drawBoxes(context, [box], { fill: colours.accent });
             shade(box, "action");
@@ -736,12 +761,12 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         if (paces.length < watched || !sharp.worthIt) return;
         const pace = paces.splice(0).toSorted((one, other) => one - other)[Math.floor(watched * 0.7)];
         if (pace > easyFrame) sharp.easySince = time;
+        sharp.slow = pace > slowFrame ? sharp.slow + 1 : 0;
         if (sharp.level && sharp.before < Infinity && pace > sharp.before * 0.9) {
             sharp.level--;
             sharp.worthIt = false;
-        } else if (pace > slowFrame && sharp.level < sharpness.length - 1) {
-            sharp.level++;
-            sharp.before = pace;
+        } else if (sharp.slow >= slowInARow && sharp.level < sharpness.length - 1) {
+            Object.assign(sharp, { level: sharp.level + 1, before: pace, slow: 0 });
         } else {
             sharp.before = Infinity;
             if (!sharp.level || !sharp.retries || time - sharp.easySince < easyFor) return;
@@ -790,6 +815,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
     page.stop = () => {
         cancelAnimationFrame(frame);
+        resizes.disconnect();
         page.control = { mode: "none" };
         document.removeEventListener("visibilitychange", onVisibility);
         document.removeEventListener("keydown", onKey);
@@ -803,6 +829,19 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         music(null);
     };
     return page;
+};
+
+const receive = <View extends BoardView, Secret>(page: Page<View, Secret>, message: BoardMessage<Secret>) => {
+    if (message.t === "view") {
+        page.view = patched(isFields(page.view) ? page.view : {}, message.patch) as unknown as View;
+        music(typeof page.view.music === "string" ? page.view.music : null);
+        page.secret = message.secret ?? null;
+        if (finite(message.snap)) page.snap = message.snap;
+    } else if (message.t === "dots" && isPlain(message.dots) && finite(message.now)) {
+        page.hear(message.now, message.dots);
+        page.dotsCount++;
+    } else if (message.t === "effect" && message.effect) page.effect(message.effect);
+    else if (message.t === "sound") play(message.name, finite(message.at) ? message.at - page.now() : 0);
 };
 
 const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, you, send, nameOf }: GuestOptions<State, View, Secret>): GuestBoard<View, Secret> => {
@@ -820,19 +859,13 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
 
     return {
         receive: (message) => {
-            if (message.t === "view") {
-                page.view = patched(isFields(page.view) ? page.view : {}, message.patch) as unknown as View;
-                music(typeof page.view.music === "string" ? page.view.music : null);
-                page.secret = message.secret ?? null;
-                if (finite(message.snap)) page.snap = message.snap;
-                if (finite(message.now)) sync(message.now);
-            } else if (message.t === "effect" && message.effect) page.effect(message.effect);
-            else if (message.t === "sound") play(message.name, finite(message.at) ? message.at - page.now() : 0);
+            if (message.t === "dots") return;
+            receive(page, message);
+            if (message.t === "view" && finite(message.now)) sync(message.now);
         },
         dots: (message) => {
             if (message.t !== "dots" || !isPlain(message.dots) || !finite(message.now)) return;
-            page.hear(message.now, message.dots);
-            page.dotsCount++;
+            receive(page, message);
             counted.dots++;
             counted.longestWait = Math.max(counted.longestWait, now() - counted.lastDots);
             counted.lastDots = now();
@@ -856,16 +889,17 @@ const guestBoard = <State extends BoardState, View extends BoardView, Secret>({ 
     };
 };
 
-const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, players, seed, length, map, skip, only, surprises, lags: startLags, tally, remember, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
+const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ module, canvas, you, players, seed, length, map, skip, only, surprises, lags: startLags, tally, remember, kept, keep, send, over, note, nameOf }: HostOptions<State, View, Secret>): HostBoard => {
     const lags: Lags = {};
-    const seen: Lags = {};
+    const seen: Lags = { host: hostFrame + glide };
     const setLag = (slot: number, milliseconds: number) => {
         const lag = clamp(milliseconds, 0, mostLag);
         lags[slot] = lag;
         seen[slot] = lag + glide;
     };
-    setLag(0, hostFrame);
-    for (const [slot, lag] of Object.entries(startLags)) if (Number(slot) !== 0 && finite(lag)) setLag(Number(slot), lag);
+    for (const [slot, lag] of Object.entries(startLags)) if (finite(lag)) setLag(Number(slot), lag);
+    const trip = () => Math.max(0, (lags[you] ?? 0) - hostFrame);
+    const [up, down] = [delayedBy(trip), delayedBy(trip)];
 
     const startedAt = now();
     let stepped = 0;
@@ -890,10 +924,11 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
 
     const sentSecrets: { [slot: number]: string | undefined } = {};
     const sentViews: { [slot: number]: Fields | undefined } = {};
-    let state = module.start(players, { seed, now: startedAt, length, map, skip, only, surprises, tally });
+    let state = module.start(players, { seed, now: startedAt, length, map, skip, only, surprises, tally, kept });
     let view = module.view(state, startedAt);
     let viewJson = "";
     let shown: Fields = {};
+    let keptPhase: unknown;
     let ended = false;
     const ticked = { count: 0, slowest: 0, last: now(), since: now() };
     const slots = () => (view.players ?? players).map((player) => player.slot);
@@ -904,14 +939,16 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         bots.set(player.slot, botOf(player.slot, seed, (message) => input(player.slot, message)));
         setLag(player.slot, hostFrame);
     }
-    const friends = () => slots().filter((slot) => slot !== 0 && !bots.has(slot));
+    const pages = () => slots().filter((slot) => !bots.has(slot));
     const secretOf = (slot: number, time: number) => module.secret(state, slot, time);
-    const page = pageOf({ canvas, you: 0, module, send: (message) => input(0, message), nameOf });
+    const page = pageOf({ canvas, you, module, send: (message) => up(() => input(you, message)), nameOf });
     page.offset = hostFrame;
-    page.place = () => page.placeAt(clockNow() - glide);
+    page.place = () => page.placeAt(clockNow() - trip() - glide);
+
+    const toPage = (slot: number, message: BoardMessage<Secret>, fast = false) => (slot === you ? down(() => void (ended || receive(page, message))) : send(slot, message, fast));
 
     const toAll = (message: BoardMessage<Secret>, fast = false) => {
-        for (const slot of friends()) send(slot, message, fast);
+        for (const slot of pages()) toPage(slot, message, fast);
     };
 
     const lateOf = (slot: number, stamp: unknown, time: number) => clamp(finite(stamp) ? time - stamp + hostFrame : 0, lags[slot] ?? 0, mostLag);
@@ -942,9 +979,8 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
     };
 
     const effectTo = (slot: number, effect: Effect) => {
-        if (slot === 0) page.effect(effect);
-        else if (bots.has(slot)) bots.get(slot)!.effect(effect, clockNow());
-        else send(slot, { t: "effect", effect });
+        if (bots.has(slot)) bots.get(slot)!.effect(effect, clockNow());
+        else toPage(slot, { t: "effect", effect });
     };
 
     const step = (time: number) => {
@@ -976,12 +1012,9 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             if (effect.kind === "note") note(effect.text);
             else if (effect.kind === "tally") remember?.(effect.tally);
             else if (effect.kind === "sound" && Number.isInteger(effect.slot)) {
-                if (effect.slot === 0) play(effect.name, (effect.at ?? time) - time);
-                else if (!bots.has(effect.slot!)) send(effect.slot!, { t: "sound", name: effect.name, at: effect.at });
-            } else if (effect.kind === "sound") {
-                play(effect.name, (effect.at ?? time) - time);
-                toAll({ t: "sound", name: effect.name, at: effect.at });
-            } else if (Number.isInteger(effect.slot)) {
+                if (!bots.has(effect.slot!)) toPage(effect.slot!, { t: "sound", name: effect.name, at: effect.at });
+            } else if (effect.kind === "sound") toAll({ t: "sound", name: effect.name, at: effect.at });
+            else if (Number.isInteger(effect.slot)) {
                 const runner = runners[effect.slot];
                 if (effect.kind === "snap") {
                     effect.number = snaps[effect.slot] = (snaps[effect.slot] ?? 0) + 1;
@@ -995,9 +1028,11 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
 
         if (state.effects) state.effects.length = 0;
         view = module.view(state, time);
-        page.view = view;
-        music(typeof view.music === "string" ? view.music : null);
-        page.secret = secretOf(0, time);
+        if (view.phase !== keptPhase) {
+            keptPhase = view.phase;
+            const safe = module.keep?.(state);
+            if (safe !== undefined) keep?.(safe);
+        }
         if (module.over(state)) {
             ended = true;
             over();
@@ -1006,7 +1041,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
 
     const sendOut = (time: number) => {
         const secrets = new Map<number, string>();
-        for (const slot of friends()) secrets.set(slot, JSON.stringify(secretOf(slot, time) ?? null));
+        for (const slot of pages()) secrets.set(slot, JSON.stringify(secretOf(slot, time) ?? null));
         const json = JSON.stringify(view);
         const fresh = json !== viewJson;
         if (fresh) {
@@ -1022,11 +1057,10 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             if (last) patches.set(last, patch);
             sentViews[slot] = shown;
             sentSecrets[slot] = secret;
-            send(slot, { t: "view", patch, secret: JSON.parse(secret), now: time, snap: snaps[slot] ?? 0 });
+            toPage(slot, { t: "view", patch, secret: JSON.parse(secret), now: time, snap: snaps[slot] ?? 0 });
         }
 
         const dots: Spots = Object.fromEntries(Object.entries(positions).map(([key, spot]) => [key, { x: Math.round(spot.x), y: Math.round(spot.y), dashing: spot.dashing, ago: Math.round(time - (takenAt[key] ?? time)) }]));
-        page.hear(time, dots);
         toAll({ t: "dots", now: time, dots }, true);
     };
 
@@ -1035,16 +1069,16 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
         const wall = now();
         ticked.slowest = Math.max(ticked.slowest, wall - ticked.last);
         ticked.last = wall;
-        let due = Math.floor((clockNow() - startedAt) / tickMilliseconds) - stepped;
+        let due = Math.floor((clockNow() - startedAt) / tickFor) - stepped;
         if (due > catchUp) {
-            dropped += (due - catchUp) * tickMilliseconds;
+            dropped += (due - catchUp) * tickFor;
             page.offset = hostFrame - dropped;
             due = catchUp;
         }
 
         if (due <= 0) return;
-        for (let left = due; left > 0 && !ended; left--) step(startedAt + ++stepped * tickMilliseconds);
-        if (!ended) sendOut(startedAt + stepped * tickMilliseconds);
+        for (let left = due; left > 0 && !ended; left--) step(startedAt + ++stepped * tickFor);
+        if (!ended) sendOut(startedAt + stepped * tickFor);
     };
 
     const stopBeat = beatEvery(beat);
@@ -1057,7 +1091,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             state = module.leave(state, slot, clockNow());
         },
         away: (slot, away, lost) => (state = module.away(state, slot, away, clockNow(), lost)),
-        lag: (slot, milliseconds) => slot !== 0 && finite(milliseconds) && setLag(slot, milliseconds),
+        lag: (slot, milliseconds) => finite(milliseconds) && setLag(slot, milliseconds),
         peek: () => page.peek(),
         seen: () => page.view,
         celebrate: page.celebrate,
@@ -1070,7 +1104,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             delete sentSecrets[slot];
             delete sentViews[slot];
         },
-        say: (message) => input(0, message),
+        say: (message) => up(() => input(you, message)),
         stop: () => {
             ended = true;
             stopBeat();

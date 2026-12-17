@@ -48,5 +48,5 @@ export const run = async ({ check }: Harness): Promise<void> => {
     check("in a party the star joins the taker's total and only the turbo's taker runs 30% faster", paid && Math.abs(fast / plain - 1.3) < 0.001, `${fast} and ${plain}`);
 
     const spots = miniGames.filter((miniGame) => "luckySpots" in miniGame).map((miniGame) => miniGame.id);
-    check("games with places a star must not land name their own spots", spots.join() === "lightTrails,slalom,thinIce,headCount,drawAndGuess,tugOfWar", spots.join());
+    check("games with places a star must not land name their own spots", spots.join() === "lightTrails,slalom,thinIce,headCount,drawAndGuess,tugOfWar,bigFish,ghostMunch,broadside,greatMinds,highTide,midnightSnack,balloonBash,safeCracker,blindAuction", spots.join());
 };

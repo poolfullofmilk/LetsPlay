@@ -6,6 +6,7 @@ import treasureTrail from "../LetsPlay.Desktop/Scripts/Games/TreasureTrail/Treas
 import { seeded } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { pointerSize } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import type { BoardView, GuestBoard, HostBoard } from "../LetsPlay.Desktop/Scripts/Board.ts";
+import type { CursorPartyView } from "../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import type { DrawPage, Effect, GameModule, Point, Positions, Seat } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { DotNetReference, LetsPlayApi } from "../LetsPlay.Desktop/Scripts/Party.ts";
 import type { Check, FakeContext, Harness } from "./Shared.ts";
@@ -290,6 +291,10 @@ const install = (harness: Harness) => {
             naturalWidth = 1280;
         },
         RTCPeerConnection: FakeConnection,
+        ResizeObserver: class {
+            observe() {}
+            disconnect() {}
+        },
         HTMLCanvasElement: class {
             requestPointerLock() {}
         },
@@ -373,6 +378,7 @@ const wire = <State extends { effects: Effect[] }, View extends BoardView, Secre
         host: true,
         module,
         canvas: asCanvas(canvases.get(0)!),
+        you: 0,
         players,
         seed: 7,
         lags: {},
@@ -526,21 +532,15 @@ const clockChecks = async (check: Check) => {
     check("one slow packet moves the page clock by nothing", moved < 1, `moved ${moved.toFixed(1)} ms`);
 };
 
-const pace: ProbeState["ticks"][] = [];
 const hitchChecks = async (check: Check) => {
     const probe = probeOf(() => {});
-    const start = probe.start;
-    probe.start = (players, options) => {
-        const state = start(players, options);
-        pace.push(state.ticks);
-        return state;
-    };
+    const ticks: ProbeState["ticks"] = [];
+    probe.start = () => ({ effects: [], ticks });
     const wired = wire(probe, pair, () => 10);
     await advance(1000);
     clock.now += 300;
     await advance(500);
     wired.stop();
-    const ticks = pace.pop() ?? [];
     const spacing = ticks.slice(1).map((tick, index) => tick.now - ticks[index].now);
     const even = spacing.every((gap) => Math.abs(gap - 1000 / 60) < 0.01);
     const bursts = new Map<number, number>();
@@ -574,6 +574,45 @@ const heldUpChecks = async (check: Check) => {
     wired.stop();
     const off = seen.map((at, index) => Math.round(at - made[index]));
     check("a click held up on its way counts from when it was made, 150 ms back at most", off.length === 4 && Math.max(off[0], off[1], off[3]) - Math.min(off[0], off[1], off[3]) <= 20 && off[2] >= 230, off.join(", "));
+};
+
+const levelChecks = async (check: Check) => {
+    const trip = 40;
+    const reactFor = 200;
+    const shown = new Map<number, number>();
+    const clicked = new Map<number, number>();
+    const moved = new Map<number, number>();
+    const probe = probeOf((page) => {
+        if (page.you !== undefined && page.you !== 1 && (page.positions?.[1]?.x ?? 0) > 1000 && !shown.has(page.you)) shown.set(page.you, clock.now);
+    });
+    let mode: "run" | "point" = "run";
+    probe.control = () => ({ mode, at: { x: 900, y: 500 } });
+    probe.tick = (state, now, positions) => {
+        for (const slot of [0, 2]) if ((positions?.[slot]?.x ?? 900) < 880 && !moved.has(slot)) moved.set(slot, clock.now);
+        return state;
+    };
+    probe.input = (state, slot, message, now) => {
+        if (message.kind === "click") clicked.set(slot, now - Number(message.lag));
+        return state;
+    };
+    const trio: Seat[] = [{ slot: 0, name: "Host" }, { slot: 1, name: "Amy" }, { slot: 2, name: "Ben" }];
+    const reactions = async (kind: "run" | "point") => {
+        mode = kind;
+        shown.clear();
+        const wired = wire(probe, trio, () => trip);
+        for (const slot of [0, 1, 2]) wired.host.lag(slot, trip + 16);
+        for (const slot of [1, 2]) wired.guests.get(slot)!.lag(slot, trip + 16);
+        await advance(1500);
+        pointerAt(wired.canvases.get(1)!, "pointermove", { x: 1500, y: 500 });
+        await advance(700);
+        for (const slot of [0, 2]) later(shown.get(slot)! + 700 + reactFor - clock.now, () => pointerAt(wired.canvases.get(slot)!, kind === "run" ? "pointermove" : "pointerdown", { x: 300, y: 500 }));
+        await advance(1000);
+        wired.stop();
+        return Math.abs(shown.get(0)! - shown.get(2)!);
+    };
+    const apartBy = (times: Map<number, number>) => Math.abs((times.get(0) ?? -Infinity) - (times.get(2) ?? Infinity));
+    const gaps = [await reactions("run"), apartBy(moved), await reactions("point"), apartBy(clicked)];
+    check("the host sees a friend no sooner than another friend does, and neither's answer lands first", gaps.every((gap) => gap <= 1000 / 60 + 1), gaps.map((gap) => `${gap.toFixed(1)} ms`).join(", "));
 };
 
 const snapChecks = async (check: Check) => {
@@ -634,6 +673,7 @@ const wallChecks = async (check: Check) => {
 
 interface ShownLobby {
     phase: string;
+    hostSlot: number;
     length: string;
     you: number;
     players: { slot: number; name: string; bot: boolean; shape: number; colour: number; ready: boolean; watching: boolean; reconnecting: boolean; ping: number | null }[];
@@ -647,6 +687,8 @@ interface PartyPage {
     notes: string[];
     shown: ShownLobby | null;
     lost: string | null;
+    waits: { key: string; leads: boolean }[];
+    took: boolean;
 }
 
 const relay = new Map<number, { host: PartyPage; friend: PartyPage }>();
@@ -654,9 +696,26 @@ const ice = JSON.stringify({ iceServers: [] });
 let opened = 0;
 let linked = 0;
 
+// What Party.cs and the relay do: both sides of one key meet, take over once, then link
+const meet = (page: PartyPage) => {
+    for (const { key, leads } of page.waits) {
+        const other = [...pages].find((each) => each !== page && each.waits.some((wait) => wait.key === key && wait.leads !== leads));
+        if (!other) continue;
+        const [host, friend] = leads ? [page, other] : [other, page];
+        for (const side of [page, other]) {
+            if (!side.took) side.api.takeOver(side === host);
+            side.took = true;
+            side.waits = side.waits.filter((wait) => wait.key !== key);
+        }
+        linkUp(host, friend);
+    }
+};
+
+const pages = new Set<PartyPage>();
+
 const openPage = async (name: string, installId: string = crypto.randomUUID()): Promise<PartyPage> => {
     await import(`../LetsPlay.Desktop/Scripts/Party.ts?page=${++opened}`);
-    const page: PartyPage = { name, installId, api: window.letsPlay, notes: [], shown: null, lost: null, dotnet: { invokeMethodAsync: async () => null } };
+    const page: PartyPage = { name, installId, api: window.letsPlay, notes: [], shown: null, lost: null, waits: [], took: false, dotnet: { invokeMethodAsync: async () => null } };
     page.dotnet = {
         invokeMethodAsync: async (method, ...values) => {
             const [first, second] = values;
@@ -664,6 +723,16 @@ const openPage = async (name: string, installId: string = crypto.randomUUID()): 
             else if (method === "Show") page.shown = JSON.parse(String(first));
             else if (method === "Lost") page.lost = String(first);
             else if (method === "Drop") relay.delete(Number(first));
+            else if (method === "Stay") page.waits = [];
+            else if (method === "HandOver") {
+                const leads = first === page.shown?.you;
+                Object.assign(page, { took: false, waits: (second as string[]).map((key) => ({ key, leads })) });
+                if (leads && values[2]) {
+                    page.took = true;
+                    page.api.takeOver(true);
+                }
+                later(300, () => meet(page));
+            }
             else if (method === "Signal") {
                 const made = /"sdp":"(\d+)"/.exec(String(second));
                 if (made) owners.set(Number(made[1]), page);
@@ -674,6 +743,7 @@ const openPage = async (name: string, installId: string = crypto.randomUUID()): 
             return null;
         },
     };
+    pages.add(page);
     return page;
 };
 
@@ -776,10 +846,12 @@ const partyChecks = async (check: Check) => {
     const again = seatOf(host, "Ben");
     check("a friend who left gets their own seat and look back", without && again?.slot === benBefore?.slot && again?.shape === benBefore?.shape && again?.colour === benBefore?.colour, JSON.stringify([benBefore, again]));
 
+    const ghost = linkUp(host, await openPage("Eve")).id;
     Object.assign(crypto.subtle, { importKey: async () => ({}), verify: async (...[, , signature]: [unknown, unknown, Uint8Array]) => signature.length === 5 });
     amy.api.force("log", btoa("no"));
     otherAmy.api.force("log", btoa("owner"));
     await advance(60000);
+    check("a friend whose app died before it was seated gives its place back", !relay.has(ghost), host.notes.filter((note) => note.includes("Joining Friend")).join("; "));
     const followed = (page: PartyPage) => page.notes.filter((note) => note.startsWith("The Host: "));
     const refused = host.notes.includes("Refused A Forced Log By Amy") && [amy, ben, cleo].every((page) => !followed(page).length);
     const missed = host.notes.filter((note) => !followed(otherAmy).some((other) => other.endsWith(note)));
@@ -797,6 +869,77 @@ const partyChecks = async (check: Check) => {
     await advance(1000);
     reset();
     if (process.argv.includes("notes")) console.log(host.notes.join("\n"));
+};
+
+const handOverChecks = async (check: Check) => {
+    drawnCanvases.clear();
+    drawnViews.clear();
+    const names = ["Sam", "Amy", "Ben", "Cleo"];
+    const party: PartyPage[] = [];
+    for (const name of names) {
+        const page = await openPage(name);
+        party.push(page);
+        startPage(page, name === "Sam");
+        if (name !== "Sam") linkUp(party[0], page);
+        await advance(1500);
+    }
+    const [sam, amy, ben, cleo] = party;
+    const viewOf = (page: PartyPage) => drawnViews.get(page.shown!.you) as CursorPartyView;
+    const scores = (view: CursorPartyView) => view.players.map((player) => `${player.name} ${player.score}`).join();
+    const until = async (done: () => boolean, most = 240000) => {
+        for (let waited = 0; waited < most && !done(); waited += 250) await advance(250);
+        return done();
+    };
+    for (const page of party) page.api.ready(true);
+    await advance(6000);
+    const bots = botsFor(drawnCanvases);
+    const friends = [amy, ben, cleo];
+    const hostOf = (page: PartyPage) => page.shown?.players.find((player) => player.slot === page.shown?.hostSlot)?.name;
+    const agreed = (group: PartyPage[]) => new Set(group.map(hostOf)).size === 1 && group.every((page) => page.lost === null && page.shown!.players.every((player) => !player.reconnecting));
+
+    await until(() => viewOf(sam)?.played.length === 1);
+    const blipped = FakeConnection.made.filter((connection) => connection.connectionState === "connected" && owners.get(connection.id) === ben);
+    for (const connection of blipped) connection.set("disconnected");
+    await advance(12000);
+    const alone = sam.shown!.hostSlot === 0 && amy.shown!.hostSlot === 0 && ben.waits.length > 0 && ben.lost === null;
+    startPage(ben, false);
+    ben.waits = [];
+    linkUp(sam, ben);
+    await advance(3000);
+    check("a friend who alone lost the host waits for them and splits nothing", alone && agreed(party) && ben.shown!.hostSlot === 0, `${party.map(hostOf).join()}`);
+
+    await until(() => viewOf(sam).phase === "play");
+    const stateOf = (view: CursorPartyView) => [view.total, view.played.length, scores(view), friends.map((page) => page.shown!.you), friends.map((page) => seatOf(page, page.name)).map((seat) => [seat?.shape, seat?.colour])].join();
+    const before = stateOf(viewOf(sam));
+    sam.api.stop();
+    await until(() => agreed(friends) && friends.every((page) => page.shown!.hostSlot !== 0 && viewOf(page).phase !== "play"), 20000);
+    const next = friends.find((page) => page.shown!.you === page.shown!.hostSlot)!;
+    const after = stateOf(viewOf(next));
+    const round = viewOf(next).played.length;
+    check("the host leaves and a friend hosts on, every seat, look and star kept, the round begun again", agreed(friends) && hostOf(amy) !== "Sam" && after === before, `${friends.map(hostOf).join()}, ${before} then ${after}`);
+
+    startPage(sam, false);
+    linkUp(next, sam);
+    await advance(3000);
+    const samBack = seatOf(next, "Sam");
+    const played = await until(() => viewOf(next).played.length > round);
+    check("the old host comes back as a friend, in their own seat with their stars, and the party plays on", samBack?.slot === 0 && sam.shown?.hostSlot === next.shown!.you && played && sam.lost === null, `seat ${samBack?.slot}, ${scores(viewOf(next))}`);
+
+    const others = party.filter((page) => page !== next);
+    await until(() => viewOf(next).phase === "play");
+    const stars = scores(viewOf(next));
+    for (const connection of FakeConnection.made.filter((each) => each.connectionState === "connected" && (owners.get(each.id) === next || owners.get(each.other?.id ?? 0) === next))) connection.set("disconnected");
+    const offline = setInterval(() => (next.waits = []), 10);
+    await advance(20000);
+    const third = others.find((page) => page.shown!.you === page.shown!.hostSlot);
+    const survived = third !== undefined && new Set(others.map(hostOf)).size === 1 && others.every((page) => page.lost === null);
+    check("the host drops dead and the next friend takes over within 20 s, nobody loses a star", survived && scores(viewOf(third)) === stars, `${others.map(hostOf).join()} ${stars} then ${third && scores(viewOf(third))}`);
+    clearInterval(offline);
+    cancel(bots);
+    for (const page of party) page.api.stop();
+    await advance(1000);
+    pages.clear();
+    reset();
 };
 
 const botChecks = async (check: Check) => {
@@ -828,7 +971,7 @@ const botChecks = async (check: Check) => {
         if (spot) spots.add(`${Math.round(spot.x)} ${Math.round(spot.y)}`);
     }
     const tally = JSON.parse(kept.get("letsPlayTally") ?? "{}") as { [id: string]: number };
-    check("the host's bot sits down ready, leaves again, and plays a whole mini game alone with the host, never Away", seated && unseated && ["choosing", "play", "results"].every((phase) => seen.has(phase)) && spots.size > 0 && !host.notes.some((note) => note.includes("Bot Went Away")), `${[...seen].join(", ")}, ${spots.size} spots`);
+    check("the host's bot sits down ready, leaves again, and plays a whole mini game alone with the host, never Away", seated && unseated && ["choosing", "play", "results"].every((phase) => seen.has(phase)) && spots.size > 0 && !host.notes.includes("Marked Bot Away"), `${[...seen].join(", ")}, ${spots.size} spots`);
     check("how often each mini game came up is kept on the host's PC", Object.values(tally).filter((count) => count > 0).length >= 2, JSON.stringify(tally));
     cancel(bots);
 
@@ -894,9 +1037,11 @@ export const run = async (harness: Harness) => {
         await clockChecks(harness.check);
         await hitchChecks(harness.check);
         await heldUpChecks(harness.check);
+        await levelChecks(harness.check);
         await snapChecks(harness.check);
         await wallChecks(harness.check);
         await partyChecks(harness.check);
+        await handOverChecks(harness.check);
         await botChecks(harness.check);
     } finally {
         uninstall();

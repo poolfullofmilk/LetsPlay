@@ -92,7 +92,7 @@ const leadChecks = (check: Check) => {
         if (view.endedAt === null && (view.picks !== null || /"pad"/.test(JSON.stringify(view)))) leaked++;
         for (const slot of game.slots) {
             const own = game.picks.find((pick) => pick.slot === slot);
-            if (!isDeepStrictEqual(LoneWolf.secret(game, slot), { pick: own ? own.pad : null })) secrets = false;
+            if (LoneWolf.secret(game, slot) !== (own?.pad ?? null)) secrets = false;
         }
     });
     check("a round reaches the view only 150 ms before it shows, the first 600 ms after go", early === 0 && starts.length === rounds && starts[0] === goAt + firstAfter, `${early} early, ${starts.length} rounds`);
@@ -112,7 +112,7 @@ const clickChecks = (check: Check) => {
     const again = clickAt(game, 0, padOf(prizes, 2), prizes.until + 110, 150);
     const nothing = [early, off, late, again].every((effects) => !effects.length);
     check("a click off the pads, before they show or after the 5 s is nothing, lag comes off", nothing && sounds(lagged) === "tick 0" && game.picks.length === 1 && game.picks[0].pad === 1);
-    check("one pick a round, final, ringed through the secret alone", isDeepStrictEqual(LoneWolf.secret(game, 0), { pick: 1 }) && isDeepStrictEqual(LoneWolf.secret(game, 1), { pick: null }) && LoneWolf.view(game).picked.join() === "0");
+    check("one pick a round, final, ringed through the secret alone", LoneWolf.secret(game, 0) === 1 && LoneWolf.secret(game, 1) === null && LoneWolf.view(game).picked.join() === "0");
 };
 
 const payChecks = (check: Check) => {

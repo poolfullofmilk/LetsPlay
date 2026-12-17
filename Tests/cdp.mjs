@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -11,6 +12,8 @@ export const finish = () => {
     console.log(failed ? `${failed} Of ${results.length} Failed` : `All ${results.length} Passed`);
     process.exit(failed ? 1 : 0);
 };
+
+export const kill = (port) => execFileSync("powershell", ["-NoProfile", "-Command", `$browser = Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match '--remote-debugging-port=${port}' } | Select-Object -First 1; Stop-Process -Id $browser.ParentProcessId -Force`], { windowsHide: true });
 
 export async function connect(address, url = "") {
     const port = String(address).includes(":") ? address : `localhost:${address}`;

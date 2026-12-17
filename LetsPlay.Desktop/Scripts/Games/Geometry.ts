@@ -5,6 +5,8 @@ export const apart = (one: Point, other: Point): number => Math.hypot(one.x - ot
 
 export const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), high);
 
+export const angleBetween = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
 export const nearestOn = (from: Point, to: Point, spot: Point): Point => {
     const [alongX, alongY] = [to.x - from.x, to.y - from.y];
     const span = alongX ** 2 + alongY ** 2;

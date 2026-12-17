@@ -1,13 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../Shared.ts";
 import type { Effect, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import GemHeist, { type GemHeistGame, carrySpeed, inMiddle, length, middle, padRadius, protectFor, respawnAfter, secondAfter, spawnLead, twoFrom } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GemHeist.ts";
+import GemHeist, { type GemHeistGame, carrySpeed, length, middle, padRadius, protectFor, respawnAfter, secondAfter, twoFrom } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GemHeist.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { newRunner, shove, shoveSpeed, shoveStun, startDash, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { average, frame, goAt, spotsOf, survivesJson } from "../Shared.ts";
+import { average, frame, goAt, slotsOf, sounds, spotsOf, survivesJson } from "../Shared.ts";
+import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
+
+const inMiddle = (point: Point) => ((point.x - middle.x) / middle.width) ** 2 + ((point.y - middle.y) / middle.height) ** 2 <= 1;
 
 const gameOf = (count: number, seed = 1): GemHeistGame => {
-    const slots = [...Array(count).keys()];
+    const slots = slotsOf(count);
     return GemHeist.start(slots, seeded(seed), goAt, spotsOf(slots));
 };
 
@@ -22,8 +25,6 @@ const tickAt = (game: GemHeistGame, now: number, positions: Positions) => {
     GemHeist.tick(game, now, positions, {}, effects);
     return effects;
 };
-
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [effect.slot === undefined ? effect.name : `${effect.name} ${effect.slot}`] : [])).join();
 
 const bots = (game: GemHeistGame, seed: number) => {
     const random = seeded(seed);
@@ -81,7 +82,7 @@ const spawnChecks = (check: Check) => {
             spots.push(gem);
         });
     }
-    check("every new gem reaches the view 150 ms before it shows, inside the middle", leads.length > 10 && leads.every((lead) => lead > spawnLead - frame - 1 && lead < spawnLead + 1) && spots.every(inMiddle), `${leads.length} gems, ${Math.min(...leads).toFixed(0)} to ${Math.max(...leads).toFixed(0)} ms ahead`);
+    check("every new gem reaches the view 150 ms before it shows, inside the middle", leads.length > 10 && leads.every((ahead) => ahead > lead - frame - 1 && ahead < lead + 1) && spots.every(inMiddle), `${leads.length} gems, ${Math.min(...leads).toFixed(0)} to ${Math.max(...leads).toFixed(0)} ms ahead`);
 
     const standing = { 0: { x: 860, y: 480 }, 1: { x: 1060, y: 480 }, 2: { x: 860, y: 600 }, 3: { x: 1060, y: 600 } };
     const room = (spot: Point) => Math.min(...Object.values(standing).map((runner) => Math.hypot(runner.x - spot.x, runner.y - spot.y)));
@@ -92,7 +93,7 @@ const spawnChecks = (check: Check) => {
         const game = gameOf(4, seed);
         game.gems = [];
         game.waiting = [5000];
-        tickAt(game, 5000 - spawnLead, standing);
+        tickAt(game, 5000 - lead, standing);
         chosen.push(room(game.gems[0]!));
         const angle = between(random, 0, Math.PI * 2);
         const reach = Math.sqrt(random());
@@ -129,7 +130,7 @@ const carryChecks = (check: Check) => {
         if (taking.gems[0]) appeared = now;
     }
     const born = taking.gems[0]?.born ?? 0;
-    check("a new gem shows 1 s after a delivery, announced 150 ms ahead, loose in the middle", born === goAt + 600 + respawnAfter && born - appeared > spawnLead - frame && born - appeared <= spawnLead && taking.gems[0]?.carrier === null && inMiddle(taking.gems[0]) && !GemHeist.view(taking).deliveries.length, `born ${born}, in the view at ${appeared.toFixed(0)}`);
+    check("a new gem shows 1 s after a delivery, announced 150 ms ahead, loose in the middle", born === goAt + 600 + respawnAfter && born - appeared > lead - frame && born - appeared <= lead && taking.gems[0]?.carrier === null && inMiddle(taking.gems[0]) && !GemHeist.view(taking).deliveries.length, `born ${born}, in the view at ${appeared.toFixed(0)}`);
 };
 
 const secondChecks = (check: Check) => {

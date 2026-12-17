@@ -46,7 +46,6 @@ export interface JaywalkView {
     endsAt: number;
     goAt: number;
     starts: { [slot: number]: Point };
-    walls: Rectangle[];
     lanes: Lane[];
     goal: { [slot: number]: Kerb };
     crossings: BySlot;
@@ -83,7 +82,7 @@ const carCount = 5;
 const laneTries = 60;
 
 const lightReach = 260;
-export const margin = carLengths[1] + lightReach + 20;
+const margin = carLengths[1] + lightReach + 20;
 
 const walls: Rectangle[] = [{ x: 0, y: kerbs.bottom, width: boardWidth, height: boardHeight - kerbs.bottom }];
 
@@ -278,6 +277,7 @@ const drawWet = (context: Paint, now: number) => {
     }
     smoke(context, 1800, 440, now, 1.1);
 };
+
 const drawGoal = (context: CanvasRenderingContext2D, view: JaywalkView, page: DrawPage) => {
     const goal = page.you === undefined ? undefined : view.goal[page.you];
     if (page.you === undefined || !goal) return;
@@ -395,7 +395,6 @@ export default {
         endsAt: game.endsAt,
         goAt: game.goAt,
         starts: game.starts,
-        walls,
         lanes: game.lanes,
         goal: game.goal,
         crossings: game.crossings,
@@ -405,14 +404,14 @@ export default {
 
     marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? -Infinity) + stunFor).map((slot) => [slot, { stunned: true }])),
 
-    control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls: view.walls }),
+    control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls }),
 
     bot: (view, page) => {
         if (page.now < view.goAt || page.luck(`pause ${Math.floor(page.now / 350)}`) < 0.12) return null;
         const goal = view.goal[page.slot];
         const way = goal === "top" ? -1 : 1;
         const finish = kerbY[goal] + way * 60;
-        const onKerb = page.at.y < road.top - runnerRadius || page.at.y > road.bottom + runnerRadius;
+        const onKerb = page.at.y < reached.top || page.at.y > reached.bottom;
         const bold = page.luck(`bold ${Math.floor(page.now / 500)}`) < 0.08;
         const blocked = [...Array(18).keys()].some((sample) => {
             const spot = { x: page.at.x, y: page.at.y + way * Math.min(sample * 45, Math.abs(finish - page.at.y)) };

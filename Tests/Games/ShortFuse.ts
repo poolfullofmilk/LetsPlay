@@ -6,9 +6,9 @@ import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, dashMilliseconds, newRunner, runnerRadius, startDash, sweep, touchesAny } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, goAt, names } from "../Shared.ts";
+import { frame, goAt, names, slotsOf } from "../Shared.ts";
 
-const gameOf = (count: number, seed = count): ShortFuseGame => ShortFuse.start([...Array(count).keys()], seeded(seed), goAt);
+const gameOf = (count: number, seed = count): ShortFuseGame => ShortFuse.start(slotsOf(count), seeded(seed), goAt);
 
 const openGame = (count: number): ShortFuseGame => {
     const game = gameOf(count);

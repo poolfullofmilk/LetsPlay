@@ -6,7 +6,7 @@ import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun, nearestTo } from "../Runner.ts";
 import { block, disc, flame, glint, line, type Paint, shadow, shape, type Spot, torch, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, fadeFor, fadeOutFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { lead, zeros } from "../Rounds.ts";
 
 export const kinds = {
     silver: { radius: 18, points: 1, life: 12000 },
@@ -30,7 +30,6 @@ type CoinView = Omit<Coin, "id">;
 export interface CoinRushGame extends MiniGameState {
     endsAt: number;
     random: Random;
-    goAt: number;
     starts: { [slot: number]: Point };
     nextAt: number;
     nextId: number;
@@ -55,9 +54,6 @@ const baseRate = 2;
 const perPlayer = 0.5;
 export const most = 30;
 
-export const spawnLead = 150;
-export { fadeOutFor };
-
 const dropShare = 0.2;
 export const dropMost = 5;
 export const scatter: [number, number] = [80, 140];
@@ -76,7 +72,7 @@ const spawn = (game: CoinRushGame, now: number, positions: Positions) => {
     const { radius, life } = kinds[kind];
     const others = [...game.slots.flatMap((slot) => positions[slot] ?? []), ...game.coins.filter((coin) => onBoard(coin, now))];
     const best = roomiest(spotTries, others, () => ({ x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) }));
-    const born = Math.round(now) + spawnLead;
+    const born = Math.round(now) + lead;
     game.coins.push({ id: game.nextId++, kind, ...inBand(best, radius), born, ends: born + life });
 };
 
@@ -85,7 +81,7 @@ const knockLoose = (game: CoinRushGame, by: number, victim: number, at: Point, n
     if (!count) return;
     game.held[victim] -= count;
     game.loosened[by] += count;
-    const born = Math.round(now) + spawnLead;
+    const born = Math.round(now) + lead;
     const turn = game.random() * Math.PI * 2;
     for (let index = 0; index < count; index++) {
         const angle = turn + (index * Math.PI * 2) / count + between(game.random, -0.3, 0.3);
@@ -105,7 +101,7 @@ export const coinAt = (coin: CoinView, now: number) => {
         x: from.x + (coin.x - from.x) * flown,
         y: from.y + (coin.y - from.y) * flown,
         radius: kinds[coin.kind].radius,
-        alpha: clamp(Math.min(1, (coin.ends - now) / fadeOutFor), 0, ease(age / fadeFor)),
+        alpha: clamp((coin.ends - now) / fadeOutFor, 0, ease(age / fadeFor)),
     };
 };
 
@@ -313,7 +309,6 @@ export default {
     start: (slots, random, goAt, spots) => ({
         random,
         slots,
-        goAt,
         endsAt: goAt + length,
         starts: spots,
         nextAt: goAt,
@@ -327,7 +322,7 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         const present = game.slots.filter((slot) => !game.away?.has(slot)).length;
-        while (game.nextAt <= now && Math.round(now) + spawnLead < game.endsAt) {
+        while (game.nextAt <= now && Math.round(now) + lead < game.endsAt) {
             if (game.coins.filter((coin) => onBoard(coin, now)).length < most) spawn(game, now, positions);
             game.nextAt += (1000 / rateOf(present)) * between(game.random, 0.5, 1.5);
         }

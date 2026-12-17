@@ -111,9 +111,18 @@
         let board = null;
         let botTimer = 0;
 
+        const picture = () => {
+            const small = document.createElement("canvas");
+            Object.assign(small, { width: 1280, height: 720 });
+            const context = small.getContext("2d");
+            context.imageSmoothingQuality = "high";
+            context.drawImage(canvas, 0, 0, small.width, small.height);
+            return small.toDataURL("image/webp", 0.86);
+        };
+
         const luckOf = (seed) => (key) => seeded([...`${seed} ${key}`].reduce((hash, letter) => Math.imul(hash ^ letter.codePointAt(0), 16777619) >>> 0, 2166136261))();
 
-        window.shoot = async ({ game, count, seed = 7, phase = "play", waitMs = 4000, width = 1280, quality = 0.86, limit = 240000, measure = false, map = undefined }) => {
+        window.shoot = async ({ game, count, seed = 7, phase = "play", waitMs = 4000, measure = false, map = undefined }) => {
             board?.stop();
             cancel(botTimer);
             if (game === "cursorParty") await loadPictures();
@@ -123,6 +132,7 @@
             const noticed = new Map();
             board = createBoard({
                 host: true,
+                you: 0,
                 module: {
                     ...module,
                     view: (state, now) => (seen.view = module.view(state, now)),
@@ -180,21 +190,17 @@
                 aside += wall() - started;
             }, frame, "bots");
 
-            for (let waited = 0; waited < limit && board.peek().phase !== phase; waited += 250) await drawn(250);
+            for (let waited = 0; waited < 240000 && board.peek().phase !== phase; waited += 250) await drawn(250);
             if (board.peek().phase !== phase) throw new Error(`${game} never reached ${phase}, at ${board.peek().phase}`);
             costs = {};
             const step = measure ? frame : 250;
             for (let waited = 0; waited < waitMs; waited += step) await drawn(Math.min(step, waitMs - waited));
             if (measure) return Object.fromEntries(["draw", "beat"].map((kind) => [kind, { average: costs[kind].total / costs[kind].count, most: costs[kind].most }]));
-            const small = document.createElement("canvas");
-            Object.assign(small, { width, height: Math.round((width * 1080) / 1920) });
-            const context = small.getContext("2d");
-            context.imageSmoothingQuality = "high";
-            context.drawImage(canvas, 0, 0, small.width, small.height);
-            return small.toDataURL("image/webp", quality);
+            return picture();
         };
+
         const paintings = { garden: (whole) => drawParty(whole, 0) };
-        window.preview = (id, width = 1280, quality = 0.86) => {
+        window.preview = (id) => {
             board?.stop();
             cancel(botTimer);
             board = null;
@@ -203,15 +209,10 @@
             whole.setTransform(2, 0, 0, 2, 0, 0);
             if (paintings[id]) paintings[id](whole);
             else drawPreview(whole, id);
-            const small = document.createElement("canvas");
-            Object.assign(small, { width, height: Math.round((width * 1080) / 1920) });
-            const context = small.getContext("2d");
-            context.imageSmoothingQuality = "high";
-            context.drawImage(canvas, 0, 0, small.width, small.height);
-            return small.toDataURL("image/webp", quality);
+            return picture();
         };
         window.maps = () => [...boards.map((each) => each.id), ...Object.keys(paintings)];
-        window.games = () => miniGames.map((miniGame) => ({ id: miniGame.id, title: miniGame.title, blurb: miniGame.blurb, rule: miniGame.rule }));
+        window.games = () => miniGames.map((miniGame) => miniGame.id);
         document.title = "Ready";
     </script>
 </body>

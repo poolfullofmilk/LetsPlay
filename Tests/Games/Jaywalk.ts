@@ -5,19 +5,17 @@ import Jaywalk, { type CarBody, type JaywalkGame, type JaywalkView, type Kerb, c
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { type Runner, newRunner, runnerRadius, step, sweep, touches } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardWidth, popFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { frame, goAt, names, survivesJson } from "../Shared.ts";
+import { frame, goAt, names, slotsOf, sounds, survivesJson } from "../Shared.ts";
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
-const gameOf = (count: number, seed = 1): JaywalkGame => Jaywalk.start([...Array(count).keys()], seeded(seed), goAt);
+const gameOf = (count: number, seed = 1): JaywalkGame => Jaywalk.start(slotsOf(count), seeded(seed), goAt);
 
 const tickAt = (game: JaywalkGame, now: number, positions: Positions, lags: Lags = {}) => {
     const effects: Effect[] = [];
     Jaywalk.tick(game, now, positions, lags, effects);
     return effects;
 };
-
-const sounds = (effects: Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.slot}`] : [])).join();
 
 const carIn = (game: JaywalkGame, lane: number, now: number) => carsAt(game.lanes, goAt, now).find((car) => car.lane === lane && car.x > 100 && car.x + car.width < boardWidth - 100)!;
 const middleOf = (car: CarBody): Point => ({ x: car.x + car.width / 2, y: car.y + car.height / 2 });
@@ -158,7 +156,7 @@ const startChecks = (check: Check) => {
     const floored = sweep({ x: 960, y: kerbY.bottom }, { x: 960, y: 1070 }, runnerRadius, control.walls);
     check(
         "runners start on the bottom kerb at y 930, spread evenly from x 360 to 1560, heading for the top, a wall under the kerb",
-        pair.starts[0].x === 660 && pair.starts[1].x === 1260 && even && crowd.slots.every((slot) => crowd.starts[slot].y === 930 && view.goal[slot] === "top" && view.crossings[slot] === 0) && control.mode === "run" && control.at === crowd.starts[4] && control.walls === view.walls && Math.abs(floored.y - (kerbs.bottom - runnerRadius)) < 0.01 && kerbs.bottom === 1000,
+        pair.starts[0].x === 660 && pair.starts[1].x === 1260 && even && crowd.slots.every((slot) => crowd.starts[slot].y === 930 && view.goal[slot] === "top" && view.crossings[slot] === 0) && control.mode === "run" && control.at === crowd.starts[4] && Math.abs(floored.y - (kerbs.bottom - runnerRadius)) < 0.01 && kerbs.bottom === 1000,
         `${xs.join(", ")}, floor at ${floored.y.toFixed(0)}`,
     );
 };

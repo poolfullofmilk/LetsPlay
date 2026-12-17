@@ -5,16 +5,15 @@ import Statues, { type StatuesGame, caughtFor, finishX, length, playFor, reactio
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { type Runner, newRunner, runnerRadius, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
-import { average, frame, names } from "../Shared.ts";
+import { average, frame, goAt, names, slotsOf } from "../Shared.ts";
 import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 type Stamped = Effect & { name?: string; x?: number; y?: number; at?: number; now: number };
 type Mover = (slot: number, now: number, at: Point) => Point;
 
-const goAt = 5000;
 const stride = (speed * frame) / 1000;
 
-const fresh = (count: number, seed: number): StatuesGame => Statues.start([...Array(count).keys()], seeded(seed), goAt);
+const fresh = (count: number, seed: number): StatuesGame => Statues.start(slotsOf(count), seeded(seed), goAt);
 
 const stopAt = goAt + 2000;
 const restartAt = goAt + 4500;

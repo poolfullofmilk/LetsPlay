@@ -7,11 +7,10 @@ import type { Paint, Spot } from "../Scenery.ts";
 import { block, cloud, disc, fadeDown, house, line, oak, pool, shadow, shape, smoke, rocks, vignette, shade, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
-import { grace, zeros } from "../Rounds.ts";
+import { grace, zeros, allHidden } from "../Rounds.ts";
 
 export interface BlindStopGame extends MiniGameState {
     random: Random;
-    goAt: number;
     round: number;
     roundStart: number;
     startAt: number;
@@ -51,7 +50,6 @@ export const fogEarly: [number, number] = [0.45, 0.55];
 export const fogLate: [number, number] = [0.3, 0.4];
 
 export const lateFor = 2000;
-export const resultFor = revealFor;
 
 export const startX = 240;
 export const flagFrom = 1180;
@@ -97,7 +95,7 @@ const settle = (game: BlindStopGame, now: number, effects: Effect[]) => {
         game.best[slot] = Math.min(game.best[slot] ?? Infinity, errors[slot]);
     }
     game.endedAt = now;
-    game.nextAt = now + resultFor;
+    game.nextAt = now + revealFor;
     const closest = Math.min(...Object.values(errors));
     effects.push({ kind: "note", text: `Finished Round ${game.round} Of ${rounds}, ${Number.isFinite(closest) ? `Closest ${closest}ms` : "Nobody Stopped"}` });
 };
@@ -297,7 +295,7 @@ export default {
     air: "leaves",
     noticeTop: belowRound,
 
-    start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundOf(random, 1, goAt), nextAt: goAt, totals: zeros(slots), best: {} }),
+    start: (slots, random, goAt) => ({ random, slots, round: 1, ...roundOf(random, 1, goAt), nextAt: goAt, totals: zeros(slots), best: {} }),
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
@@ -333,7 +331,7 @@ export default {
         totals: game.totals,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 

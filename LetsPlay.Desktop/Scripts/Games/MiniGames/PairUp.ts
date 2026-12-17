@@ -6,7 +6,7 @@ import { pick, seeded, shuffle } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, disc, frame, line, pool, shape as fillShape, smoke, vignette, flood } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
-import { alpha, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawShadows, ease, fadeFor, markers, pressFor, radii, shownFor, strokes, terrain } from "../Theme.ts";
+import { alpha, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawShadows, ease, fadeFor, gap, markers, pressFor, radii, shownFor, strokes, terrain } from "../Theme.ts";
 import { lead, zeros } from "../Rounds.ts";
 
 interface UpCard {
@@ -47,7 +47,6 @@ export const length = 60000;
 export const rows = 4;
 const cardWidth = 150;
 const cardHeight = 180;
-const cardGap = 16;
 
 export const pairFor = 700;
 export const missFor = 900;
@@ -61,22 +60,24 @@ export const dealLeft = 5000;
 
 const faceSize = 40;
 const cornerInset = 24;
+const cardDepth = { ...depths.slight, alpha: 0.34 };
+
 export const columnsOf = (players: number): number => (players <= 3 ? 6 : players <= 6 ? 8 : 10);
 
-const gridTop = boardHeight / 2 - (rows * cardHeight + (rows - 1) * cardGap) / 2;
-const gridLeft = (columns: number) => (boardWidth - (columns * cardWidth + (columns - 1) * cardGap)) / 2;
+const gridTop = boardHeight / 2 - (rows * cardHeight + (rows - 1) * gap) / 2;
+const gridLeft = (columns: number) => (boardWidth - (columns * cardWidth + (columns - 1) * gap)) / 2;
 
 export const cardAt = (columns: number, index: number): Box => ({
-    x: gridLeft(columns) + (index % columns) * (cardWidth + cardGap),
-    y: gridTop + Math.floor(index / columns) * (cardHeight + cardGap),
+    x: gridLeft(columns) + (index % columns) * (cardWidth + gap),
+    y: gridTop + Math.floor(index / columns) * (cardHeight + gap),
     width: cardWidth,
     height: cardHeight,
     radius: radii.inner,
 });
 
 const cardIndexAt = (columns: number, spot: Point): number => {
-    const column = Math.floor((spot.x - gridLeft(columns)) / (cardWidth + cardGap));
-    const row = Math.floor((spot.y - gridTop) / (cardHeight + cardGap));
+    const column = Math.floor((spot.x - gridLeft(columns)) / (cardWidth + gap));
+    const row = Math.floor((spot.y - gridTop) / (cardHeight + gap));
     if (column < 0 || column >= columns || row < 0 || row >= rows) return -1;
     const box = cardAt(columns, row * columns + column);
     return spot.x <= box.x + box.width && spot.y <= box.y + box.height ? row * columns + column : -1;
@@ -305,7 +306,7 @@ const paintRoom = (context: Paint, columns: number) => {
 };
 
 const paintBacks = (context: Paint, boxes: readonly Box[]) => {
-    drawShadows(context, boxes, { ...depths.slight, alpha: 0.34 });
+    drawShadows(context, boxes, cardDepth);
     for (const box of boxes) drawBack(context, box);
 };
 
@@ -344,8 +345,7 @@ export default {
             if (up.downAt !== null && now >= up.downAt) {
                 delete game.up[card];
                 if (up.pair) game.gone.push(card);
-            }
-            else if (!up.pair && (!game.slots.includes(up.by) || game.away?.has(up.by) || (up.downAt === null && now >= up.at + aloneFor))) delete game.up[card];
+            } else if (!up.pair && (!game.slots.includes(up.by) || game.away?.has(up.by) || (up.downAt === null && now >= up.at + aloneFor))) delete game.up[card];
         }
         if (game.nextDealAt !== null && now >= game.nextDealAt - lead) {
             deal(game, game.nextDealAt);
@@ -372,9 +372,9 @@ export default {
             effects.push({ kind: "sound", name: "miss", slot });
             return;
         }
-        game.points[slot] = (game.points[slot] ?? 0) + 1;
-        game.run[slot] = (game.run[slot] ?? 0) + 1;
-        game.best[slot] = Math.max(game.best[slot] ?? 0, game.run[slot]);
+        game.points[slot] += 1;
+        game.run[slot] += 1;
+        game.best[slot] = Math.max(game.best[slot], game.run[slot]);
         effects.push({ kind: "sound", name: "match", slot });
         if (!isCleared(game)) return;
         if (game.endsAt - now >= dealLeft) game.nextDealAt = Math.round(now) + dealAfter;
@@ -434,7 +434,7 @@ export default {
         context.save();
         context.beginPath();
         boxes.forEach((box, index) => {
-            if (!gone.has(index) && !view.up[index]) context.rect(box.x - cardGap / 2, box.y - cardGap / 2, cardWidth + cardGap, cardHeight + cardGap);
+            if (!gone.has(index) && !view.up[index]) context.rect(box.x - gap / 2, box.y - gap / 2, cardWidth + gap, cardHeight + gap);
         });
         context.clip();
         drawLayer(context, "pairUpBacks", String(view.columns), (layer) => paintBacks(layer, boxes));
@@ -457,7 +457,7 @@ export default {
             const fading = up.pair && up.downAt !== null ? ease((up.downAt - now) / fadeFor) : 1;
             context.globalAlpha = fade * fading;
             const open = Math.abs(share) * box.width;
-            drawShadows(context, [{ ...box, x: box.x + (box.width - open) / 2, width: open }], { blur: depths.slight.blur + 22 * (1 - Math.abs(share)), alpha: 0.34 });
+            drawShadows(context, [{ ...box, x: box.x + (box.width - open) / 2, width: open }], { ...cardDepth, blur: cardDepth.blur + 22 * (1 - Math.abs(share)) });
             drawTurned(context, box, share, () => (share > 0 ? drawFace(context, box, up) : drawBack(context, box)));
         }
         context.globalAlpha = 1;
@@ -467,14 +467,14 @@ export default {
 
     done: (game, now) => now >= game.endsAt,
 
-    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] ?? 0 })),
+    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Pair"),
+    resultOf: (game, slot) => countText(game.points[slot], "Pair"),
 
     award: (game) => ({
         title: "Card Shark",
         lines: ["Never turned a wrong card", "Counted every card"],
         lowest: false,
-        entries: game.slots.filter((slot) => (game.best[slot] ?? 0) >= 2).map((slot) => ({ slot, value: game.best[slot], text: `${game.best[slot]} in a Row` })),
+        entries: game.slots.filter((slot) => game.best[slot] >= 2).map((slot) => ({ slot, value: game.best[slot], text: `${game.best[slot]} in a Row` })),
     }),
 } satisfies MiniGame<PairUpGame, PairUpView>;

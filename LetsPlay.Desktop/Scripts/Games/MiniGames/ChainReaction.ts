@@ -4,8 +4,8 @@ import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf, trace } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { type Paint, type Spot, beam, block, church, disc, fadeDown, house, line, shape, stars, traceCurve, vignette, wash, flood } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawZone, ease, fadeFor, markers, pointerSize, strokes, terrain } from "../Theme.ts";
-import { grace, lead, answerFor, zeros } from "../Rounds.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawZone, ease, fadeFor, gap, markers, pointerSize, strokes, terrain } from "../Theme.ts";
+import { grace, lead, answerFor, zeros, allHidden } from "../Rounds.ts";
 
 export type Lantern = [x: number, y: number, driftX: number, driftY: number];
 
@@ -145,8 +145,8 @@ const startRound = (game: ChainReactionGame, effects: Effect[]) => {
 const settle = (game: ChainReactionGame, counts: BySlot, now: number, effects: Effect[]) => {
     for (const { slot } of game.sparks) {
         const count = counts[slot] ?? 0;
-        game.points[slot] = (game.points[slot] ?? 0) + count;
-        game.longest[slot] = Math.max(game.longest[slot] ?? 0, count);
+        game.points[slot] += count;
+        game.longest[slot] = Math.max(game.longest[slot], count);
     }
     game.endedAt = Math.round(now);
     game.nextAt = game.endedAt + revealFor;
@@ -410,7 +410,7 @@ export default {
         endedAt: null,
         nextAt: Math.round(goAt) + lead,
         points: zeros(slots),
-        longest: {},
+        longest: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -450,7 +450,7 @@ export default {
         points: game.points,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -498,7 +498,7 @@ export default {
             }
             context.globalAlpha = base * left;
             for (const burst of fire.bursts) drawBurst(context, burst, now, burst.slot === you ? 1 : alphas.others);
-            for (const { slot, x, y, at, place } of fire.bursts) if (slot === you && place) drawPop(context, String(place), x, y - 30, now - at, colours.text);
+            for (const { slot, x, y, at, place } of fire.bursts) if (slot === you && place) drawPop(context, String(place), x, y - markers.card - gap, now - at, colours.text);
             if (endedAt !== null) {
                 const slots = view.sparks.map((spark) => spark.slot).sort((first, second) => (counts[second] ?? 0) - (counts[first] ?? 0));
                 drawResultCards(
@@ -528,14 +528,14 @@ export default {
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.nextAt,
 
-    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] ?? 0 })),
+    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Lantern"),
+    resultOf: (game, slot) => countText(game.points[slot], "Lantern"),
 
     award: (game) => ({
         title: "Pyromaniac",
         lines: ["One match was plenty", "The whole sky was in on it"],
         lowest: false,
-        entries: game.slots.filter((slot) => (game.longest[slot] ?? 0) >= chainLeast).map((slot) => ({ slot, value: game.longest[slot], text: `${game.longest[slot]} in One Chain` })),
+        entries: game.slots.filter((slot) => game.longest[slot] >= chainLeast).map((slot) => ({ slot, value: game.longest[slot], text: `${game.longest[slot]} in One Chain` })),
     }),
 } satisfies MiniGame<ChainReactionGame, ChainReactionView>;

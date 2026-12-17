@@ -124,7 +124,7 @@ const rankChecks = (check: Check) => {
     clickAt(streak, 0, trayCentre(wrongTray(streak, 0)), end + 1000);
     clickAt(streak, 0, trayCentre(rightTray(streak, 0)), end + 3000);
     check("a wrong tray breaks the streak, the best one kept", streak.longest[0] === 10 && streak.streaks[0] === 1);
-    check("the blurb fits, every pointer hidden", OrderUp.blurb.length <= 34 && game.slots.every((slot) => OrderUp.marks(game)[slot]?.hidden === true));
+    check("every pointer is hidden", game.slots.every((slot) => OrderUp.marks(game)[slot]?.hidden === true));
 };
 
 const playOut = (count: number, seed: number, each: (game: OrderUpGame, now: number, positions: Positions) => void = () => {}) => {

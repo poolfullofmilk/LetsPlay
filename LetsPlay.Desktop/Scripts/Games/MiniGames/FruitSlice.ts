@@ -1,11 +1,12 @@
 import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
+import { behindHost } from "../Lag.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { type Paint, type Spot, block, disc, dust, fadeDown, glint, line, nightfall, pool, shadow, shape, stars, tuft, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawText, ease, edge, fadeFor, gap, hitFor, hudHeight, pointerSize, radii, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawRim, drawText, ease, edge, fadeFor, gap, hitFor, hudHeight, pointerSize, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
 import { pointing } from "../Contract.ts";
-import { lead, zeros } from "../Rounds.ts";
+import { lead, zeros, allHidden } from "../Rounds.ts";
 
 export const kinds = { melon: 80, orange: 58, apple: 56, peach: 54, lime: 46, gold: 38, bomb: 50 };
 export type Kind = keyof typeof kinds;
@@ -156,7 +157,7 @@ const slice = (game: FruitSliceGame, slot: number, flight: Flying, at: number, e
     flight.by |= 1 << slot;
     const swipe = flight.kind === "bomb" ? undefined : swipeOn(game.swipes[slot], at);
     game.swipes[slot] = swipe;
-    game.points[slot] = Math.max(0, (game.points[slot] ?? 0) + gainOf(flight.kind, swipe?.count ?? 0));
+    game.points[slot] = Math.max(0, game.points[slot] + gainOf(flight.kind, swipe?.count ?? 0));
     if (swipe) game.longest[slot] = Math.max(game.longest[slot] ?? 0, swipe.count);
     else game.bluntUntil[slot] = at + bluntFor;
     effects.push({ kind: "sound", name: flight.kind === "bomb" ? "boom" : flight.kind === "gold" ? "gem" : `pad${Math.min(swipe!.count, 6) - 1}`, slot });
@@ -561,16 +562,14 @@ const drawBlade = (context: CanvasRenderingContext2D, you: number, now: number) 
     drawMarkers(context, [{ slot: you, x: tip.x, y: tip.y, size: pointerSize, alpha: blunt ? alphas.soft : 1 }]);
     if (!blunt) return;
     drawProgressRing(context, tip.x, tip.y, pointerSize, 1 - blunt / bluntFor, colours.warning);
-    const width = textWidth(context, "Blunt", sizes.label, 700) + gap * 2;
-    drawBoxes(context, [{ x: tip.x - width / 2, y: tip.y + 26, width, height: tagHeight, radius: radii.pill }]);
-    drawText(context, "Blunt", tip.x, tip.y + 26 + tagHeight / 2, { size: sizes.label, weight: 700, align: "center" });
+    drawPlate(context, "Blunt", tip.x, tip.y + 26 + tagHeight / 2);
 };
 
 const drawGains = (context: CanvasRenderingContext2D, now: number) => {
     const cuts = [...own.cuts.values()];
     for (const { flight, at, count, x, y } of cuts) {
         const gain = gainOf(flight.kind, count);
-        drawPop(context, gain > 0 ? `+${gain}` : String(gain), x, y - kinds[flight.kind] - 14, now - at, gain < 0 ? colours.danger : gain > 1 ? colours.warning : colours.text);
+        drawPop(context, gain > 0 ? `+${gain}` : String(gain), x, y - kinds[flight.kind] - gap, now - at, gain < 0 ? colours.danger : gain > 1 ? colours.warning : colours.text);
     }
     const longest = cuts.filter((cut) => cut.count >= doubleFrom).at(-1);
     const age = now - (longest?.at ?? -Infinity);
@@ -619,7 +618,7 @@ export default {
                 delete game.blades[slot];
                 continue;
             }
-            const at = now - clamp((lags[slot] ?? 0) - (lags[0] ?? 0), 0, mostRewind);
+            const at = now - behindHost(lags, slot, mostRewind);
             const last = game.blades[slot];
             if (last && apart(spot, last) < 1) continue;
             const step = { x: spot.x, y: spot.y, at };
@@ -636,7 +635,7 @@ export default {
         points: game.points,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 

@@ -6,7 +6,6 @@ import CaveFlight, {
     type Cave,
     type CaveFlightGame,
     type Flap,
-    breakFor,
     caveOf,
     edgesAt,
     exitAt,
@@ -18,14 +17,13 @@ import CaveFlight, {
     restFor,
     roundFor,
     rounds,
-    showFor,
     togetherFor,
     touches,
-    travelled,
-} from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CaveFlight.ts";
+    travelled } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CaveFlight.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
-import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
+import { grace, roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
+import { revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
 const gameOf = (count: number, seed = 1): CaveFlightGame => CaveFlight.start(slotsOf(count), seeded(seed), goAt);
 const clickAt = (game: CaveFlightGame, slot: number, now: number, lag = 0) => CaveFlight.click(game, slot, { kind: "click", x: 960, y: 540, lag }, now, []);
@@ -170,12 +168,12 @@ const roundChecks = (check: Check) => {
     };
     const near = closeCall(700);
     check("crashes closer together than rivals are drawn late tie, so nobody outlasts someone they saw go on", near.apart > 80 && near.apart < togetherFor(2) && !near.points[0] && !near.points[1] && togetherFor(10) === 540, JSON.stringify(near));
-    check("a count and go are heard together before the next round, 4.5 s after the last", counts.length === 4 && counts[3] === breakFor && breakFor === 4500, counts.join());
+    check("a count and go are heard together before the next round, 4.5 s after the last", counts.length === 4 && counts[3] === roundBreak && roundBreak === 4500, counts.join());
     const first = game.cave;
     const endedAt = game.endedAt!;
-    simulate(game, goAt + 2000, endedAt + showFor + frame * 2);
-    const view = CaveFlight.view(game, endedAt + showFor + frame * 2);
-    check("the next round brings a fresh cave with everyone back in the middle", game.round === 2 && game.goAt === endedAt + breakFor && !isDeepStrictEqual(first, game.cave) && Object.keys(view.out).length === 0 && slotsOf(4).every((slot) => isDeepStrictEqual(view.flaps[slot], [[0, 540]])) && view.endsAt === game.goAt);
+    simulate(game, goAt + 2000, endedAt + revealFor + frame * 2);
+    const view = CaveFlight.view(game, endedAt + revealFor + frame * 2);
+    check("the next round brings a fresh cave with everyone back in the middle", game.round === 2 && game.goAt === endedAt + roundBreak && !isDeepStrictEqual(first, game.cave) && Object.keys(view.out).length === 0 && slotsOf(4).every((slot) => isDeepStrictEqual(view.flaps[slot], [[0, 540]])) && view.endsAt === game.goAt);
 
     const alone = gameOf(3, 6);
     alone.slots = [2];

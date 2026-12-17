@@ -106,6 +106,18 @@ public sealed class SecureChannel : IDisposable
         }
     }
 
+    public static SecureChannel? FromKey(string key, bool isHost)
+    {
+        var secret = new byte[KeySize];
+        if (!Convert.TryFromBase64String(key, secret, out var size) || size != KeySize)
+        {
+            return null;
+        }
+
+        var keys = Derive(secret, 3 * KeySize, [], "LetsPlay v1 Next Host");
+        return new SecureChannel(keys, keys[(2 * KeySize)..], isHost);
+    }
+
     public SecureChannel Linked(byte[] nonces) =>
         new(Derive(_linkSecret, 2 * KeySize, nonces, "LetsPlay v1 Link"), _linkSecret, _isHost);
 

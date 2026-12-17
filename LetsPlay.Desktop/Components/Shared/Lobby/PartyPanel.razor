@@ -28,8 +28,7 @@
                     @PartyCode.Format(code)
                 </MudText>
                 <MudStack Row
-                          Spacing="1"
-                          Class="code-actions">
+                          Spacing="1">
                     <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
                                 Text="Copy Code"
                                 OnClick="Party.CopyCodeAsync" />
@@ -150,7 +149,7 @@
                                      TransformOrigin="Origin.TopRight">
                                 <MudMenuItem Icon="@Icons.Material.Rounded.SmartToy"
                                              AutoClose="false"
-                                             Disabled="@(!BotPlays && lobby.Players.Length == PlayersPanel.MostPlayers)"
+                                             Disabled="@(!BotPlays && lobby.Players.Length == Party.MostPlayers)"
                                              OnClick="() => Party.SeatBotAsync(!BotPlays)">
                                     <ItemLabel Text="Play with a Bot"
                                                Detail="@OnOrOff(BotPlays)" />

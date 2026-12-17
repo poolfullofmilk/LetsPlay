@@ -1,5 +1,5 @@
 import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
-import { apart, clamp } from "../Geometry.ts";
+import { angleBetween, apart, clamp } from "../Geometry.ts";
 import { drawShape, lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { beam, block, disc, house, line, nightfall, oak, type Paint, pool, shape, smoke, type Spot, tuft, vignette, flood } from "../Scenery.ts";
@@ -438,8 +438,7 @@ const stanceOf = (key: string, spot: Point, facing: number, now: number, easing 
     const [x, y] = [last.x + (spot.x - last.x) * share, last.y + (spot.y - last.y) * share];
     const moved = apart(last, { x, y });
     if (moved > 0.2) {
-        const turn = Math.atan2(y - last.y, x - last.x) - last.angle;
-        last.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, moved / 24);
+        last.angle += angleBetween(last.angle, Math.atan2(y - last.y, x - last.x)) * Math.min(1, moved / 24);
     }
     last.low += ((moved > 0.2 ? 0 : 1) - last.low) * clamp((now - last.at) / 250, 0, 1);
     return Object.assign(last, { x, y, gone: last.gone + moved, at: now });
@@ -617,13 +616,13 @@ const drawBarks = (context: Paint, { positions, now }: DrawPage) => {
 };
 
 const drawMist = (context: Paint, now: number) => {
+    const mist = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    mist.addColorStop(0, alpha(terrain.cap, 0.2));
+    mist.addColorStop(1, alpha(terrain.cap, 0));
     for (const [x, y, wide, high, pace] of [[120, 900, 420, 110, 5200], [1500, 960, 520, 90, 6900], [520, 170, 460, 80, 6100], [1780, 420, 300, 130, 7300]]) {
         context.save();
         context.translate(x + Math.sin(now / pace + x) * 70, y + Math.cos(now / pace / 1.3) * 8);
         context.scale(wide, high);
-        const mist = context.createRadialGradient(0, 0, 0, 0, 0, 1);
-        mist.addColorStop(0, alpha(terrain.cap, 0.2));
-        mist.addColorStop(1, alpha(terrain.cap, 0));
         context.fillStyle = mist;
         context.fillRect(-1, -1, 2, 2);
         context.restore();
@@ -723,7 +722,7 @@ export default {
         const sheep = choices.reduce((best, choice) => (choice.cost < best.cost ? choice : best));
         const behind = Math.atan2(sheep.y - home.y, sheep.x - home.x) + (luck(`aim ${Math.floor(now / 500)}`) - 0.5) * 0.8;
         const own = Math.atan2(at.y - sheep.y, at.x - sheep.x);
-        const turn = Math.atan2(Math.sin(behind - own), Math.cos(behind - own));
+        const turn = angleBetween(own, behind);
         const [angle, gap] = Math.abs(turn) < 0.6 ? [behind, 95] : [own + clamp(turn, -0.8, 0.8), 170];
         const aim = { x: sheep.x + Math.cos(angle) * gap, y: sheep.y + Math.sin(angle) * gap };
         const step = Math.min(1, 7 / (apart(at, aim) || 1));

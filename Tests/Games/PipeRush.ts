@@ -147,7 +147,6 @@ const rankChecks = (check: Check) => {
         { slot: 2, value: 9000, text: "9s" },
     ];
     check("ranked by points, Master Plumber to the fastest finish", PipeRush.standings(game).map((standing) => standing.score).join() === "7,12,7" && award.title === "Master Plumber" && award.lowest && isDeepStrictEqual(award.entries, entries) && PipeRush.resultOf(game, 1) === "12 Points");
-    check("the blurb fits", PipeRush.blurb.length <= 34);
 };
 
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {

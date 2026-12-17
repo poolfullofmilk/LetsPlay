@@ -1,5 +1,5 @@
 import type { MiniGame, MiniGameState, Point, Random, Rectangle } from "../Contract.ts";
-import { apart, clamp } from "../Geometry.ts";
+import { apart, clamp, tilesOf } from "../Geometry.ts";
 import { between, seeded, shuffle, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
 import { type Paint, type Spot, block, finishLine as chequers, disc, flame, line, nightfall, pillar, shadow, shape, torch, tuft, vignette, flood } from "../Scenery.ts";
@@ -27,7 +27,6 @@ interface Piece {
     line: number;
     from: number;
     to: number;
-    wall: number;
     before: number;
     after: number;
 }
@@ -164,6 +163,8 @@ export const barRect = (bar: Bar, time: number): Rectangle | null => {
     return bar.vertical ? { x: bar.x - barThickness / 2, y: bar.y + from, width: barThickness, height: to - from } : { x: bar.x + from, y: bar.y - barThickness / 2, width: to - from, height: barThickness };
 };
 
+const barsAt = (bars: readonly Bar[], time: number) => bars.flatMap((bar) => barRect(bar, time) ?? []);
+
 export const orbAt = (orb: Orb, time: number): Point => {
     const share = (((time - orb.phase) / orb.period) % 1 + 1) % 1;
     const along = (share < 0.5 ? share * 2 : 2 - share * 2) * (orb.way.length - 1);
@@ -172,7 +173,7 @@ export const orbAt = (orb: Orb, time: number): Point => {
     return { x: from.x + (to.x - from.x) * (along - place), y: from.y + (to.y - from.y) * (along - place) };
 };
 
-const middleOf = (index: number): Point => ({ x: mazeLeft + ((index % columns) + 0.5) * cell, y: rowMiddle(Math.floor(index / columns)) });
+const { centreOf: middleOf } = tilesOf(mazeLeft, hudHeight, cell, columns, rows);
 
 const placeOrbs = (random: Random, open: Set<string>, path: number[]): Orb[] => {
     const deepest = (from: number, behind: number, room: number): number[] => {
@@ -202,8 +203,8 @@ const placeOrbs = (random: Random, open: Set<string>, path: number[]): Orb[] => 
 
 const rectOf = (piece: Piece): Rectangle =>
     piece.horizontal
-        ? { x: piece.from - piece.before, y: piece.line - piece.wall / 2, width: piece.to - piece.from + piece.before + piece.after, height: piece.wall }
-        : { x: piece.line - piece.wall / 2, y: piece.from - piece.before, width: piece.wall, height: piece.to - piece.from + piece.before + piece.after };
+        ? { x: piece.from - piece.before, y: piece.line - wall / 2, width: piece.to - piece.from + piece.before + piece.after, height: wall }
+        : { x: piece.line - wall / 2, y: piece.from - piece.before, width: wall, height: piece.to - piece.from + piece.before + piece.after };
 
 const buildWalls = (open: Set<string>, forkKeys: (string | null)[], startRow: number, exitRow: number) => {
     const pieces: Piece[] = [];
@@ -211,13 +212,13 @@ const buildWalls = (open: Set<string>, forkKeys: (string | null)[], startRow: nu
     const add = (horizontal: boolean, line: number, from: number, key: string | null) => {
         const half = wall / 2;
         if (!forkKeys.includes(key)) {
-            pieces.push({ horizontal, line, from, to: from + cell, wall, before: half, after: half });
+            pieces.push({ horizontal, line, from, to: from + cell, before: half, after: half });
             return;
         }
         const middle = from + cell / 2;
-        pieces.push({ horizontal, line, from, to: middle - doorWidth / 2, wall, before: half, after: 0 });
-        pieces.push({ horizontal, line, from: middle + doorWidth / 2, to: from + cell, wall, before: 0, after: half });
-        doors.push(rectOf({ horizontal, line, from: middle - doorWidth / 2, to: middle + doorWidth / 2, wall, before: 0, after: 0 }));
+        pieces.push({ horizontal, line, from, to: middle - doorWidth / 2, before: half, after: 0 });
+        pieces.push({ horizontal, line, from: middle + doorWidth / 2, to: from + cell, before: 0, after: half });
+        doors.push(rectOf({ horizontal, line, from: middle - doorWidth / 2, to: middle + doorWidth / 2, before: 0, after: 0 }));
     };
     for (let column = 0; column <= columns; column++) {
         for (let row = 0; row < rows; row++) {
@@ -237,7 +238,7 @@ const buildWalls = (open: Set<string>, forkKeys: (string | null)[], startRow: nu
     const merged: Piece[] = [];
     for (const piece of pieces) {
         const last = merged.at(-1);
-        if (last && last.horizontal === piece.horizontal && last.line === piece.line && last.wall === piece.wall && last.to === piece.from && last.after && piece.before) {
+        if (last && last.horizontal === piece.horizontal && last.line === piece.line && last.to === piece.from && last.after && piece.before) {
             last.to = piece.to;
             last.after = piece.after;
         } else merged.push({ ...piece });
@@ -354,7 +355,6 @@ export const build = (random: Random): Maze => {
 
 const known = new WeakMap<Rectangle[], Int32Array>();
 
-
 const progressOf = (game: MazeRaceGame, point: Point) => {
     const middle = gridIndexOf(point);
     let best = -1;
@@ -467,7 +467,7 @@ const drawSparks = (context: Paint, walls: readonly Rectangle[], now: number) =>
 };
 
 const drawBars = (context: Paint, bars: readonly Bar[], now: number) => {
-    const rects = bars.map((bar) => barRect(bar, now)).filter(Boolean) as Rectangle[];
+    const rects = barsAt(bars, now);
     traceWalls(context, rects);
     strokeGlow(context, colours.danger, [[22, 0.12], [10, 0.22]]);
     context.fillStyle = colours.danger;
@@ -516,7 +516,7 @@ export default {
     },
 
     tick: (game, now, positions, lags, effects) => {
-        const bars = game.bars.map((bar) => barRect(bar, now)).filter(Boolean) as Rectangle[];
+        const bars = barsAt(game.bars, now);
         const orbs = game.orbs.map((orb) => orbAt(orb, now));
         for (const slot of game.slots) {
             const runner = game.runners[slot];
@@ -572,7 +572,7 @@ export default {
 
     control: (view, slot, now) => ({
         mode: "run",
-        walls: [...view.walls, floor, ...view.bars.map((bar) => barRect(bar, now)).filter(Boolean) as Rectangle[]],
+        walls: [...view.walls, floor, ...barsAt(view.bars, now)],
         at: view.starts[slot] ?? view.checkpoints[0],
         frozen: view.finished[slot] !== undefined,
     }),
@@ -615,7 +615,8 @@ export default {
             context.restore();
         }
         for (const orb of view.orbs) drawOrb(context, orb, page.now);
-        for (const [x, y] of torchesOf(view)) flame(context, x, y - 30, page.now);    },
+        for (const [x, y] of torchesOf(view)) flame(context, x, y - 30, page.now);
+    },
 
     bot: (view, { now, at, luck }) => {
         let distances = known.get(view.walls);

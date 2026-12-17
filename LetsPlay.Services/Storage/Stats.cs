@@ -32,8 +32,15 @@ public sealed record PlayerStats(int Parties, int PartiesWon, Dictionary<string,
     }
 }
 
-public sealed record Stats(Dictionary<string, PlayerStats> Players)
+public sealed record PickStats(int Offered, int Picked);
+
+public sealed record Stats(
+    Dictionary<string, PlayerStats> Players,
+    Dictionary<string, PickStats>? Picks = null
+)
 {
+    private const int LongestGame = 40;
+
     private static readonly string s_filePath = Path.Combine(AppInfo.DataDirectory, "stats.json");
 
     public static Stats Load()
@@ -57,7 +64,28 @@ public sealed record Stats(Dictionary<string, PlayerStats> Players)
                 : player.WithGame(counted.Game, row);
         }
 
-        return new Stats(players);
+        return this with
+        {
+            Players = players,
+        };
+    }
+
+    public static bool IsGame(string? id) =>
+        id is { Length: > 0 and <= LongestGame } && id.All(char.IsAsciiLetter);
+
+    public Stats WithPick(string game, string over)
+    {
+        var picks = new Dictionary<string, PickStats>(Picks ?? []);
+        foreach (var id in new[] { game, over })
+        {
+            var was = picks.GetValueOrDefault(id) ?? new PickStats(0, 0);
+            picks[id] = new PickStats(was.Offered + 1, was.Picked + (id == game ? 1 : 0));
+        }
+
+        return this with
+        {
+            Picks = picks,
+        };
     }
 
     public string[] BeatenBy(CountedView counted) =>

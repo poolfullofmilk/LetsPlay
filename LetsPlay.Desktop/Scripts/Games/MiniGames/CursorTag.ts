@@ -79,13 +79,7 @@ const itTimeOf = (game: Pick<CursorTagView, "endsAt" | "its" | "itTime">, slot: 
     return (game.itTime[slot] ?? 0) + (it ? Math.max(0, Math.min(now, game.endsAt) - it.since) : 0);
 };
 
-const positionAt = (trail: Sample[], time: number) => {
-    let found = trail[0];
-    for (const sample of trail) {
-        if (sample.at <= time) found = sample;
-    }
-    return found;
-};
+const positionAt = (trail: Sample[], time: number) => trail.findLast((sample) => sample.at <= time) ?? trail[0];
 
 const crowns = [
     [terrain.canopy, terrain.frond, terrain.leaf],

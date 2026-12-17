@@ -8,8 +8,6 @@ namespace LetsPlay.Desktop.Components.Shared.Lobby;
 
 public partial class PlayersPanel
 {
-    public const int MostPlayers = 10;
-
     private bool _picking;
 
     [Inject]
@@ -36,7 +34,7 @@ public partial class PlayersPanel
         string?[] parts =
         [
             player.Slot == lobby.You ? "You" : null,
-            player.Slot == 0 ? "Host" : null,
+            player.Slot == lobby.HostSlot ? "Host" : null,
             player.Route,
             player.Ping is { } ping ? $"{ping}ms" : null,
         ];

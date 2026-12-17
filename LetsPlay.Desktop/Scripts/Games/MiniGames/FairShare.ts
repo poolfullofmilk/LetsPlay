@@ -6,9 +6,10 @@ import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded, freshOf } from "../Random.ts";
 import { type Paint, type Spot, block, disc, line, nightfall, pool, shape, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, gap, markers, pointerSize, shownFor, sizes, strokes, terrain, drawShadows, drawPlate } from "../Theme.ts";
+import { curveOf, curveSteps } from "./Drawings.ts";
 import { pointsOf } from "./QuickDraw.ts";
-import { type Knot, treats } from "./Treats.ts";
-import { firstAfter, grace, lead, zeros } from "../Rounds.ts";
+import { treats } from "./Treats.ts";
+import { firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
 
 export interface Cake {
     round: number;
@@ -63,22 +64,9 @@ const pinClear = 46;
 export const middle = { x: boardWidth / 2, y: 490 };
 export const reach = 280;
 
-const smooth = (knots: readonly Knot[]): Point[] =>
-    knots.flatMap((knot, index) => {
-        const at = (step: number) => knots[(index + step + knots.length) % knots.length];
-        const next = at(1);
-        const [before, after] = [knot[2] ? knot : at(-1), next[2] ? next : at(2)];
-        const steps = 12;
-        return Array.from({ length: steps }, (value, step) => {
-            const share = step / steps;
-            const along = (side: 0 | 1) => 0.5 * (2 * knot[side] + (next[side] - before[side]) * share + (2 * before[side] - 5 * knot[side] + 4 * next[side] - after[side]) * share ** 2 + (3 * knot[side] - before[side] - 3 * next[side] + after[side]) * share ** 3);
-            return { x: along(0), y: along(1) };
-        });
-    });
-
 const shapes = treats.map((pair) =>
-    pair.map((treat) => {
-        const outline = smooth(treat.knots);
+    pair.map(({ knots }) => {
+        const outline = curveOf([knots.at(-1)!, ...knots, knots[0], knots[1]]).slice(curveSteps, -curveSteps - 1);
         const [across, down] = [outline.map((spot) => spot.x), outline.map((spot) => spot.y)];
         const heart = { x: (Math.min(...across) + Math.max(...across)) / 2, y: (Math.min(...down) + Math.max(...down)) / 2 };
         return { outline, heart, scale: reach / Math.max(...outline.map((spot) => apart(spot, heart))) };
@@ -173,7 +161,7 @@ const settle = (game: FairShareGame, now: number, effects: Effect[]) => {
     game.cuts = Object.fromEntries(Object.entries(game.cuts).filter(([slot]) => game.slots.includes(Number(slot))));
     const misses = missesOf(game.cuts);
     for (const slot of Object.keys(misses).map(Number)) {
-        game.points[slot] = (game.points[slot] ?? 0) + pointsOf(misses, slot);
+        game.points[slot] += pointsOf(misses, slot);
         game.best[slot] = Math.min(game.best[slot] ?? Infinity, misses[slot]);
     }
     if (Object.keys(misses).length) effects.push({ kind: "sound", name: "cut", at: game.endedAt + openAfter });
@@ -573,12 +561,12 @@ export default {
         done: game.slots.filter((slot) => game.cuts[slot]),
         cuts: game.endedAt === null ? null : game.cuts,
         endedAt: game.endedAt,
-        points: Object.fromEntries(game.slots.map((slot) => [slot, game.points[slot] ?? 0])),
+        points: Object.fromEntries(game.slots.map((slot) => [slot, game.points[slot]])),
     }),
 
     secret: (game, slot): number | null => game.cuts[slot]?.angle ?? null,
 
-    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }])),
+    marks: allHidden,
 
     control: () => pointing,
 
@@ -648,9 +636,9 @@ export default {
 
     done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.nextAt,
 
-    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] ?? 0 })),
+    standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 
-    resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Point"),
+    resultOf: (game, slot) => countText(game.points[slot], "Point"),
 
     award: (game) => ({
         title: "Even Steven",

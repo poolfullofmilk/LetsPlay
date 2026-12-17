@@ -1,6 +1,6 @@
 import type { Effect, MiniGame, MiniGameState, Point, BySlot } from "../Contract.ts";
-import { endRound, lastStanding, startRound, zeros } from "../Rounds.ts";
-import { apart, clamp, fenceOf } from "../Geometry.ts";
+import { endRound, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
+import { apart, clamp, fenceOf, tilesOf } from "../Geometry.ts";
 import type { Corner } from "../Outline.ts";
 import { evened } from "../Outline.ts";
 import type { Look } from "../Players.ts";
@@ -9,7 +9,7 @@ import { between, seeded } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, disc, frame, stars, underfoot, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawLayer, revealFor, strokes, strokeGlow } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBetweenRounds, drawLayer, revealFor, strokes, strokeGlow } from "../Theme.ts";
 import { covered, fillOutlines, outlined } from "./PaintGrab.ts";
 import type { Grid } from "./PaintGrab.ts";
 import { drawBurst } from "../Toon.ts";
@@ -62,6 +62,7 @@ export const rows = 46;
 export const gridTop = 80;
 const gridBottom = gridTop + rows * cellSize;
 export const grid: Grid = { top: gridTop, cell: cellSize, columns, rows };
+const { tileAt, centreOf } = tilesOf(0, gridTop, cellSize, columns, rows);
 
 export const brush = 10;
 
@@ -70,8 +71,6 @@ const walls = fenceOf(gridTop, gridBottom);
 
 const ellipse = { x: boardWidth / 2, y: (gridTop + gridBottom) / 2, across: 640, down: 300 };
 
-export const showFor = revealFor;
-export const breakFor = showFor + countFrom * 1000;
 
 const columnOf = (x: number) => clamp(Math.floor(x / cellSize), 0, columns - 1);
 const rowOf = (y: number) => clamp(Math.floor((y - gridTop) / cellSize), 0, rows - 1);
@@ -151,7 +150,7 @@ const mark = (game: LightTrailsGame, slot: number, from: Point, to: Point, now: 
 };
 
 const nextRound = (game: LightTrailsGame, effects: Effect[]) => {
-    const goAt = game.endedAt! + breakFor;
+    const goAt = game.endedAt! + roundBreak;
     Object.assign(game, { round: game.round + 1, goAt }, freshRound(game.slots, game.starts, goAt));
     startRound(game.slots, game.starts, `Round ${game.round}`, effects);
 };
@@ -246,10 +245,10 @@ const stepEvery = 60;
 const middleOf = (trail: BySlot) => {
     const steps: { x: number; y: number; count: number }[] = [];
     for (const key in trail) {
-        const cell = Number(key);
-        const step = (steps[Math.floor(trail[cell] / stepEvery)] ??= { x: 0, y: 0, count: 0 });
-        step.x += ((cell % columns) + 0.5) * cellSize;
-        step.y += gridTop + (Math.floor(cell / columns) + 0.5) * cellSize;
+        const { x, y } = centreOf(Number(key));
+        const step = (steps[Math.floor(trail[key] / stepEvery)] ??= { x: 0, y: 0, count: 0 });
+        step.x += x;
+        step.y += y;
         step.count++;
     }
     const spots = steps.filter(Boolean).map((step) => ({ x: step.x / step.count, y: step.y / step.count }));
@@ -261,11 +260,11 @@ const middleOf = (trail: BySlot) => {
 
 const shaped = new Map<string, { grown: string; outlines: Corner[][]; middle: Point[] }>();
 const shapeOf = (slot: string, round: number, trail: BySlot) => {
-    const cells = Object.keys(trail).map(Number);
+    const cells = Object.keys(trail);
     const grown = `${round} ${cells.length} ${cells.at(-1)}`;
     const known = shaped.get(slot);
     if (known?.grown === grown) return known;
-    const fresh = { grown, outlines: outlined(cells, grid).map((outline) => evened(outline, cellSize)), middle: middleOf(trail) };
+    const fresh = { grown, outlines: outlined(cells.map(Number), grid).map((outline) => evened(outline, cellSize)), middle: middleOf(trail) };
     shaped.set(slot, fresh);
     return fresh;
 };
@@ -309,7 +308,7 @@ export default {
     track: "arcade",
     mouse: "run",
     level: true,
-    luckySpots: ({ owners }) => clearCells.filter((cells) => cells.every((cell) => owners[cell] < 0)).map(([, , , , cell]) => ({ x: ((cell % columns) + 0.5) * cellSize, y: gridTop + (Math.floor(cell / columns) + 0.5) * cellSize })),
+    luckySpots: ({ owners }) => clearCells.filter((cells) => cells.every((cell) => owners[cell] < 0)).map(([, , , , cell]) => centreOf(cell)),
 
     start: (slots, random, goAt) => {
         const { starts, headings } = startsOf(slots);
@@ -327,7 +326,7 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
-            if (game.round < rounds && now >= game.endedAt + showFor) nextRound(game, effects);
+            if (game.round < rounds && now >= game.endedAt + revealFor) nextRound(game, effects);
             return;
         }
         if (now < game.goAt) return;
@@ -354,12 +353,12 @@ export default {
         if (left.length <= 1 || now >= game.goAt + roundFor) {
             for (const slot of game.slots) game.longest[slot] = Math.max(game.longest[slot], game.cells[slot]);
             game.winner = lastStanding(left);
-            endRound(game, rounds, breakFor, now, effects);
+            endRound(game, rounds, roundBreak, now, effects);
         }
     },
 
     view: (game, now) => ({
-        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? breakFor : showFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
+        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
         round: game.round,
         goAt: game.goAt,
         endedAt: game.endedAt,
@@ -379,7 +378,7 @@ export default {
         if (now < view.goAt || view.endedAt !== null || view.out[slot] !== undefined || luck(`doze ${Math.floor(now / 700)}`) < 0.04) return null;
         const from = positions[slot]?.from ?? at;
         const heading = apart(at, from) > 0.5 ? Math.atan2(at.y - from.y, at.x - from.x) : (view.headings[slot] ?? 0);
-        const free = (spot: Point) => spot.x > runnerRadius + 8 && spot.x < boardWidth - runnerRadius - 8 && spot.y > gridTop + runnerRadius + 8 && spot.y < gridTop + rows * cellSize - runnerRadius - 8 && !Object.values(view.trails).some((trail) => Math.floor((spot.y - gridTop) / cellSize) * columns + Math.floor(spot.x / cellSize) in trail);
+        const free = (spot: Point) => spot.x > runnerRadius + 8 && spot.x < boardWidth - runnerRadius - 8 && spot.y > gridTop + runnerRadius + 8 && spot.y < gridBottom - runnerRadius - 8 && !Object.values(view.trails).some((trail) => tileAt(spot) in trail);
         const ways = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2].map((offset) => {
             let reach = 0;
             while (reach < 320 && free({ x: at.x + Math.cos(heading + offset) * (reach + 40), y: at.y + Math.sin(heading + offset) * (reach + 40) })) reach += 20;
@@ -408,7 +407,7 @@ export default {
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
-    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + showFor,
+    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + revealFor,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 

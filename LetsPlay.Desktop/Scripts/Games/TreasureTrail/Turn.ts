@@ -1,7 +1,7 @@
 import type { BotMove, BotPage, Effect, Point, Random } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
 import { newSeed, pick, shuffle, whole } from "../Random.ts";
-import { boardWidth, countText, gap, hudHeight } from "../Theme.ts";
+import { boardWidth, countText, edge, gap, hudHeight } from "../Theme.ts";
 import type { CursorPartyPlayer } from "../CursorParty/CursorParty.ts";
 import type { BoardEvent } from "./Boards/Board.ts";
 import type { TrickState } from "./Boards/Tricks.ts";
@@ -445,10 +445,9 @@ export interface Card extends Point {
 }
 
 export const cardHeight = 92;
-export const headWidth = 168;
-const itemWidth = 400;
-const numberWidth = 92;
-const rivalWidth = 170;
+export const headWidth = 196;
+const itemWidth = (boardWidth - edge * 2 - headWidth) / 4 - gap;
+const rivalWidth = 160;
 
 const lootOf = (treasure: Treasure, slot: number, rival: number) => (treasure.bags[rival] ?? []).filter((item) => !(treasure.bags[slot] ?? []).includes(item));
 
@@ -492,7 +491,7 @@ export const cardsOf = (treasure: Treasure, players: readonly CursorPartyPlayer[
     if (go.stage === "shop") return row(itemWidth, treasure.shop.map((item) => ({ item, price: priceOf(treasure, item), idle: unsoldOf(treasure, players, slot, item) })));
     if (go.stage === "gift") return row(itemWidth, go.gifts.map((item) => ({ item })));
     if (go.stage !== "choose") return [];
-    if (go.item === "number") return row(numberWidth, [1, 2, 3, 4, 5, 6].map((number) => ({ number })));
+    if (go.item === "number") return row(cardHeight, [1, 2, 3, 4, 5, 6].map((number) => ({ number })));
     return row(
         rivalWidth,
         rivalsFor(treasure, players, slot, go.item!).map((rival) => ({ slot: rival.slot })),
