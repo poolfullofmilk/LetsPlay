@@ -153,4 +153,10 @@ try {
 } finally {
     edge.kill();
     server.close();
+    if (edge.exitCode === null) await new Promise((resolve) => edge.once("exit", resolve));
+    try {
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    } catch (error) {
+        console.warn(`Could not delete Edge profile ${profile}: ${error.code}`);
+    }
 }
