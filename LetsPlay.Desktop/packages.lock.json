@@ -20,15 +20,15 @@
       },
       "Microsoft.Web.WebView2": {
         "type": "Direct",
-        "requested": "[1.0.4370.26, )",
-        "resolved": "1.0.4370.26",
-        "contentHash": "fCmdjhw8Gg+cbvEkyF+ygObcByFk35WVxTUmLkjSwjhDuLg4V9P7EVPn3rj3g9M2I3WHes/efHS2tIpGX/NCEA=="
+        "requested": "[1.0.4402.50, )",
+        "resolved": "1.0.4402.50",
+        "contentHash": "iSd5GL/Ifyy2zhbv8u8SYpMnqeIADW4nO6b3n5kaK0OOSz15GaQS8K9YmbVyYwYR4i53d7A1IJstMlamos9Uzg=="
       },
       "MudBlazor": {
         "type": "Direct",
-        "requested": "[9.15.0, )",
-        "resolved": "9.15.0",
-        "contentHash": "deUniKGLhJYGtR+atp9iL4ZG9oJU8q8pmg92cvY5gDMRBQWWa+uIYbyQN2bGgzdriN1uYv46o7UY1h6XuplJkg==",
+        "requested": "[9.16.0, )",
+        "resolved": "9.16.0",
+        "contentHash": "nFXZLEAaVGGhnDqjHP86Z8kiuEzpkGvUD4FPaDxrrsWPGGoctI6KhTQjjdhy4pwcxiv4uXd1BHXzWm2piDDefw==",
         "dependencies": {
           "Microsoft.AspNetCore.Components": "11.0.0",
           "Microsoft.AspNetCore.Components.Web": "11.0.0",
@@ -234,7 +234,7 @@
         "dependencies": {
           "LetsShared.Look": "[1.0.0, )",
           "Microsoft.AspNetCore.Components.Web": "[11.0.1, )",
-          "Microsoft.Web.WebView2": "[1.0.4370.26, )",
+          "Microsoft.Web.WebView2": "[1.0.4402.50, )",
           "NLog": "[6.2.2, )"
         }
       },
@@ -242,16 +242,16 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.AspNetCore.Components.Web": "[10.0.16, )",
-          "MudBlazor": "[9.15.0, )"
+          "MudBlazor": "[9.16.0, )"
         }
       }
     },
     "net11.0-windows10.0.26100/win-x64": {
       "Microsoft.Web.WebView2": {
         "type": "Direct",
-        "requested": "[1.0.4370.26, )",
-        "resolved": "1.0.4370.26",
-        "contentHash": "fCmdjhw8Gg+cbvEkyF+ygObcByFk35WVxTUmLkjSwjhDuLg4V9P7EVPn3rj3g9M2I3WHes/efHS2tIpGX/NCEA=="
+        "requested": "[1.0.4402.50, )",
+        "resolved": "1.0.4402.50",
+        "contentHash": "iSd5GL/Ifyy2zhbv8u8SYpMnqeIADW4nO6b3n5kaK0OOSz15GaQS8K9YmbVyYwYR4i53d7A1IJstMlamos9Uzg=="
       }
     }
   }
