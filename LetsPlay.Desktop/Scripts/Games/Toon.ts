@@ -206,7 +206,7 @@ export const shakeFor = (sound: string, delay: number): void => {
 
 export const shakeNow = (): Point => {
     const share = (clock() - jolt.at) / joltFor;
-    if (share < 0 || share >= 1 || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return { x: 0, y: 0 };
+    if (share < 0 || share >= 1) return { x: 0, y: 0 };
     const power = jolt.power * (1 - share) ** 2;
     return { x: Math.sin(share * 42) * power, y: Math.cos(share * 35) * power };
 };

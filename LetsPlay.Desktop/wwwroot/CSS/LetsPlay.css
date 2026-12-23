@@ -281,13 +281,6 @@ canvas[data-look] {
     animation: fade-in var(--fade);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .app-bar .mud-button-root,
-    .lobby .mud-select {
-        animation: none;
-    }
-}
-
 .player-wait {
     min-height: var(--row-height);
 }
