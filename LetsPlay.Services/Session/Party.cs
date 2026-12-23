@@ -452,7 +452,6 @@ public sealed class Party
 
     private void Welcome(SecureChannel channel, Uri server)
     {
-        // Proved just as the party ended or changed hosts, so nothing would ever stop its link
         if (_stop is null || !IsHost)
         {
             channel.Dispose();
@@ -510,7 +509,6 @@ public sealed class Party
             return;
         }
 
-        // Without a goodbye: a host who lost everyone would free their seats on it instead of following them
         _ = Task.WhenAll(_links.Values.Select(link => link.StopAsync(saysBye: false)));
         _links.Clear();
         foreach (var link in links)
@@ -572,7 +570,6 @@ public sealed class Party
             await handover.TakeAsync();
         }
 
-        // A handover called off meanwhile, its link about to stop
         if (!_links.ContainsKey(link.Id))
         {
             return;

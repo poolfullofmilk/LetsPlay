@@ -172,7 +172,6 @@ const plainOf = (text: string) => text.replace(/[\uE000-\uE010]/g, "");
 
 const newCanvas = (): HTMLCanvasElement | undefined => {
     const canvas = globalThis.document?.createElement?.("canvas");
-    // A reset of the graphics card wipes every picture kept
     canvas?.addEventListener?.("contextlost", () => [layers, glows, stills].forEach((kept) => kept.clear()));
     return canvas;
 };
@@ -195,7 +194,6 @@ const glowOf = (text: string, size: number, weight: number, width: number) => {
     return canvas;
 };
 
-// How far above the middle a browser sets capitals and digits, in letter sizes
 const capitalsAbove = 0.11;
 export const drawText = (context: CanvasRenderingContext2D, text: string, x: number, y: number, { size = sizes.label, weight = 400, colour = colours.text, align = "left" }: TextStyle = {}): void => {
     context.font = font(size, weight);
@@ -213,12 +211,10 @@ export const drawText = (context: CanvasRenderingContext2D, text: string, x: num
     context.textBaseline = "middle";
     const middle = y + size * capitalsAbove;
     if (size >= sizes.title && colour !== colours.chrome) {
-        // Text that grows reuses one picture, drawn a little larger
         const drawn = Math.ceil(size / glowStep) * glowStep;
         const scale = size / drawn;
         const width = textWidth(context, text, size, weight);
         const glow = glowOf(text, drawn, weight, width / scale);
-        // High makes new smaller copies on every draw
         context.imageSmoothingQuality = "low";
         if (glow) context.drawImage(glow, x - (glow.width * scale) / 2 + width * (align === "right" ? -0.5 : align === "center" ? 0 : 0.5), middle - (glow.height * scale) / 2, glow.width * scale, glow.height * scale);
         context.imageSmoothingQuality = "high";
@@ -228,7 +224,6 @@ export const drawText = (context: CanvasRenderingContext2D, text: string, x: num
 
 const measured = new Map<string, number | string>();
 const remember = <Value extends number | string>(key: string, value: Value): Value => {
-    // Not kept before the font is in, or a fallback's width would stick
     if ((globalThis.document?.fonts?.status ?? "loaded") !== "loaded") return value;
     if (measured.size > 2000) measured.clear();
     measured.set(key, value);
@@ -283,7 +278,6 @@ export const shownFor = (role: string, what: string | number | null, now: number
     return 0;
 };
 
-// Soft rings, never shadowBlur: that cost whole milliseconds a frame
 export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, outline: () => void): void => {
     context.save();
     context.beginPath();
@@ -304,7 +298,6 @@ export const shadowRoom = (depth: Depth): number => depth.blur * 2 + 4;
 const shadowOf = (context: CanvasRenderingContext2D, boxes: readonly Box[], depth: Depth) => {
     const [left, top] = [Math.min(...boxes.map((box) => box.x)), Math.min(...boxes.map((box) => box.y))];
     const [wide, tall] = [Math.max(...boxes.map((box) => box.x + box.width)) - left, Math.max(...boxes.map((box) => box.y + box.height)) - top];
-    // Whole pixels, so what grows shares its pictures
     const half = (value: number) => Math.round(value * 2) / 2;
     const placed = boxes.map((box) => [half(box.x - left - wide / 2), half(box.y - top - tall / 2), Math.round(box.width), Math.round(box.height), Math.round(box.radius)] as const);
     const room = shadowRoom(depth);
@@ -322,7 +315,6 @@ export const drawShadows = (context: CanvasRenderingContext2D, boxes: readonly B
 export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box[], { fill = colours.glass, depth = depths.slight }: { fill?: string; depth?: Depth | null } = {}): void => {
     if (!boxes.length) return;
     if (depth) drawShadows(context, boxes, depth);
-    // Each by itself: one path of many boxes costs the graphics card far more
     for (const box of boxes) {
         context.beginPath();
         context.roundRect(box.x, box.y, box.width, box.height, box.radius);
@@ -354,7 +346,6 @@ const layers = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
 
 const daylight = 1.78;
 
-// Only for a layer: blur costs too much every frame
 export const castShadows = (layer: CanvasRenderingContext2D, strength = 0.15): void => void Object.assign(layer, { shadowColor: `rgba(0, 0, 0, ${strength})`, shadowBlur: 11 * layer.getTransform().a });
 
 export const overLayer: { first: boolean; draw: (() => void) | null } = { first: true, draw: null };
@@ -367,7 +358,6 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
     let layer = layers.get(role);
     if (layer?.key !== sized) {
         const canvas = layer?.canvas ?? newCanvas();
-        // Twice as large and shrunk once bright, or brightening turns every soft edge into steps
         const painted = brightness ? newCanvas() : canvas;
         const finer = brightness && width <= finestWidth ? 2 : 1;
         const own = painted?.getContext("2d");
@@ -396,7 +386,6 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
     const { e: across, f: down } = context.getTransform();
     context.save();
     context.resetTransform();
-    // Once more unshifted, or a shake would bare the board's edge
     if (overLayer.first && (across || down)) context.drawImage(layer.canvas, 0, 0);
     context.drawImage(layer.canvas, Math.round(across), Math.round(down));
     context.restore();
@@ -410,11 +399,9 @@ const stills = new Map<string, HTMLCanvasElement>();
 const asked = new Set<string>();
 const askedKept = 400;
 const stillPixels = 24e6;
-// What is drawn the same twice becomes a picture: a path costs the graphics card many times more
 export const drawStill = (context: CanvasRenderingContext2D, key: string, [x, y, wide, tall, up = 0]: readonly [x: number, y: number, wide: number, tall: number, up?: number], paint: (still: CanvasRenderingContext2D) => void, finer = 2): void => {
     const { a, b } = context.getTransform();
     const board = context.canvas.width / boardWidth || 1;
-    // What grows reuses the next larger of a few sizes
     const grown = 2 ** (Math.ceil(Math.log2(Math.hypot(a, b) / board) * 4 - 0.01) / 4);
     const scale = board * grown * (context.canvas.width > finestWidth ? 1 : finer);
     const sized = `${key} ${scale.toFixed(2)}`;
@@ -479,7 +466,6 @@ export const drawGlow = (context: CanvasRenderingContext2D, x: number, y: number
     context.fill();
 };
 
-// The dice's light, from the same side everywhere
 export const domed = (context: CanvasRenderingContext2D, colour: string, x: number, y: number, reach: number): CanvasGradient => {
     const light = context.createRadialGradient(x - reach * 0.45, y - reach * 0.55, 0, x, y, reach * 1.35);
     light.addColorStop(0, `color-mix(in srgb, ${colour} 72%, white)`);

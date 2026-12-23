@@ -1,5 +1,3 @@
-# Builds Debug, Then Starts A Host And Its Friends
-# Each Copy Keeps Its Files Under Its Own Sandbox
 param([int]$Friends = 3, [switch]$NoBuild, [switch]$ForceTurn, [string]$Server, [string]$Display)
 $root = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $env:TEMP "LetsPlay Tests"
@@ -11,7 +9,6 @@ if (-not $NoBuild) {
     $output | Select-String -Pattern "error|warning" | ForEach-Object { $_.Line -replace '\[C:.*\]', '' } | Sort-Object -Unique
 }
 
-# Tiled On The Main Or Named Monitor, Physical Pixels; Left And Right Name The Outermost One That Way, Since Windows Renumbers Monitors When A Dock Changes
 Add-Type -Namespace StartCopies -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value); [DllImport("user32.dll")] public static extern System.IntPtr MonitorFromPoint(long point, uint flags); [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(System.IntPtr monitor, int kind, out uint x, out uint y);'
 [StartCopies.Dpi]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
@@ -20,7 +17,6 @@ $screen = switch ($Display) { "" { [System.Windows.Forms.Screen]::PrimaryScreen 
 if (-not $screen) { throw "No Monitor Named $Display" }
 $area = $screen.WorkingArea
 
-# That Monitor's Own Scale, From A Point In Its Middle
 $middleX = [long]($area.Left + [int]($area.Width / 2))
 $middleY = [long]($area.Top + [int]($area.Height / 2))
 $dpiX = [uint32]0
@@ -28,7 +24,6 @@ $dpiY = [uint32]0
 [StartCopies.Dpi]::GetDpiForMonitor([StartCopies.Dpi]::MonitorFromPoint(($middleY -shl 32) -bor ($middleX -band [long]4294967295), 2), 0, [ref]$dpiX, [ref]$dpiY) | Out-Null
 $scale = $dpiX / 96
 
-# Never Below 960 By 600: Tiles Overlap, Never Spill Over
 $count = $Friends + 1
 $columns = [Math]::Max(1, [Math]::Min([Math]::Ceiling([Math]::Sqrt($count)), [Math]::Floor($area.Width / (960 * $scale))))
 $rows = [Math]::Ceiling($count / $columns)
@@ -50,12 +45,10 @@ for ($index = 0; $index -lt $count; $index++) {
     $env:LETSPLAY_DEBUG_PORT = "$(9401 + $index)"
     $env:LETSPLAY_FORCE_TURN = if ($ForceTurn) { "1" } else { $null }
 
-    # Never Steals Focus
     $env:LETSPLAY_QUIET = "1"
     Start-Process -FilePath $exe | Out-Null
 }
 
-# A Minute For All, A Crashed Copy Never Hangs This
 $deadline = (Get-Date).AddSeconds(60)
 for ($index = 0; $index -lt $count; $index++) {
     while ((Get-Date) -lt $deadline) {

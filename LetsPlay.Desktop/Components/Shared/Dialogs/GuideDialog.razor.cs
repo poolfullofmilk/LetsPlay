@@ -7,7 +7,6 @@ namespace LetsPlay.Desktop.Components.Shared.Dialogs;
 
 public partial class GuideDialog
 {
-    // In lineup order, each with its picture in wwwroot/Guide drawn by Tests/guide.mjs
     private static readonly Game[] s_games =
     [
         new(

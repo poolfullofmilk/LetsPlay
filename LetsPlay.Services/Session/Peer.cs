@@ -181,7 +181,6 @@ public sealed class Peer : IAsyncDisposable
             await _sending.WaitAsync(cancellation);
             try
             {
-                // Sealed inside the lock: the nonces count up, so messages must leave in the order they were sealed
                 await SendBytesAsync(channel.Seal(plain), cancellation);
             }
             finally
@@ -360,7 +359,6 @@ public sealed class Peer : IAsyncDisposable
     private Task SendBytesAsync(byte[] message, CancellationToken cancellation) =>
         _socket.SendAsync(message, WebSocketMessageType.Binary, true, cancellation);
 
-    // Disposing with a read still pending resets the connection and loses our last words, so wait for the relay to close
     private async Task DrainAsync(CancellationToken cancellation)
     {
         var buffer = new byte[256];

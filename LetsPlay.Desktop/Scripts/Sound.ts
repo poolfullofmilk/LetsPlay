@@ -398,7 +398,6 @@ export const music = (name: string | null): void => {
     bus.connect(audio.destination);
     nextAt = audio.currentTime + 0.05;
     step = 0;
-    // Notes are booked ahead, so a late timer never leaves a gap
     timer = setInterval(schedule, 100);
     schedule();
 };

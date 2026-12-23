@@ -78,7 +78,6 @@ public sealed class SecureChannel : IDisposable
                 new JPakeRound2Payload(secondId, secondValues[0], secondValues[1..3])
             );
 
-            // Never skip round 3: only here does a wrong code show
             var keyingMaterial = participant.CalculateKeyingMaterial();
             var third = participant.CreateRound3PayloadToSend(keyingMaterial);
             await send(Encode(third.ParticipantId, [third.MacTag]));

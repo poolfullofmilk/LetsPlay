@@ -224,7 +224,6 @@ export const bump = (slots: readonly number[], positions: Positions, pauses: { [
                 dashed = true;
             }
             const distance = apart(other, one);
-            // The dash holds the plain bump off too, or that would replace the shove
             if (dashed) pauses[pair] = now + bumpPause;
             if (dashed || distance >= runnerRadius * 2 || now < (pauses[pair] ?? 0)) continue;
             pauses[pair] = now + bumpPause;

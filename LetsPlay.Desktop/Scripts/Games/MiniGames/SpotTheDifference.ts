@@ -2234,7 +2234,6 @@ const paintThing = (context: Paint, thing: Thing) => {
 };
 
 const paintPair = (context: Paint, pair: Pair) => {
-    // Two pictures of blurred shadows would freeze the page as a round begins
     context.shadowColor = "transparent";
     for (const [place, side] of (["left", "right"] as const).entries()) {
         context.save();

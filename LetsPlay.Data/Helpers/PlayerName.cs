@@ -17,7 +17,6 @@ public static class PlayerName
         return name.Length == 0 ? null : char.ToUpperInvariant(name[0]) + name[1..];
     }
 
-    // Format covers the direction marks, which would turn the text around a name the other way
     private static bool IsShown(char letter) =>
         char.IsWhiteSpace(letter)
         || (

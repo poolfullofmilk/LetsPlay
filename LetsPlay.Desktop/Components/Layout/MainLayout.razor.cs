@@ -66,7 +66,6 @@ public partial class MainLayout : IDisposable
         Party.Said += OnSaid;
         AskToLeave = AskLeaveAsync;
 
-        // A layout only starts with a party on after the page reloaded, which lost every link
         _ = Party.EndAfterReloadAsync();
     }
 

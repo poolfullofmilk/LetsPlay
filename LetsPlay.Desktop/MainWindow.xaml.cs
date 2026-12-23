@@ -28,8 +28,6 @@ public partial class MainWindow : Window
     private static readonly string? s_debugPort = AppInfo.TestSwitch("LETSPLAY_DEBUG_PORT");
     private static readonly bool s_quiet = AppInfo.TestSwitch("LETSPLAY_QUIET") is not null;
 
-    // Two versions open at once share the browser profile, which only works while these stay the same
-    // WebRtcHideLocalIpsWithMdns off: friends on one network then connect directly
     private static readonly string s_browserArguments = string.Join(
             ' ',
             "--disable-features=WebRtcHideLocalIpsWithMdns,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion",
@@ -54,7 +52,6 @@ public partial class MainWindow : Window
         (_services, _party) = (services, party);
         ShowActivated = !s_quiet;
 
-        // Pointer lock is refused to a page without native focus
         Activated += (_, _) => WebView?.Focus();
         SourceInitialized += (_, _) =>
         {
@@ -93,7 +90,6 @@ public partial class MainWindow : Window
     {
         if (!_ending && _party.State != PartyState.Off)
         {
-            // Asked only once this close is called off: a closing window cannot show itself
             eventArgs.Cancel = true;
             _ = Dispatcher.InvokeAsync(AskThenCloseAsync);
             return;
@@ -145,7 +141,6 @@ public partial class MainWindow : Window
         {
             HostPage = @"wwwroot\index.html",
             Services = _services,
-            // The plain control, since the default composition one copies every frame
             Template = new ControlTemplate
             {
                 VisualTree = new FrameworkElementFactory(typeof(PageWebView), "WebView"),
@@ -211,7 +206,6 @@ public partial class MainWindow : Window
             _windowedSize = new Size(Width, Height);
             WindowStyle = WindowStyle.None;
 
-            // Through Normal, or a maximised window keeps the taskbar in view
             WindowState = WindowState.Normal;
             WindowState = WindowState.Maximized;
             return;
@@ -224,7 +218,6 @@ public partial class MainWindow : Window
 
     private async Task AskThenCloseAsync()
     {
-        // A second close while it asks ends anyway, so a stuck page never keeps the window
         if (!_asking && MainLayout.AskToLeave is { } askAsync)
         {
             _asking = true;

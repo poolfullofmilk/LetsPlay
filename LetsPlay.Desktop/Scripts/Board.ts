@@ -302,7 +302,6 @@ const beatEvery = (beat: () => void) => {
 };
 
 const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canvas, you, module, send, nameOf }: PageOptions<State, View, Secret>): Page<View, Secret> => {
-    // Never opaque, or Windows draws every letter with coloured edges
     const context = canvas.getContext("2d")!;
     const page = { view: null, secret: null, dots: {}, offset: null, lag: 0, pointer: { ...centre }, runner: null, dash: false, snap: 0, reports: 0, lastFrame: now(), moved: false, hits: [] as Hit[], control: { mode: "none" }, dotsCount: 0, frames: 0, slowestFrame: 0, countedAt: now(), paused: false, place: () => {} } as Page<View, Secret>;
     page.now = () => now() + (page.offset ?? 0);
@@ -345,7 +344,6 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         return { left: rect.left + (rect.width - boardWidth * scale) / 2, top: rect.top + (rect.height - boardHeight * scale) / 2, scale };
     };
 
-    // The size as the screen snaps it, or every edge lands between two pixels and blurs
     let onScreen: ResizeObserverSize | undefined;
     const resizes = new ResizeObserver(([entry]) => (onScreen = entry.devicePixelContentBoxSize[0]));
     resizes.observe(canvas, { box: "device-pixel-content-box" });

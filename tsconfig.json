@@ -1,5 +1,4 @@
 {
-  // The Page's Scripts: Strict TypeScript, Written So Node Runs The Sources As They Are For The Checks
   "compilerOptions": {
     "target": "ES2024",
     "module": "ESNext",

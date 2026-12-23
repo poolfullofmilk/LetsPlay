@@ -696,7 +696,6 @@ const ice = JSON.stringify({ iceServers: [] });
 let opened = 0;
 let linked = 0;
 
-// What Party.cs and the relay do: both sides of one key meet, take over once, then link
 const meet = (page: PartyPage) => {
     for (const { key, leads } of page.waits) {
         const other = [...pages].find((each) => each !== page && each.waits.some((wait) => wait.key === key && wait.leads !== leads));

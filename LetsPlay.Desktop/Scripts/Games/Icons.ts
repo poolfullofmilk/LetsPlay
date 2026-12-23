@@ -33,7 +33,6 @@ export type Icon = keyof typeof shapes;
 const traced = new Map<Icon, Path2D>();
 
 export const drawIcon = (context: CanvasRenderingContext2D, icon: Icon, x: number, y: number, size: number, colour: string): void => {
-    // Node runs this file for the tests and has no Path2D
     if (typeof Path2D === "undefined") return;
     if (!traced.has(icon)) traced.set(icon, new Path2D(shapes[icon]));
     context.save();

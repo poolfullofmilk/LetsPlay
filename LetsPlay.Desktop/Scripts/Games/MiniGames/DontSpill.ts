@@ -113,7 +113,6 @@ const mix = (from: Point, to: Point, share: number): Point => ({ x: from.x + (to
 
 export const stillAt = ({ x, y }: Point, at: number): Slosh => ({ x, y, at, run: { x: 0, y: 0 }, fast: { x: 0, y: 0 }, calm: { x: 0, y: 0 } });
 
-// Smoothed twice, so reports that arrive unevenly tip nothing
 export const sloshOn = (last: Slosh, { x, y }: Point, at: number): Slosh => {
     const passed = at - last.at;
     if (passed <= 0) return last;

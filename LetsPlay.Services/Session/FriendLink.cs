@@ -54,7 +54,6 @@ public sealed class FriendLink(int id, SecureChannel channel, bool isHost, Uri s
                         return "bye";
                     }
                 }
-                // Outdated too: a relay that starts refusing this version mid party is only a lost network, the game runs on WebRTC
                 catch (Exception exception)
                     when (!stop.IsCancellationRequested
                         && (

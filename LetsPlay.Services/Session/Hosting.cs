@@ -32,7 +32,6 @@ public sealed class Hosting(Action<SecureChannel> joined)
     {
         while (!stop.IsCancellationRequested)
         {
-            // Taken before the try, so a Try Now meanwhile still wakes the wait
             var wake = _wake.Task;
             using var room = CancellationTokenSource.CreateLinkedTokenSource(stop);
             Serve(room);
@@ -143,7 +142,6 @@ public sealed class Hosting(Action<SecureChannel> joined)
             joined(channel);
             return true;
         }
-        // One guess a code: leaving halfway counts as one too, or the code could be tried for free
         catch (Exception exception)
             when (exception is WrongCodeException or TimeoutException or InvalidDataException)
         {

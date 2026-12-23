@@ -22,7 +22,6 @@ export const shade = (context: Paint, x: number, y: number, radiusX: number, rad
 };
 
 const castsFrom = 24;
-// Each shadow costs a blur, and small ones go unseen
 const cast = (context: Paint, wide: number, paint: () => void) => {
     const colour = context.shadowColor;
     if (wide < castsFrom) context.shadowColor = "transparent";
@@ -216,7 +215,6 @@ export const palm = (context: Paint, x: number, y: number, size: number, high = 
         context.lineWidth = 6 * size;
         for (const fan of turns) {
             const turn = fan + swing;
-            // One path for all of them crashes the graphics process at some sizes
             context.beginPath();
             context.moveTo(top.x, top.y);
             context.quadraticCurveTo(top.x + Math.cos(turn) * 16 * size, top.y + Math.sin(turn) * 16 * size - 6 * size, top.x + Math.cos(turn) * reach * size, top.y + Math.sin(turn) * 20 * size + 6 * size);

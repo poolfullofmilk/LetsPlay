@@ -42,7 +42,6 @@ public static partial class IceList
 
     private static bool IsSecret(string? text) => text is { Length: > 0 and <= LongestSecret };
 
-    // Cloudflare alone, never widened: the relay picks the server a link may run through
     [GeneratedRegex(
         @"^turns?:turn\.cloudflare\.com:(3478|5349|443|80)(\?transport=(udp|tcp))?$",
         RegexOptions.CultureInvariant

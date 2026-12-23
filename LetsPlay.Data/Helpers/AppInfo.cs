@@ -62,7 +62,6 @@ public static class AppInfo
 
     public static string SignalName(string signal, bool everyVersion = false)
     {
-        // Every version hears Exit, so a newer install reaches whichever runs; Show is each version's own
         if (SandboxRoot is not { } sandbox)
         {
             return everyVersion ? $"{FolderName}.{signal}" : $"{FolderName}.{VersionText}.{signal}";

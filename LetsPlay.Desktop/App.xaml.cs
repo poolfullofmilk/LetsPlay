@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security;
 using System.Windows;
 using LetsPlay.Data.Helpers;
 using LetsPlay.Services.Session;
+using LetsShared.Desktop.Interop;
 using LetsShared.Desktop.Updates;
 using LetsShared.Look;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,7 +20,6 @@ public partial class App : Application
 {
     private const int LogsKept = 30;
     private const double Gigabyte = 1024 * 1024 * 1024;
-    private const uint AnyProcess = uint.MaxValue;
 
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
 
@@ -34,7 +33,6 @@ public partial class App : Application
             .Setup()
             .LoadConfiguration(configuration =>
             {
-                // The page's lines name players, so they never reach the day log a report is made from
                 WriteDaily(configuration.ForLogger(Party.PageLogger), "Party", "party");
                 configuration.ForLogger(Party.PageLogger).WriteToNil();
                 WriteDaily(
@@ -204,6 +202,7 @@ public partial class App : Application
     private static void FinishInstall(string? download)
     {
         Updater.Register(isInstall: download is not null && !Updater.IsAfterUpdate);
+        Updater.HoldUnpackedFiles();
         Updater.DeleteOldUnpackedVersions();
         if (download is not null)
         {
@@ -213,10 +212,6 @@ public partial class App : Application
 
     private static void Tell(string text, MessageBoxImage icon) =>
         MessageBox.Show(text, AppInfo.DisplayName, MessageBoxButton.OK, icon);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool AllowSetForegroundWindow(uint process);
 
     private bool IsFirstInstance()
     {
@@ -230,8 +225,7 @@ public partial class App : Application
             );
             if (!isFirst)
             {
-                // Without this hand over the first window only flashes in the taskbar
-                _ = AllowSetForegroundWindow(AnyProcess);
+                WindowFocus.HandOver();
                 _showSignal.Set();
             }
 
@@ -274,7 +268,7 @@ public partial class App : Application
 
     private void Uninstall()
     {
-        var uninstalled = Updater.Uninstall([AppInfo.LocalDirectory]);
+        var uninstalled = Updater.Uninstall();
         Updater.EndSetup();
         if (!uninstalled)
         {

@@ -1,6 +1,5 @@
 export type Corner = readonly [x: number, y: number];
 
-// Never closePath: it walks the whole path again each time
 export const traceSoft = (context: CanvasRenderingContext2D, corners: readonly Corner[], reach: number, left = 0, top = 0, size = 1): void => {
     const shareOf = (wide: number, high: number) => Math.min(0.5, reach / (Math.hypot(wide, high) || 1));
     let [x, y] = corners[0];

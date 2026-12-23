@@ -12,7 +12,6 @@ const softener = (context: Paint) => {
     const canvas = document.createElement("canvas");
     const still = context.getTransform();
     const blur = cornerBlur * still.a;
-    // Wider all round, or the blur would fade the land out at the board's edge
     const rim = Math.ceil(blur * 3);
     Object.assign(canvas, { width: context.canvas.width + rim * 2, height: context.canvas.height + rim * 2 });
     const mask = canvas.getContext("2d")!;

@@ -1,6 +1,5 @@
 version: 2
 updates:
-  # Packages And Actions, Checked Every Week
   - package-ecosystem: nuget
     directory: "/"
     schedule:

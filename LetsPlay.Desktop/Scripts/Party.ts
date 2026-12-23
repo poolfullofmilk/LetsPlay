@@ -337,7 +337,6 @@ const connect = (peer: Peer) => {
     connection.onicecandidate = ({ candidate }) => candidate && signalOut(peer, { candidate });
     connection.onconnectionstatechange = () => watch(peer);
     if (party!.isHost) {
-        // Only the host offers, so offers never cross
         connection.onnegotiationneeded = async () => {
             try {
                 await connection.setLocalDescription();
@@ -1015,7 +1014,6 @@ const stopAll = () => {
     const peers = party.isHost ? [...party.peers.values()] : [party.host].filter(Boolean) as Peer[];
 
     for (const peer of peers) send(peer, { t: "bye" });
-    // A moment before letting go, or the message is lost
     setTimeout(() => peers.forEach((peer) => peer.connection?.close()), 300);
     party = null;
 };

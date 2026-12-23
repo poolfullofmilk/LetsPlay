@@ -20,7 +20,6 @@ const graphicsTime = () =>
         browser.onmessage = ({ data }) => resolve(JSON.parse(data).result.processInfo.find(({ type }) => type === "GPU").cpuTime * 1000);
         browser.send(JSON.stringify({ id: 1, method: "SystemInfo.getProcessInfo" }));
     });
-// A picture that reaches its own border was cut off, the board's own layers aside
 const cutOff = `window.pictures.splice(0).filter((picture) => {
     const { width, height } = picture;
     const paint = width > 8 && width < 1500 && picture.getContext("2d");

@@ -250,7 +250,6 @@ export const cardBox = (place: number, count: number): Box => {
     return { x: boardWidth / 2 + (place - (count - 1) / 2) * apartIn(count) - width / 2, y: cardBottom - height, width, height, radius: radii.pill };
 };
 
-// Everyone's cards hang in an order of their own, so "always the left one" matches nobody
 export const orderOf = (round: number, slot: number): number[] => shuffle(seeded(round * 131 + slot * 17 + 3), [...Array(choicesIn(round)).keys()]);
 
 export const cardAt = (round: number, slot: number, spot: Point): number => {

@@ -709,7 +709,6 @@ export default {
         if (!isClick(message) || !game.slots.includes(slot) || game.away?.has(slot)) return;
         const seen = now - message.lag;
         if (seen < game.goAt || seen >= game.endsAt || seen < (game.stuck[slot] ?? 0)) return;
-        // A pop by someone else reaches a page its lag late, so this page still saw the box of then
         const saw = game.boxes.findLast((box) => box.at <= seen - Math.max(0, message.lag - 1000 / 60)) ?? game.boxes[0];
         const cell = jellyAt(layoutOf(saw.layout), Object.values(game.pops).filter((pop) => pop.at <= saw.at), seen, message);
         if (cell < 0) return;

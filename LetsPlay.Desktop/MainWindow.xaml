@@ -1,4 +1,3 @@
-<!-- 800 Tall Fits A 1080p Screen At 125%, Whose Work Area Is 816 -->
 <Window
     x:Class="LetsPlay.Desktop.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

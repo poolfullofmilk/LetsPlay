@@ -8,20 +8,22 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LetsShared.Desktop.Interop;
 using Microsoft.Win32;
+using NLog;
 
 namespace LetsShared.Desktop.Updates;
 
 public partial class SetupWindow : Window
 {
-    // The New Copy's Twin Shows Within This, Else It Closes
+    private const int HandleDiskFull = 39;
+    private const int DiskFull = 112;
+
+    private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
     private static readonly TimeSpan s_handOverWait = TimeSpan.FromMinutes(2);
 
-    // The Twin, Closed Once The App's Window Shows
     private static readonly Lock s_twin = new();
     private static SetupWindow? s_handedOver;
     private static bool s_twinEnded;
 
-    // The Starter's Event, Set Once The Twin Drew
     private static string? s_starter;
 
     private readonly string _running = Environment.ProcessPath!;
@@ -39,7 +41,6 @@ public partial class SetupWindow : Window
         Title = App.Name;
         Picture.Source = IconOf(_running);
 
-        // Never The App's Main Window, Its Close Ends Nothing
         if (
             Application.Current?.Dispatcher.CheckAccess() == true
             && Application.Current.MainWindow == this
@@ -53,9 +54,13 @@ public partial class SetupWindow : Window
             WindowCaptionTheme.Apply(this);
             var handle = new WindowInteropHelper(this).Handle;
 
-            // No Fades, So Twins Swap Without A Flicker
             var disabled = 1;
-            _ = DwmSetWindowAttribute(handle, TransitionsForceDisabled, ref disabled, sizeof(int));
+            _ = WindowCaptionTheme.DwmSetWindowAttribute(
+                handle,
+                TransitionsForceDisabled,
+                ref disabled,
+                sizeof(int)
+            );
             if (_place is var (left, top))
             {
                 _ = SetWindowPos(handle, 0, left, top, 0, 0, NoSize | NoZOrder);
@@ -65,7 +70,6 @@ public partial class SetupWindow : Window
 
     public static void Ask(string[] arguments)
     {
-        // What Is Installed Decides The Question, The Download Waits
         var window = new SetupWindow
         {
             _arguments = arguments,
@@ -90,41 +94,41 @@ public partial class SetupWindow : Window
     private void AskInstall()
     {
         Heading.Text = $"Install {App.Name}";
-        Subheading.Text = $"Version {Shown(App.Version)}";
+        Subheading.Text = $"Version {ReleasedApp.TextOf(App.Version)}";
         Detail.Text = $"You open {App.Name} from Start";
         FolderText.Text = Shown(App.InstallDirectory);
         MainButton.Content = "Install";
         _main = () => _ = InstallAsync(update: false);
-        Question(folder: true, uninstall: false, cancel: true);
+        Question(folder: true, uninstall: false, leave: "Cancel");
     }
 
     private void AskOpen()
     {
         Heading.Text = $"{App.Name} is Installed";
-        Subheading.Text = $"Version {Shown(_installed!)}";
+        Subheading.Text = $"Version {ReleasedApp.TextOf(_installed!)}";
         Detail.Text = $"You find it in Start and in {Shown(App.InstallDirectory)}";
         MainButton.Content = $"Open {App.Name}";
         _main = () => _ = OpenAsync();
-        Question(folder: false, uninstall: true, cancel: false);
+        Question(folder: false, uninstall: true, leave: "Close");
     }
 
     private void AskUpdate()
     {
         Heading.Text = $"Update {App.Name}";
-        Subheading.Text = $"From {Shown(_installed!)} to {Shown(App.Version)}";
+        Subheading.Text =
+            $"From {ReleasedApp.TextOf(_installed!)} to {ReleasedApp.TextOf(App.Version)}";
         Detail.Text = $"It stays in {Shown(App.InstallDirectory)} and this download goes away";
         MainButton.Content = "Update";
         _main = () => _ = InstallAsync(update: true);
-        Question(folder: false, uninstall: true, cancel: true);
+        Question(folder: false, uninstall: true, leave: "Cancel");
     }
 
-    private void Question(bool folder, bool uninstall, bool cancel)
+    private void Question(bool folder, bool uninstall, string leave)
     {
-        // A Question Shows Its Buttons, Never The Bar
         FolderRow.Visibility = Shown(folder);
         DesktopBox.Visibility = Shown(folder);
         UninstallButton.Visibility = Shown(uninstall);
-        CancelButton.Visibility = Shown(cancel);
+        LeaveButton.Content = leave;
         Detail.Visibility = Visibility.Visible;
         Buttons.Visibility = Visibility.Visible;
         Problem.Visibility = Shown(Problem.Text.Length > 0);
@@ -133,7 +137,6 @@ public partial class SetupWindow : Window
 
     private void Work(string heading, string subheading, bool opens = true)
     {
-        // Working, Only What Happens And The Sliding Bar
         Heading.Text = heading;
         Subheading.Text = subheading;
         Detail.Text = $"{App.Name} opens by itself in a moment";
@@ -148,21 +151,21 @@ public partial class SetupWindow : Window
 
     private async Task OpenAsync()
     {
-        // Refused, The Question Comes Back With Why
-        if (
-            !await HandOverAsync($"Starting {App.Name}", Subheading.Text, extra =>
-                Updater.StartProcess(App.InstallPath, [.. _arguments, .. extra])
-            )
-        )
+        var problem = await HandOverAsync(
+            $"Starting {App.Name}",
+            Subheading.Text,
+            extra => Updater.StartProcess(App.InstallPath, [.. _arguments, .. extra]),
+            NotStarted
+        );
+        if (problem is not null)
         {
-            Problem.Text = $"Windows did not start {App.Name} this time";
+            Problem.Text = problem;
             AskOpen();
         }
     }
 
     private async Task InstallAsync(bool update)
     {
-        // A Fresh Install Checks Its Folder First
         Problem.Text = update ? "" : FolderProblem(App.InstallDirectory) ?? "";
         if (Problem.Text.Length > 0)
         {
@@ -171,23 +174,25 @@ public partial class SetupWindow : Window
         }
 
         var desktop = !update && DesktopBox.IsChecked == true;
-        var done = await HandOverAsync(
+        var problem = await HandOverAsync(
             update ? $"Updating {App.Name}" : $"Installing {App.Name}",
-            update ? $"To version {Shown(App.Version)}" : $"Into {Shown(App.InstallDirectory)}",
+            update
+                ? $"To version {ReleasedApp.TextOf(App.Version)}"
+                : $"Into {Shown(App.InstallDirectory)}",
             extra =>
                 Updater.Install(
                     _running,
                     _arguments,
                     desktop ? [Updater.DesktopArgument, .. extra] : extra
-                )
+                ),
+            update
+                ? $"Close {App.Name} and try the update again"
+                : "Windows needs another folder for the install"
         );
 
-        // Refused, The Question Comes Back With Why
-        if (!done)
+        if (problem is not null)
         {
-            Problem.Text = update
-                ? $"Close {App.Name} and try the update again"
-                : "Windows needs another folder for the install";
+            Problem.Text = problem;
             if (update)
             {
                 AskUpdate();
@@ -199,10 +204,13 @@ public partial class SetupWindow : Window
         }
     }
 
-    private async Task<bool> HandOverAsync(
+    private static string NotStarted => $"Windows did not start {App.Name} this time";
+
+    private async Task<string?> HandOverAsync(
         string heading,
         string subheading,
-        Func<string[], Process> start
+        Func<string[], Process> start,
+        string refused
     )
     {
         Work(heading, subheading);
@@ -217,7 +225,11 @@ public partial class SetupWindow : Window
             when (exception is IOException or UnauthorizedAccessException or Win32Exception)
         {
             _shown?.Dispose();
-            return false;
+            var code = (exception as Win32Exception)?.NativeErrorCode ?? exception.HResult & 0xFFFF;
+            s_logger.Warn($"Failed To Set Up: Error={exception.GetType().Name}, Code={code}");
+            return code is DiskFull or HandleDiskFull ? "The disk is full and needs some free space"
+                : exception is Win32Exception ? NotStarted
+                : refused;
         }
 
         using (child)
@@ -225,29 +237,26 @@ public partial class SetupWindow : Window
             await WaitForTwinAsync(child);
         }
 
-        // Closed By Its X Meanwhile, Nothing Is Left To Close
         if (IsLoaded)
         {
             Close();
         }
 
-        return true;
+        return null;
     }
 
     private string[] HandOverArguments()
     {
-        // Where This Window Stands, So The Twin Covers It Exactly
         var name = $"{App.Name}.Setup.{Guid.NewGuid():N}";
         _shown = new EventWaitHandle(false, EventResetMode.ManualReset, name);
-        _ = GetWindowRect(new WindowInteropHelper(this).Handle, out var bounds);
+        _ = WindowPlacement.GetWindowRect(new WindowInteropHelper(this).Handle, out var bounds);
         var place = string.Create(CultureInfo.InvariantCulture, $"{bounds.Left}|{bounds.Top}");
         return [Updater.SetupArgument, $"{name}|{place}|{Heading.Text}|{Subheading.Text}"];
     }
 
     private async Task WaitForTwinAsync(Process child)
     {
-        // The New Copy May Show Its Window In Front
-        _ = AllowSetForegroundWindow(child.Id);
+        WindowFocus.HandOver((uint)child.Id);
         var shown = _shown!;
         await Task.WhenAny(Task.Run(() => shown.WaitOne(s_handOverWait)), child.WaitForExitAsync());
         shown.Dispose();
@@ -255,7 +264,6 @@ public partial class SetupWindow : Window
 
     internal static void ShowHandedOver(string[] arguments)
     {
-        // Started By A Window, Its Twin Shows Where It Stood
         var index = Array.IndexOf(arguments, Updater.SetupArgument);
         if (
             index < 0
@@ -269,7 +277,6 @@ public partial class SetupWindow : Window
             return;
         }
 
-        // Its Own Thread, So It Draws While The App Starts
         s_starter = name;
         var thread = new Thread(() =>
         {
@@ -280,12 +287,10 @@ public partial class SetupWindow : Window
             };
             window.Work(heading, subheading, opens: !arguments.Contains(Updater.UninstallArgument));
 
-            // Drawn, The Starter's Window Steps Aside
             window.ContentRendered += (_, _) => ReleaseStarter();
             window.Closed += (_, _) => window.Dispatcher.InvokeShutdown();
             lock (s_twin)
             {
-                // Ended Before It Showed, It Never Shows
                 if (s_twinEnded)
                 {
                     return;
@@ -312,10 +317,8 @@ public partial class SetupWindow : Window
             (s_twinEnded, window, s_handedOver) = (true, s_handedOver, null);
         }
 
-        // Queued On Its Thread, So Even An Unshown One Closes
         _ = window?.Dispatcher.InvokeAsync(window.Close);
 
-        // The App's Window Shows, So The Starter's Goes Even Undrawn
         ReleaseStarter();
     }
 
@@ -337,7 +340,6 @@ public partial class SetupWindow : Window
 
     private void OnUninstall(object sender, RoutedEventArgs eventArgs)
     {
-        // The Installed Copy Uninstalls, Showing The Twin Meanwhile
         Work($"Uninstalling {App.Name}", $"From {Shown(App.InstallDirectory)}", opens: false);
         UpdateLayout();
         try
@@ -349,17 +351,26 @@ public partial class SetupWindow : Window
         }
         catch (Win32Exception)
         {
-            // Gone Meanwhile, Nothing Left To Uninstall
+            _shown?.Dispose();
+            Problem.Text = $"Windows did not uninstall {App.Name} this time";
+            if (_installed >= App.Version)
+            {
+                AskOpen();
+            }
+            else
+            {
+                AskUpdate();
+            }
+
+            return;
         }
 
-        // Never Waited On, The Uninstall Waits For Every Copy
         _shown?.Dispose();
         Close();
     }
 
     private void OnChange(object sender, RoutedEventArgs eventArgs)
     {
-        // Always Its Own Folder Inside, So Uninstall Removes Only That
         var dialog = new OpenFolderDialog
         {
             Title = $"Pick Where {App.Name} Goes",
@@ -380,7 +391,6 @@ public partial class SetupWindow : Window
     {
         try
         {
-            // Only Its Own Exes May Wait There
             if (
                 Directory.Exists(folder)
                 && Directory
@@ -394,7 +404,6 @@ public partial class SetupWindow : Window
                 return "Pick an empty folder because this one holds other files";
             }
 
-            // Written Once Now, Or The Copy Would Fail Midway
             Directory.CreateDirectory(folder);
             var probe = Path.Combine(folder, $"{App.Name}.{Guid.NewGuid():N}.tmp");
             File.WriteAllBytes(probe, []);
@@ -412,21 +421,14 @@ public partial class SetupWindow : Window
         return visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private static string Shown(Version version)
-    {
-        return version.ToString(version.Build > 0 ? 3 : 2);
-    }
-
     private static string Shown(string folder)
     {
-        // Relative To The Profile, Like Every Folder The Apps Show
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         return Paths.IsInside(folder, profile) ? Path.GetRelativePath(profile, folder) : folder;
     }
 
     private static BitmapSource? IconOf(string executable)
     {
-        // The Exe's Own Icon, Sharp For 48 Px At 200%
         var icon = WindowIcon.Extract(executable, 96);
         if (icon == 0)
         {
@@ -451,23 +453,6 @@ public partial class SetupWindow : Window
     private const uint NoSize = 0x0001;
     private const uint NoZOrder = 0x0004;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Bounds
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [LibraryImport("dwmapi.dll")]
-    private static partial int DwmSetWindowAttribute(
-        nint window,
-        int attribute,
-        ref int value,
-        int size
-    );
-
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowPos(
@@ -479,14 +464,6 @@ public partial class SetupWindow : Window
         int height,
         uint flags
     );
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetWindowRect(nint window, out Bounds bounds);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool AllowSetForegroundWindow(int processId);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

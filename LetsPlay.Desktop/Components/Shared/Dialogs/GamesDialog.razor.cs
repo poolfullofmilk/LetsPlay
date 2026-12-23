@@ -7,7 +7,6 @@ namespace LetsPlay.Desktop.Components.Shared.Dialogs;
 
 public partial class GamesDialog
 {
-    // The same number as fewestGames in CursorParty.ts
     private const int Fewest = 5;
 
     private readonly HashSet<string> _skipped = Skipped();

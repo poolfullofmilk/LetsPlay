@@ -318,7 +318,6 @@ static async Task<(SecureChannel? Host, SecureChannel? Friend)> AgreeAsync(
 
 async Task<Process> StartRelayAsync()
 {
-    // Version 0.1 Lets The Test In, Whatever Its Own Version
     var start = new ProcessStartInfo("dotnet")
     {
         WorkingDirectory = relayFolder,

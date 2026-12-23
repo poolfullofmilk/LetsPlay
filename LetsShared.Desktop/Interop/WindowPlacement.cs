@@ -12,12 +12,10 @@ public static partial class WindowPlacement
     private const int ShowMaximized = 3;
     private const int RestoreToMaximized = 2;
 
-    // The Smallest Stored Size Taken Back
     private const int MinimumSide = 200;
 
     public static WindowBounds? Read(Window window)
     {
-        // The Restored Size, Also While Maximised Or Minimised
         var placement = new Placement { Length = Marshal.SizeOf<Placement>() };
         if (!GetWindowPlacement(new WindowInteropHelper(window).Handle, ref placement))
         {
@@ -41,7 +39,6 @@ public static partial class WindowPlacement
 
     public static void Apply(Window window, WindowBounds bounds)
     {
-        // Called From SourceInitialized, Windows Keeps It On A Screen
         if (bounds.Right - bounds.Left < MinimumSide || bounds.Bottom - bounds.Top < MinimumSide)
         {
             return;
@@ -69,7 +66,6 @@ public static partial class WindowPlacement
             return;
         }
 
-        // WPF Keeps Its Own Numbers, Told What Windows Placed
         if (GetWindowRect(handle, out var placed))
         {
             var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
@@ -97,7 +93,7 @@ public static partial class WindowPlacement
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Rectangle
+    internal struct Rectangle
     {
         public int Left;
         public int Top;
@@ -107,7 +103,7 @@ public static partial class WindowPlacement
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetWindowRect(nint window, out Rectangle rectangle);
+    internal static partial bool GetWindowRect(nint window, out Rectangle rectangle);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
