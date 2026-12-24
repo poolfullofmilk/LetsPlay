@@ -84,7 +84,7 @@
         }
 
     .guide-page {
-        width: min(100%, calc((var(--guide-height) - 240px) * 16 / 9));
+        width: min(100%, max(480px, (var(--guide-height) - 240px) * 16 / 9));
         justify-self: center;
         overflow-y: auto;
     }

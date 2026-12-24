@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: 24
 
-      - name: Restore The Compiler
+      - name: Restore the Compiler
         run: npm ci --no-audit --no-fund
 
       - name: Restore
@@ -40,18 +40,18 @@ jobs:
       - name: Build
         run: dotnet build LetsPlay.slnx -c Release -warnaserror --no-restore
 
-      - name: Test The Games
+      - name: Test the Games
         run: |
           npx tsc -p Tests/tsconfig.json
           if ($LASTEXITCODE) { exit 1 }
           node Tests/games.ts
 
-      - name: Check The Script Rules
+      - name: Check the Script Rules
         run: |
           $found = Get-ChildItem LetsPlay.Desktop/Scripts, Tests -Recurse -Filter *.ts | Select-String -CaseSensitive -Pattern '[:<|,(]\s*any\b|\bas\s+any\b|\bany\[\]|@ts-(ignore|nocheck|expect-error)'
           if ($found) { $found; exit 1 }
 
-      - name: Check Analyzers And Style
+      - name: Check Analyzers and Style
         run: |
           foreach ($project in Get-ChildItem -Recurse -Filter *.csproj) {
             dotnet format analyzers $project.FullName --verify-no-changes --severity info
