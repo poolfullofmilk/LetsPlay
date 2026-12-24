@@ -49,12 +49,10 @@ paths:
 - Closing during a party asks first, after leaving full screen and the captured mouse, and only once the close is cancelled: a closing window cannot show itself. A second close ends anyway, so a stuck page never keeps the window.
 - Every version hears `Exit`, so a newer install reaches whichever runs. `Show` is each version's own, so a new download opens beside an old window.
 - Both versions share the WebView2 folder, which works only while `MainWindow`'s browser arguments stay the same.
-- A second start hands the focus over (`WindowFocus.HandOver`), or the first window only flashes in the taskbar.
 - The window focuses the page on every activation, since pointer lock is refused without native focus. `Failed To Capture The Mouse` in the log is the first place to look when a mouse leaves the board.
 - The plain WebView2 control, since the default composition one copies every frame.
-- Full screen goes through `WindowState.Normal` first, or a maximised window keeps the taskbar in view.
 - `WebRtcHideLocalIpsWithMdns` is off and background throttling too, so friends on one network connect directly and a minimised host keeps its ticks.
-- Scripts are compiled during the build, so the csproj adds `wwwroot/JS` to the content itself.
+- `Scripts.targets` of the shared look compiles the scripts during the build and adds `wwwroot/JS` to the content itself.
 - Updates are offered, never forced: at start only with no party, from More at any time. An update never makes a Desktop shortcut.
 - `Updater.ShowSetup` comes right after `Updater.Use`, `EndSetup` at `ContentRendered` and on every way out of a start.
 - Uninstall refuses while a copy still runs and keeps `settings.json`.
@@ -72,7 +70,7 @@ paths:
 
 It guards against a friend reaching the host's PC, a guessed or overheard code, the relay or path reading or changing traffic, and a cheating friend.
 
-- `MainWindow` locks the page: no outside page, download, popup, DevTools (Debug sandboxes excepted), context menu, permission or screen capture.
+- `PageWebView` and `MainWindow` lock the page: no outside page, download, popup, DevTools (Debug sandboxes excepted), context menu, screen capture or permission but autoplay.
 - J-PAKE: the relay never learns the 6 secret digits. Never skip round 3, only there does a wrong code show.
 - Each relay message is sealed with AES-GCM and each link re-keys every time it pairs. Nonces count up, so a message is sealed inside the send lock.
 - Handover links start from keys the old host drew for each pair (`SecureChannel.FromKey`), so no friend poses as another or as the host.

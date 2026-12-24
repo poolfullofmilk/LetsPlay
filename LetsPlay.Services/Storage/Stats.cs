@@ -1,5 +1,6 @@
 using LetsPlay.Data.Helpers;
 using LetsPlay.Data.ViewModels.Party;
+using LetsShared.Desktop;
 
 namespace LetsPlay.Services.Storage;
 
@@ -45,7 +46,17 @@ public sealed record Stats(
 
     public static Stats Load()
     {
-        return JsonFile.Load<Stats>(s_filePath) is { Players: not null } stats ? stats : new([]);
+        return Filled(JsonFile.Load(s_filePath, new Stats([])));
+    }
+
+    public static void Update(Func<Stats, Stats> change)
+    {
+        JsonFile.Update(s_filePath, new Stats([]), stats => change(Filled(stats)));
+    }
+
+    private static Stats Filled(Stats stats)
+    {
+        return stats.Players is null ? new([]) : stats;
     }
 
     public Stats With(CountedView counted)
@@ -100,9 +111,4 @@ public sealed record Stats(
                 )
                 .Select(row => row.Name!),
         ];
-
-    public void Save()
-    {
-        JsonFile.Save(s_filePath, this);
-    }
 }

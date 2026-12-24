@@ -23,6 +23,7 @@ public sealed record UserSettings(
         AppInfo.DataDirectory,
         "settings.json"
     );
+    private static readonly string s_newId = Guid.NewGuid().ToString("N");
 
     [JsonIgnore]
     public Uri ServerUri =>
@@ -35,20 +36,16 @@ public sealed record UserSettings(
 
     public static UserSettings Load()
     {
-        var settings = JsonFile.Load<UserSettings>(s_filePath) ?? new();
-        return settings.InstallId is null
-            ? Keep(settings with { InstallId = Guid.NewGuid().ToString("N") })
-            : settings;
+        return WithId(JsonFile.Load(s_filePath, new UserSettings()));
     }
 
     public static void Update(Func<UserSettings, UserSettings> change)
     {
-        Keep(change(Load()));
+        JsonFile.Update(s_filePath, new UserSettings(), settings => change(WithId(settings)));
     }
 
-    private static UserSettings Keep(UserSettings settings)
+    private static UserSettings WithId(UserSettings settings)
     {
-        JsonFile.Save(s_filePath, settings);
-        return settings;
+        return settings with { InstallId = settings.InstallId ?? s_newId };
     }
 }

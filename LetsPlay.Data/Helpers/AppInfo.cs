@@ -16,13 +16,6 @@ public static class AppInfo
 
     public static string VersionText { get; } = "v" + Version.ToString(Version.Build > 0 ? 3 : 2);
 
-    public static string? Commit { get; } =
-        Assembly
-            .GetEntryAssembly()
-            ?.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(attribute => attribute.Key == "Commit")
-            ?.Value;
-
     public static string WindowsText { get; } =
         $"Windows 11 Build {Environment.OSVersion.Version.Build}";
 

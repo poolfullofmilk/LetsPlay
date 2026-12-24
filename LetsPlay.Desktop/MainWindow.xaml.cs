@@ -10,10 +10,8 @@ using LetsPlay.Services.Storage;
 using LetsShared.Desktop.Interop;
 using Microsoft.AspNetCore.Components.WebView;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
-using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using NLog;
-using Drawing = System.Drawing;
 
 namespace LetsPlay.Desktop;
 
@@ -24,7 +22,6 @@ public partial class MainWindow : Window
 
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
     private static readonly TimeSpan s_goodbyeLimit = TimeSpan.FromSeconds(2);
-    private static readonly Drawing.Color s_background = Drawing.Color.FromArgb(0x20, 0x20, 0x20);
     private static readonly string? s_debugPort = AppInfo.TestSwitch("LETSPLAY_DEBUG_PORT");
     private static readonly bool s_quiet = AppInfo.TestSwitch("LETSPLAY_QUIET") is not null;
 
@@ -41,8 +38,7 @@ public partial class MainWindow : Window
 
     private readonly IServiceProvider _services;
     private readonly Party _party;
-    private WindowState _windowedState;
-    private Size _windowedSize;
+    private readonly WindowFullScreen _fullScreen;
     private bool _ending;
     private bool _asking;
 
@@ -50,6 +46,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         (_services, _party) = (services, party);
+        _fullScreen = new WindowFullScreen(this);
         ShowActivated = !s_quiet;
 
         Activated += (_, _) => WebView?.Focus();
@@ -95,44 +92,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (WindowStyle != WindowStyle.None && WindowPlacement.Read(this) is { } bounds)
+        if (WindowPlacement.Read(this) is { } bounds)
         {
             UserSettings.Update(settings => settings with { Window = bounds });
         }
 
         base.OnClosing(eventArgs);
-    }
-
-    private static void SetUpBrowser(IWebView2 view, CoreWebView2 browser)
-    {
-        view.DefaultBackgroundColor = s_background;
-        view.AllowExternalDrop = false;
-        browser.IsMuted = s_quiet;
-        browser.Settings.AreBrowserAcceleratorKeysEnabled = false;
-        browser.Settings.IsZoomControlEnabled = false;
-        browser.Settings.IsPinchZoomEnabled = false;
-        browser.Settings.AreDefaultContextMenusEnabled = false;
-        browser.Settings.IsStatusBarEnabled = false;
-        browser.Settings.IsGeneralAutofillEnabled = false;
-        browser.Settings.IsPasswordAutosaveEnabled = false;
-        browser.Settings.AreHostObjectsAllowed = false;
-        browser.Settings.AreDevToolsEnabled = s_debugPort is not null;
-        browser.NewWindowRequested += (_, requested) => requested.Handled = true;
-        browser.DownloadStarting += (_, starting) =>
-        {
-            starting.Cancel = true;
-            s_logger.Warn("Refused A Download");
-        };
-        browser.PermissionRequested += (_, requested) =>
-        {
-            requested.State = CoreWebView2PermissionState.Deny;
-            s_logger.Info($"Refused A Permission: Kind={requested.PermissionKind}");
-        };
-        browser.ScreenCaptureStarting += (_, starting) =>
-        {
-            starting.Cancel = true;
-            s_logger.Warn("Refused A Screen Capture");
-        };
     }
 
     private BlazorWebView CreatePage()
@@ -153,14 +118,15 @@ public partial class MainWindow : Window
         {
             initializing.UserDataFolder = Path.Combine(AppInfo.LocalDirectory, "WebView2");
             initializing.EnvironmentOptions = new(s_browserArguments);
+            ((PageWebView)page.WebView).BrowserLost += () => _ = ReplacePageAsync(page);
         };
         page.BlazorWebViewInitialized += (_, initialized) =>
         {
             var browser = initialized.WebView.CoreWebView2;
-            SetUpBrowser(page.WebView, browser);
-            browser.ProcessFailed += (_, failed) => Recover(page, browser, failed);
+            browser.IsMuted = s_quiet;
+            browser.Settings.AreDevToolsEnabled = s_debugPort is not null;
             browser.ContainsFullScreenElementChanged += (_, _) =>
-                ShowFullScreen(browser.ContainsFullScreenElement);
+                _fullScreen.Follow(browser.ContainsFullScreenElement);
         };
         page.UrlLoading += (_, loading) =>
         {
@@ -173,47 +139,16 @@ public partial class MainWindow : Window
         return page;
     }
 
-    private void Recover(
-        BlazorWebView page,
-        CoreWebView2 browser,
-        CoreWebView2ProcessFailedEventArgs failed
-    )
-    {
-        s_logger.Warn($"Failed In The Browser: Kind={failed.ProcessFailedKind}");
-        switch (failed.ProcessFailedKind)
-        {
-            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
-                _ = ReplacePageAsync(page);
-                break;
-            case CoreWebView2ProcessFailedKind.RenderProcessExited:
-            case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
-                browser.Reload();
-                break;
-        }
-    }
-
     private async Task ReplacePageAsync(BlazorWebView dead)
     {
-        await dead.DisposeAsync();
-        Content = CreatePage();
-    }
-
-    private void ShowFullScreen(bool isFullScreen)
-    {
-        if (isFullScreen)
+        if (Content != dead)
         {
-            _windowedState = WindowState;
-            _windowedSize = new Size(Width, Height);
-            WindowStyle = WindowStyle.None;
-
-            WindowState = WindowState.Normal;
-            WindowState = WindowState.Maximized;
             return;
         }
 
-        WindowStyle = WindowStyle.SingleBorderWindow;
-        WindowState = _windowedState;
-        (Width, Height) = (_windowedSize.Width, _windowedSize.Height);
+        _fullScreen.Follow(false);
+        await PageRelease.LetGoAsync(dead, dead.WebView, browserGone: true);
+        Content = CreatePage();
     }
 
     private async Task AskThenCloseAsync()

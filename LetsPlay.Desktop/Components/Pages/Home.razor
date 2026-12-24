@@ -35,18 +35,14 @@ else
                   Gutters="false">
         <Panel Title="Play with Friends">
             <SettingRow Title="Your Name">
-                <MudTextField T="string"
-                              @bind-Value="_name"
-                              OnBlur="SaveName"
-                              Immediate
-                              Placeholder="@PlayerName.Default"
-                              MaxLength="PlayerName.MostLetters"
-                              Counter="PlayerName.MostLetters"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              Class="home-control flex-grow-0" />
+                <TextField @bind-Value="_name"
+                           OnBlur="SaveName"
+                           Immediate
+                           Placeholder="@PlayerName.Default"
+                           MaxLength="PlayerName.MostLetters"
+                           Counter="PlayerName.MostLetters"
+                           Class="home-control flex-grow-0" />
             </SettingRow>
-            <MudDivider />
             <SettingRow Title="Host a Party">
                 <MudButton Variant="Variant.Text"
                            Color="Color.Info"
@@ -57,21 +53,17 @@ else
                     Host Party
                 </MudButton>
             </SettingRow>
-            <MudDivider />
             <SettingRow Title="@(CanRejoin ? "Rejoin Your Party" : "Join a Party")">
                 <MudStack Row
                           AlignItems="AlignItems.Center"
                           Spacing="2"
                           Class="home-control">
-                    <MudTextField T="string"
-                                  @bind-Value="_typed"
-                                  Immediate
-                                  Placeholder="482 913 275"
-                                  MaxLength="15"
-                                  Variant="Variant.Outlined"
-                                  Margin="Margin.Dense"
-                                  Class="tabular flex-grow-1"
-                                  OnKeyUp="JoinOnEnterAsync" />
+                    <TextField @bind-Value="_typed"
+                               Immediate
+                               Placeholder="482 913 275"
+                               MaxLength="15"
+                               Class="tabular flex-grow-1"
+                               OnKeyUp="JoinOnEnterAsync" />
                     <MudButton Variant="Variant.Text"
                                Color="Color.Info"
                                StartIcon="@(Joining ? null : Icons.Material.Rounded.Login)"

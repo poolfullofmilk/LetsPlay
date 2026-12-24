@@ -7,9 +7,7 @@ using LetsShared.Desktop.Interop;
 using LetsShared.Desktop.Updates;
 using LetsShared.Look;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
-using MudBlazor.Services;
 using NLog;
 using NLog.Config;
 using NLog.Targets.Wrappers;
@@ -22,9 +20,6 @@ public partial class App : Application
     private const double Gigabyte = 1024 * 1024 * 1024;
 
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
-
-    private EventWaitHandle? _showSignal;
-    private EventWaitHandle? _exitSignal;
 
     [ModuleInitializer]
     internal static void SetUpLogging()
@@ -54,17 +49,17 @@ public partial class App : Application
                 SigningKey =
                     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXXoatCwgNyKB0RB8SG/Zl+fBafsEYAK9b2H0h8lhNtN2bhflF+Axo71awLiDw68gIfn5UxXr1pyJ5e9TVzwsOg==",
                 Version = AppInfo.Version,
-                Commit = AppInfo.Commit,
+                ShowSignalName = AppInfo.SignalName(Updater.ShowSignal),
                 ExitSignalName = AppInfo.SignalName(Updater.ExitSignal, everyVersion: true),
                 IsSandboxed = AppInfo.SandboxRoot is not null,
             }
         );
         base.OnStartup(eventArgs);
         Updater.ShowSetup(eventArgs.Args);
-        DropOutsideBrowserSettings();
+        ProcessStarts.DropWebViewVariables();
         if (eventArgs.Args.Contains(Updater.UninstallArgument) && Updater.CanInstall)
         {
-            Uninstall();
+            Shutdown(Updater.UninstallThenTell([AppInfo.LocalDirectory]));
             return;
         }
 
@@ -75,17 +70,15 @@ public partial class App : Application
             return;
         }
 
-        if (!IsFirstInstance())
+        if (!Updater.IsFirstInstance())
         {
-            Updater.EndSetup();
             Shutdown();
             return;
         }
 
-        if (WebViewVersion() is not { } webView)
+        if (PageWebView.RuntimeVersion() is not { } webView)
         {
-            Updater.EndSetup();
-            Tell(
+            Updater.Tell(
                 "LetsPlay needs the Microsoft Edge WebView2 runtime that comes with Windows 11",
                 MessageBoxImage.Error
             );
@@ -95,27 +88,22 @@ public partial class App : Application
 
         LogFailures();
         LogStart(webView);
-        MainWindow window;
         try
         {
-            window = Build();
+            var window = Build();
+            MainWindow = window;
+            Updater.Answer(Updater.App.ShowSignalName, window.ShowInFront);
+            Updater.Answer(Updater.App.ExitSignalName, window.EndNow, once: true);
+            window.ContentRendered += (_, _) => Updater.EndSetup();
+            window.Show();
         }
         catch (Exception exception)
-            when (File.Exists(previousVersion) && previousVersion != Environment.ProcessPath)
         {
-            s_logger.Fatal(exception, "Failed To Start");
-            Updater.EndSetup();
-            Updater.Launch(previousVersion);
+            Updater.EndFailedStart(exception, previousVersion, AppInfo.LogsDirectory);
             Shutdown(1);
             return;
         }
 
-        MainWindow = window;
-        OnSignal(_showSignal!, window.ShowInFront, once: false);
-        _exitSignal = new(false, EventResetMode.AutoReset, Updater.App.ExitSignalName);
-        OnSignal(_exitSignal, window.EndNow, once: true);
-        window.ContentRendered += (_, _) => Updater.EndSetup();
-        window.Show();
         _ = Task.Run(() => FinishInstall(Updater.DownloadOf(eventArgs.Args)));
     }
 
@@ -131,32 +119,6 @@ public partial class App : Application
                 maxArchiveFiles: LogsKept
             )
             .WithAsync(AsyncTargetWrapperOverflowAction.Grow);
-    }
-
-    private static void DropOutsideBrowserSettings()
-    {
-#if !DEBUG
-        foreach (var name in Environment.GetEnvironmentVariables().Keys.OfType<string>())
-        {
-            if (name.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase))
-            {
-                Environment.SetEnvironmentVariable(name, null);
-            }
-        }
-#endif
-    }
-
-    private static string? WebViewVersion()
-    {
-        try
-        {
-            var version = CoreWebView2Environment.GetAvailableBrowserVersionString();
-            return string.IsNullOrEmpty(version) ? null : version;
-        }
-        catch (WebView2RuntimeNotFoundException)
-        {
-            return null;
-        }
     }
 
     private static void LogStart(string webView)
@@ -194,9 +156,7 @@ public partial class App : Application
 #if DEBUG
         services.AddBlazorWebViewDeveloperTools();
 #endif
-        services.AddMudServices(configuration =>
-            AppTheme.SetSnackbars(configuration.SnackbarConfiguration)
-        );
+        services.AddLook();
         return new MainWindow(services.BuildServiceProvider(), party);
     }
 
@@ -208,34 +168,6 @@ public partial class App : Application
         if (download is not null)
         {
             Updater.DeleteDownload(download);
-        }
-    }
-
-    private static void Tell(string text, MessageBoxImage icon) =>
-        MessageBox.Show(text, AppInfo.DisplayName, MessageBoxButton.OK, icon);
-
-    private bool IsFirstInstance()
-    {
-        try
-        {
-            _showSignal = new EventWaitHandle(
-                false,
-                EventResetMode.AutoReset,
-                AppInfo.SignalName(Updater.ShowSignal),
-                out var isFirst
-            );
-            if (!isFirst)
-            {
-                WindowFocus.HandOver();
-                _showSignal.Set();
-            }
-
-            return isFirst;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            s_logger.Warn("Found Another Copy Running");
-            return false;
         }
     }
 
@@ -256,30 +188,5 @@ public partial class App : Application
             s_logger.Error(failed.Exception, "Failed In A Background Task");
             failed.SetObserved();
         };
-    }
-
-    private void OnSignal(EventWaitHandle signal, Action act, bool once) =>
-        ThreadPool.RegisterWaitForSingleObject(
-            signal,
-            (_, _) => Dispatcher.InvokeAsync(act),
-            null,
-            Timeout.Infinite,
-            once
-        );
-
-    private void Uninstall()
-    {
-        var uninstalled = Updater.Uninstall();
-        Updater.EndSetup();
-        if (!uninstalled)
-        {
-            Tell("Close LetsPlay before you uninstall it", MessageBoxImage.Warning);
-            Shutdown(1);
-            return;
-        }
-
-        Tell("LetsPlay is uninstalled", MessageBoxImage.Information);
-        Updater.DeleteInstallAfterExit([AppInfo.LocalDirectory]);
-        Shutdown();
     }
 }

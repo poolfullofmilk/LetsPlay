@@ -74,14 +74,19 @@ public partial class MainLayout : IDisposable
 
     protected override void OnAfterRender(bool firstRender)
     {
-        if (!firstRender || s_started)
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var settings = UserSettings.Load();
+        _ = JavaScript.CallAsync("letsPlayVolume", settings.EffectsVolume, settings.MusicVolume);
+        if (s_started)
         {
             return;
         }
 
         s_started = true;
-        var settings = UserSettings.Load();
-        _ = JavaScript.CallAsync("letsPlayVolume", settings.EffectsVolume, settings.MusicVolume);
         _ = StartUpdatesAsync();
         _ = Task.Run(Updater.DeleteOtherVersions);
     }

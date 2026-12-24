@@ -262,7 +262,7 @@ public sealed class Party
         )
         {
             var stats = Stats.Load();
-            stats.With(counted).Save();
+            Stats.Update(stored => stored.With(counted));
             return stats.BeatenBy(counted);
         }
 
@@ -274,7 +274,7 @@ public sealed class Party
     {
         if (State != PartyState.Off && Stats.IsGame(game) && Stats.IsGame(over))
         {
-            Stats.Load().WithPick(game, over).Save();
+            Stats.Update(stats => stats.WithPick(game, over));
         }
     }
 
