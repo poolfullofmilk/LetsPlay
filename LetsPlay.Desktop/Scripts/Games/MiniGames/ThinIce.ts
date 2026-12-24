@@ -1,5 +1,5 @@
-import type { Effect, Lags, Marks, MiniGame, MiniGameState, Pillar, Point, BySlot, SomeSlots } from "../Contract.ts";
-import { endRound, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
+import type { Effect, Lags, MiniGame, MiniGameState, Pillar, Point, BySlot, SomeSlots } from "../Contract.ts";
+import { endRound, ghostMarks, knockedMarks, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import type { Corner } from "../Outline.ts";
@@ -7,7 +7,7 @@ import { outlinesOf, traceSoft } from "../Outline.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
 import { block, disc, pine, shape, flood } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, ease, fadeOutFor, revealFor, softLines, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, ease, fadeOutFor, middle, revealFor, softLines, strokes, terrain } from "../Theme.ts";
 
 interface Ice {
     iceAt: number;
@@ -73,7 +73,6 @@ const frozenBy = 1500;
 const tileRadius = 46;
 const across = tileRadius * Math.sqrt(3);
 const down = tileRadius * 1.5;
-export const middle: Point = { x: boardWidth / 2, y: boardHeight / 2 };
 const lake = { across: 800, down: 410, power: 2.6 };
 
 const spots = [...Array(13 * 23).keys()].map((index) => {
@@ -476,14 +475,7 @@ export default {
         points: game.points,
     }),
 
-    marks: (game, now) => {
-        const marks: Marks = {};
-        for (const slot of game.slots) {
-            if (game.out[slot] !== undefined) marks[slot] = { ghost: true };
-            else if (now < (game.knocked[slot] ?? 0)) marks[slot] = { knocked: true };
-        }
-        return marks;
-    },
+    marks: (game, now) => ({ ...knockedMarks(game, now), ...ghostMarks(game) }),
 
     control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], speed, steer: { turn, heading: view.starts[slot].heading }, walls: banks, dash: leap, frozen: now < view.goAt || view.endedAt !== null }),
 

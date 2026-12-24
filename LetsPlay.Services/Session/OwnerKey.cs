@@ -19,12 +19,7 @@ public static class OwnerKey
 
     public static bool IsHere => s_paths.Any(File.Exists);
 
-    public static Task<string?> SignAsync(string challenge)
-    {
-        return Task.Run(() => Sign(challenge));
-    }
-
-    private static string? Sign(string challenge)
+    public static string? Sign(string challenge)
     {
         var isOurs =
             challenge.StartsWith("LetsPlay Owner|", StringComparison.Ordinal)

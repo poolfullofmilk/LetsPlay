@@ -32,9 +32,12 @@ public partial class MainLayout : IDisposable
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
 
-    private bool InGame => Party.Lobby is { InGame: true };
+    private string? ShownCode => Party.InGame && Party.IsHost ? Party.Code : null;
 
-    private bool CanVote => InGame && !Party.Practising && Party.Lobby?.Me is { Watching: false };
+    private bool CanVote =>
+        Party.InGame && !Party.Practising && Party.Lobby?.Me is { Watching: false };
+
+    private bool CanLeave => Party.State == PartyState.Live && (!Party.InGame || Party.Practising);
 
     private string LeaveText =>
         Party.Practising ? "Stop Practice"
@@ -173,7 +176,7 @@ public partial class MainLayout : IDisposable
 
     private IEnumerable<SettingsDialog.GameAction> GameActions()
     {
-        if (!InGame)
+        if (!Party.InGame)
         {
             yield break;
         }
@@ -213,10 +216,10 @@ public partial class MainLayout : IDisposable
     }
 
     private async Task<bool> AskLeaveAsync() =>
-        (Party.IsHost ? IsAlone : !InGame)
+        (Party.IsHost ? IsAlone : !Party.InGame)
         || await ConfirmDialog.AskAsync(
             DialogService,
-            Party.EndsWithMe ? "End the Party" : "Leave the Party",
+            LeaveText,
             Party.EndsWithMe ? "Every friend goes home"
                 : Party.IsHost ? "Your friends play on and one of them hosts"
                 : "You can rejoin and play on with your score",

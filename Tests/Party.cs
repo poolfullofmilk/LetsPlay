@@ -116,8 +116,7 @@ try
     hosting.SetFull(true);
     Check(
         "Tells A Join It Is Full, Code Kept",
-        hosting.State == RoomState.Full
-            && hosting.Code == openCode
+        hosting.Code == openCode
             && await RefusedAsync<RefusedException>(openCode, refused => !refused.Locked)
     );
     hosting.SetFull(false);
@@ -362,7 +361,7 @@ async Task<Process> StartRelayAsync()
 
 async Task<bool> JoinAsync(string code)
 {
-    var friendChannel = await Joining.ProveAsync(server, code, stop.Token);
+    var friendChannel = await Peer.ProveAsync(server, code, stop.Token);
     SecureChannel? hostChannel = null;
     if (
         !await UntilAsync(() => hostChannels.TryRemove(friendChannel.LinkId, out hostChannel), 10)
@@ -391,7 +390,7 @@ async Task<bool> RefusedAsync<TException>(string code, Func<TException, bool>? w
 {
     try
     {
-        await Joining.ProveAsync(server, code, stop.Token);
+        await Peer.ProveAsync(server, code, stop.Token);
         return false;
     }
     catch (TException exception)

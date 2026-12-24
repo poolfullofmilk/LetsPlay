@@ -7,7 +7,7 @@ import { between, pick } from "../Random.ts";
 import { type Paint, block, disc, glint, line, stands, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardWidth, colours, countText, drawCross, drawGlow, drawLayer, durationText, ease, fadeFor, pointerSize, strokes, terrain, strokeGlow } from "../Theme.ts";
 import { pointing } from "../Contract.ts";
-import { lead, zeros, allHidden } from "../Rounds.ts";
+import { lead, stillIn, zeros, allHidden } from "../Rounds.ts";
 
 export interface Leg extends Point {
     speedX: number;
@@ -202,8 +202,6 @@ const guards = (game: WallBallGame, side: number) => {
     const owner = game.owners[side];
     return owner !== null && game.out[owner] === undefined && !game.away?.has(owner);
 };
-
-const playing = (game: WallBallGame) => game.slots.filter((slot) => game.out[slot] === undefined && !game.away?.has(slot));
 
 const chain = (game: WallBallGame, ball: Ball, now: number) => {
     while (!guards(game, ball.side)) {
@@ -589,7 +587,7 @@ export default {
         for (const slot of game.slots) game.swept[slot] = sweepOf(game.swept[slot], positions[slot], now);
         game.balls = game.balls.filter((ball) => ball.goneAt === null || now < ball.goneAt + sinkFor);
         while (game.launched < launchAfter.length && now >= game.goAt + launchAfter[game.launched] - lead) {
-            if (playing(game).length >= launchNeeds[game.launched]) launch(game, Math.round(game.goAt + launchAfter[game.launched]), null);
+            if (stillIn(game).length >= launchNeeds[game.launched]) launch(game, Math.round(game.goAt + launchAfter[game.launched]), null);
             game.launched += 1;
         }
         for (const due of game.relaunches.filter((relaunch) => now >= relaunch.at - lead)) launch(game, due.at, due.avoid);
@@ -602,7 +600,7 @@ export default {
             judge(game, ball, owner, effects);
             if (ball.goneAt === null) chain(game, ball, now);
         }
-        if (playing(game).length <= 1) game.endsAt = Math.min(game.endsAt, Math.round(now) + endRest);
+        if (stillIn(game).length <= 1) game.endsAt = Math.min(game.endsAt, Math.round(now) + endRest);
     },
 
     view: (game) => ({

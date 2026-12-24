@@ -1,5 +1,5 @@
 import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Positions, Random, Rectangle, Wall } from "../Contract.ts";
-import { angleBetween, apart, clamp, fenceOf, roomiest } from "../Geometry.ts";
+import { angleBetween, apart, clamp, fenceOf, mix, roomiest, smooth } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
@@ -129,8 +129,6 @@ const catWidth = 50;
 const crumbEdge = 36;
 const spotTries = 8;
 
-const smooth = (share: number) => share * share * (3 - 2 * share);
-const mix = (from: number, to: number, share: number) => from + (to - from) * share;
 const shareOf = (from: number, to: number, time: number) => clamp((time - from) / (to - from || 1), 0, 1);
 
 const boxOf = (piece: Piece): Rectangle => (piece.radius === undefined ? piece : { x: piece.x - piece.radius, y: piece.y - piece.radius, width: piece.radius * 2, height: piece.radius * 2 });
@@ -1103,7 +1101,7 @@ export default {
 
     award: (game) => ({
         title: "Cat Toy",
-        lines: ["The cat's favourite guest", "Sneaky as a marching band"],
+        lines: ["The cat's favorite guest", "Sneaky as a marching band"],
         lowest: false,
         entries: game.slots.filter((slot) => game.times[slot] >= 2).map((slot) => ({ slot, value: game.times[slot], text: `${game.times[slot]} Times Caught` })),
     }),

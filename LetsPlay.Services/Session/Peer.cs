@@ -16,7 +16,7 @@ public sealed class Peer : IAsyncDisposable
     public static readonly byte[] Full = "\"full\""u8.ToArray();
     public static readonly TimeSpan GoodbyeLimit = TimeSpan.FromSeconds(2);
 
-    private const int MaxMessage = 64 * 1024;
+    private const int LargestMessage = 64 * 1024;
     private const int KeyHalf = 32;
 
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
@@ -56,13 +56,21 @@ public sealed class Peer : IAsyncDisposable
             cancellation
         );
 
-    public static Task<Peer> JoinAsync(Uri server, string room, CancellationToken cancellation) =>
-        OpenAsync(
+    public static async Task<SecureChannel> ProveAsync(
+        Uri server,
+        string typed,
+        CancellationToken cancellation
+    )
+    {
+        var room = PartyCode.RoomOf(typed) ?? throw new FormatException("Not A Code");
+        await using var guest = await OpenAsync(
             server,
             $"join/{room}",
             peer => peer.WaitForPeerAsync(cancellation),
             cancellation
         );
+        return await guest.VerifyAsync(PartyCode.Digits(typed), isHost: false, cancellation);
+    }
 
     public static async Task<(Peer Peer, IceServer[] Ice)> LinkAsync(
         Uri server,
@@ -193,7 +201,7 @@ public sealed class Peer : IAsyncDisposable
                 || exception is ObjectDisposedException or InvalidOperationException
             )
         {
-            s_logger.Debug($"Failed To Send, {exception.GetType().Name}");
+            s_logger.Debug($"Failed To Send: Error={exception.GetType().Name}");
         }
     }
 
@@ -229,6 +237,7 @@ public sealed class Peer : IAsyncDisposable
         _socket.Dispose();
         _channel?.Dispose();
         _sending.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     private static async Task<Peer> OpenAsync(
@@ -379,7 +388,7 @@ public sealed class Peer : IAsyncDisposable
         CancellationToken cancellation
     )
     {
-        var buffer = new byte[MaxMessage];
+        var buffer = new byte[LargestMessage];
         var length = 0;
         while (length < buffer.Length)
         {

@@ -422,9 +422,9 @@ const drawSheets = (context: CanvasRenderingContext2D, sketch: Sketch, sheets: {
 };
 
 const hintOf = (sketch: Sketch, page: DrawPage) => {
-    if (page.now < sketch.drawAt) return "Remember It";
+    if (page.now < sketch.drawAt) return "Remember it";
     const { from, to } = penOf(sketch, page);
-    return from === null ? "Click to Start" : to === null ? "Click to Finish" : "Done";
+    return from === null ? "Click to start" : to === null ? "Click to finish" : "Done";
 };
 
 export default {

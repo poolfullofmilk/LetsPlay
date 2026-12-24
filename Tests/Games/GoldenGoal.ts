@@ -2,11 +2,11 @@ import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Lags, Point, Positions, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import GoldenGoal, { type GoldenGoalGame, type Leg, type Mouths, ballAt, ballMost, ballRadius, cut, dropAfter, goldenFor, halfFor, halves, kicked, middle, mouth, newBall, pitch, secondAfter, seeBall, shoveWith, speed, touchReach, twoFrom } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GoldenGoal.ts";
+import GoldenGoal, { type GoldenGoalGame, type Leg, type Mouths, ballAt, ballMost, ballRadius, cut, dropAfter, goldenFor, halfFor, halves, kicked, mouth, newBall, pitch, secondAfter, seeBall, shoveWith, speed, touchReach, twoFrom } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/GoldenGoal.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { bumpSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { type Timed, frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
-import { revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { middle, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const open: Mouths = [mouth, mouth];

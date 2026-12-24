@@ -154,6 +154,7 @@ public sealed class SecureChannel : IDisposable
     {
         _sender.Dispose();
         _receiver.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     private static byte[] Derive(byte[] secret, int size, byte[] salt, string purpose) =>

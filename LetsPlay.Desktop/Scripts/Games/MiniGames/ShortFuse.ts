@@ -7,7 +7,7 @@ import { between, pick, seeded, shuffle } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
 import { type Spot, beam, block, disc, glint, line, pool, shape, vignette, flood, ring, shade } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, drawGlow, drawLayer, drawPop, drawShield, durationText, ease, gap, markers, popFor, popRise, radii, ringGap, sizes, strokes, terrain, textWidth, tileGap, drawShadows } from "../Theme.ts";
-import { lead, zeros } from "../Rounds.ts";
+import { lead, stillIn, zeros } from "../Rounds.ts";
 
 interface Bomb {
     id: number;
@@ -229,8 +229,6 @@ const wallsFor = (field: Field, slot: number): Wall[] => {
     const bombs = Object.values(field.bombs).filter((bomb) => !bomb.on.includes(slot));
     return bombs.length ? [...wallsOf(field.crates), ...bombs.map((bomb) => ({ ...middleOf(bomb.cell, columns), radius: bombRadius }))] : wallsOf(field.crates);
 };
-
-const playing = (game: ShortFuseGame) => game.slots.filter((slot) => game.out[slot] === undefined && !game.away?.has(slot));
 
 const judge = (game: ShortFuseGame, slot: number, cell: number, seenAt: number, now: number, effects: Effect[]) => {
     if (seenAt >= game.endsAt || now < (game.hits[slot]?.at ?? -Infinity) + safeFor) return;
@@ -701,7 +699,7 @@ export default {
         for (const { at, broken } of fresh) for (const cell of broken) if (game.random() < findShare) game.finds[cell] = { kind: pick(game.random, boostKinds), at: at + flameFor };
         for (const blast of Object.values(game.blasts)) if (now >= blast.at + coolFor) delete game.blasts[blast.id];
         const columns = columnsOf(game.crates);
-        for (const slot of playing(game)) {
+        for (const slot of stillIn(game)) {
             const spot = positions[slot];
             if (!spot) continue;
             const seenAt = now - behindHost(lags, slot, judgeMost);
@@ -729,7 +727,7 @@ export default {
             game.sounded[bomb.id] = true;
             effects.push({ kind: "sound", name: "boom", at: bomb.at });
         }
-        if (playing(game).length <= 1) game.endsAt = Math.min(game.endsAt, Math.round(now) + endRest);
+        if (stillIn(game).length <= 1) game.endsAt = Math.min(game.endsAt, Math.round(now) + endRest);
     },
 
     view: ({ endsAt, goAt, starts, crates, bombs, blasts, lives, hits, out, finds, held, found }) => ({ endsAt, goAt, starts, crates, bombs, blasts, lives, hits, out, finds, held, found }),

@@ -13,5 +13,5 @@ paths:
 - 4, 3 and 2 for the first three, 1 for anyone else who gets done. A round ends 5 s after the third, once everyone present is done, or at the time, each limit with 150 ms grace.
 - Clicks count by seen time. `pressed` is shared by host and page, so a button lifts and drops at your click.
 - Your own net is in `secret`; the view holds finish times and crossings left, and one solution once the round is over, into which unfinished nets slide.
-- Ranked by points, a tie by the fewest crossings left over all rounds; the fastest net feeds Unraveller.
+- Ranked by points, a tie by the fewest crossings left over all rounds; the fastest net feeds Unraveler.
 - The place: a sewing table by a window, a basket of wool with needles, scissors, spools, a pin cushion, a steaming cup of tea and a sleeping cat whose tail moves.

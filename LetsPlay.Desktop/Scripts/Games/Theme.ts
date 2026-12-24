@@ -7,6 +7,7 @@ import { drawMarker, drawMarkers, lookOf } from "./Players.ts";
 export const boardWidth = 1920;
 export const boardHeight = 1080;
 export const hudHeight = 72;
+export const middle = { x: boardWidth / 2, y: boardHeight / 2 };
 
 export const alpha = (colour: string, share: number): string => `${colour}${Math.round(share * 255).toString(16).padStart(2, "0")}`;
 
@@ -685,7 +686,7 @@ const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePil
 export const countFrom = 3;
 export const goFor = 600;
 
-export const drawCount = (context: CanvasRenderingContext2D, text: string, age: number): void => {
+const drawCount = (context: CanvasRenderingContext2D, text: string, age: number): void => {
     const radius = sizes.huge;
     const shown = ease(age / fadeFor);
     context.globalAlpha = text === String(countFrom) ? shown : 1;
@@ -693,6 +694,11 @@ export const drawCount = (context: CanvasRenderingContext2D, text: string, age: 
     context.globalAlpha = shown;
     drawText(context, text, boardWidth / 2, boardHeight / 2, { size: text.length > 2 ? sizes.display : sizes.huge, weight: 700, align: "center" });
     context.globalAlpha = 1;
+};
+
+export const drawCountdown = (context: CanvasRenderingContext2D, left: number): void => {
+    if (left > 0 && left <= countFrom * 1000) drawCount(context, String(Math.ceil(left / 1000)), Math.ceil(left / 1000) * 1000 - left);
+    else if (left <= 0 && -left < goFor) drawCount(context, "Go", -left);
 };
 
 export const noticeLog = { bottom: 0 };
@@ -752,8 +758,7 @@ export const drawBetweenRounds = (context: CanvasRenderingContext2D, view: Round
         context.globalAlpha = 1;
     }
     const left = view.goAt - page.now;
-    if (view.round > 1 && left > 0 && left <= countFrom * 1000) drawCount(context, String(Math.ceil(left / 1000)), Math.ceil(left / 1000) * 1000 - left);
-    else if (view.round > 1 && view.endedAt === null && left <= 0 && -left < goFor) drawCount(context, "Go", -left);
+    if (view.round > 1 && (left > 0 || view.endedAt === null)) drawCountdown(context, left);
 };
 
 export const roundTop = hudHeight + 40;

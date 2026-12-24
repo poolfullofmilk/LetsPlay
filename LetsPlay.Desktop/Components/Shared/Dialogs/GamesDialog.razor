@@ -34,12 +34,12 @@
                         </MudTd>
                         <MudTd>@context.Facts[0]</MudTd>
                         <MudTd Class="tabular">@PicksOf(context)</MudTd>
-                        <MudTd Style="text-align:right">
+                        <MudTd Class="mud-table-cell-align-right">
                             <MudSwitch T="bool"
                                        Value="IsOn(context)"
                                        ValueChanged="() => ToggleAsync(context)"
                                        Color="Color.Info"
-                                       Disabled="@(IsOn(context) && Left <= Fewest)"
+                                       Disabled="MustStayOn(context)"
                                        aria-label="@($"Play {context.Title}")"
                                        Class="ma-0" />
                         </MudTd>

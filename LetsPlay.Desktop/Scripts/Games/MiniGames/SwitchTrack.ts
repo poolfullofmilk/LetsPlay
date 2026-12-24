@@ -4,7 +4,7 @@ import { apart, clamp } from "../Geometry.ts";
 import { drawMarkers } from "../Players.ts";
 import { between, seeded, shuffle, whole } from "../Random.ts";
 import { answerFor, answerSlack, firstAfter, lead, zeros, allHidden } from "../Rounds.ts";
-import { type Paint, type Spot, beam, block, church, disc, dust, flood, house, jungleTree, lamp, line, luckAt, oak, palm, pine, pool, ring, shade, shadow, shape, vignette } from "../Scenery.ts";
+import { type Paint, type Spot, beam, block, church, disc, drawMirrored, dust, flood, house, jungleTree, lamp, line, luckAt, oak, palm, pine, pool, ring, shade, shadow, shape, vignette } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, domed, drawFinds, drawGlow, drawLayer, drawRound, drawShadowOf, drawText, ease, fadeFor, pointerSize, popRise, pressFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 import { bounceIn, drawBurst } from "../Toon.ts";
 
@@ -436,16 +436,6 @@ export const lands: readonly Land[] = [
     { ground: "#4d6a35", patches: ["#59783b", "#446030"], flecks: ["#b0647c", "#b09a48"], water: ["#6a6a3c", terrain.shoal, terrain.surf], hill: ["#8a8a3c", "#5d8040", "#9a5a74", "#6c8f48"], rock: [terrain.crag, terrain.rock, terrain.moss], walls: [terrain.plaster, terrain.sail], roofs: [terrain.tile, "#6b7a58"], mark: barn, tree: leafTree("#6b4c38", "#b87590", "#c48ba2", "#a96680") },
 ];
 
-const turnedOver = (context: Paint, turned: boolean, paint: () => void) => {
-    context.save();
-    if (turned) {
-        context.translate(boardWidth, 0);
-        context.scale(-1, 1);
-    }
-    paint();
-    context.restore();
-};
-
 const paintTable = (context: Paint, laid: Table) => {
     const track = trackOf(laid);
     const land = lands[laid.land];
@@ -502,7 +492,7 @@ const paintTable = (context: Paint, laid: Table) => {
     for (const way of ways) for (const { x, y, turn } of sleepersOf(way)) line(context, terrain.timber, 8, [[x + Math.sin(turn) * 18, y - Math.cos(turn) * 18], [x - Math.sin(turn) * 18, y + Math.cos(turn) * 18]]);
     for (const way of ways) drawRails(context, way, terrain.timber, 4.5);
 
-    turnedOver(context, laid.turned, () => {
+    drawMirrored(context, laid.turned, () => {
         for (const [row, sign] of laid.signs.entries()) {
             const y = rowY(row);
             block(context, terrain.rock, 1496, y + 30, 366, 17, 6);

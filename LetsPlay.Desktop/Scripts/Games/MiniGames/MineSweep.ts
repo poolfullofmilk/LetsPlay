@@ -564,7 +564,7 @@ export default {
 
     award: (game) => ({
         title: "Big Boots",
-        lines: ["Found the mines by foot", "Never liked maths anyway"],
+        lines: ["Found the mines by foot", "Never liked math anyway"],
         lowest: false,
         entries: game.slots.filter((slot) => (game.stepped[slot] ?? 0) >= 2).map((slot) => ({ slot, value: game.stepped[slot], text: `${game.stepped[slot]} Mines` })),
     }),

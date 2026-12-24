@@ -123,7 +123,7 @@ export const partyAwards = (random: Random, history: readonly Played[], players:
             title: "Photo Finish",
             lines: ["Won by a whisker", "One star in it"],
             lowest: false,
-            entries: ranked.length >= 2 && rankOf(ranked[0]) - rankOf(ranked[1]) === 1 ? [{ slot: ranked[0].slot, value: 1, text: "Won By 1" }] : [],
+            entries: ranked.length >= 2 && rankOf(ranked[0]) - rankOf(ranked[1]) === 1 ? [{ slot: ranked[0].slot, value: 1, text: "Won by 1" }] : [],
         },
         {
             title: "Daydreamer",

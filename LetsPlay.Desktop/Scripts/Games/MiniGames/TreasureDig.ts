@@ -6,7 +6,7 @@ import { bump, runnerRadius, shoveStun } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, disc, line, shape, tuft, underfoot, vignette, flood } from "../Scenery.ts";
 import { type Box, alpha, boardHeight, boardWidth, colours, countText, drawLayer, drawPop, drawProgressRing, drawText, ease, edge, fadeFor, fadeOutFor, hudHeight, popFor, radii, sizes, strokes, terrain, tileGap, drawGem, drawGlow } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { knockedMarks, zeros } from "../Rounds.ts";
 
 interface Dig {
     tile: number;
@@ -395,7 +395,7 @@ export default {
         found: game.found,
     }),
 
-    marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
+    marks: knockedMarks,
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls: fence }),
 

@@ -1,5 +1,5 @@
-import { alphas, boardHeight, boardWidth, colours, depths, drawBoxes, drawCross, drawNotice, drawPicture, drawProgressRing, drawRim, drawShadows, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, markers, named, noticeLog, overLayer, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, softLines, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
-import { apart, clamp } from "./Games/Geometry.ts";
+import { alphas, boardHeight, boardWidth, colours, depths, drawBoxes, drawCross, drawNotice, drawPicture, drawProgressRing, drawRim, drawShadows, drawText, drawTimerIn, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, markers, middle, named, noticeLog, overLayer, padding, pillHeight, pointerSize, pressFor, radii, ringGap, sizes, softLines, strokes, tagHeight, textWidth, timerWidth } from "./Games/Theme.ts";
+import { apart, clamp, isIn } from "./Games/Geometry.ts";
 import { lookOf, drawHeading, drawMarker, drawMarkerShadows, drawShape } from "./Games/Players.ts";
 import { tickFor } from "./Games/Rounds.ts";
 import { newRunner, step, accept, startDash, shove, runnerRadius, dashCooldown, dashSlack, pushMilliseconds, keepOut } from "./Games/Runner.ts";
@@ -204,7 +204,6 @@ const clockWindow = 2000;
 
 export const hostFrame = 16;
 const starTurn = 1200;
-const centre = { x: boardWidth / 2, y: boardHeight / 2 };
 
 const headingWindow = 100;
 const headingPace = 300;
@@ -303,7 +302,7 @@ const beatEvery = (beat: () => void) => {
 
 const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canvas, you, module, send, nameOf }: PageOptions<State, View, Secret>): Page<View, Secret> => {
     const context = canvas.getContext("2d")!;
-    const page = { view: null, secret: null, dots: {}, offset: null, lag: 0, pointer: { ...centre }, runner: null, dash: false, snap: 0, reports: 0, lastFrame: now(), moved: false, hits: [] as Hit[], control: { mode: "none" }, dotsCount: 0, frames: 0, slowestFrame: 0, countedAt: now(), paused: false, place: () => {} } as Page<View, Secret>;
+    const page = { view: null, secret: null, dots: {}, offset: null, lag: 0, pointer: { ...middle }, runner: null, dash: false, snap: 0, reports: 0, lastFrame: now(), moved: false, hits: [] as Hit[], control: { mode: "none" }, dotsCount: 0, frames: 0, slowestFrame: 0, countedAt: now(), paused: false, place: () => {} } as Page<View, Secret>;
     page.now = () => now() + (page.offset ?? 0);
 
     const trails = new Map<string, (Position & { at: number })[]>();
@@ -382,7 +381,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
 
         if (event.button !== 0 || scores) return;
         const at = document.pointerLockElement === canvas ? page.pointer : toBoard(event);
-        const hit = page.hits.find((box) => at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height);
+        const hit = page.hits.find((box) => isIn(box, at));
         if (hit) {
             Object.assign(page, { pressKey: hit.key, pressAt: now() });
             return send(hit.message);
@@ -436,7 +435,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         page.reports = Math.min(1, page.reports + milliseconds / tickFor);
         const at = Math.round(time + (page.offset ?? 0));
         if (mode === "run") {
-            page.runner ??= newRunner(control.at ?? centre);
+            page.runner ??= newRunner(control.at ?? middle);
             if (control.frozen) page.pointer = { x: page.runner.x, y: page.runner.y };
             step(page.runner, page.pointer, milliseconds, page.now(), fenced(control));
             if (control.steer) {
@@ -470,7 +469,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
         softLines(context);
         context.imageSmoothingQuality = "high";
         flood(context, colours.surface);
-        if (!page.view) return drawText(context, "Starting", boardWidth / 2, boardHeight / 2, { size: sizes.heading, weight: 700, colour: colours.textSoft, align: "center" });
+        if (!page.view) return;
         const positions = { ...page.dots };
         if (page.runner) positions[you] = { x: page.runner.x, y: page.runner.y, dashing: page.now() < page.runner.dashUntil };
         if (page.control.mode === "point") positions[you] = { ...page.pointer };
@@ -733,7 +732,7 @@ const pageOf = <State extends BoardState, View extends BoardView, Secret>({ canv
     const shade = (box: Area, key: string | null) => {
         if (!key) return;
         const time = now();
-        const over = page.pointer.x >= box.x && page.pointer.x <= box.x + box.width && page.pointer.y >= box.y && page.pointer.y <= box.y + box.height;
+        const over = isIn(box, page.pointer);
         if (over && page.hoverKey !== key) Object.assign(page, { hoverKey: key, hoverSince: time });
         if (!over && page.hoverKey === key) page.hoverKey = null;
         const hover = over ? ease((time - page.hoverSince!) / pressFor) : 0;
@@ -961,7 +960,7 @@ const hostBoard = <State extends BoardState, View extends BoardView, Secret>({ m
             pointers[slot] = { ...keepOut(onBoard(message), pointerSize, control.walls), stamp, at: hostTimeOf(slot, stamp, time) };
         } else if (message.kind === "run") {
             if (control.mode !== "run" || !placed(message)) return;
-            const runner = (runners[slot] ??= Object.assign(newRunner(control.at ?? centre), { reportedAt: time, stamp: -Infinity, at: time }));
+            const runner = (runners[slot] ??= Object.assign(newRunner(control.at ?? middle), { reportedAt: time, stamp: -Infinity, at: time }));
             if (message.dash === true && !control.frozen) startDash(runner, time, control.dash?.cooldown, dashSlack);
             if (message.snap !== (snaps[slot] ?? 0) || stamp <= runner.stamp) return;
             const pushing = time - runner.pushAt < pushMilliseconds ? (Math.hypot(runner.pushX, runner.pushY) * pushMilliseconds) / 1000 : 0;

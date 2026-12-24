@@ -32,7 +32,7 @@ public static class PageScript
                         or ObjectDisposedException
             )
         {
-            s_logger.Warn($"Failed To Call {function}, {exception.GetType().Name}");
+            s_logger.Warn($"Failed To Call {function}: Error={exception.GetType().Name}");
             return default;
         }
     }

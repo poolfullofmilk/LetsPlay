@@ -5,7 +5,7 @@ import { lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { lead, zeros } from "../Rounds.ts";
 import { runnerRadius, runnerSpeed, touchesAny } from "../Runner.ts";
-import { beam, block, disc, fadeDown, flood, line, type Paint, pool, ring, shade, shadow, shape, type Spot, tuft, vignette } from "../Scenery.ts";
+import { beam, block, disc, drawMirrored, fadeDown, flood, line, type Paint, pool, ring, shade, shadow, shape, type Spot, tuft, vignette } from "../Scenery.ts";
 import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, countText, cueTop, domed, drawGlow, drawLayer, drawNotice, drawPop, drawShield, drawZone, ease, fadeFor, gap, hudHeight, popFor, ringGap, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
 import { spotsRound, wayRound } from "./Wake.ts";
@@ -103,12 +103,12 @@ export const feast = { count: 30, radius: 9, over: 5000, speed: 105 };
 export const puffer = { reach: 300, swells: 2600, shows: 700 };
 
 export const happenings: { [kind in Happening]: { says: string; lasts: number } } = {
-    pack: { says: "Shark pack", lasts: 6000 },
-    whale: { says: "Here comes the whale", lasts: 9500 },
+    pack: { says: "Shark Pack", lasts: 6000 },
+    whale: { says: "Here Comes the Whale", lasts: 9500 },
     jellies: { says: "Jellyfish", lasts: 10500 },
-    gold: { says: "Golden shoal", lasts: 8500 },
-    feast: { says: "Feeding time", lasts: 11500 },
-    puffer: { says: "Puffer fish", lasts: 7500 },
+    gold: { says: "Golden Shoal", lasts: 8500 },
+    feast: { says: "Feeding Time", lasts: 11500 },
+    puffer: { says: "Puffer Fish", lasts: 7500 },
 };
 export const happensFrom = [11000, 30000, 49000];
 const saidFor = 2400;
@@ -791,18 +791,8 @@ const waters: { [water: string]: Water } = {
     },
 };
 
-const turned = (context: Paint, mirrored: boolean, paint: () => void) => {
-    context.save();
-    if (mirrored) {
-        context.translate(boardWidth, 0);
-        context.scale(-1, 1);
-    }
-    paint();
-    context.restore();
-};
-
 const paintWater = (context: Paint, { water, mirrored, solids, den }: BigFishView) => {
-    turned(context, mirrored, () => waters[water].paint(context));
+    drawMirrored(context, mirrored, () => waters[water].paint(context));
     waters[water].tunnel(context, den);
     for (const [index, solid] of solids.slice(2).entries()) waters[water].solid(context, solid, index);
     vignette(context, 0.4);
@@ -861,7 +851,7 @@ const drawSea = (context: Paint, view: BigFishView, now: number) => {
         const x = 460 + ray * 290 + Math.sin(now / 5600 + ray * 1.7) * 70;
         beam(context, terrain.cap, 0.14 + 0.05 * Math.sin(now / 2700 + ray * 2), [x, -60], [x - 330 + ray * 130, 1000], 50, 250);
     }
-    turned(context, mirrored, () => {
+    drawMirrored(context, mirrored, () => {
         drawVisitor(context, waters[water].visitor, now);
         if (water === "reef") drawLantern(context, now);
         if (water === "reef" || water === "harbour") drawKelp(context, now);

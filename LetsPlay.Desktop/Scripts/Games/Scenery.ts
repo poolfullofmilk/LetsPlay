@@ -360,6 +360,16 @@ export const bulbs = (context: Paint, from: Spot, to: Spot, sag: number, count: 
     }
 };
 
+export const drawMirrored = (context: Paint, mirrored: boolean, paint: () => void): void => {
+    context.save();
+    if (mirrored) {
+        context.translate(boardWidth, 0);
+        context.scale(-1, 1);
+    }
+    paint();
+    context.restore();
+};
+
 export const vignette = (context: Paint, strength: number): void => {
     const shade = context.createRadialGradient(boardWidth / 2, boardHeight / 2, boardHeight * 0.45, boardWidth / 2, boardHeight / 2, boardWidth * 0.62);
     shade.addColorStop(0, "rgba(0, 0, 0, 0)");

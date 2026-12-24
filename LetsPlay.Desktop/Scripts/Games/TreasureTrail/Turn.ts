@@ -1,5 +1,5 @@
 import type { BotMove, BotPage, Effect, Point, Random } from "../Contract.ts";
-import { apart } from "../Geometry.ts";
+import { apart, isIn } from "../Geometry.ts";
 import { newSeed, pick, shuffle, whole } from "../Random.ts";
 import { boardWidth, countText, edge, gap, hudHeight } from "../Theme.ts";
 import type { CursorPartyPlayer } from "../CursorParty/CursorParty.ts";
@@ -498,7 +498,7 @@ export const cardsOf = (treasure: Treasure, players: readonly CursorPartyPlayer[
     );
 };
 
-export const cardAt = (cards: readonly Card[], spot: Point): Card | undefined => cards.find((card) => spot.x >= card.x && spot.x <= card.x + card.width && spot.y >= card.y && spot.y <= card.y + card.height);
+export const cardAt = (cards: readonly Card[], spot: Point): Card | undefined => cards.find((card) => isIn(card, spot));
 
 const rollStage = (treasure: Treasure, players: readonly CursorPartyPlayer[], go: Go, now: number) => {
     Object.assign(go, { stage: "roll", since: now } satisfies Partial<Go>);

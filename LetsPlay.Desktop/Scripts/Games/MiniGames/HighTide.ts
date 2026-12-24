@@ -5,7 +5,7 @@ import { lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { lead, zeros } from "../Rounds.ts";
 import { bump, nearestTo, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
-import { block, bush, disc, flood, glint, house, lamp, line, luckAt, type Paint, pine, pool, ring, rocks, shade, shadow, shape, type Spot, tuft, vignette } from "../Scenery.ts";
+import { block, bush, disc, drawMirrored, flood, glint, house, lamp, line, luckAt, type Paint, pine, pool, ring, rocks, shade, shadow, shape, type Spot, tuft, vignette } from "../Scenery.ts";
 import { alpha, belowCue, boardHeight, boardWidth, colours, cueTop, domed, drawGlow, drawLayer, drawNotice, drawPlate, drawPop, ease, fadeFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
 import { drawGull } from "./Broadside.ts";
@@ -72,14 +72,14 @@ const quiet = [3200, 1200] as const;
 
 export const waves: { [kind in WaveKind]: { warn: number; speed: number; stand: number; reach: readonly [number, number]; says?: string } } = {
     plain: { warn: 750, speed: 1000, stand: 500, reach: [440, 1100] },
-    slanted: { warn: 750, speed: 1000, stand: 500, reach: [420, 540], says: "Slanted wave" },
-    gap: { warn: 900, speed: 1000, stand: 700, reach: [410, 520], says: "Find the gap" },
-    tongue: { warn: 750, speed: 1100, stand: 500, reach: [400, 480], says: "Long tongue" },
-    fingers: { warn: 900, speed: 1000, stand: 600, reach: [420, 540], says: "Three tongues" },
-    double: { warn: 750, speed: 1000, stand: 400, reach: [420, 600], says: "Double wave" },
-    big: { warn: 1200, speed: 620, stand: 1400, reach: [400, 410], says: "Big slow wave" },
-    quick: { warn: 600, speed: 1700, stand: 100, reach: [640, 980], says: "Quick wave" },
-    side: { warn: 900, speed: 900, stand: 600, reach: [430, 700], says: "From the side" },
+    slanted: { warn: 750, speed: 1000, stand: 500, reach: [420, 540], says: "Slanted Wave" },
+    gap: { warn: 900, speed: 1000, stand: 700, reach: [410, 520], says: "Find the Gap" },
+    tongue: { warn: 750, speed: 1100, stand: 500, reach: [400, 480], says: "Long Tongue" },
+    fingers: { warn: 900, speed: 1000, stand: 600, reach: [420, 540], says: "Three Tongues" },
+    double: { warn: 750, speed: 1000, stand: 400, reach: [420, 600], says: "Double Wave" },
+    big: { warn: 1200, speed: 620, stand: 1400, reach: [400, 410], says: "Big Slow Wave" },
+    quick: { warn: 600, speed: 1700, stand: 100, reach: [640, 980], says: "Quick Wave" },
+    side: { warn: 900, speed: 900, stand: 600, reach: [430, 700], says: "From the Side" },
 };
 export const everyWave = (Object.keys(waves) as WaveKind[]).flatMap((kind) => (kind === "slanted" || kind === "side" ? [-1, 1] : [kind === "plain" ? 0 : 1]).map((side) => [kind, side] as const));
 
@@ -662,16 +662,6 @@ const paintSand = (context: Paint, { sand, damp, shore }: Look) => {
     vignette(context, 0.3);
 };
 
-const turned = (context: Paint, mirrored: boolean, paint: () => void) => {
-    context.save();
-    if (mirrored) {
-        context.translate(boardWidth, 0);
-        context.scale(-1, 1);
-    }
-    paint();
-    context.restore();
-};
-
 const drawBoat = (context: Paint, x: number, y: number, now: number) => {
     const bob = Math.sin(now / 900) * 4;
     context.save();
@@ -777,23 +767,23 @@ const drawBeach = (context: Paint, view: HighTideView, page: DrawPage) => {
     const { now, positions, you } = page;
     const { beach, mirrored, walls, wave } = view;
     const placed = JSON.stringify([beach, mirrored, walls]);
-    drawLayer(context, "highTide", `${beach} ${mirrored}`, (layer) => turned(layer, mirrored, () => paintSand(layer, looks[beach])));
+    drawLayer(context, "highTide", `${beach} ${mirrored}`, (layer) => drawMirrored(layer, mirrored, () => paintSand(layer, looks[beach])));
     const loaded = you === undefined ? 0 : (view.carried[you] ?? 0);
     if (loaded)
-        turned(context, mirrored, () => {
+        drawMirrored(context, mirrored, () => {
             const beat = 0.5 + 0.5 * Math.sin(now / 240);
             line(context, alpha(colours.good, 0.35 + 0.35 * beat), strokes.bold, [[dry, 108], [dry, 1000]]);
             for (let row = 0; row < 5; row++) line(context, alpha(colours.good, 0.5 + 0.4 * beat), strokes.bold, [[dry - 14 - beat * 8, 206 + row * 180 - 15], [dry - 30 - beat * 8, 206 + row * 180], [dry - 14 - beat * 8, 206 + row * 180 + 15]]);
         });
     for (const shell of Object.values(view.shells)) if (now >= shell.born) drawShell(context, across(mirrored, shell), shellRadius * (0.5 + 0.5 * ease((now - shell.born) / fadeFor)), now);
-    turned(context, mirrored, () => drawSea(context, view, now));
+    drawMirrored(context, mirrored, () => drawSea(context, view, now));
     drawLayer(context, "highTideThings", placed, (layer) =>
-        turned(layer, mirrored, () => {
+        drawMirrored(layer, mirrored, () => {
             looks[beach].off(layer);
             for (const [index, wall] of [...walls.entries()].sort((one, other) => one[1].y - other[1].y)) looks[beach].thing(layer, wall, index, walls);
         }),
     );
-    turned(context, mirrored, () => {
+    drawMirrored(context, mirrored, () => {
         if (looks[beach].off === paintLight) drawGlow(context, ...lantern, 90 + 30 * Math.sin(now / 900), colours.warning);
         drawBoat(context, 1812, 850, now);
         for (let gull = 0; gull < 3; gull++) {

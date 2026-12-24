@@ -6,7 +6,7 @@ import { bump, runnerRadius, shoveStun, nearestTo } from "../Runner.ts";
 import { block, disc, fadeDown, frame, glint, line, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGem, drawGlow, drawLayer, drawPop, drawShadowOf, drawShield, drawZone, ease, fadeFor, gap, hudHeight, markers, popFor, ringGap, strokes, terrain } from "../Theme.ts";
 import { traceSoft } from "../Outline.ts";
-import { lead, zeros } from "../Rounds.ts";
+import { knockedMarks, lead, zeros } from "../Rounds.ts";
 
 interface Gem extends Point {
     born: number;
@@ -344,7 +344,7 @@ export default {
         deliveries: game.deliveries,
     }),
 
-    marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
+    marks: knockedMarks,
 
     control: (view, slot) => (view.gems.some((gem) => gem.carrier === slot) ? { mode: "run", at: view.starts[slot], speed: carrySpeed } : { mode: "run", at: view.starts[slot] }),
 

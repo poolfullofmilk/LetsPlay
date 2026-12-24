@@ -20,11 +20,7 @@ public sealed class Hosting(Action<SecureChannel> joined)
 
     public event Action<string, NoticeLevel>? Said;
 
-    public RoomState State =>
-        _served != RoomState.Open ? _served
-        : _locked ? RoomState.Locked
-        : _full ? RoomState.Full
-        : RoomState.Open;
+    public RoomState State => _locked && _served == RoomState.Open ? RoomState.Locked : _served;
 
     public string? Code { get; private set; }
 
@@ -42,7 +38,7 @@ public sealed class Hosting(Action<SecureChannel> joined)
             catch (OperationCanceledException) when (room.IsCancellationRequested) { }
             catch (OutdatedException)
             {
-                s_logger.Warn("Needs A Newer Version");
+                s_logger.Warn("Stopped Hosting: Reason=Outdated");
                 Set(RoomState.Outdated, null);
                 return;
             }
@@ -50,7 +46,7 @@ public sealed class Hosting(Action<SecureChannel> joined)
             {
                 if (Peer.IsNetworkFailure(exception))
                 {
-                    s_logger.Warn($"Failed To Reach The Relay, {exception.GetType().Name}");
+                    s_logger.Warn($"Failed To Reach The Relay: Error={exception.GetType().Name}");
                 }
                 else
                 {
@@ -127,7 +123,7 @@ public sealed class Hosting(Action<SecureChannel> joined)
         while (_locked || _full)
         {
             var locked = _locked;
-            s_logger.Info($"Turned Away A Join, {(locked ? "Locked" : "Full")}");
+            s_logger.Info($"Turned Away A Join: Reason={(locked ? "Locked" : "Full")}");
             await peer.RefuseAsync(locked ? Peer.Locked : Peer.Full, room);
             await peer.WaitForPeerAsync(room);
         }
@@ -145,7 +141,7 @@ public sealed class Hosting(Action<SecureChannel> joined)
         catch (Exception exception)
             when (exception is WrongCodeException or TimeoutException or InvalidDataException)
         {
-            s_logger.Warn($"Refused A Join, {exception.GetType().Name}");
+            s_logger.Warn($"Refused A Join: Error={exception.GetType().Name}");
             Said?.Invoke(
                 exception is WrongCodeException
                     ? "Here is a new code because someone entered a wrong one"

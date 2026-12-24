@@ -161,12 +161,13 @@ public partial class App : Application
 
     private static void LogStart(string webView)
     {
-        var sandboxed = AppInfo.SandboxRoot is null ? "" : ", Sandboxed";
         s_logger.Info(
-            $"Started {AppInfo.DisplayName} {AppInfo.VersionText} On {AppInfo.WindowsText}, .NET {Environment.Version}{sandboxed}"
+            $"Started {AppInfo.DisplayName}: Version={AppInfo.VersionText}, Windows={AppInfo.WindowsText}, DotNet={Environment.Version}, Sandboxed={AppInfo.SandboxRoot is not null}"
         );
         var memory = Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / Gigabyte);
-        s_logger.Info($"Found {ProcessorText()}, {memory} GB Of Memory And WebView2 {webView}");
+        s_logger.Info(
+            $"Found The PC: Processor={ProcessorText()}, Memory={memory} GB, WebView2={webView}"
+        );
     }
 
     private static string ProcessorText()

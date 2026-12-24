@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { lagOf } from "../Lag.ts";
 import { apart, clamp, tilesOf } from "../Geometry.ts";
-import { lead } from "../Rounds.ts";
+import { ghostMarks, lead } from "../Rounds.ts";
 import { traceSoft } from "../Outline.ts";
 import type { Shape } from "../Players.ts";
 import { drawShape } from "../Players.ts";
@@ -489,7 +489,7 @@ export default {
         out: game.out,
     }),
 
-    marks: (game) => Object.fromEntries(game.slots.filter((slot) => game.out[slot] !== undefined).map((slot) => [slot, { ghost: true }])),
+    marks: ghostMarks,
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
 

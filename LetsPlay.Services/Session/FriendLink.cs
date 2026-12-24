@@ -62,7 +62,7 @@ public sealed class FriendLink(int id, SecureChannel channel, bool isHost, Uri s
                         )
                     )
                 {
-                    s_logger.Debug($"Lost A Link, {exception.GetType().Name}");
+                    s_logger.Debug($"Lost A Link: Error={exception.GetType().Name}");
                 }
 
                 if (_peer is not null)

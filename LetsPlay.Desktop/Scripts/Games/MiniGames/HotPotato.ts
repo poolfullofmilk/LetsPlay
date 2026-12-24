@@ -81,7 +81,7 @@ const signFor = 2400;
 
 export const signs: { [twist in Exclude<Twist, "none">]: string } = {
     clock: "Shows Its Time",
-    hops: "Hops On by Itself",
+    hops: "Hops on by Itself",
     double: "Pays Double",
     sticky: "Sticks for a Moment",
     heavy: "Flies Slowly",

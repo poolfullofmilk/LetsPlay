@@ -353,7 +353,7 @@ const drawCars = (context: Paint, view: JaywalkView, cars: readonly CarBody[]) =
 export default {
     id: "jaywalk",
     title: "Jaywalk",
-    rules: ["Cross the road and back", "A car knocks you back to the kerb"],
+    rules: ["Cross the road and back", "A car knocks you back to the curb"],
     blurb: "Dash across the traffic",
     track: "arcade",
     mouse: "run",

@@ -174,7 +174,7 @@ const rankChecks = (check: Check) => {
     const scores = Untangle.standings(game).map((standing) => standing.score);
     const award = Untangle.award(game);
     check("ranked by points, a tie to the fewest crossings left", scores[1] > scores[2] && scores[2] > scores[0] && scores[0] > 3 && Untangle.resultOf(game, 1) === "7 Points", scores.join());
-    check("Unraveller to the fastest net", award.title === "Unraveller" && award.lowest && isDeepStrictEqual(award.entries, [{ slot: 1, value: 6200, text: "6.2s" }, { slot: 2, value: 9100, text: "9.1s" }]));
+    check("Unraveler to the fastest net", award.title === "Unraveler" && award.lowest && isDeepStrictEqual(award.entries, [{ slot: 1, value: 6200, text: "6.2s" }, { slot: 2, value: 9100, text: "9.1s" }]));
 };
 
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {

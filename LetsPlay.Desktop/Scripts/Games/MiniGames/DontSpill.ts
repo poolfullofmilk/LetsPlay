@@ -3,7 +3,7 @@ import { angleBetween, apart, clamp, fenceOf } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import { lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
-import { lead, zeros } from "../Rounds.ts";
+import { knockedMarks, lead, zeros } from "../Rounds.ts";
 import { bump, nearestTo, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
 import { block, bulbs, cloud, disc, fadeDown, flood, frame, glint, line, moon, type Paint, palm, pool, ring, shade, shape, type Spot, stars, vignette } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, domed, drawGlow, drawLayer, drawNotice, drawPlate, drawPop, drawProgressRing, drawZone, ease, fadeFor, popFor, ringGap, strokes, terrain } from "../Theme.ts";
@@ -819,7 +819,7 @@ export default {
 
     view: ({ endsAt, starts, look, centre, tables, happens, walkers, double, lit, trays, servings, puddles, points }) => ({ endsAt, starts, look, centre, tables, happens, walkers, double, lit, trays, servings, puddles, points }),
 
-    marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
+    marks: knockedMarks,
 
     control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], walls: wallsOf(view), ...(view.trays[slot] && { speed: carrySpeed }), ...(isOn(view.happens, "rain", now) && { slippery: true }) }),
 

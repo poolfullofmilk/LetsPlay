@@ -2,6 +2,7 @@ using LetsPlay.Data.Enums;
 using LetsPlay.Data.ViewModels.Party;
 using LetsPlay.Desktop.Components.Shared.Common;
 using LetsPlay.Desktop.Components.Shared.Dialogs;
+using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -30,6 +31,8 @@ public partial class PartyPanel
 
     private bool BotPlays => Lobby?.Players.Any(player => player.Bot) == true;
 
+    private bool HasNoBotSeat => !BotPlays && Lobby?.Players.Length == Party.MostPlayers;
+
     private int Missing =>
         Math.Max(0, (Game?.Fewest ?? 0) - (Lobby?.Players.Count(player => !player.Away) ?? 0));
 
@@ -45,7 +48,7 @@ public partial class PartyPanel
     private string Caption =>
         Lobby?.StartsIn is { } seconds ? $"Starting in {Math.Ceiling(seconds)}s"
         : Party.IsHost ? "Party Code"
-        : "Hosted by";
+        : "Hosted By";
 
     internal static string BackdropOf(LobbyView? lobby) =>
         lobby?.Picked is { Maps.Length: > 0 } ? PictureOf(lobby) : "Guide/garden.webp";

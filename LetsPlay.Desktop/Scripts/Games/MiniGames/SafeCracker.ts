@@ -334,7 +334,7 @@ export const doors: { [kind in Kind]: Door } = {
     turning: { sign: "The Dial Turns", frame: "#c47a45", steel: "#7a5540", knob: "#d99a62", spokes: 5 },
     creeping: { sign: "The Number Creeps", frame: "#6fa65a", steel: "#566b4a", knob: "#9cc27c", spokes: 3, drips: "#a5d86e" },
     compass: { sign: "Follow the Needle", frame: "#3f74b5", steel: "#4a5f80", knob: "#8fb0d9", spokes: 4 },
-    warm: { sign: "Warmer Is Nearer", frame: "#d9694f", steel: "#80493f", knob: "#e0a08a", spokes: 0 },
+    warm: { sign: "Warmer is Nearer", frame: "#d9694f", steel: "#80493f", knob: "#e0a08a", spokes: 0 },
     lying: { sign: "Small Swings Lie", frame: "#9a78c9", steel: "#594a78", knob: "#c2a8e6", spokes: 6 },
     shy: { sign: "Keep It Turning", frame: "#e08fb0", steel: "#86566c", knob: "#f0b8cd", spokes: 8 },
     rings: { sign: "Three Rings", frame: "#e6cf8a", steel: "#454b57", knob: "#e6cf8a", spokes: 0 },

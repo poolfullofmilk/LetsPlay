@@ -1269,7 +1269,7 @@ const awardChecks = (check: Check) => {
     const pair = partyAwards(seeded(91), swings, contenders([12, 11]), {});
     const photo = awardOf("Photo Finish", swings, [12, 11, 9, 4]);
     const dreamer = awardOf("Daydreamer", swings, undefined, { 1: 700, 2: 500 });
-    check("wooden spoon, photo finish and daydreamer follow their rules, a tie for last going to one of them", spoon?.slot === 3 && spoon.text === "4 Stars" && [2, 3].includes(tiedSpoon?.slot ?? -1) && !pair.some((award) => award.title === "Wooden Spoon") && photo?.slot === 0 && photo.text === "Won By 1" && !awardOf("Photo Finish", swings, [12, 10, 9, 4]) && !awardOf("Photo Finish", swings, [12, 12, 9, 4]) && dreamer?.slot === 1 && dreamer.text === "Away 11.7s", JSON.stringify([spoon, tiedSpoon, photo, dreamer].map((award) => [award?.slot, award?.text])));
+    check("wooden spoon, photo finish and daydreamer follow their rules, a tie for last going to one of them", spoon?.slot === 3 && spoon.text === "4 Stars" && [2, 3].includes(tiedSpoon?.slot ?? -1) && !pair.some((award) => award.title === "Wooden Spoon") && photo?.slot === 0 && photo.text === "Won by 1" && !awardOf("Photo Finish", swings, [12, 10, 9, 4]) && !awardOf("Photo Finish", swings, [12, 12, 9, 4]) && dreamer?.slot === 1 && dreamer.text === "Away 11.7s", JSON.stringify([spoon, tiedSpoon, photo, dreamer].map((award) => [award?.slot, award?.text])));
 
     const earned = [...Array(10).keys()].map((index) => ({ title: `Award ${index}`, slot: index % 4, name: names[index % 4], text: "1", line: "A line", at: 0 }));
     const six = pickAwards(seeded(92), earned, awardsShown, 100000);

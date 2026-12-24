@@ -5,6 +5,12 @@ export const apart = (one: Point, other: Point): number => Math.hypot(one.x - ot
 
 export const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), high);
 
+export const isIn = (box: Point & { width: number; height: number }, { x, y }: Point): boolean => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+
+export const mix = (from: number, to: number, share: number): number => from + (to - from) * share;
+
+export const smooth = (share: number): number => share * share * (3 - 2 * share);
+
 export const angleBetween = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 export const nearestOn = (from: Point, to: Point, spot: Point): Point => {

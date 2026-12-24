@@ -55,7 +55,7 @@
             {
                 <MudText Typo="Typo.body1"
                          Color="@(Party.Room == RoomState.Outdated ? Color.Warning : Color.Default)">
-                    @(Party.Room == RoomState.Outdated ? "Update to let friends join" : "Getting a code")
+                    @(Party.Room == RoomState.Outdated ? "Update to let friends join" : "Getting a Code")
                 </MudText>
             }
         </MudElement>
@@ -149,7 +149,7 @@
                                      TransformOrigin="Origin.TopRight">
                                 <MudMenuItem Icon="@Icons.Material.Rounded.SmartToy"
                                              AutoClose="false"
-                                             Disabled="@(!BotPlays && lobby.Players.Length == Party.MostPlayers)"
+                                             Disabled="HasNoBotSeat"
                                              OnClick="() => Party.SeatBotAsync(!BotPlays)">
                                     <ItemLabel Text="Play with a Bot"
                                                Detail="@OnOrOff(BotPlays)" />

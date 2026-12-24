@@ -12,7 +12,7 @@
                   UpdateFound="OfferByHandAsync" />
     </BarStart>
     <BarCenter>
-        @if (InGame && Party.IsHost && Party.Code is { } code)
+        @if (ShownCode is { } code)
         {
             <MudStack @key="code"
                       Row
@@ -43,7 +43,7 @@
 
         @if (CanVote)
         {
-            <Tooltip Text="Pauses after this round once everyone agrees"
+            <Tooltip Text="Pauses After This Round Once Everyone Agrees"
                      Placement="Placement.Bottom">
                 <MudButton Variant="Variant.Text"
                            Size="Size.Small"
@@ -54,7 +54,7 @@
             </Tooltip>
         }
 
-        @if (Party.State == PartyState.Live && (!InGame || Party.Practising))
+        @if (CanLeave)
         {
             <MudButton Variant="Variant.Text"
                        Color="Color.Error"
@@ -64,7 +64,7 @@
             </MudButton>
         }
 
-        @if (!InGame)
+        @if (!Party.InGame)
         {
             <IconButton Icon="@Icons.Material.Rounded.EmojiEvents"
                         Text="Stats"

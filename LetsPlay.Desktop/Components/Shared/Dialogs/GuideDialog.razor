@@ -31,11 +31,11 @@
             <MudStack @key="Picked.Id"
                       Spacing="4"
                       Class="guide-page fade-in">
-                <img src="@($"Guide/{Picked.Id}.webp")"
-                     alt="@Picked.Title"
-                     width="1280"
-                     height="720"
-                     class="guide-picture" />
+                <MudImage Src="@($"Guide/{Picked.Id}.webp")"
+                          Alt="@Picked.Title"
+                          Width="1280"
+                          Height="720"
+                          Class="guide-picture" />
                 <MudStack Row
                           AlignItems="AlignItems.Center"
                           Spacing="2">
@@ -51,7 +51,7 @@
                             @fact
                         </MudChip>
                     }
-                    @if (Picked.Mini && Party.State == PartyState.Off)
+                    @if (CanPractice)
                     {
                         <MudButton Variant="Variant.Text"
                                    Color="Color.Info"

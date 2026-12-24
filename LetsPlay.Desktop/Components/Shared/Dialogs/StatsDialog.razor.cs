@@ -57,14 +57,19 @@ public partial class StatsDialog
             .Select(player => (Name: player.Key, Stats: player.Value.Games[game.Id]))
             .OrderByDescending(holder => holder.Stats.BestScore)
             .ToArray();
-        return holders.Length == 0
-            ? null
-            : new Record(
-                game,
-                holders[0].Stats.BestResult,
-                holders[0].Name,
-                holders.Max(holder => holder.Stats.Played)
-            );
+        if (holders.Length == 0)
+        {
+            return null;
+        }
+
+        var (name, best) = holders[0];
+        var isScored = best.BestScore is not null;
+        return new Record(
+            game,
+            isScored ? best.BestResult : "-",
+            isScored ? name : "-",
+            holders.Max(holder => holder.Stats.Played)
+        );
     }
 
     private static GuideDialog.Game? MostOf(PlayerStats player, Func<GameStats, int> count)

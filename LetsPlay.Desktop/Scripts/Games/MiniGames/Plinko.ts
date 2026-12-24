@@ -378,7 +378,7 @@ const dropOf = (random: Random, order: readonly Kind[], round: number, at: numbe
 const startDrop = (game: PlinkoGame, effects: Effect[]) => {
     game.drop = dropOf(game.random, game.order, game.drop.round + 1, game.nextAt);
     Object.assign(game, { picks: new Map(), fall: null, paid: new Set() });
-    effects.push({ kind: "note", text: `Started Round ${game.drop.round} of ${rounds}` });
+    effects.push({ kind: "note", text: `Started Round ${game.drop.round} Of ${rounds}` });
 };
 
 const lock = (game: PlinkoGame, effects: Effect[]) => {
@@ -817,7 +817,7 @@ export default {
         context.restore();
         drawWins(context, view, landings, now, you);
         const since = now - drop.at;
-        if (since >= 0 && since < toldFor && (board.hops || drop.round === rounds)) drawNotice(context, { text: drop.round === rounds ? "This round pays double" : "The prizes move", top: belowRound - 12 });
+        if (since >= 0 && since < toldFor && (board.hops || drop.round === rounds)) drawNotice(context, { text: drop.round === rounds ? "This Round Pays Double" : "The Prizes Move", top: belowRound - 12 });
         else if (!fall) drawFinds(context, view.picked.map((slot) => ({ slot })), boardWidth / 2, belowRound + 4);
         if (pointer && you !== undefined) drawMarkers(context, [{ slot: you, x: pointer.x, y: pointer.y, size: pointerSize }]);
     },

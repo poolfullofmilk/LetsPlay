@@ -198,13 +198,13 @@
 
 .look-choices {
     display: grid;
-    grid-template-columns: repeat(10, 40px);
+    grid-template-columns: repeat(10, var(--field-height));
     gap: 4px;
 }
 
     .look-choices .mud-icon-button {
-        width: 40px;
-        height: 40px;
+        width: var(--field-height);
+        height: var(--field-height);
         padding: 0;
         border-radius: var(--radius-inner);
     }

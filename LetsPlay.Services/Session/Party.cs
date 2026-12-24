@@ -16,6 +16,8 @@ public sealed class Party
 
     private const int MostFriends = MostPlayers - 1;
     private const int LongestNote = 600;
+    private const string PartyFull = "This party is full";
+    private const string NoAnswer = "No answer from the host so check the internet on both PCs";
 
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
     private static readonly Logger s_pageLogger = LogManager.GetLogger(PageLogger);
@@ -49,6 +51,8 @@ public sealed class Party
     public bool CodeBurned { get; private set; }
 
     public LobbyView? Lobby { get; private set; }
+
+    public bool InGame => Lobby is { InGame: true };
 
     public RoomState Room => _hosting?.State ?? RoomState.Locked;
 
@@ -118,7 +122,7 @@ public sealed class Party
         limit.CancelAfter(s_joinLimit);
         try
         {
-            var channel = await Joining.ProveAsync(settings.ServerUri, typed, limit.Token);
+            var channel = await Peer.ProveAsync(settings.ServerUri, typed, limit.Token);
             s_logger.Info("Joined A Party");
             var shown = new TaskCompletionSource(
                 TaskCreationOptions.RunContinuationsAsynchronously
@@ -137,7 +141,7 @@ public sealed class Party
                 || Peer.IsNetworkFailure(exception)
             )
         {
-            s_logger.Warn($"Failed To Join, {exception.GetBaseException().GetType().Name}");
+            s_logger.Warn($"Failed To Join: Error={exception.GetBaseException().GetType().Name}");
             CodeBurned = exception is WrongCodeException;
             if (exception is WrongCodeException or NoRoomException)
             {
@@ -165,7 +169,7 @@ public sealed class Party
         }
 
         s_logger.Info(EndsWithMe ? "Ended The Party" : "Left The Party");
-        if (!IsHost && Lobby is not { InGame: true })
+        if (!IsHost && !InGame)
         {
             KeepForRejoin(null);
         }
@@ -214,7 +218,7 @@ public sealed class Party
         if (
             OwnerKey.IsHere
             && await AskAsync<string>("letsPlay.challenge", what) is { } challenge
-            && await OwnerKey.SignAsync(challenge) is { } proof
+            && await Task.Run(() => OwnerKey.Sign(challenge)) is { } proof
         )
         {
             await CallAsync("letsPlay.force", what, proof);
@@ -299,7 +303,7 @@ public sealed class Party
             TakeOverAsync(links, leads, leads ? "You host now" : $"{next.Name} hosts now")
         );
         _handover = handover;
-        s_logger.Info(leads ? "Takes Over The Party" : "Follows The Next Host");
+        s_logger.Info(leads ? "Started Taking Over The Party" : "Started Following The Next Host");
         if (!hostLeft)
         {
             var lost = IsHost ? "your friends" : "the host";
@@ -359,10 +363,9 @@ public sealed class Party
             reason switch
             {
                 "ended" => "The host ended the party",
-                "full" => "The party is full",
+                "full" => PartyFull,
                 "mismatch" => "Update both copies because the host has another version",
-                _ when State == PartyState.Joining =>
-                    "No answer from the host so check the internet on both PCs",
+                _ when State == PartyState.Joining => NoAnswer,
                 _ => "Lost the connection to the host",
             },
             reason is "ended" or "full" ? NoticeLevel.Info : NoticeLevel.Warning
@@ -409,9 +412,8 @@ public sealed class Party
             WrongCodeException => "That code was wrong so ask the host for the new one",
             TooManyTriesException => "Wait a minute before you try again",
             RefusedException { Locked: true } => "This party is locked so ask the host to open it",
-            RefusedException => "This party is full",
-            OperationCanceledException or TimeoutException =>
-                "No answer from the host so check the internet on both PCs",
+            RefusedException => PartyFull,
+            OperationCanceledException or TimeoutException => NoAnswer,
             RelayClosedException or InvalidDataException =>
                 "This code stopped working so ask the host for the new one",
             _ => null,
@@ -424,9 +426,9 @@ public sealed class Party
         {
             return JsonSerializer.Deserialize<T>(json, s_json);
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            s_logger.Warn($"Failed To Read {typeof(T).Name}");
+            s_logger.Warn($"Failed To Read {typeof(T).Name}: Error={exception.GetType().Name}");
             return null;
         }
     }

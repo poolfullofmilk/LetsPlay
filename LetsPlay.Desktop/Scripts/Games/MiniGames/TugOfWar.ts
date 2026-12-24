@@ -6,7 +6,7 @@ import { whole } from "../Random.ts";
 import { endRound, grace, zeros, allHidden } from "../Rounds.ts";
 import { block, cloud, disc, dust, fadeDown, house, line, oak, type Paint, shape, type Spot, tuft, flood, ring, shade } from "../Scenery.ts";
 import { both, drawTeamBanner, drawTeams, squads, type Team, type TeamGame, type Teams } from "../Teams.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCount, drawGlow, drawLayer, drawPlate, drawPop, drawRound, drawText, ease, fadeFor, fitText, goFor, hudHeight, isWatching, named, popFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCountdown, drawGlow, drawLayer, drawPlate, drawPop, drawRound, drawText, ease, fadeFor, fitText, hudHeight, isWatching, named, popFor, sizes, strokes, terrain } from "../Theme.ts";
 import { drawConfetti, steady } from "../Toon.ts";
 import { goodWithin, perfectWithin, soundLead } from "./BeatDrop.ts";
 
@@ -474,9 +474,7 @@ export default {
         if (view.winner !== null && ended > tugFor) drawConfetti(context, [squads[view.winner].colour, "#ffffff", squads[view.winner].colour, colours.accent], ended - tugFor);
         drawRound(context, view.round, rounds);
         drawWords(context, view, page, yours);
-        const left = view.goAt - now;
-        if (view.round > 1 && left > 0 && left <= countFrom * 1000) drawCount(context, String(Math.ceil(left / 1000)), Math.ceil(left / 1000) * 1000 - left);
-        else if (view.round > 1 && left <= 0 && -left < goFor) drawCount(context, "Go", -left);
+        if (view.round > 1) drawCountdown(context, view.goAt - now);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

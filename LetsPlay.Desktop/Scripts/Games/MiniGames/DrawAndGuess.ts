@@ -1,6 +1,6 @@
 import type { BotMove, BotPage, BySlot, DrawPage, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { apart, clamp } from "../Geometry.ts";
+import { apart, clamp, isIn } from "../Geometry.ts";
 import { behindHost } from "../Lag.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
@@ -99,9 +99,8 @@ const padGap = gap * 1.5;
 const findsTop = padTop + padHeight + ringGap;
 export const padBoxes: Box[] = [0, 1, 2, 3].map((index) => ({ x: boardWidth / 2 + (index - 2) * (padWidth + padGap) + padGap / 2, y: padTop, width: padWidth, height: padHeight, radius: radii.panel }));
 export const clearBox: Box = { x: 1330, y: padTop, width: 180, height: padHeight, radius: radii.panel };
-const inside = (box: Box, { x, y }: Point) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
 const onSheet = (sheet: Box, { x, y }: Point): Point => ({ x: Math.round(clamp(x - sheet.x, 0, sheet.width)), y: Math.round(clamp(y - sheet.y, 0, sheet.height)) });
-const pressOf = (sheet: Box, spot: Point, down: boolean) => (inside(clearBox, spot) ? "clear" : down ? "up" : inside(sheet, spot) ? "down" : null);
+const pressOf = (sheet: Box, spot: Point, down: boolean) => (isIn(clearBox, spot) ? "clear" : down ? "up" : isIn(sheet, spot) ? "down" : null);
 const spotsIn = (strokes: readonly Point[][]) => strokes.reduce((sum, stroke) => sum + stroke.length, 0);
 
 const teamsOf = (order: readonly number[]): number[][] => {
@@ -134,7 +133,7 @@ const startRound = (game: DrawAndGuessGame, now: number, effects: Effect[]) => {
     game.drawn.push(word);
     game.turn = turn;
     game.word = word;
-    effects.push({ kind: "sound", name: "ready", at: turn.at }, { kind: "note", text: `Started Round ${game.round}, ${word} out of ${turn.answers.join(", ")}` });
+    effects.push({ kind: "sound", name: "ready", at: turn.at }, { kind: "note", text: `Started Round ${game.round}, ${word} Out Of ${turn.answers.join(", ")}` });
 };
 
 const settle = (game: DrawAndGuessGame, turn: Turn, now: number, effects: Effect[]) => {
@@ -150,7 +149,7 @@ const settle = (game: DrawAndGuessGame, turn: Turn, now: number, effects: Effect
     game.reveal = { right, picks: Object.fromEntries(game.guesses.map(({ slot, answer }) => [slot, answer])), gains };
     game.endedAt = Math.round(now);
     game.nextAt = game.endedAt + revealFor;
-    effects.push({ kind: "sound", name: "award" }, { kind: "note", text: `Settled Round ${game.round}, ${rights.length} of ${game.guesses.length} Right` });
+    effects.push({ kind: "sound", name: "award" }, { kind: "note", text: `Settled Round ${game.round}, ${rights.length} Of ${game.guesses.length} Right` });
     for (const { slot, answer } of game.guesses) effects.push({ kind: "sound", name: answer === right ? "match" : "miss", slot });
 };
 
@@ -446,7 +445,7 @@ export default {
         const seen = Math.round(now - message.lag);
         if (seen < turn.at || seen >= turn.until) return;
         if (!turn.artists.includes(slot)) {
-            const answer = padBoxes.findIndex((pad) => inside(pad, message));
+            const answer = padBoxes.findIndex((pad) => isIn(pad, message));
             if (answer < 0 || game.guesses.some((guess) => guess.slot === slot)) return;
             game.guesses.push({ slot, answer, seen });
             effects.push({ kind: "sound", name: "flip", slot });

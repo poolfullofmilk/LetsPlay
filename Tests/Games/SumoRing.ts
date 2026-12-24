@@ -1,9 +1,9 @@
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point, Positions, PushEffect, SnapEffect, SoundEffect, StunEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import SumoRing, { type SumoRingGame, creditFor, largest, middle, radiusAt, roundFor, rounds, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SumoRing.ts";
+import SumoRing, { type SumoRingGame, creditFor, largest, radiusAt, roundFor, rounds, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SumoRing.ts";
 import { bumpSpeed, pushMilliseconds, shoveStun } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { fadeFor, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { fadeFor, middle, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { type Timed, frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
 import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 

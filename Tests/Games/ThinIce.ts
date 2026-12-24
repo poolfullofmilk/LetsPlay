@@ -1,10 +1,10 @@
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ThinIce, { type ThinIceGame, banks, breakFor, crackPause, graceFor, holdFor, iceShove, leap, middle, nudge, openAt, roundFor, rounds, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ThinIce.ts";
+import ThinIce, { type ThinIceGame, banks, breakFor, crackPause, graceFor, holdFor, iceShove, leap, nudge, openAt, roundFor, rounds, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ThinIce.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bumpSpeed, dashMilliseconds, newRunner, pushMilliseconds, runnerRadius, shove, startDash, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { boardHeight, hudHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { boardHeight, hudHeight, middle, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
 import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 

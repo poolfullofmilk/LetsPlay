@@ -237,7 +237,7 @@ export const endOf = (random: Random, order: readonly Kind[], round: number, at:
 
 const startEnd = (game: WindShotGame, effects: Effect[]) => {
     Object.assign(game, endOf(game.random, game.order, game.end.round + 1, game.nextAt), { shots: {}, endedAt: null });
-    effects.push({ kind: "note", text: `Started Arrow ${game.end.round} of ${rounds}` });
+    effects.push({ kind: "note", text: `Started Arrow ${game.end.round} Of ${rounds}` });
 };
 
 const settle = (game: WindShotGame, now: number, effects: Effect[]) => {
@@ -793,7 +793,7 @@ export default {
         drawGusts(context, wind, now);
         const live = now >= end.at;
         if (live) drawWind(context, windAt(end, now), now);
-        if (live && end.turn && endedAt === null && now < end.turn.at + turnShown) drawPlate(context, now < end.turn.at ? `Turns in ${Math.ceil((end.turn.at - now) / 1000)}s` : "The wind turned", post.x, board.y + board.height + 44, sizes.body, colours.warningTonal);
+        if (live && end.turn && endedAt === null && now < end.turn.at + turnShown) drawPlate(context, now < end.turn.at ? `Turns in ${Math.ceil((end.turn.at - now) / 1000)}s` : "The Wind Turned", post.x, board.y + board.height + 44, sizes.body, colours.warningTonal);
         drawRound(context, end.round, rounds);
         const mine = you !== undefined && view.points[you] !== undefined && endedAt === null ? yourShot(view, page) : null;
         const over = endedAt === null ? 0 : ease((now - endedAt) / fadeFor);

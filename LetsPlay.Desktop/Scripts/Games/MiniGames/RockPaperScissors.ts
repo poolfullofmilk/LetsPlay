@@ -10,7 +10,7 @@ import { block, disc, fadeDown, flood, frame, line, oak, ring, shade, shape, typ
 import { alpha, boardHeight, boardWidth, colours, countText, depths, domed, drawCue, drawLayer, drawPop, drawProgressRing, drawShadowOf, drawShield, drawText, drawZone, ease, fadeFor, popFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
 import { inside, paintHedge, shadeLong } from "./BalloonBash.ts";
-import { flipped, nowAndThen, spotsRound, wayRound } from "./Wake.ts";
+import { flipped, long, nowAndThen, round, spotsRound, wayRound } from "./Wake.ts";
 
 export type Sign = 0 | 1 | 2;
 export const [rock, paper, scissors]: [Sign, Sign, Sign] = [0, 1, 2];
@@ -80,8 +80,6 @@ type Kind = "bench" | "hedge" | "bricks" | "dome" | "planter" | "table" | "tyres
 type Solid = Wall & { kind: Kind };
 type Lines = "court" | "pitch" | "track" | "squares";
 
-const round = (kind: Kind, usual: number) => (x: number, y: number, radius = usual): Solid => ({ kind, x, y, radius });
-const long = (kind: Kind, wideUsual = 0, highUsual = 0) => (x: number, y: number, width = wideUsual, height = highUsual): Solid => ({ kind, x, y, width, height });
 const [dome, planter, tyres, pool, roundabout] = [round("dome", 96), round("planter", 52), round("tyres", 34), round("pool", 92), round("roundabout", 80)];
 const [bench, hedge, bricks, table, sandpit, tube, cube] = [long("bench", 164, 38), long("hedge"), long("bricks"), long("table", 176, 98), long("sandpit", 236, 150), long("tube", 170, 72), long("cube", 72, 72)];
 
@@ -806,7 +804,7 @@ export default {
             drawPop(context, "+1", x, y - signAbove - signReach, now - at, lookOf(by).colour);
         }
         if (warning) {
-            const box = drawCue(context, "New signs for everyone", colours.text, null, strokes.ring * 4);
+            const box = drawCue(context, "New Signs for Everyone", colours.text, null, strokes.ring * 4);
             drawProgressRing(context, box.x + box.height / 2, box.y + box.height / 2, 8, (view.dealAt - now) / warnFor, colours.warning);
         }
     },

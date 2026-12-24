@@ -1,4 +1,4 @@
-import type { BotMove, BotPage, Point, Positions, Wall } from "../Contract.ts";
+import type { BotMove, BotPage, Pillar, Point, Positions, Rectangle, Wall } from "../Contract.ts";
 import { apart, nearestOn } from "../Geometry.ts";
 import { runnerRadius, touchesAny } from "../Runner.ts";
 import { boardHeight, boardWidth } from "../Theme.ts";
@@ -53,6 +53,9 @@ export const headingAt = (wakes: Wakes, slot: number, back: number): number => {
     const [from, to] = [spotBack(wakes, slot, back + 14), spotBack(wakes, slot, Math.max(0, back - 14))];
     return from && to ? Math.atan2(to.y - from.y, to.x - from.x) : 0;
 };
+
+export const round = <Kind extends string>(kind: Kind, usual: number) => (x: number, y: number, radius = usual): Pillar & { kind: Kind } => ({ kind, x, y, radius });
+export const long = <Kind extends string>(kind: Kind, wideUsual = 0, highUsual = 0) => (x: number, y: number, width = wideUsual, height = highUsual): Rectangle & { kind: Kind } => ({ kind, x, y, width, height });
 
 export const flipped = <Each extends Wall>(solids: readonly Each[], turn: number, middleY: number): Each[] =>
     solids.map((solid) => {

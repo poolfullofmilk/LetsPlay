@@ -5,7 +5,7 @@ import { between, seeded } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
 import { block, disc, house, line, pine, pool, shadow, shape, smoke, type Paint, type Spot, vignette, flood, shade } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, hudHeight, strokes, terrain } from "../Theme.ts";
-import { zeros } from "../Rounds.ts";
+import { knockedMarks, zeros } from "../Rounds.ts";
 
 type Wave = [period: number, start: number];
 
@@ -299,7 +299,7 @@ export default {
         points: Object.fromEntries(game.slots.map((slot) => [slot, Math.round(game.points[slot] * 10) / 10])),
     }),
 
-    marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
+    marks: knockedMarks,
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
 

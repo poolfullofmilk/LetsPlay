@@ -1,5 +1,5 @@
 import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
-import { clamp } from "../Geometry.ts";
+import { clamp, isIn } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { drawMarker, drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
@@ -68,7 +68,7 @@ export const asks: Ask[][] = [
     [{ text: "the Hats", hat: true }, { text: "the Animals Without a Hat", hat: false }, { text: "the Crowns", hat: 3 }, { text: "the Cowboy Hats", hat: 5 }, { text: "the Wizard Hats", hat: 6 }],
     every.flatMap((kind) => [{ text: `the ${animals[kind]} in a Hat`, kinds: [kind], hat: true }, { text: `the ${animals[kind]} Without a Hat`, kinds: [kind], hat: false }]),
     [
-        ...every.map((kind) => ({ text: `Everyone but the ${animals[kind]}`, kinds: every.filter((other) => other !== kind) })),
+        ...every.map((kind) => ({ text: `Everyone But the ${animals[kind]}`, kinds: every.filter((other) => other !== kind) })),
         ...every.flatMap((kind) => every.slice(kind + 1).map((other) => ({ text: `the ${animals[kind]} and ${animals[other]}`, kinds: [kind, other] }))),
         ...every.flatMap((kind) => [-1, 1].map((way) => ({ text: `the ${animals[kind]} Going ${way > 0 ? "Right" : "Left"}`, kinds: [kind], way }))),
     ],
@@ -252,7 +252,7 @@ const drawPads = (context: Paint, view: HeadCountView, parade: Parade, own: numb
     const ended = view.endedAt;
     const settled = ended === null ? 0 : ease((now - ended) / fadeFor);
     const right = countOf(parade);
-    const isOver = (box: Box) => ended === null && spot && spot.x >= box.x && spot.x <= box.x + box.width && spot.y >= box.y && spot.y <= box.y + box.height;
+    const isOver = (box: Box) => ended === null && spot && isIn(box, spot);
     drawBoxes(context, padBoxes.map((box, index) => ({ ...box, tint: index + 1 === right && settled ? colours.goodTonal : index + 1 === own ? colours.tonal : isOver(box) ? colours.hover : null })), { fill: colours.popover });
     for (const [index, box] of padBoxes.entries()) {
         const number = index + 1;
@@ -341,7 +341,7 @@ export default {
         if (!parade || !isClick(message) || game.endedAt !== null || !game.slots.includes(slot)) return;
         const seen = now - message.lag;
         if (seen < parade.opensAt || seen >= parade.until) return;
-        const index = padBoxes.findIndex((box) => message.x >= box.x && message.x <= box.x + box.width && message.y >= box.y && message.y <= box.y + box.height);
+        const index = padBoxes.findIndex((box) => isIn(box, message));
         if (index < 0 || game.picks[slot] === index + 1) return;
         game.picks[slot] = index + 1;
         game.pickedAt = now;

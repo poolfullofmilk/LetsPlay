@@ -1,5 +1,5 @@
 import type { DrawPage, Point } from "../Contract.ts";
-import { apart, clamp } from "../Geometry.ts";
+import { apart, clamp, smooth } from "../Geometry.ts";
 import { drawIcon } from "../Icons.ts";
 import type { Icon } from "../Icons.ts";
 import { drawMarker, drawMarkers, drawShape, lookOf } from "../Players.ts";
@@ -503,7 +503,7 @@ const drawNews = (context: CanvasRenderingContext2D, board: Board, treasure: Tre
     const news = newsOf(treasure);
     if (!news.length || age >= newsFor) return;
     const { kind, name, soon: ahead } = eventOf(treasure) ?? board.spec.events[0];
-    const lines = news.map((each) => (each === "rush" ? { title: "Final Rush", text: rushLine } : each === "merchant" ? { title: "A Merchant Is Here", text: merchantLine } : each === "chest" ? { title: "A Locked Chest", text: chestLine } : { title: name, text: each === "soon" ? ahead : eventNow[kind] }));
+    const lines = news.map((each) => (each === "rush" ? { title: "Final Rush", text: rushLine } : each === "merchant" ? { title: "A Merchant is Here", text: merchantLine } : each === "chest" ? { title: "A Locked Chest", text: chestLine } : { title: name, text: each === "soon" ? ahead : eventNow[kind] }));
     const width = Math.max(...lines.map((line) => Math.max(textWidth(context, line.title, sizes.title, 700), textWidth(context, line.text, sizes.body)))) + gap * 4;
     const height = 112;
     const strength = ease(age / fadeFor) * ease((newsFor - age) / fadeFor);
@@ -536,7 +536,7 @@ const chipsOf = (context: CanvasRenderingContext2D, board: Board, treasure: Trea
         ...(rushing(treasure) ? [{ text: "Final Rush", about: rushLine, tint: colours.warningTonal }] : []),
         ...(soon ? [{ text: `${name} Next`, about: ahead, tint: colours.tonal }] : event && (kind === "lights" || kind === "sale") ? [{ text: name, about: eventNow[kind], tint: colours.goodTonal }] : []),
         { text: trick.text, about: trick.about, tint: trick.bad ? colours.dangerTonal : null },
-        ...(treasure.chest ? [{ text: treasure.chest.holder === null ? "Find the Key" : "Chest Key Is Taken", about: chestLine, tint: colours.warningTonal }] : []),
+        ...(treasure.chest ? [{ text: treasure.chest.holder === null ? "Find the Key" : "Chest Key is Taken", about: chestLine, tint: colours.warningTonal }] : []),
     ];
     return shown.map((chip, place) => ({ ...chip, x: edge, y: top + place * (tagHeight + tileGap), width: textWidth(context, chip.text, sizes.label, 700) + padding * 2, height: tagHeight }));
 };
@@ -597,7 +597,7 @@ const tipOf = (view: CursorPartyView, board: Board, treasure: Treasure, spot: Po
         const player = view.players.find((each) => each.slot === slot);
         const bag = (treasure.bags[slot] ?? []).map((item) => itemTexts[item].title);
         const status = player && statusOf(player);
-        return { key: `player ${slot}`, title: nameOf(view, slot), text: [...(status ? [status] : []), countText(treasure.held[slot] ?? 0, "Treasure"), `${heartsOf(treasure, slot)} of ${heartsMost} Hearts`, countText(player?.score ?? 0, "Star"), bag.length ? "Items" : "No Items", ...bag.map((item) => `  ${item}`), ...(treasure.shields.includes(slot) ? ["Shield Is Up"] : []), ...(treasure.mirrors.includes(slot) ? ["Mirror Is Up"] : []), ...(treasure.slowed.includes(slot) ? ["Next Roll Is Halved"] : []), ...(isSafe(treasure, slot) ? ["Safe by the Start"] : [])], ...at };
+        return { key: `player ${slot}`, title: nameOf(view, slot), text: [...(status ? [status] : []), countText(treasure.held[slot] ?? 0, "Treasure"), `${heartsOf(treasure, slot)} of ${heartsMost} Hearts`, countText(player?.score ?? 0, "Star"), bag.length ? "Items" : "No Items", ...bag.map((item) => `  ${item}`), ...(treasure.shields.includes(slot) ? ["Shield is Up"] : []), ...(treasure.mirrors.includes(slot) ? ["Mirror is Up"] : []), ...(treasure.slowed.includes(slot) ? ["Next Roll is Halved"] : []), ...(isSafe(treasure, slot) ? ["Safe by the Start"] : [])], ...at };
     };
     const pill = pillBoxes(shown.pills.length).findIndex((box) => cardAt([box], spot));
     if (pill >= 0) return about(shown.pills[pill], { x: spot.x, y: boardHeight - hudHeight - gap * 2 });
@@ -972,7 +972,7 @@ export const drawTrail = (context: CanvasRenderingContext2D, view: CursorPartyVi
         if (share < 0 || place < 0) continue;
         const from = board.spaces[take.gem];
         const to = { x: pills[place].x + pills[place].width - 30, y: pills[place].y + pillHeight / 2 };
-        const along = share * share * (3 - 2 * share);
+        const along = smooth(share);
         const spot = { x: from.x + (to.x - from.x) * along, y: from.y + (to.y - from.y) * along - Math.sin(share * Math.PI) * 130 };
         drawGlow(context, spot.x, spot.y, 60, colours.warning);
         drawGem(context, spot.x, spot.y, gemReach * (1 + 0.6 * Math.sin(share * Math.PI)));

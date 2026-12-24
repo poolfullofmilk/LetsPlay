@@ -23,6 +23,8 @@ public partial class Home
 
     private bool Joining => Party.State == PartyState.Joining;
 
+    private bool ShowsLobby => !Party.InGame && !Party.Practising;
+
     protected override void OnInitialized()
     {
         base.OnInitialized();

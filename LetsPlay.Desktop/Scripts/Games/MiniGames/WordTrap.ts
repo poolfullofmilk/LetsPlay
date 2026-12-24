@@ -1,5 +1,6 @@
 import type { Effect, MiniGame, MiniGameState, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
+import { isIn } from "../Geometry.ts";
 import type { Shape } from "../Players.ts";
 import { drawIcon } from "../Icons.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
@@ -350,7 +351,7 @@ export default {
         if (!field || !isClick(message) || game.endedAt !== null || !game.slots.includes(slot) || game.found.includes(slot) || game.out.includes(slot)) return;
         const seen = now - message.lag;
         if (seen < field.at || seen >= field.until) return;
-        const index = padBoxes.findIndex((pad) => message.x >= pad.x && message.x <= pad.x + pad.width && message.y >= pad.y && message.y <= pad.y + pad.height);
+        const index = padBoxes.findIndex((pad) => isIn(pad, message));
         if (index < 0) return;
         const right = field.pads[index] === answerOf(field);
         (right ? game.found : game.out).push(slot);

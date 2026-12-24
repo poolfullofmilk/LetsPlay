@@ -6,7 +6,7 @@ import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun, nearestTo } from "../Runner.ts";
 import { block, disc, flame, glint, line, type Paint, shadow, shape, type Spot, torch, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, fadeFor, fadeOutFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
-import { lead, zeros } from "../Rounds.ts";
+import { knockedMarks, lead, zeros } from "../Rounds.ts";
 
 export const kinds = {
     silver: { radius: 18, points: 1, life: 12000 },
@@ -349,7 +349,7 @@ export default {
         held: game.held,
     }),
 
-    marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
+    marks: knockedMarks,
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
 

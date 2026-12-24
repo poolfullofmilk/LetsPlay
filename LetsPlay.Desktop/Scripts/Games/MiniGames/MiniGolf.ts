@@ -614,7 +614,7 @@ const teedUp = (hole: Hole, slots: readonly number[]): Balls => Object.fromEntri
 const startHole = (game: MiniGolfGame, effects: Effect[]) => {
     game.hole = holeOf(game.random, game.places, game.hole.round + 1, game.nextAt);
     Object.assign(game, { balls: teedUp(game.hole, game.slots), gains: null, endedAt: null });
-    effects.push({ kind: "note", text: `Started Hole ${game.hole.round} of ${holes}` });
+    effects.push({ kind: "note", text: `Started Hole ${game.hole.round} Of ${holes}` });
 };
 
 export const payFor = (putts: number): number => Math.max(1, bestPay + 1 - putts);

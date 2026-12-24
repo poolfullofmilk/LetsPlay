@@ -250,7 +250,7 @@ const forced = async (player: Player | undefined, what: unknown, proof: unknown)
     if (player.follows) return;
     for (const { text, at } of party!.notes) send(peerOf(player.slot), { t: "note", text: `${durationText(now() - at)} Earlier, ${text}` });
     player.follows = true;
-    note(`Sends This Log To ${player.name}, The Owner`);
+    note(`Started Sending This Log To ${player.name}, The Owner`);
 };
 
 let party: Party | null = null;
@@ -686,7 +686,7 @@ const keep = (kept: object | null) => {
 
 const handOver = (slot: number, keys: string[]) => {
     party!.handing = true;
-    note("Looks For The Next Host");
+    note("Started Looking For The Next Host");
     tell("HandOver", slot, keys, party!.ended);
 };
 

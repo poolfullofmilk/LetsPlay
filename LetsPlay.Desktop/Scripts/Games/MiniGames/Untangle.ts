@@ -294,7 +294,7 @@ const startRound = (game: UntangleGame, effects: Effect[]) => {
     const { net, loose } = netOf(game.random, game.round, game.nextAt, game.dealt[game.round - 1]);
     const { count } = knotsOf(net.threads, net.spots);
     Object.assign(game, { net, loose, benches: {}, times: {}, knots: Object.fromEntries(game.slots.map((slot) => [slot, count])), endedAt: null });
-    effects.push({ kind: "note", text: `Started Round ${game.round}, ${weaves[net.weave].name} with ${count} Crossings` });
+    effects.push({ kind: "note", text: `Started Round ${game.round}, ${weaves[net.weave].name} With ${count} Crossings` });
 };
 
 const settle = (game: UntangleGame, now: number, effects: Effect[]) => {
@@ -791,7 +791,7 @@ export default {
     resultOf: (game, slot) => countText(game.points[slot] ?? 0, "Point"),
 
     award: (game) => ({
-        title: "Unraveller",
+        title: "Unraveler",
         lines: ["Not a single knot survived", "Grandmother is impressed"],
         lowest: true,
         entries: game.slots.flatMap((slot) => {

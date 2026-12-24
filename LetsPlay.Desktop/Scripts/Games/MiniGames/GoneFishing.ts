@@ -100,7 +100,7 @@ export const waters: Water[] = [
         ],
     },
     {
-        name: "Old Harbour",
+        name: "Old Harbor",
         way: "boats",
         caught: "Inked",
         catches: [

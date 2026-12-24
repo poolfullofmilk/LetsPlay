@@ -1,6 +1,6 @@
 import type { DrawPage, MiniGame, MiniGameState, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { endRound, lastStanding, grace, tickFor, zeros, allHidden, roundBreak } from "../Rounds.ts";
-import { clamp } from "../Geometry.ts";
+import { clamp, mix, smooth } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
@@ -72,7 +72,6 @@ const floor = 950;
 export const openUntil = 900;
 
 const hardOf = (x: number, round: number) => Math.min(1, (paceAt(x) - firstPace) / (paceAt(exitAt) - firstPace) + (round - 1) * 0.12);
-const from = (easy: number, hard: number, share: number) => easy + (hard - easy) * share;
 const widest = 250;
 const narrowest = 150;
 const clearest = 150;
@@ -84,15 +83,13 @@ const spikeEvery: [number, number] = [1.3, 0.62];
 const steepness = 4;
 const bluntness = 7;
 
-const smooth = (share: number) => share * share * (3 - 2 * share);
-
 const rough = (x: number) => 5 * Math.sin(x * 0.043) + 3 * Math.sin(x * 0.117);
 
 const airAt = (cave: Cave, x: number): [middle: number, half: number] => {
     const place = clamp((x - airFrom) / airEvery, 0, cave.air.length - 1.001);
     const index = Math.floor(place);
     const share = smooth(place - index);
-    return [from(cave.air[index][0], cave.air[index + 1][0], share), from(cave.air[index][1], cave.air[index + 1][1], share)];
+    return [mix(cave.air[index][0], cave.air[index + 1][0], share), mix(cave.air[index][1], cave.air[index + 1][1], share)];
 };
 
 export const edgesAt = (cave: Cave, x: number, spikes: readonly Spike[] = cave.spikes): [top: number, bottom: number] => {
@@ -113,9 +110,9 @@ export const caveOf = (random: Random, round: number): Cave => {
     for (let index = 0; index < airCount; index++) {
         const x = airFrom + index * airEvery;
         const hard = hardOf(x, round);
-        const half = Math.round(x > exitAt ? widest : from(widest, narrowest, hard));
+        const half = Math.round(x > exitAt ? widest : mix(widest, narrowest, hard));
         if (x > openUntil && x <= exitAt) {
-            const reach = between(random, 0.4, 1) * from(...bends, hard) * (airEvery / paceAt(x));
+            const reach = between(random, 0.4, 1) * mix(...bends, hard) * (airEvery / paceAt(x));
             const side = random() < 0.5 ? -1 : 1;
             const fits = centre + side * reach > roof + half && centre + side * reach < floor - half;
             centre += (fits ? side : -side) * reach;
@@ -125,12 +122,12 @@ export const caveOf = (random: Random, round: number): Cave => {
     }
     for (let x = openUntil + between(random, 100, 300); x < exitAt - 100; ) {
         const hard = hardOf(x, round);
-        const clear = from(clearest, tightest, hard);
+        const clear = mix(clearest, tightest, hard);
         const [line] = airAt(cave, x);
         const side = random() < 0.5 ? -1 : 1;
-        if (random() < from(0.2, 0.65, hard)) cave.spikes.push([Math.round(x), -1, Math.round(line - clear)], [Math.round(x), 1, Math.round(line + clear)]);
+        if (random() < mix(0.2, 0.65, hard)) cave.spikes.push([Math.round(x), -1, Math.round(line - clear)], [Math.round(x), 1, Math.round(line + clear)]);
         else cave.spikes.push([Math.round(x), side, Math.round(line + side * clear * between(random, 0.3, 1))]);
-        x += from(...spikeEvery, hard) * between(random, 0.85, 1.15) * paceAt(x);
+        x += mix(...spikeEvery, hard) * between(random, 0.85, 1.15) * paceAt(x);
     }
     return cave;
 };
@@ -348,7 +345,7 @@ const drawCave = (context: CanvasRenderingContext2D, view: CaveFlightView, camer
     context.stroke();
 };
 
-const wingOf = (age: number) => (age < 90 ? from(-0.8, 0.65, ease(age / 90)) : from(0.65, -0.75, ease((age - 90) / 420)));
+const wingOf = (age: number) => (age < 90 ? mix(-0.8, 0.65, ease(age / 90)) : mix(0.65, -0.75, ease((age - 90) / 420)));
 
 const drawFlyer = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, sinceFlap: number) => {
     const angle = wingOf(sinceFlap);
@@ -489,7 +486,7 @@ export default {
             const strength = you ? 1 : alphas.others;
             const time = resting ? clock : clock - behind;
             const waiting = behind && (behind - behindFirst) * rowSpread + rowFirst;
-            const x = from(flyerX - waiting, flyerX - camera + travelled(time), ease(clock / closeUpFor));
+            const x = mix(flyerX - waiting, flyerX - camera + travelled(time), ease(clock / closeUpFor));
             const outAt = view.out[slot] === undefined ? (you ? crashSeen(view.cave, flaps, Math.min(time, (view.endedAt ?? Infinity) - view.goAt)) : undefined) : view.out[slot]! - view.goAt;
             if (outAt !== undefined && time >= outAt) {
                 const age = page.now - view.goAt - behind - outAt;
@@ -502,7 +499,7 @@ export default {
             const [top, bottom] = edgesAt(view.cave, travelled(time));
             const hover = 8 * Math.sin(page.now / 260 + slot);
             const flown = heightAt(flaps, time) + (you ? own.glide : 0) + hover * (1 - ease(clock / fadeFor));
-            const y = from(flown, (top + bottom) / 2 + hover, through);
+            const y = mix(flown, (top + bottom) / 2 + hover, through);
             const sinceFlap = resting || through > 0 ? (page.now + slot * 90) % 520 : time - flapAt(flaps, time)[0];
             if (you || slot === view.winner) drawGlow(context, x, y, 70 + 50 * (slot === view.winner ? through : 0), colours.accent);
             context.globalAlpha = strength;

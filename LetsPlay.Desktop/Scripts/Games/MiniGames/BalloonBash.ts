@@ -1,14 +1,14 @@
-import type { BySlot, Effect, Marks, MiniGame, MiniGameState, Point, Random, Rectangle, SomeSlots, Wall } from "../Contract.ts";
+import type { BySlot, Effect, MiniGame, MiniGameState, Point, Random, Rectangle, SomeSlots, Wall } from "../Contract.ts";
 import { apart, clamp, fenceOf } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import { lookOf, trace } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { bump, contactOf, dashMilliseconds, nearestTo, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
-import { endRound, startRound, zeros, roundBreak } from "../Rounds.ts";
+import { endRound, knockedMarks, startRound, stillIn, zeros, roundBreak } from "../Rounds.ts";
 import { block, disc, fadeDown, flame, flood, line, oak, type Paint, ring, shade, shape, type Spot, tuft, vignette } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, domed, drawBetweenRounds, drawCue, drawLayer, drawPop, drawProgressRing, drawRound, drawShield, drawText, ease, fadeFor, named, popFor, revealFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
-import { flipped, follow, followSeen, headingAt, nowAndThen, spotBack, spotsRound, type Wakes, wayRound } from "./Wake.ts";
+import { flipped, follow, followSeen, headingAt, long, nowAndThen, round, spotBack, spotsRound, type Wakes, wayRound } from "./Wake.ts";
 
 interface Pop extends Point {
     slot: number;
@@ -100,11 +100,8 @@ const field = { left: 110, top: 132, right: 1810, bottom: 1002 };
 const ropes = fenceOf(field.top, field.bottom, field.left, field.right);
 const [widest, highest] = [740, 366];
 
-const round = (kind: Kind, usual: number) => (x: number, y: number, radius = usual): Solid => ({ kind, x, y, radius });
-const long = (kind: Kind) => (x: number, y: number, width: number, height: number): Solid => ({ kind, x, y, width, height });
 const [bale, thorns, tree, pondAt] = [round("bale", 44), round("thorns", 46), round("tree", 60), round("pond", 120)];
-const [stack, hedge, stone] = [long("stack"), long("hedge"), long("stone")];
-const cart = (x: number, y: number) => long("cart")(x, y, 168, 92);
+const [stack, hedge, stone, cart] = [long("stack"), long("hedge"), long("stone"), long("cart", 168, 92)];
 const ringOf = (count: number, wide: number, high: number, make: (x: number, y: number) => Solid): Solid[] =>
     Array.from({ length: count }, (_, place) => make(Math.round(middle.x + Math.cos((place * Math.PI * 2) / count) * wide), Math.round(middle.y + Math.sin((place * Math.PI * 2) / count) * high)));
 
@@ -117,19 +114,19 @@ const plain: Meadow[] = [
     { ground: "tulips", light: "day", solids: [stone(500, 330, 260, 40), stone(500, 370, 40, 150), stone(1160, 764, 260, 40), stone(1380, 614, 40, 150), stone(1150, 330, 40, 220), stone(730, 590, 40, 220), bale(960, 470), bale(960, 680)] },
 ];
 const worded = (word: string, group: Meadow[]): Meadow[] => group.map((meadow) => ({ ...meadow, word }));
-const windy = worded("Strong wind", [
+const windy = worded("Strong Wind", [
     { ground: "stripes", light: "day", wind: [72, -12], solids: [bale(660, 430, 52), bale(1260, 700, 52), cart(880, 640), bale(1120, 360), bale(740, 800)] },
     { ground: "poppies", light: "evening", wind: [-24, 66], solids: [pondAt(600, 560, 96), pondAt(960, 360, 84), pondAt(1310, 610, 110), pondAt(950, 780, 78)] },
     { ground: "rings", light: "dusk", wind: [62, 40], solids: [hedge(620, 290, 44, 330), hedge(938, 460, 44, 340), hedge(1256, 290, 44, 330), tree(780, 800), tree(1130, 290)] },
     { ground: "stubble", light: "day", wind: [-76, 4], solids: [stack(520, 440, 288, 56), stack(1110, 440, 288, 56), stack(820, 690, 288, 56), bale(960, 330), bale(560, 740), bale(1360, 740)] },
 ]);
-const thorny = worded("Mind the thorns", [
+const thorny = worded("Mind the Thorns", [
     { ground: "stripes", light: "day", solids: [thorns(620, 400), thorns(940, 330, 54), thorns(1290, 400), thorns(660, 730, 54), thorns(1000, 790), thorns(1310, 700), thorns(960, 560)] },
     { ground: "tulips", light: "day", solids: [...ringOf(7, 270, 210, thorns), bale(960, 567, 52)] },
     { ground: "checks", light: "dusk", solids: [hedge(560, 400, 300, 44), thorns(916, 422), hedge(1060, 690, 300, 44), thorns(1004, 712), thorns(660, 700), thorns(1260, 440), tree(800, 800), tree(1130, 320)] },
     { ground: "rings", light: "evening", solids: [thorns(560, 567, 58), thorns(760, 400), thorns(760, 734), thorns(960, 567, 58), thorns(1160, 400), thorns(1160, 734), thorns(1360, 567, 58)] },
 ]);
-const small = worded("Small ring", [
+const small = worded("Small Ring", [
     { ground: "rings", light: "dusk", wide: 270, high: 270, solids: ringOf(28, 388, 388, (x, y) => bale(x, y, 42)) },
     { ground: "poppies", light: "day", wide: 430, high: 250, solids: [...ringOf(32, 572, 378, (x, y) => tree(x, y, 46)), pondAt(960, 567, 84)] },
     { ground: "stubble", light: "evening", wide: 390, high: 190, solids: [stack(440, 250, 1040, 56), stack(440, 828, 1040, 56), stack(440, 306, 56, 522), stack(1424, 306, 56, 522), bale(800, 480), bale(1120, 660)] },
@@ -166,8 +163,6 @@ export const balloonAt = (wakes: Wakes, slot: number, place: number, now: number
     return pulled({ x: x - Math.sin(angle) * sway, y: y + Math.cos(angle) * sway }, backs[place], wind, now);
 };
 
-const playing = (game: BalloonBashGame) => game.slots.filter((slot) => game.out[slot] === undefined && !game.away?.has(slot));
-
 const pop = (game: BalloonBashGame, slot: number, place: number, at: Point, by: number | null, now: number, effects: Effect[]) => {
     game.balloons[slot] = game.balloons[slot].filter((other) => other !== place);
     game.safe[slot] = Math.round(now) + safeFor;
@@ -180,7 +175,7 @@ const pop = (game: BalloonBashGame, slot: number, place: number, at: Point, by: 
     }
     if (game.balloons[slot].length) return;
     game.out[slot] = Math.round(now);
-    for (const other of playing(game)) game.points[other] += 1;
+    for (const other of stillIn(game)) game.points[other] += 1;
     effects.push({ kind: "sound", name: "out" });
 };
 
@@ -207,7 +202,7 @@ const nextRound = (game: BalloonBashGame, effects: Effect[]) => {
 };
 
 const finish = (game: BalloonBashGame, now: number, effects: Effect[]) => {
-    const left = playing(game);
+    const left = stillIn(game);
     const fewer = (slot: number) => left.filter((other) => game.balloons[other].length < game.balloons[slot].length).length;
     for (const slot of left) game.points[slot] += fewer(slot);
     game.winner = left.find((slot) => fewer(slot) === left.length - 1) ?? null;
@@ -220,10 +215,10 @@ const tickBird = (game: BalloonBashGame, seen: number, now: number, wind: Spot, 
         const { slot } = game.bird;
         const spot = balloonAt(game.wakes, slot, game.balloons[slot]?.at(-1) ?? 0, seen, wind);
         Object.assign(game.bird, { x: Math.round(spot.x), y: Math.round(spot.y) });
-        if (playing(game).includes(slot) && game.balloons[slot].length > 1 && seen >= (game.safe[slot] ?? 0)) pop(game, slot, game.balloons[slot].at(-1)!, spot, null, now, effects);
+        if (stillIn(game).includes(slot) && game.balloons[slot].length > 1 && seen >= (game.safe[slot] ?? 0)) pop(game, slot, game.balloons[slot].at(-1)!, spot, null, now, effects);
     }
     if (game.bird || now < game.birdAt - birdWarn || game.birdAt >= game.goAt + roundFor) return;
-    const richest = shuffle(game.random, playing(game)).sort((one, other) => game.balloons[other].length - game.balloons[one].length || game.popped[one] - game.popped[other])[0];
+    const richest = shuffle(game.random, stillIn(game)).sort((one, other) => game.balloons[other].length - game.balloons[one].length || game.popped[one] - game.popped[other])[0];
     if (richest !== undefined && game.balloons[richest].length > 1) {
         game.bird = { slot: richest, at: Math.round(game.birdAt) };
         effects.push({ kind: "sound", name: "whistle" });
@@ -653,7 +648,7 @@ export default {
         }
         if (now < game.goAt) return;
         const seen = now - mostBehind(lags, game.slots, judgeMost);
-        const present = playing(game).filter((slot) => positions[slot]);
+        const present = stillIn(game).filter((slot) => positions[slot]);
         const [plan, hit] = [game.plans[game.round - 1], (slot: number) => seen >= (game.safe[slot] ?? 0)];
         const [wind, prickly] = [windOf(plan), solidsOf(plan).filter((solid) => solid.kind === "thorns")];
         follow(game.wakes, positions, wakeKept);
@@ -682,7 +677,7 @@ export default {
             if (pricked) pop(game, slot, pricked.place, pricked.spot, null, now, effects);
         }
         tickBird(game, seen, now, wind, effects);
-        if (playing(game).length <= 1 || now >= game.goAt + roundFor) finish(game, now, effects);
+        if (stillIn(game).length <= 1 || now >= game.goAt + roundFor) finish(game, now, effects);
     },
 
     view: ({ round, goAt, endedAt, winner, plans, starts, balloons, safe, out, points, pops, bird }, now) => ({
@@ -701,7 +696,7 @@ export default {
         bird,
     }),
 
-    marks: (game, now): Marks => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
+    marks: knockedMarks,
 
     control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], walls: [...ropes, ...solidsOf(view)], frozen: now < view.goAt || view.endedAt !== null }),
 

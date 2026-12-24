@@ -8,8 +8,6 @@ public abstract class PartyComponent : ComponentBase, IDisposable
     [Inject]
     public required Party Party { get; set; }
 
-    protected bool InGame => Party.Lobby is { InGame: true };
-
     public void Dispose()
     {
         Party.Changed -= Refresh;

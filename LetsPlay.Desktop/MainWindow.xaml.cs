@@ -126,7 +126,7 @@ public partial class MainWindow : Window
         browser.PermissionRequested += (_, requested) =>
         {
             requested.State = CoreWebView2PermissionState.Deny;
-            s_logger.Info($"Refused The Page {requested.PermissionKind}");
+            s_logger.Info($"Refused A Permission: Kind={requested.PermissionKind}");
         };
         browser.ScreenCaptureStarting += (_, starting) =>
         {
@@ -179,7 +179,7 @@ public partial class MainWindow : Window
         CoreWebView2ProcessFailedEventArgs failed
     )
     {
-        s_logger.Warn($"Failed In The Browser, {failed.ProcessFailedKind}");
+        s_logger.Warn($"Failed In The Browser: Kind={failed.ProcessFailedKind}");
         switch (failed.ProcessFailedKind)
         {
             case CoreWebView2ProcessFailedKind.BrowserProcessExited:
@@ -242,7 +242,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            s_logger.Warn($"Failed To Say Goodbye, {exception.GetType().Name}");
+            s_logger.Warn($"Failed To Say Goodbye: Error={exception.GetType().Name}");
         }
 
         Close();

@@ -101,7 +101,7 @@ const meadowChecks = (check: Check) => {
     const planned = Array.from({ length: 300 }, (_, seed) => gameOf(6, seed).plans);
     const words = planned.map((plans) => plans.map(({ meadow }) => meadows[meadow].word ?? ""));
     check("four rounds on four other meadows, a plain one first, then wind, thorns and a small ring in any order", rounds === 4 && planned.every((plans) => new Set(plans.map(({ meadow }) => meadow)).size === 4) && words.every((line) => line[0] === "" && new Set(line).size === 4) && new Set(words.map(String)).size === 6);
-    check("18 meadows, four or more of each sort, each also mirrored and all of them come up", meadows.length === 18 && new Set(planned.flat().map(({ meadow, turn }) => `${meadow} ${turn}`)).size === 72 && ["Strong wind", "Mind the thorns", "Small ring"].every((word) => meadows.filter((meadow) => meadow.word === word).length === 4));
+    check("18 meadows, four or more of each sort, each also mirrored and all of them come up", meadows.length === 18 && new Set(planned.flat().map(({ meadow, turn }) => `${meadow} ${turn}`)).size === 72 && ["Strong Wind", "Mind the Thorns", "Small Ring"].every((word) => meadows.filter((meadow) => meadow.word === word).length === 4));
 
     const faults = meadows.flatMap(({ wide, word }, meadow) => {
         const fences = (BalloonBash.control({ ...BalloonBash.view(gameOf(2, 1, meadow), goAt) }, 0, goAt).walls ?? []);
@@ -115,7 +115,7 @@ const meadowChecks = (check: Check) => {
             return hurt || spots.some((spot, place) => touchesAny(spot, runnerRadius + 20, solids) || spots.slice(place + 1).some((other) => apart(other, spot) < 76));
         }));
         const lost = Object.values(gameOf(10, 1, meadow).starts).filter((spot) => !reaches(spot)).length;
-        return crowded.length || lost || (!wide && pockets) || (word === "Small ring") !== Boolean(wide) ? [`${meadow}: ${crowded.join(" ")} crowded, ${lost} lost, ${pockets} shut off`] : [];
+        return crowded.length || lost || (!wide && pockets) || (word === "Small Ring") !== Boolean(wide) ? [`${meadow}: ${crowded.join(" ")} crowded, ${lost} lost, ${pockets} shut off`] : [];
     });
     check("every meadow has room for 2 to 10 starts, all joined and clear of the thorns", !faults.length, faults.join("; "));
 };

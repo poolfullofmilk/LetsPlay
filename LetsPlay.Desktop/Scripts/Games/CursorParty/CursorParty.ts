@@ -6,7 +6,7 @@ import { crown, drawMarker, drawMarkers, lookOf, placementPoints, standingsText 
 import { pick, seeded, shuffle } from "../Random.ts";
 import { runnerSpeed } from "../Runner.ts";
 import { type TeamGame, type Teams, both, drawTeams, squads } from "../Teams.ts";
-import { alphas, boardHeight, boardWidth, cardsTop, colours, countFrom, countText, depths, drawBoxes, drawCount, drawCross, drawGlow, drawHud, drawNotice, drawPicture, drawPlate, drawResultCards, drawRim, drawShadows, drawStamp, drawText, durationText, ease, edge, fadeFor, fitText, gap, goFor, hudHeight, markers, named, newsOutFor, noticeLog, overLayer, padding, pillHeight, pillsAt, pointerSize, radii, shownFor, sizes, stampFor, tagHeight, textWidth, tileGap } from "../Theme.ts";
+import { alphas, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawCountdown, drawCross, drawGlow, drawHud, drawNotice, drawPicture, drawPlate, drawResultCards, drawRim, drawShadows, drawStamp, drawText, durationText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, named, newsOutFor, noticeLog, overLayer, padding, pillHeight, pillsAt, pointerSize, radii, shownFor, sizes, stampFor, tagHeight, textWidth, tileGap } from "../Theme.ts";
 import { bounceIn, drawAir, drawConfetti, drawEmote, drawRays, emoteFor, emotes } from "../Toon.ts";
 import { awardsFor, awardsShownFor, drawAwards, floor, ordinal, partyAwards, pickAwards, winnerOf } from "./Awards.ts";
 import type { Played } from "./Awards.ts";
@@ -679,7 +679,7 @@ const readyLine = 46;
 const readyBullet = 28;
 const readyPicture = { width: 576, height: 324 };
 
-const watchText = (me?: { score: number }) => (me?.score ? `Your ${countText(me.score, "Star")} are safe for the next game` : "You join the next game");
+const watchText = (me?: { score: number }) => (me?.score ? `Your ${countText(me.score, "star is", "stars are")} safe for the next game` : "You join the next game");
 
 let rehearsed = "";
 const rehearse = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, you?: number) => {
@@ -853,8 +853,7 @@ const paint = (context: CanvasRenderingContext2D, view: CursorPartyView, secret:
         const scores = scoresOf(rankedBy(view.players, () => 0), (player) => (players.includes(player) ? miniGame.scoreOf(view.game!, player.slot, page.now) : "")).map((score) => ({ ...score, out: outs.includes(score.slot), tint: squadOf(view, score.slot)?.tint }));
         drawHud(context, { title: miniGame.title, progress: progressOf(view), rule: miniGame.rules.join(" · "), endsAt: warming ? view.endsAt : view.game.endsAt, now: page.now, scores, you, notice });
         const left = view.endsAt - page.now;
-        if (warming && left > 0 && left <= countFrom * 1000) drawCount(context, String(Math.ceil(left / 1000)), Math.ceil(left / 1000) * 1000 - left);
-        else if ((warming || view.phase === "play") && left <= 0 && -left < goFor) drawCount(context, "Go", -left);
+        if (warming || (view.phase === "play" && left <= 0)) drawCountdown(context, left);
         return;
     }
     if (view.phase === "board") return drawTrail(context, view, page, title);

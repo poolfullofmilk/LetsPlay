@@ -6,6 +6,5 @@ public enum RoomState
     Open,
     Offline,
     Locked,
-    Full,
     Outdated,
 }

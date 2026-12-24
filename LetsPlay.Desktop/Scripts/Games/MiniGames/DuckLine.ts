@@ -1,15 +1,15 @@
-import type { BySlot, Marks, MiniGame, MiniGameState, Point, Random, Rectangle, SomeSlots, Wall } from "../Contract.ts";
+import type { BySlot, MiniGame, MiniGameState, Point, Random, Rectangle, SomeSlots, Wall } from "../Contract.ts";
 import { apart, clamp, fenceOf, roomiest } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { bump, contactOf, keepOut, nearestTo, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
-import { lead, zeros } from "../Rounds.ts";
+import { knockedMarks, lead, zeros } from "../Rounds.ts";
 import { beam, block, disc, fadeDown, flood, glint, line, oak, type Paint, pool, ring, rocks, shade, shape, type Spot, tuft, vignette } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawPlate, drawPop, drawZone, ease, fadeFor, markers, popFor, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
 import { inside, shadeLong } from "./BalloonBash.ts";
-import { flipped, follow, followSeen, headingAt, nowAndThen, spotBack, spotsRound, type Wakes, wayRound } from "./Wake.ts";
+import { flipped, follow, followSeen, headingAt, long, nowAndThen, round, spotBack, spotsRound, type Wakes, wayRound } from "./Wake.ts";
 
 export interface Duckling extends Point {
     born: number;
@@ -79,8 +79,6 @@ const [wide, high] = [730, 358];
 type Kind = "island" | "rock" | "reeds" | "log" | "raft" | "jetty" | "boat";
 type Solid = Wall & { kind: Kind };
 
-const round = (kind: Kind, usual: number) => (x: number, y: number, radius = usual): Solid => ({ kind, x, y, radius });
-const long = (kind: Kind, wideUsual = 0, highUsual = 0) => (x: number, y: number, width = wideUsual, height = highUsual): Solid => ({ kind, x, y, width, height });
 const [island, rock] = [round("island", 84), round("rock", 42)];
 const [reeds, log, raft, jetty, boat] = [long("reeds"), long("log", 210, 40), long("raft", 156, 108), long("jetty"), long("boat", 176, 72)];
 const stones = (count: number, reachX: number, reachY: number, make: (x: number, y: number) => Solid): Solid[] =>
@@ -583,7 +581,7 @@ export default {
 
     view: (game) => ({ pond: game.pond, turn: game.turn, tone: game.tone, endsAt: game.endsAt, starts: game.starts, ducklings: game.ducklings, lines: game.lines, points: game.points, homes: game.homes }),
 
-    marks: (game, now): Marks => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
+    marks: knockedMarks,
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls: [...banks, ...solidsOf(view)] }),
 

@@ -617,7 +617,7 @@ export default {
         drawNet(context, ring, now - dropped);
         drawRing(context, ring, true);
         const slideAt = view.endsAt - slideFor;
-        if (mine && now >= slideAt && now < slideAt + 2400) drawNotice(context, { text: "The hoop starts to slide" });
+        if (mine && now >= slideAt && now < slideAt + 2400) drawNotice(context, { text: "The Hoop Starts to Slide" });
         if (!mine || !page.pointer) return;
         if (now < view.endsAt && (!mine.shot || now >= mine.readyAt)) drawAim(context, view.spots[mine.spot], page.pointer, mine.shot?.spot === mine.spot ? mine.shot : null);
         drawMarkers(context, [{ slot: mine.slot, ...page.pointer, size: pointerSize }]);
@@ -632,7 +632,7 @@ export default {
     resultOf: (game, slot) => countText(game.shooters[slot].points, "Point"),
 
     award: (game) => ({
-        title: "Nothing but Net",
+        title: "Nothing But Net",
         lines: ["The ring never felt a thing", "All net every time"],
         lowest: false,
         entries: game.slots.filter((slot) => game.swishes[slot] > 1).map((slot) => ({ slot, value: game.swishes[slot], text: countText(game.swishes[slot], "Swish", "Swishes") })),

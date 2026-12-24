@@ -1,3 +1,4 @@
+using LetsPlay.Data.Enums;
 using LetsPlay.Services.Session;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
@@ -341,7 +342,7 @@ public partial class GuideDialog
             "pairUp",
             "Pair Up",
             true,
-            ["60s", "Pointer"],
+            ["1m", "Pointer"],
             [
                 "Flip two cards at a time",
                 "A matching pair is yours",
@@ -383,7 +384,7 @@ public partial class GuideDialog
             [
                 "Cross six lanes of traffic and back again",
                 "Every crossing scores",
-                "A car knocks you back to the kerb you left",
+                "A car knocks you back to the curb you left",
                 "The cars speed up as the game goes",
             ]
         ),
@@ -933,7 +934,7 @@ public partial class GuideDialog
             "keepyUppy",
             "Keepy Uppy",
             true,
-            ["60s", "Pointer"],
+            ["1m", "Pointer"],
             [
                 "Click a falling ball to kick it back up",
                 "It flies away from the side you hit",
@@ -1008,7 +1009,7 @@ public partial class GuideDialog
             ["2 to 10 Players", "5 Boards"],
             [
                 "Walk a board between the mini games",
-                "The most treasures win",
+                "The most treasures wins",
                 "Click to roll and pick your way at every fork",
                 "Walk past a shop or the merchant to spend your stars",
                 "Bring the key to the chest for 3 treasures",
@@ -1034,6 +1035,8 @@ public partial class GuideDialog
     public required IMudDialogInstance MudDialog { get; set; }
 
     private Game Picked => s_games.FirstOrDefault(game => game.Id == _picked) ?? s_games[0];
+
+    private bool CanPractice => Picked.Mini && Party.State == PartyState.Off;
 
     public static IEnumerable<Game> Matching(string? search) => Matching(MiniGames, search);
 

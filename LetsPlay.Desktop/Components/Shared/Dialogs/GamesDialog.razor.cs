@@ -32,9 +32,11 @@ public partial class GamesDialog
     private string PicksOf(GuideDialog.Game game) =>
         _picks.GetValueOrDefault(game.Id) is { } picks
             ? $"Picked {picks.Picked} of {picks.Offered}"
-            : "";
+            : "-";
 
     private bool IsOn(GuideDialog.Game game) => !_skipped.Contains(game.Id);
+
+    private bool MustStayOn(GuideDialog.Game game) => IsOn(game) && Left <= Fewest;
 
     private Task ToggleAsync(GuideDialog.Game game)
     {

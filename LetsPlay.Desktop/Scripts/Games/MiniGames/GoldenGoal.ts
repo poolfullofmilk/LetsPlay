@@ -7,7 +7,7 @@ import { between, pick, seeded } from "../Random.ts";
 import { bump, dashFactor, runnerRadius, shoveStun } from "../Runner.ts";
 import { beam, block, bulbs, disc, dust, house, lamp, line, nightfall, oak, type Paint, shadow, shape, tuft, vignette, flood } from "../Scenery.ts";
 import { both, drawTeamBanner, drawTeams, squads, type Team } from "../Teams.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCount, drawGlow, drawLayer, drawPop, drawText, ease, fadeFor, gap, goFor, isWatching, named, revealFor, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCountdown, drawGlow, drawLayer, drawPop, drawText, ease, fadeFor, gap, isWatching, middle, named, revealFor, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
 
 export type Mouths = readonly [blue: number, amber: number];
 
@@ -74,7 +74,6 @@ export const twoFrom = 8;
 export const secondAfter = 3000;
 
 export const pitch = { left: 162, right: 1758, top: 168, bottom: 912 };
-export const middle: Point = { x: boardWidth / 2, y: boardHeight / 2 };
 export const mouth = 300;
 
 export const cut = 140;
@@ -920,9 +919,7 @@ export default {
         for (const place of view.balls.keys()) drawBall(context, view, page, golden, place);
         for (const team of both) drawGoal(context, view, team, golden, page.now);
         drawWords(context, view, page);
-        const left = view.goAt - page.now;
-        if (view.half > 1 && left > 0 && left <= countFrom * 1000) drawCount(context, String(Math.ceil(left / 1000)), Math.ceil(left / 1000) * 1000 - left);
-        else if (view.half > 1 && left <= 0 && -left < goFor) drawCount(context, "Go", -left);
+        if (view.half > 1) drawCountdown(context, view.goAt - page.now);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

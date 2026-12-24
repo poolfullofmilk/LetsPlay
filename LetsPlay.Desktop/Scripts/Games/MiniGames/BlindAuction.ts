@@ -533,7 +533,7 @@ const drawRail = (context: CanvasRenderingContext2D, view: BlindAuctionView, lot
         drawMarkers(context, [{ slot: you, x, y: rail.y, size: 20 * Math.max(0.3, fresh) }]);
         if (bid.locked) ring(context, colours.good, edged, x, rail.y, 33);
     }
-    const hint = !bid ? "Click to bid in secret" : bid.locked ? "Locked in" : "Click it again to lock in";
+    const hint = !bid ? "Click to bid in secret" : bid.locked ? "Locked In" : "Click it again to lock in";
     context.globalAlpha = shown * ease(shownFor("blindAuctionHint", hint, now) / fadeFor);
     drawText(context, hint, boardWidth / 2, rail.y + 86, { size: sizes.title, weight: 700, align: "center" });
     context.globalAlpha = 1;

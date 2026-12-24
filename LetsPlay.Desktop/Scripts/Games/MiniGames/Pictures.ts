@@ -2,7 +2,7 @@ import type { Point } from "../Contract.ts";
 import { type Paint, block } from "../Scenery.ts";
 import { depths, domed, drawShadowOf, drawText, sizes, textWidth } from "../Theme.ts";
 import { bounceIn } from "../Toon.ts";
-import { curveOf, doodles, outlines } from "./Drawings.ts";
+import { curveOf, doodles, dot, outlines, ring } from "./Drawings.ts";
 
 type Knot = [x: number, y: number, sharp?: 1];
 type Part = string | Knot[];
@@ -13,8 +13,6 @@ const bend = (...numbers: number[]): Knot[] => pairs(numbers, false);
 const cut = (...numbers: number[]): Knot[] => pairs([...numbers, numbers[0], numbers[1]], true);
 const blob = (...numbers: number[]): Knot[] => pairs([...numbers, numbers[0], numbers[1]], false);
 const box = (x: number, y: number, width: number, height: number): Knot[] => cut(x, y, x + width, y, x + width, y + height, x, y + height);
-const ring = (x: number, y: number, wide: number, high = wide): Knot[] => Array.from({ length: 9 }, (_, turn) => [x + Math.cos((turn * Math.PI) / 4) * wide, y + Math.sin((turn * Math.PI) / 4) * high]);
-const dot = (x: number, y: number): Knot[] => line(x, y, x, y + 1);
 const flipped = (part: Knot[]): Knot[] => part.map(([x, y, sharp]) => (sharp ? [100 - x, y, sharp] : [100 - x, y]));
 
 const ink = "#4a4038";

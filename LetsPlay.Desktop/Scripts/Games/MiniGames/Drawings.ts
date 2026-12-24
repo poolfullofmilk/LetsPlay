@@ -80,9 +80,9 @@ export const outlines = {
     octopus: [[50, 6], [76, 20], [76, 48, 1], [95, 66], [90, 86, 1], [75, 66, 1], [72, 94, 1], [60, 70, 1], [50, 96, 1], [40, 70, 1], [28, 94, 1], [25, 66, 1], [10, 86, 1], [5, 66], [24, 48, 1], [24, 20], [50, 6]],
 } satisfies { [name: string]: Knot[] };
 
-const ring = (x: number, y: number, wide: number, high = wide): Knot[] => Array.from({ length: 9 }, (_, turn) => [x + Math.cos((turn * Math.PI) / 4) * wide, y + Math.sin((turn * Math.PI) / 4) * high]);
+export const ring = (x: number, y: number, wide: number, high = wide): Knot[] => Array.from({ length: 9 }, (_, turn) => [x + Math.cos((turn * Math.PI) / 4) * wide, y + Math.sin((turn * Math.PI) / 4) * high]);
 
-const dot = (x: number, y: number): Knot[] => [[x, y, 1], [x, y + 1, 1]];
+export const dot = (x: number, y: number): Knot[] => [[x, y, 1], [x, y + 1, 1]];
 
 export const doodles: { [kind: string]: { [word: string]: Knot[][] } } = {
     animals: {

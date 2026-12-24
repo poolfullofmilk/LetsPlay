@@ -131,7 +131,7 @@ export const reef = 36;
 export const room = { isles: 150, edges: 150, starts: 60, reef: 110 };
 export const bay = { left: 44, right: boardWidth - 44, top: hudHeight + 40, bottom: boardHeight - hudHeight - 36 };
 
-export const perils: { [kind in Peril]: string } = { whirl: "Whirlpool", fort: "The fort fires", fog: "Fog", reef: "A long reef", barrels: "Powder barrels", kraken: "Kraken" };
+export const perils: { [kind in Peril]: string } = { whirl: "Whirlpool", fort: "The Fort Fires", fog: "Fog", reef: "A Long Reef", barrels: "Powder Barrels", kraken: "Kraken" };
 const toldFor = 2600;
 
 export const eddy = { radius: 215, pull: 190, spin: 150, every: 100 };

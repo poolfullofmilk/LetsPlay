@@ -1,10 +1,10 @@
-import type { Effect, Marks, MiniGame, MiniGameState, Point, BySlot, SomeSlots } from "../Contract.ts";
-import { endRound, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
+import type { Effect, MiniGame, MiniGameState, Point, BySlot, SomeSlots } from "../Contract.ts";
+import { endRound, ghostMarks, knockedMarks, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
 import { block, disc, dust, type Paint, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, depths, drawBetweenRounds, drawGlow, drawLayer, drawShadows, ease, fadeFor, revealFor, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, depths, drawBetweenRounds, drawGlow, drawLayer, drawShadows, ease, fadeFor, middle, revealFor, strokes, terrain } from "../Theme.ts";
 
 interface Touch {
     by: number;
@@ -40,7 +40,6 @@ interface SumoRingView {
 
 export const rounds = 3;
 export const roundFor = 25000;
-export const middle: Point = { x: boardWidth / 2, y: boardHeight / 2 };
 export const largest = 420;
 export const smallest = 180;
 
@@ -346,14 +345,7 @@ export default {
         points: game.points,
     }),
 
-    marks: (game, now) => {
-        const marks: Marks = {};
-        for (const slot of game.slots) {
-            if (game.out[slot] !== undefined) marks[slot] = { ghost: true };
-            else if (now < (game.knocked[slot] ?? 0)) marks[slot] = { knocked: true };
-        }
-        return marks;
-    },
+    marks: (game, now) => ({ ...knockedMarks(game, now), ...ghostMarks(game) }),
 
     control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], frozen: now < view.goAt || view.endedAt !== null }),
 

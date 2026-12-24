@@ -75,7 +75,7 @@ export const crackingIce: Trick = {
     wears: true,
     rested: (wear) => (wear === iceHolds ? wear + 1 : wear > iceHolds ? 0 : wear),
     shut: ({ wear }) => wear >= iceHolds,
-    about: ({ wear }) => ({ text: wear >= iceHolds ? "Lake Ice Is Broken" : `Lake Ice Holds ${countText(iceHolds - wear, "Crossing")}`, about: [`It breaks after ${iceHolds} crossings`, "It freezes over again a round later"], bad: wear >= iceHolds - 1 }),
+    about: ({ wear }) => ({ text: wear >= iceHolds ? "Lake Ice is Broken" : `Lake Ice Holds ${countText(iceHolds - wear, "Crossing")}`, about: [`It breaks after ${iceHolds} crossings`, "It freezes over again a round later"], bad: wear >= iceHolds - 1 }),
     paint: (context, { trails: [{ points, shut }], state: { wear } }) => {
         for (const [index, [x, y]] of inner(points).entries()) {
             if (wear >= iceHolds) break;
@@ -113,7 +113,7 @@ export const templeDoors: Trick = {
     trails: [["arch", "hall"], ["colonnade", "hall"]],
     wears: true,
     shut: ({ wear }, trail) => wear % 2 === trail,
-    about: () => ({ text: "One Temple Door Is Open", about: ["Two roads lead to the temple hall", "The one you walk shuts and the other opens"] }),
+    about: () => ({ text: "One Temple Door is Open", about: ["Two roads lead to the temple hall", "The one you walk shuts and the other opens"] }),
     paint: (context, { trails }) => {
         for (const { points, shut } of trails) {
             door(context, points[0], points[1], shut);

@@ -1,4 +1,4 @@
-import type { BySlot, Effect, Point } from "./Contract.ts";
+import type { BySlot, Effect, Marks, MiniGameState, Point, SomeSlots } from "./Contract.ts";
 import { countFrom, revealFor } from "./Theme.ts";
 
 export const lead = 150;
@@ -30,5 +30,11 @@ export const startRound = (slots: readonly number[], starts: { [slot: number]: P
     for (const slot of slots) effects.push({ slot, kind: "snap", x: starts[slot].x, y: starts[slot].y });
     effects.push({ kind: "note", text: `Started ${text}` });
 };
+
+export const stillIn = (game: MiniGameState & { out: SomeSlots }): number[] => game.slots.filter((slot) => game.out[slot] === undefined && !game.away?.has(slot));
+
+export const knockedMarks = (game: MiniGameState & { knocked: SomeSlots }, now: number): Marks => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? 0)).map((slot) => [slot, { knocked: true }]));
+
+export const ghostMarks = (game: MiniGameState & { out: SomeSlots }): Marks => Object.fromEntries(game.slots.filter((slot) => game.out[slot] !== undefined).map((slot) => [slot, { ghost: true }]));
 
 export const allHidden = (game: { slots: readonly number[] }) => Object.fromEntries(game.slots.map((slot) => [slot, { hidden: true }]));
