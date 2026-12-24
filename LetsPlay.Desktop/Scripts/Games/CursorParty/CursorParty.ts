@@ -227,13 +227,13 @@ const gamesFor = (length: string | undefined): number => Number(length) || 8;
 const roundChoices = ["5", "10", "15", "20", "30", "50"];
 
 const gameMinutes = 1.25;
-const goMinutes = 0.24;
-export const chooseFor = 10000;
-export const readyFor = 15000;
+const goMinutes = 0.2;
+export const chooseFor = 8000;
+export const readyFor = 12000;
 export const warmUpFor = 4000;
 export const podiumFor = 10000;
-export const winnerFor = 2600;
-export const resultsFor = 6000 + winnerFor;
+export const winnerFor = 2000;
+export const resultsFor = 5000 + winnerFor;
 export const passedFor = 5000;
 
 const awayShare = 0.25;

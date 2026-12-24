@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
-import SwitchTrack, { type SwitchTrackGame, benchOn, bonus, bonusEvery, lands, length, plans, rounds, routeOf, rowY, stations, switchAt, switchReach, tableFor, trackOf, turnAt } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SwitchTrack.ts";
+import SwitchTrack, { type SwitchTrackGame, benchOn, bonus, bonusEvery, lands, length, plans, rounds, routeOf, rowY, shownAhead, stations, stationsOf, switchAt, switchReach, tableFor, trackOf, turnAt } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SwitchTrack.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { firstAfter, grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 import { boardHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -10,10 +10,12 @@ import { frame, goAt, playBots, slotsOf, sounds } from "../Shared.ts";
 
 const gameOf = (count: number, seed: number): SwitchTrackGame => SwitchTrack.start(slotsOf(count), seeded(seed), goAt);
 const trackFor = (game: SwitchTrackGame) => trackOf(game);
-const onSecond = (game: SwitchTrackGame) => {
-    SwitchTrack.tick(game, goAt + tableFor, {}, {}, []);
+const onTable = (game: SwitchTrackGame, table: number) => {
+    for (let round = 1; round < table; round++) SwitchTrack.tick(game, goAt + round * tableFor, {}, {}, []);
     return game;
 };
+const trainsIn = (count: number, seed: number): number[] => stations.map((_, table) => onTable(gameOf(count, seed), table + 1).trains.length);
+const paidFor = (count: number) => count + Math.floor(count / bonusEvery) * bonus;
 
 const clickAt = (game: SwitchTrackGame, slot: number, spot: Point, now: number, lag = 0) => {
     const effects: Effect[] = [];
@@ -42,7 +44,7 @@ const perfect = (game: SwitchTrackGame, slot: number, wrong: readonly number[] =
         const { passes, row } = routeOf(track, game.benches[slot], train, now);
         const next = passes[passes.length - 1];
         if (row !== null || next.at - now > 400 || next.at - now < 250) continue;
-        const aim = (game.signs.indexOf(train.sign) + (wrong.includes(index) ? 1 : 0)) % stations;
+        const aim = (game.signs.indexOf(train.sign) + (wrong.includes(index) ? 1 : 0)) % game.signs.length;
         if (!leadsTo(game, next.node, turnAt(game.benches[slot], next.node, now), aim) && [0, 1].some((turn) => leadsTo(game, next.node, turn, aim))) clickAt(game, slot, track.nodes[next.node], now, 16);
     }
 };
@@ -54,7 +56,8 @@ const trackChecks = (check: Check) => {
         for (const turned of [false, true]) {
             const track = trackOf({ plan, turned });
             const ends = track.ways.flat().map((way) => way.to);
-            if ([...ends].sort().join() !== "1,2,3,4,5,6,7,8") faults.push(`plan ${plan} ends at ${ends.join()}`);
+            const [switches, count] = [track.nodes.length, stationsOf(plan)];
+            if ([...ends].sort().join() !== [...Array.from({ length: switches - 1 }, (_, node) => node + 1), ...Array.from({ length: count }, (_, row) => row + 4)].join()) faults.push(`plan ${plan} ends at ${ends.join()}`);
             for (const [node, spot] of track.nodes.entries()) {
                 if (track.nodes.some((other, index) => index > node && apart(spot, other) < switchReach * 2)) faults.push(`plan ${plan} switch ${node} too near`);
                 if (switchAt(track, { x: spot.x + 60, y: spot.y }) !== node) faults.push(`plan ${plan} switch ${node} hard to hit`);
@@ -70,16 +73,16 @@ const trackChecks = (check: Check) => {
                 }
             shortest = Math.min(shortest, ...all.filter((way) => way.to >= 4).map((way) => way.length));
         }
-    check("fourteen plans, run either way, lead four switches to five stations without a crossing", !faults.length && plans.length === 14 && new Set(plans.map((plan) => plan.map(([, , up, down]) => [up, down]).join())).size === 14, faults.slice(0, 3).join("; "));
-    check("the last stretch takes longer than the 150 ms a click may still come in", (shortest / 440) * 1000 > grace * 3, `${((shortest / 440) * 1000).toFixed(0)} ms at least`);
-    check("five rows of stations stand clear of both bars", rowY(0) - 70 > 110 && rowY(stations - 1) + 50 < boardHeight - 110);
+    check("21 plans, run either way, lead one switch less than stations to three, four or five of them without a crossing", !faults.length && stations.map((count) => [...plans.keys()].filter((plan) => stationsOf(plan) === count).length).join() === "2,5,14" && new Set(plans.map((plan) => plan.map(([, , up, down]) => [up, down]).join())).size === 21, faults.slice(0, 3).join("; "));
+    check("the last stretch takes longer than the 150 ms a click may still come in", (shortest / 320) * 1000 > grace * 3, `${((shortest / 320) * 1000).toFixed(0)} ms at least`);
+    check("the rows of stations stand clear of both bars and evenly round the middle", stations.every((count) => rowY(0, count) - 70 > 110 && rowY(count - 1, count) + 50 < boardHeight - 110 && Math.abs(rowY(0, count) + rowY(count - 1, count) - 1084) < 1e-6));
 };
 
 const tableChecks = (check: Check) => {
     const games = Array.from({ length: 60 }, (_, seed) => gameOf(3, seed + 1));
     const firsts = games.map(({ plan, turned, land }) => `${plan} ${turned} ${land}`);
-    const apartIn = games.every(({ order: [one, other] }) => one.plan !== other.plan && one.land !== other.land);
-    check("two tables a game, another plan and another land each, out of ten lands", apartIn && rounds === 2 && lands.length === 10 && new Set(firsts).size > 40 && new Set(games.map(({ plan }) => plan)).size === 14, `${new Set(firsts).size} of 60 first tables differ`);
+    const grows = games.every(({ order }) => order.map(({ plan }) => stationsOf(plan)).join() === "3,4,5" && new Set(order.map(({ land }) => land)).size === rounds);
+    check("three tables a game, a station more and another land each, out of ten lands", grows && rounds === 3 && lands.length === 10 && new Set(firsts).size > 25 && new Set(games.map(({ order }) => order[2].plan)).size > 11, `${new Set(firsts).size} of 60 first tables differ`);
 
     const game = gameOf(2, 5);
     const { plan, signs } = game;
@@ -90,30 +93,29 @@ const tableChecks = (check: Check) => {
     SwitchTrack.tick(game, goAt + tableFor, {}, {}, effects);
     const after = SwitchTrack.view(game, goAt + tableFor);
     const late = clickAt(game, 0, trackFor(game).nodes[0], goAt + tableFor + 50, 80);
-    check("after 35 s the next table is laid with its own trains, the row goes on and a late click on the old one is nothing", laid === 1 && after.round === 2 && after.plan !== plan && before === trains + Math.floor(trains / bonusEvery) * bonus && game.benches[0].row === trains && !game.arrived[0].size && !late.length && signs.length === stations && game.trains[0].at > goAt + tableFor + firstAfter, `${trains} trains, then ${game.trains.length}`);
+    check("after 30 s the next table is laid with its own trains, the row goes on and a late click on the old one is nothing", laid === 1 && after.round === 2 && after.plan !== plan && before === paidFor(trains) && game.benches[0].row === trains && !game.arrived[0].size && !late.length && signs.length === stations[0] && after.signs.length === stations[1] && game.trains[0].at > goAt + tableFor + firstAfter, `${trains} trains, then ${game.trains.length}`);
 };
 
 const trainChecks = (check: Check) => {
     const faults: string[] = [];
     const counts: number[] = [];
     for (let seed = 1; seed <= 40; seed++) {
-        const first = gameOf(3, seed);
-        const second = onSecond(gameOf(3, seed));
-        counts.push(first.trains.length + second.trains.length);
-        for (const [game, from, until, startAt] of [[first, 2300, 1900, goAt], [second, 1700, 1250, goAt + tableFor]] as const) {
+        counts.push(trainsIn(3, seed).reduce((sum, trains) => sum + trains, 0));
+        for (const [game, from, until, startAt] of [[gameOf(3, seed), 2980, 2840, goAt], [onTable(gameOf(3, seed), 3), 2450, 2300, goAt + 2 * tableFor]] as const) {
             const gaps = game.trains.slice(1).map((train, index) => train.at - game.trains[index].at);
             if (gaps.some((gap, index) => index && gap > gaps[index - 1] + 1) || Math.abs(gaps[0] - from) > 80 || gaps.at(-1)! > until) faults.push(`seed ${seed} gaps ${gaps[0]} to ${gaps.at(-1)}`);
             if (game.trains.some((train, index) => index > 1 && game.trains.slice(index - 2, index).every((other) => other.sign === train.sign))) faults.push(`seed ${seed} three alike`);
-            if (game.trains[0].at !== startAt + firstAfter + 1200 || [...game.signs].sort().join() !== "0,1,2,3,4") faults.push(`seed ${seed} starts wrong`);
+            if (game.trains[0].at !== startAt + firstAfter + shownAhead || new Set(game.signs).size !== stationsOf(game.plan) || game.trains.some((train) => !game.signs.includes(train.sign))) faults.push(`seed ${seed} starts wrong`);
+            if (game.trains.some((train) => game.trains.filter((other) => other.at <= train.at && other.at > train.at - 6500).length > 3)) faults.push(`seed ${seed} runs four at once`);
         }
     }
-    check("trains leave every 2.3 s at first and nearly twice as often at the end, never three alike", !faults.length && Math.min(...counts) >= 30, faults.slice(0, 2).join("; ") || `${Math.min(...counts)} to ${Math.max(...counts)} trains`);
-    check("the same seed lays the same railway", isDeepStrictEqual({ ...onSecond(gameOf(3, 9)), random: 0 }, { ...onSecond(gameOf(3, 9)), random: 0 }) && !isDeepStrictEqual(gameOf(3, 9).trains, gameOf(3, 10).trains));
+    check("trains leave every 3 s at first and every 2.3 s at the end, each with a station, never three alike or four at once", !faults.length && counts.every((count) => count === 27), faults.slice(0, 2).join("; ") || `${Math.min(...counts)} to ${Math.max(...counts)} trains`);
+    check("the same seed lays the same railway", isDeepStrictEqual({ ...onTable(gameOf(3, 9), 3), random: 0 }, { ...onTable(gameOf(3, 9), 3), random: 0 }) && !isDeepStrictEqual(gameOf(3, 9).trains, gameOf(3, 10).trains));
     const game = gameOf(2, 3);
     const seenAt = (now: number) => Object.keys(SwitchTrack.view(game, now).trains).length;
     const first = game.trains[0].at;
     clickAt(game, 0, trackFor(game).nodes[1], goAt + 10);
-    check("the view holds a train 1.35 s before it leaves at most, and never anyone's switches", seenAt(first - 1351) === 0 && seenAt(first - 1349) === 1 && !/flips|base|row/.test(JSON.stringify(SwitchTrack.view(game, goAt + 9000))));
+    check("the view holds a train 1.75 s before it leaves at most, and never anyone's switches", seenAt(first - 1751) === 0 && seenAt(first - 1749) === 1 && !/flips|base|row/.test(JSON.stringify(SwitchTrack.view(game, goAt + 9000))));
 };
 
 const clickChecks = (check: Check) => {
@@ -122,7 +124,7 @@ const clickChecks = (check: Check) => {
     const train = game.trains[0];
     const reaches = train.at + (track.first.length / train.speed) * 1000;
     const before = turnAt(game.benches[0], 0, reaches);
-    const heard = clickAt(game, 0, track.nodes[0], reaches - 160, 16);
+    const heard = clickAt(game, 0, track.nodes[0], reaches - 240, 16);
     const turned = routeOf(track, game.benches[0], train, reaches + 1).legs[1] === track.ways[0][1 - before];
     check("a click turns a switch on your own track alone", sounds(heard) === "flip 0" && turned && turnAt(game.benches[1], 0, reaches) === before);
 
@@ -134,7 +136,7 @@ const clickChecks = (check: Check) => {
     check("a click beside the switches or while away is nothing", !beside.length && !clickAt(game, 2, track.nodes[1], goAt + 200).length && !clickAt(game, 0, track.nodes[1], goAt + length + 50, 20).length);
 
     const own = gameOf(2, 8);
-    const spot = trackFor(own).nodes[2];
+    const spot = trackFor(own).nodes[1];
     const page = { you: 0, now: goAt + 500, clickedAt: goAt + 490, positions: { 0: spot }, secret: structuredClone(own.benches[0]) };
     const shown = benchOn(SwitchTrack.view(own, goAt + 500), page)!;
     clickAt(own, 0, spot, goAt + 560, 70);
@@ -145,15 +147,15 @@ const clickChecks = (check: Check) => {
 const payChecks = (check: Check) => {
     const game = gameOf(2, 12);
     const effects = tickTo(game, goAt, goAt + length, perfect(game, 0));
-    const count = gameOf(2, 12).trains.length + onSecond(gameOf(2, 12)).trains.length;
-    const full = count + Math.floor(count / bonusEvery) * bonus;
+    const count = trainsIn(2, 12).reduce((sum, trains) => sum + trains, 0);
+    const full = paidFor(count);
     const dings = effects.filter((effect) => effect.kind === "sound" && effect.slot === 0 && effect.name !== "miss").length;
-    check("every train to its own station pays 1, and every fifth in a row 2 more", game.points[0] === full && game.longest[0] === count && dings === count && count >= 30 && game.points[1] < full, `${game.points[0]} points from ${count} trains against ${game.points[1]} untouched`);
+    check("every train to its own station pays 1, and every fifth in a row 2 more", game.points[0] === full && game.longest[0] === count && dings === count && game.points[1] < full, `${game.points[0]} points from ${count} trains against ${game.points[1]} untouched`);
     check("turns long done are folded away, so a page gets only the last few", game.benches[0].flips.length < 8 && JSON.stringify(SwitchTrack.secret(game, 0)).length < 400, `${JSON.stringify(SwitchTrack.secret(game, 0)).length} bytes`);
 
     const slipped = gameOf(2, 12);
-    const miss = tickTo(slipped, goAt, goAt + length, (now) => perfect(slipped, 0, slipped.round === 1 ? [7] : [])(now));
-    check("another station pays nothing and starts the row over", slipped.longest[0] === Math.max(7, count - 8) && miss.filter((effect) => effect.kind === "sound" && effect.slot === 0 && effect.name === "miss").length === 1 && slipped.points[0] === count - 1 + (1 + Math.floor((count - 8) / bonusEvery)) * bonus, `${slipped.points[0]} points`);
+    const miss = tickTo(slipped, goAt, goAt + length, (now) => perfect(slipped, 0, slipped.round === 1 ? [6] : [])(now));
+    check("another station pays nothing and starts the row over", slipped.longest[0] === count - 7 && miss.filter((effect) => effect.kind === "sound" && effect.slot === 0 && effect.name === "miss").length === 1 && slipped.points[0] === paidFor(6) + paidFor(count - 7), `${slipped.points[0]} points`);
 
     const gone = gameOf(3, 12);
     gone.away = new Set([0]);
@@ -173,7 +175,7 @@ const rankChecks = (check: Check) => {
 
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
     const game = gameOf(count, 30 + count);
-    const full = [gameOf(count, 30 + count), onSecond(gameOf(count, 30 + count))].reduce((sum, each) => sum + each.trains.length, 0);
+    const full = paidFor(trainsIn(count, 30 + count).reduce((sum, trains) => sum + trains, 0));
     const { ended, largest, calls, faults } = playBots(SwitchTrack, game, count, {
         fakeContext,
         act: (now) => {
@@ -185,7 +187,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
     check(
         `a whole game with ${count} players runs, views and draws on every page`,
         !faults.length && SwitchTrack.done(game, ended) && largest < 3000 && calls > 1000 && Math.min(...scores) > 4 && new Set(scores).size > 1 && Object.values(SwitchTrack.marks(game)).every((mark) => mark.hidden),
-        faults.length ? faults.join("; ") : `${scores.join()} points of ${full + Math.floor(full / bonusEvery) * bonus}, view ${largest} bytes`,
+        faults.length ? faults.join("; ") : `${scores.join()} points of ${full}, view ${largest} bytes`,
     );
 };
 

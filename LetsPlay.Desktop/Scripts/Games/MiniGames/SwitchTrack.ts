@@ -2,7 +2,7 @@ import type { BySlot, DrawPage, MiniGame, MiniGameState, Point, Random } from ".
 import { isClick, pointing } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { drawMarkers } from "../Players.ts";
-import { between, seeded, shuffle, whole } from "../Random.ts";
+import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { answerFor, answerSlack, firstAfter, lead, zeros, allHidden } from "../Rounds.ts";
 import { type Paint, type Spot, beam, block, church, disc, drawMirrored, dust, flood, house, jungleTree, lamp, line, luckAt, oak, palm, pine, pool, ring, shade, shadow, shape, vignette } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, domed, drawFinds, drawGlow, drawLayer, drawRound, drawShadowOf, drawText, ease, fadeFor, pointerSize, popRise, pressFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
@@ -66,15 +66,15 @@ interface SwitchTrackView extends Table {
     points: BySlot;
 }
 
-export const rounds = 2;
-export const tableFor = 35000;
+export const stations = [3, 4, 5];
+export const rounds = stations.length;
+export const tableFor = 30000;
 export const length = rounds * tableFor;
-export const stations = 5;
 export const switchReach = 74;
 const dial = 50;
 export const bonusEvery = 5;
 export const bonus = 2;
-const shownAhead = 1200;
+export const shownAhead = 1600;
 const livesFor = 2000;
 const holdsBefore = 44;
 const holdsAfter = 130;
@@ -82,7 +82,7 @@ const carsBack = [58, 106];
 
 const mouth = 250;
 const trackEnd = 1640;
-export const rowY = (row: number): number => 232 + row * 155;
+export const rowY = (row: number, count: number): number => 542 + (row - (count - 1) / 2) * (775 / count);
 
 type Node = [x: number, y: number, up: number, down: number];
 type Tree = number | [up: Tree, down: Tree];
@@ -90,10 +90,10 @@ const station = (row: number) => 4 + row;
 
 const treesOf = (from: number, to: number): Tree[] => (from === to ? [from] : Array.from({ length: to - from }, (_, cut) => from + cut).flatMap((cut) => treesOf(from, cut).flatMap((up) => treesOf(cut + 1, to).map((down): Tree => [up, down]))));
 
-const layOut = (tree: Tree): Node[] => {
+const layOut = (tree: Tree, count: number): Node[] => {
     const nodes: Node[] = [];
     const lay = (part: Tree, depth: number): { target: number; y: number; below: number } => {
-        if (typeof part === "number") return { target: station(part), y: rowY(part), below: 0 };
+        if (typeof part === "number") return { target: station(part), y: rowY(part, count), below: 0 };
         const target = nodes.push([0, 0, 0, 0]) - 1;
         const [up, down] = [lay(part[0], depth + 1), lay(part[1], depth + 1)];
         const below = Math.max(up.below, down.below);
@@ -104,7 +104,8 @@ const layOut = (tree: Tree): Node[] => {
     return nodes;
 };
 
-export const plans: readonly Node[][] = treesOf(0, stations - 1).map(layOut);
+export const plans: readonly Node[][] = stations.flatMap((count) => treesOf(0, count - 1).map((tree) => layOut(tree, count)));
+export const stationsOf = (plan: number): number => plans[plan].length + 1;
 
 const steps = 30;
 const wayOf = (from: Point, to: Point, target: number): Way => {
@@ -127,7 +128,7 @@ export const trackOf = ({ plan, turned }: Pick<Table, "plan" | "turned">): Track
     const nodes = plans[plan].map(([x, y]) => ({ x, y }));
     const turn = ({ x, y }: Point) => ({ x: turnedX(x, turned), y });
     const laid = (from: Point, to: number): Way => {
-        const way = wayOf(from, nodes[to] ?? { x: trackEnd, y: rowY(to - 4) }, to);
+        const way = wayOf(from, nodes[to] ?? { x: trackEnd, y: rowY(to - 4, stationsOf(plan)) }, to);
         return { ...way, spots: way.spots.map(turn) };
     };
     return (tracks[key] = {
@@ -173,25 +174,27 @@ const flipped = (track: Track, trains: readonly Train[], bench: Bench, node: num
 
 export const switchAt = (track: Track, spot: Point): number => track.nodes.findIndex((node) => apart(node, spot) <= switchReach);
 
-const trainsOf = (random: Random, track: Track, startAt: number, round: number): Train[] => {
-    const longest = Math.max(...track.ways.flat().filter((way) => way.to >= 4).map((way) => way.length)) + trackEnd - mouth;
+const trainsOf = (random: Random, track: Track, signs: readonly number[], startAt: number, round: number): Train[] => {
+    const farthest = (way: Way): number => way.length + (way.to >= 4 ? 0 : Math.max(...track.ways[way.to].map(farthest)));
+    const longest = farthest(track.first);
     const trains: Train[] = [];
     for (let at = startAt + firstAfter + shownAhead; ; ) {
         const share = (round - 1 + (at - startAt) / tableFor) / rounds;
-        const speed = Math.round(260 + 170 * share);
+        const speed = Math.round(230 + 90 * share);
         if (at + (longest / speed) * 1000 > startAt + tableFor - 500) return trains;
         const last = trains.slice(-2).map((train) => train.sign);
-        let sign = whole(random, 0, stations - 1);
-        while (last.length === 2 && last.every((other) => other === sign)) sign = whole(random, 0, stations - 1);
+        let sign = pick(random, signs);
+        while (last.length === 2 && last.every((other) => other === sign)) sign = pick(random, signs);
         trains.push({ at: Math.round(at), speed, sign });
-        at += 2300 - 1250 * share;
+        at += 3000 - 800 * share;
     }
 };
 
 const layTable = (game: SwitchTrackGame, round: number, startAt: number) => {
     const { random } = game;
-    Object.assign(game, game.order[round - 1], { round, laidAt: startAt, turned: random() < 0.5, signs: shuffle(random, [...Array(stations).keys()]) });
-    game.trains = trainsOf(random, trackOf(game), startAt, round);
+    const table = game.order[round - 1];
+    Object.assign(game, table, { round, laidAt: startAt, turned: random() < 0.5, signs: shuffle(random, [...tones.keys()]).slice(0, stationsOf(table.plan)) });
+    game.trains = trainsOf(random, trackOf(game), game.signs, startAt, round);
     const base = plans[game.plan].map(() => whole(random, 0, 1));
     for (const slot of game.slots) {
         game.benches[slot] = { slot, base: [...base], flips: [], heard: 0, row: game.benches[slot]?.row ?? 0 };
@@ -494,7 +497,7 @@ const paintTable = (context: Paint, laid: Table) => {
 
     drawMirrored(context, laid.turned, () => {
         for (const [row, sign] of laid.signs.entries()) {
-            const y = rowY(row);
+            const y = rowY(row, laid.signs.length);
             block(context, terrain.rock, 1496, y + 30, 366, 17, 6);
             block(context, alpha(terrain.cap, alphas.soft), 1500, y + 30, 358, 5, 2);
             shade(context, 1780, y + 24, 104, 30, 0, 0.3);
@@ -645,7 +648,7 @@ const drawStations = (context: Paint, view: SwitchTrackView, track: Track, train
         context.globalAlpha = 1;
     };
     for (const [row, sign] of view.signs.entries()) {
-        const y = rowY(row);
+        const y = rowY(row, view.signs.length);
         const came = trains.map((train) => ({ train, ...routeOf(track, bench, train, now) })).filter((each) => each.row === row && now >= each.at && now < each.at + arrivalFor);
         const last = came.at(-1);
         const age = last ? now - last.at : Infinity;
@@ -693,9 +696,8 @@ export default {
     air: "glitter",
 
     start: (slots, random, goAt): SwitchTrackGame => {
-        const order = shuffle(random, [...plans.keys()]);
         const places = shuffle(random, [...lands.keys()]);
-        const tables = order.slice(0, rounds).map((plan, round) => ({ plan, land: places[round] }));
+        const tables = stations.map((count, round) => ({ plan: pick(random, [...plans.keys()].filter((plan) => stationsOf(plan) === count)), land: places[round] }));
         const game: SwitchTrackGame = { slots, random, endsAt: goAt + length, laidAt: goAt, round: 1, order: tables, ...tables[0], turned: false, signs: [], trains: [], benches: {}, arrived: {}, points: zeros(slots), longest: zeros(slots) };
         layTable(game, 1, goAt);
         return game;

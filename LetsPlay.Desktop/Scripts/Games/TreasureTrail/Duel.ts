@@ -19,8 +19,8 @@ export interface Duel {
 }
 
 export const duelStars = 3;
-const duelReady = 2600;
-const duelShown = 2400;
+const duelReady = 2200;
+const duelShown = 1800;
 const clickGrace = 150;
 const pushesToWin = 3;
 const passLengths = [1350, 1300, 1240, 1180, 1120, 1060, 1000, 940, 880];

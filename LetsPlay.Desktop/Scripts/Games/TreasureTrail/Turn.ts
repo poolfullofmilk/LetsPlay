@@ -188,30 +188,30 @@ export interface Treasure {
     turn: Turn | null;
 }
 
-export const rollFor = 10000;
-export const itemRollFor = 20000;
-export const chooseFor = 15000;
-export const planFor = 15000;
-export const giftFor = 10000;
-export const tumbleFor = 1300;
-export const readFor = 800;
+export const rollFor = 8000;
+export const itemRollFor = 15000;
+export const chooseFor = 12000;
+export const planFor = 12000;
+export const giftFor = 8000;
+export const tumbleFor = 1000;
+export const readFor = 500;
 
 export const pickGrace = 150;
-export const firstMove = 120;
-export const stepFor = 320;
-export const betweenMoves = 1000;
-export const warpFor = 600;
-export const rideFor = 900;
-export const jumpFor = 700;
-export const ghostStepFor = 380;
+export const firstMove = 80;
+export const stepFor = 250;
+export const betweenMoves = 650;
+export const warpFor = 480;
+export const rideFor = 700;
+export const jumpFor = 560;
+export const ghostStepFor = 300;
 export const ghostSteps = 3;
-const boardRest = 2000;
+const boardRest = 1300;
 
-export const flightFor = 800;
-export const struckFor = 900;
+export const flightFor = 650;
+export const struckFor = 700;
 
-export const newsFor = 4000;
-export const prizeFor = 2000;
+export const newsFor = 3200;
+export const prizeFor = 1500;
 
 export const luckyStars = 2;
 export const coinStars = 1;
@@ -813,7 +813,7 @@ const walk = (treasure: Treasure, random: Random, players: readonly CursorPartyP
     }
 };
 
-const briefly = 350;
+const briefly = 250;
 
 const rivalAt = (treasure: Treasure, players: readonly CursorPartyPlayer[], slot: number): CursorPartyPlayer | undefined =>
     treasure.turn!.duel || isSafe(treasure, slot)
@@ -847,7 +847,7 @@ export const shownOf = (treasure: Treasure, now: number): Treasure => {
 
 export const walksOf = (turn: Turn, go: Go): Move[] => turn.moves.filter((move) => move.slot === go.slot && move.at >= go.startedAt);
 
-export const ghostFade = 600;
+export const ghostFade = 480;
 
 export const gemFallFor = 900;
 

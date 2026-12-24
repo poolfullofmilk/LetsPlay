@@ -210,7 +210,7 @@ const measureLeast = 5000;
 
 const retryAfter = 15000;
 
-const protocol = 15;
+const protocol = 16;
 
 const tallyKey = "letsPlayTally";
 const tallyOf = (): Tally => {

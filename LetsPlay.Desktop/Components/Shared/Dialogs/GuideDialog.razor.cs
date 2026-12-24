@@ -878,14 +878,14 @@ public partial class GuideDialog
             "switchTrack",
             "Switch Track",
             true,
-            ["2 Rounds", "Pointer"],
+            ["3 Rounds", "Pointer"],
             [
                 "Everyone gets the same trains on their own tracks",
                 "Click a switch to turn it",
                 "A train in the station with its sign pays 1",
                 "Every fifth in a row pays 2 more",
                 "A switch under a train cannot turn",
-                "The second table has other tracks and faster trains",
+                "Each new table has one more station and faster trains",
             ]
         ),
         new(

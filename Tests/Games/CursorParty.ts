@@ -784,7 +784,7 @@ const partyChecks = (check: Check) => {
     party.tick(timed, chooseFor - 1, {}, {});
     const waited = timed.phase === "choosing";
     party.tick(timed, chooseFor, {}, {});
-    check("10 s unanswered picks the first offered", waited && timed.phase === "ready" && timed.gameId === offered[0]);
+    check("8 s unanswered picks the first offered", waited && timed.phase === "ready" && timed.gameId === offered[0]);
 
     const warm = party.start(playersOf(2), { seed: 23, now: 0 });
     warm.offer = ["paintGrab", "targetRush"];
@@ -1128,8 +1128,8 @@ const changeChecks = (check: Check) => {
     }
     const first = resultsTill - resultsFor;
     const resultPanel = partyModule.panel(resultView!, null, 0, first + winnerFor)!;
-    check("the winner stands alone before the table", partyModule.panel(resultView!, null, 0, first + winnerFor - 1) === null && winnerFor === 2600);
-    check("a results table shows 6 s, the winner before it, after every mini game: place and player, what they did, stars won and the total", Math.abs(now - resultsAt - resultsFor) < 2 * frame && resultsFor === 6000 + winnerFor && resultPanel.items!.length === 3 && resultPanel.title === "Cash Out Results" && resultPanel.columns?.join() === "Result,Stars,Total" && resultPanel.endsAt === resultsTill && resultPanel.items![0]!.state === "win" && resultPanel.items!.every((item) => item.cells?.length === 3 && /^[0-9]+ Banked$/.test(item.cells[0]) && /^[+][0-9]+$/.test(item.cells[1]) && /^[0-9]+$/.test(item.cells[2]) && /^[0-9]+(st|nd|rd|th)$/.test(item.place ?? "") && item.label), JSON.stringify(resultPanel.items!.map((item) => [item.place, item.label, ...(item.cells ?? [])])));
+    check("the winner stands alone before the table", partyModule.panel(resultView!, null, 0, first + winnerFor - 1) === null && winnerFor === 2000);
+    check("a results table shows 5 s, the winner before it, after every mini game: place and player, what they did, stars won and the total", Math.abs(now - resultsAt - resultsFor) < 2 * frame && resultsFor === 5000 + winnerFor && resultPanel.items!.length === 3 && resultPanel.title === "Cash Out Results" && resultPanel.columns?.join() === "Result,Stars,Total" && resultPanel.endsAt === resultsTill && resultPanel.items![0]!.state === "win" && resultPanel.items!.every((item) => item.cells?.length === 3 && /^[0-9]+ Banked$/.test(item.cells[0]) && /^[+][0-9]+$/.test(item.cells[1]) && /^[0-9]+$/.test(item.cells[2]) && /^[0-9]+(st|nd|rd|th)$/.test(item.place ?? "") && item.label), JSON.stringify(resultPanel.items!.map((item) => [item.place, item.label, ...(item.cells ?? [])])));
     check("the results panel and the next choice draw and keep their words short", [0, 1, 2].every((slot) => party.draw(recorderOf(), resultView!, null, { now: 6000, positions: {}, you: slot }) === undefined));
     check("the winner's moment draws on every page", [0, 1, 2].every((slot) => party.draw(recorderOf(), resultView!, null, { now: first + 900, positions: {}, you: slot }) === undefined));
 
@@ -1223,7 +1223,7 @@ const readyChecks = (check: Check) => {
     party.tick(idle, readyFor - 1, {}, {});
     const stillReady = idle.phase === "ready";
     party.tick(idle, readyFor, {}, {});
-    check("15 s unanswered starts anyway", stillReady && idle.phase === "warmUp" && readyFor === 15000);
+    check("12 s unanswered starts anyway", stillReady && idle.phase === "warmUp" && readyFor === 12000);
 
     const pointing = pickedIn("targetRush", 2, 84);
     const readyControl = party.control(party.view(pointing, 100), null, 0, 100);

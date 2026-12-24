@@ -289,7 +289,7 @@ const turnChecks = (check: Check) => {
     TreasureTrail.tick(state, until - 1, {}, {});
     const waited = turn.go!.slot === 0;
     TreasureTrail.tick(state, until, {}, {});
-    check("pawns walk one after another, 320 ms a step, the next player rolling 1 s after the last one stands", waited && until === landed + betweenMoves && betweenMoves === 1000 && turn.go!.slot === 1 && turn.go!.stage === "roll" && turn.next.join() === "2" && stepFor === 320);
+    check("pawns walk one after another, 250 ms a step, the next player rolling 650 ms after the last one stands", waited && until === landed + betweenMoves && betweenMoves === 650 && turn.go!.slot === 1 && turn.go!.stage === "roll" && turn.next.join() === "2" && stepFor === 250);
 
     const forks = turnOf(2, 13);
     const forkTurn = forks.treasure!.turn!;
@@ -337,7 +337,7 @@ const turnChecks = (check: Check) => {
     const awayGo = slowTurn.go!;
     const atOnce = awayGo.slot === 1 && awayGo.stage === "pick";
     TreasureTrail.tick(slow, awayGo.rolledAt! + tumbleFor + readFor, {}, {});
-    check("10 s without a click rolls and 15 s more picks that fork and every one after, clicks still on their way waited for 150 ms; someone away rolls at once and walks once the number was read", held && rolled && heldAgain && walked && alone && wholly && atOnce && awayGo.stage === "walk" && rollFor === 10000 && planFor === 15000 && pickGrace === 150);
+    check("8 s without a click rolls and 12 s more picks that fork and every one after, clicks still on their way waited for 150 ms; someone away rolls at once and walks once the number was read", held && rolled && heldAgain && walked && alone && wholly && atOnce && awayGo.stage === "walk" && rollFor === 8000 && planFor === 12000 && pickGrace === 150);
 };
 
 const staged = (count: number, seed: number, setUp: (treasure: Treasure, board: Board) => void, map?: string) => {
@@ -451,7 +451,7 @@ const itemChecks = (check: Check) => {
     const kept = staged(2, 55, (treasure) => (treasure.bags = { 0: ["number"] }));
     playCard(kept.state, 1500, (card) => card.item === "number");
     TreasureTrail.tick(kept.state, 1500 + chooseFor + pickGrace, {}, {});
-    check("Lucky Die walks the number picked, and stays in the bag when nothing was picked within 15 s", asks && five && kept.turn.go!.stage === "pick" && kept.turn.go!.item === null && kept.treasure.bags[0]!.join() === "number");
+    check("Lucky Die walks the number picked, and stays in the bag when nothing was picked within 12 s", asks && five && kept.turn.go!.stage === "pick" && kept.turn.go!.item === null && kept.treasure.bags[0]!.join() === "number");
 
     const swap = staged(3, 56, (treasure) => {
         treasure.bags = { 0: ["swap"] };
@@ -631,7 +631,7 @@ const weaponChecks = (check: Check) => {
     TreasureTrail.tick(ended.state, ended.at + chooseFor + pickGrace, {}, {});
     TreasureTrail.tick(ended.state, ended.at + chooseFor + pickGrace, {}, {});
     const passed = [shopping(0), shopping(30, ["twice", "shield", "trap"])].every((each) => each.turn.moves.length === 1 && each.treasure.pawns[0] === longWay(each.board)[2]);
-    check("a click beside the goods or 15 s leave the shop, also on the last step, and a full bag or too few stars walk straight past", gone.go.stage === "pick" && waited.go.stage === "pick" && ended.turn.go?.slot === 1 && passed && !gone.treasure.bags[0]!.length, JSON.stringify([waited.go, ended.turn.go]));
+    check("a click beside the goods or 12 s leave the shop, also on the last step, and a full bag or too few stars walk straight past", gone.go.stage === "pick" && waited.go.stage === "pick" && ended.turn.go?.slot === 1 && passed && !gone.treasure.bags[0]!.length, JSON.stringify([waited.go, ended.turn.go]));
 };
 
 const eventChecks = (check: Check) => {
@@ -1133,7 +1133,7 @@ const seatChecks = (check: Check) => {
         TreasureTrail.input(late.state, 0, { kind: "click", x: spot.x, y: spot.y, lag }, go.until + 100);
         return late.turn.moves[0]?.path.at(-1) === wanted;
     };
-    check("a click seen inside the 15 s counts though it arrives after, one seen after does not", lateClick(120) && !lateClick(20));
+    check("a click seen inside the 12 s counts though it arrives after, one seen after does not", lateClick(120) && !lateClick(20));
 
     const full = staged(2, 8, (treasure, board) => {
         const next = board.ways[hubOf(board)][0];
