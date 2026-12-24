@@ -1,4 +1,4 @@
-import { check, connect, finish, kill } from "./cdp.mjs";
+import { check, connect, finish, kill, show } from "./cdp.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -42,6 +42,7 @@ for (let tries = 0; tries < 120 && !back; tries++) {
     await wait(250);
     back = await connect(9403, "https://").catch(() => null);
 }
+show(9403, 7);
 
 await back?.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Rejoin")`, 40).catch(() => false);
 await back?.clickText("button", "Rejoin");

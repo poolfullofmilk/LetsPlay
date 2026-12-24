@@ -1,5 +1,4 @@
-import { check, connect, finish } from "./cdp.mjs";
-import { execFileSync } from "node:child_process";
+import { check, connect, finish, show } from "./cdp.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -11,12 +10,6 @@ for (let index = 0; index <= Number(friendCount); index++) pages.push(await conn
 const [host, ...friends] = pages;
 const shot = (page, name) => folder && page.shot(path.join(folder, `${name}.png`));
 const rows = () => host.evaluate(`[...document.querySelectorAll(".player-row")].map((row) => row.innerText.replace(/\\s+/g, " ").trim())`);
-
-const found = execFileSync("powershell", ["-NoProfile", "-Command", `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | ForEach-Object { if ($_.CommandLine -match '--remote-debugging-port=([0-9]+)') { @{ port = [int]$Matches[1]; window = [long](Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue).MainWindowHandle } } })`], { windowsHide: true, encoding: "utf8" });
-const windows = new Map(JSON.parse(found).filter(({ window }) => window).map(({ port, window }) => [port, window]));
-
-const onWindow = (port, call) =>
-    execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);'; $window = [System.IntPtr]${windows.get(port)}; [W.U]::${call} | Out-Null`], { windowsHide: true });
 
 const code = await host.host();
 check("Shows A Code", /^\d{3} \d{3} \d{3}$/.test(code), code);
@@ -41,10 +34,10 @@ const dotsRate = async (page) => {
 const rates = await Promise.all(friends.map(dotsRate));
 check("Sends Dots 60 Times A Second", rates.every((rate) => rate >= 45), rates.map((rate) => rate.toFixed(0)).join(", "));
 
-onWindow(9401, "ShowWindow($window, 7)");
+show(9401, 7);
 await wait(1500);
 const hidden = await dotsRate(friends[0]);
-onWindow(9401, "ShowWindow($window, 4)");
+show(9401, 4);
 check("Keeps Its Pace Minimised", hidden >= 45, `${hidden.toFixed(0)} a second`);
 
 if (await host.until(`window.letsPlay.peek()?.board?.phase === "ready"`, 20).catch(() => false)) {

@@ -13,7 +13,9 @@ export const finish = () => {
     process.exit(failed ? 1 : 0);
 };
 
-export const kill = (port) => execFileSync("powershell", ["-NoProfile", "-Command", `$browser = Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match '--remote-debugging-port=${port}' } | Select-Object -First 1; Stop-Process -Id $browser.ParentProcessId -Force`], { windowsHide: true });
+const onCopy = (port, act) => execFileSync("powershell", ["-NoProfile", "-Command", `$browser = Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match '--remote-debugging-port=${port}' } | Select-Object -First 1; $copy = Get-Process -Id $browser.ParentProcessId; ${act}`], { windowsHide: true });
+export const kill = (port) => onCopy(port, "Stop-Process -InputObject $copy -Force");
+export const show = (port, how) => onCopy(port, `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);'; [W.U]::ShowWindow($copy.MainWindowHandle, ${how}) | Out-Null`);
 
 export async function connect(address, url = "") {
     const port = String(address).includes(":") ? address : `localhost:${address}`;

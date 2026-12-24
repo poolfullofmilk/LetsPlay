@@ -4,7 +4,7 @@ Which tests a change needs is in `CLAUDE.md`, Build And Check.
 
 ## Screens
 
-- A test window opens on the screen the owner is not using, behind everything (the owner). Gaming PC: the right, vertical monitor (`-Display Right`), and any step taking mouse or foreground is asked first. Work laptop: its own left, small screen (`-Display Left`), never the big one.
+- A test window opens on the screen the owner is not using, behind everything (the owner). Of several copies only the host's shows, in the middle of that screen, the friends' are minimised (the owner). Gaming PC: the right, vertical monitor (`-Display Right`), and any step taking mouse or foreground is asked first. Work laptop: its own left, small screen (`-Display Left`), never the big one.
 - Windows renumbers screens when a dock changes, so scripts name them by side. A window opened any other way, the installed app's too, is moved there first.
 - Ten copies run on the gaming PC only.
 

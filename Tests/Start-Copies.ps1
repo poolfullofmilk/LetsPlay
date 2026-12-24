@@ -9,35 +9,24 @@ if (-not $NoBuild) {
     $output | Select-String -Pattern "error|warning" | ForEach-Object { $_.Line -replace '\[C:.*\]', '' } | Sort-Object -Unique
 }
 
-Add-Type -Namespace StartCopies -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value); [DllImport("user32.dll")] public static extern System.IntPtr MonitorFromPoint(long point, uint flags); [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(System.IntPtr monitor, int kind, out uint x, out uint y);'
-[StartCopies.Dpi]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null
+Add-Type -Namespace StartCopies -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value); [DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int how);'
+[StartCopies.User]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
 $screens = @([System.Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X })
 $screen = switch ($Display) { "" { [System.Windows.Forms.Screen]::PrimaryScreen } "Left" { $screens[0] } "Right" { $screens[-1] } default { $screens | Where-Object { $_.DeviceName.Split([char]92)[-1] -eq $Display } } }
 if (-not $screen) { throw "No Monitor Named $Display" }
 $area = $screen.WorkingArea
-
-$middleX = [long]($area.Left + [int]($area.Width / 2))
-$middleY = [long]($area.Top + [int]($area.Height / 2))
-$dpiX = [uint32]0
-$dpiY = [uint32]0
-[StartCopies.Dpi]::GetDpiForMonitor([StartCopies.Dpi]::MonitorFromPoint(($middleY -shl 32) -bor ($middleX -band [long]4294967295), 2), 0, [ref]$dpiX, [ref]$dpiY) | Out-Null
-$scale = $dpiX / 96
+$width = [Math]::Min($area.Width, 1600)
+$height = [Math]::Min($area.Height, [int]($width * 0.6))
+$left = $area.Left + [int](($area.Width - $width) / 2)
+$top = $area.Top + [int](($area.Height - $height) / 2)
 
 $count = $Friends + 1
-$columns = [Math]::Max(1, [Math]::Min([Math]::Ceiling([Math]::Sqrt($count)), [Math]::Floor($area.Width / (960 * $scale))))
-$rows = [Math]::Ceiling($count / $columns)
-$width = [Math]::Max([int]($area.Width / $columns), [int](960 * $scale))
-$height = [Math]::Max([int]($area.Height / $rows), [int](600 * $scale))
-$stepX = if ($columns -gt 1) { [Math]::Max(0, [int](($area.Width - $width) / ($columns - 1))) } else { 0 }
-$stepY = if ($rows -gt 1) { [Math]::Max(0, [int](($area.Height - $height) / ($rows - 1))) } else { 0 }
 $names = "Sam", "Amy", "Ben", "Cleo", "Dan", "Eve", "Finn", "Gus", "Hana", "Ivo"
-for ($index = 0; $index -lt $count; $index++) {
+$copies = @(for ($index = 0; $index -lt $count; $index++) {
     $sandbox = "$work\sandbox-$index"
     $folder = "$sandbox\AppData\LetsPlay Debug"
     New-Item -ItemType Directory -Force $folder | Out-Null
-    $left = $area.Left + ($index % $columns) * $stepX
-    $top = $area.Top + [Math]::Floor($index / $columns) * $stepY
     $settings = [ordered]@{ Name = $names[$index]; Window = [ordered]@{ Left = $left; Top = $top; Right = $left + $width; Bottom = $top + $height; IsMaximized = $false } }
     if ($Server) { $settings.Server = $Server }
     [System.IO.File]::WriteAllText("$folder\settings.json", ($settings | ConvertTo-Json))
@@ -46,13 +35,18 @@ for ($index = 0; $index -lt $count; $index++) {
     $env:LETSPLAY_FORCE_TURN = if ($ForceTurn) { "1" } else { $null }
 
     $env:LETSPLAY_QUIET = "1"
-    Start-Process -FilePath $exe | Out-Null
-}
+    Start-Process -FilePath $exe -PassThru
+})
 
 $deadline = (Get-Date).AddSeconds(60)
 for ($index = 0; $index -lt $count; $index++) {
     while ((Get-Date) -lt $deadline) {
         try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://127.0.0.1:$(9401 + $index)/json" | Out-Null; break } catch { Start-Sleep -Milliseconds 250 }
+    }
+
+    if ($index) {
+        $copies[$index].Refresh()
+        [StartCopies.User]::ShowWindowAsync($copies[$index].MainWindowHandle, 7) | Out-Null
     }
 }
 "ready $count"
