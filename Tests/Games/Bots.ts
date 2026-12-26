@@ -8,7 +8,7 @@ import treasureTrail from "../../LetsPlay.Desktop/Scripts/Games/TreasureTrail/Tr
 import type { Harness } from "../Shared.ts";
 import { frame, playersOf, slotsOf } from "../Shared.ts";
 
-const longest = 200000;
+const longest = 260000;
 
 interface Played {
     seconds: number;

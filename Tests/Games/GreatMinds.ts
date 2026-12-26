@@ -33,8 +33,8 @@ const simulate = (game: GreatMindsGame, from: number, to: number, act: (now: num
     return { effects, now };
 };
 
-const toRound = (game: GreatMindsGame, round: number, from = goAt) => {
-    for (let now = from; now < from + 120000; now += frame) {
+const toRound = (game: GreatMindsGame, round: number) => {
+    for (let now = goAt; now < goAt + 120000; now += frame) {
         GreatMinds.tick(game, now, {}, {}, []);
         if (game.round === round && game.question && game.endedAt === null) return game.question;
     }

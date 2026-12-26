@@ -1,12 +1,13 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/KeepyUppy.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/KeepyUppy.ts"
   - "Tests/Games/KeepyUppy.ts"
 ---
 
 # Keepy Uppy (60 s, `point`)
 
-- Everyone keeps their own balls up on the whole board. One ball at Go, more at 7, 18, 31 and 45 s, thrown in from a side, the same for everyone.
+- Everyone keeps their own balls up on the whole board. One ball at Go, more at 7, 18, 31 and 45 s, thrown in from a side, the same for everyone. A ring runs down where one comes in, a second before, the new ones with their name and a whistle.
 - A beach ball first, then four of seven others (`makes`), shuffled: a heavy ball that hardly rises, a slow balloon, a small tennis ball and a frisbee that fly far aside, a rugby ball that goes where it likes, a moon ball that leaves the sky for a while, and twins that the first kick sends apart as two balls. A new one shows its name as it comes in.
 - A falling ball low enough can be kicked, which a ring shows, within 62 to 84 px of its middle. It goes up and away from the side it was hit on. A rising ball cannot be kicked, so clicking on wins nothing. Balls spring off the sides.
 - A kick pays as many points as you have balls in the air. A ball that lands is back 2.5 s later.

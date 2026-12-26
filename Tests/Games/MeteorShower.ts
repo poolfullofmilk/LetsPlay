@@ -126,7 +126,7 @@ const spawnChecks = (check: Check) => {
     const warned = (meteor: Meteor) => (meteor.lands - meteor.shows) / (meteor.radius === kinds.big.radius ? kinds.big.warning : kinds.normal.warning);
     const expectedWarning = (meteor: Meteor) => 1 - (1 - shortest) * Math.min(1, (meteor.shows - lead - goAt) / length);
     const shaped = meteors.every((meteor) => Math.abs(warned(meteor) - expectedWarning(meteor)) < 0.002 && [kinds.big.radius, kinds.normal.radius].includes(meteor.radius));
-    check("about 20% big meteors, radius 150 with 1.3 s of warning, the rest 90 with 0.95 s, down to 72% by the end", shaped && kinds.big.warning === 1300 && kinds.normal.warning === 950 && bigShare === 0.2 && near(big.length / meteors.length, bigShare, 0.3), `${((big.length / meteors.length) * 100).toFixed(1)}% big of ${meteors.length}`);
+    check("about 20% big meteors, radius 150 with 1.24 s of warning, the rest 90 with 0.9 s, down to 69% by the end", shaped && kinds.big.warning === 1240 && kinds.normal.warning === 900 && bigShare === 0.2 && near(big.length / meteors.length, bigShare, 0.3), `${((big.length / meteors.length) * 100).toFixed(1)}% big of ${meteors.length}`);
     const onRunner = (meteor: Meteor) => Object.values(standing).some((spot) => spot.x === meteor.x && spot.y === meteor.y);
     const aimed = meteors.filter(onRunner).length / meteors.length;
     const random = seeded(77);
@@ -134,7 +134,7 @@ const spawnChecks = (check: Check) => {
     const open = runs.flat().filter((entry) => !onRunner(entry.meteor) && entry.falling.length);
     const spread = average(open.map((entry) => room(entry.meteor, entry.falling)));
     const plain = average(open.map((entry) => room({ x: between(random, entry.meteor.radius, boardWidth - entry.meteor.radius), y: between(random, hudHeight + entry.meteor.radius, boardHeight - hudHeight - entry.meteor.radius) }, entry.falling)));
-    check("60% of the meteors aim at a runner, the rest at open spots away from falling ones", aimShare === 0.6 && near(aimed, aimShare, 0.15) && spread > plain * 1.2, `${(aimed * 100).toFixed(0)}% aimed, open spots ${spread.toFixed(0)} px from falling ones against ${plain.toFixed(0)} px at random`);
+    check("68% of the meteors aim at a runner, the rest at open spots away from falling ones", aimShare === 0.68 && near(aimed, aimShare, 0.15) && spread > plain * 1.2, `${(aimed * 100).toFixed(0)}% aimed, open spots ${spread.toFixed(0)} px from falling ones against ${plain.toFixed(0)} px at random`);
 
     const counted = (count: number, from: number, to: number) => {
         let total = 0;
@@ -150,10 +150,10 @@ const spawnChecks = (check: Check) => {
     };
     const expected = (from: number, to: number) => rates[0] + ((rates[1] - rates[0]) * (from + to)) / 2 / length;
     const early = counted(2, 0, 10000);
-    const late = counted(2, 30000, 40000);
-    const crowded = counted(8, 0, 40000) / counted(2, 0, 40000);
+    const late = counted(2, 25000, 35000);
+    const crowded = counted(8, 0, 35000) / counted(2, 0, 35000);
     const ramp = near(rateAt({ goAt }, goAt, 2), rates[0], 1e-9) && near(rateAt({ goAt }, goAt + length, 2), rates[1], 1e-9) && near(rateAt({ goAt }, goAt + length, 8), rates[1] * (1 + 6 * perPlayer), 1e-9);
-    check("the rate ramps from 2.6 to 7 a second with 2 players, half again with 8", rates.join() === "2.6,7" && ramp && near(early, expected(0, 10000), 0.15) && near(late, expected(30000, 40000), 0.15) && near(crowded, 1 + 6 * perPlayer, 0.1), `${early.toFixed(2)} then ${late.toFixed(2)} a second, ${crowded.toFixed(2)} times with 8`);
+    check("the rate ramps from 3.5 to 9.2 a second with 2 players, half again with 8", rates.join() === "3.5,9.2" && ramp && near(early, expected(0, 10000), 0.15) && near(late, expected(25000, 35000), 0.15) && near(crowded, 1 + 6 * perPlayer, 0.1), `${early.toFixed(2)} then ${late.toFixed(2)} a second, ${crowded.toFixed(2)} times with 8`);
 
     const closeCalls = (count: number) => average([1, 2, 3, 4, 5, 6].map((seed) => play(gameOf(count, seed), wanderers(count, seed + 40)).close / count / (length / 1000)));
     const pair = closeCalls(2);
@@ -201,7 +201,7 @@ const roundChecks = (check: Check) => {
     MeteorShower.tick(timed, goAt - 500, spots, {}, []);
     const before = timed.meteors.length;
     const lastLanding = Math.max(...play(timed, () => spots).spawned.map((entry) => entry.meteor.lands));
-    check("nothing falls before go, every meteor lands before the end, done at 45 s", before === 0 && lastLanding + judgeWindow <= timed.endsAt && timed.endsAt === goAt + length && !MeteorShower.done(timed, timed.endsAt - 1) && MeteorShower.done(timed, timed.endsAt), `last lands ${timed.endsAt - lastLanding} ms before the end`);
+    check("nothing falls before go, every meteor lands before the end, done at 40 s", before === 0 && lastLanding + judgeWindow <= timed.endsAt && timed.endsAt === goAt + length && !MeteorShower.done(timed, timed.endsAt - 1) && MeteorShower.done(timed, timed.endsAt), `last lands ${timed.endsAt - lastLanding} ms before the end`);
 };
 
 const drawChecks = (check: Check, fakeContext: () => FakeContext) => {

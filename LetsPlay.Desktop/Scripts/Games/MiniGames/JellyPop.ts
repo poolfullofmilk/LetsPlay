@@ -1,60 +1,69 @@
-import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, SomeSlots } from "../Contract.ts";
+import type { BySlot, DrawPage, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { apart, tilesOf } from "../Geometry.ts";
+import { luckyFor } from "../CursorParty/Lucky.ts";
+import { clamp, mix, smooth, tilesOf } from "../Geometry.ts";
 import { type Corner, outlinesOf, traceSoft } from "../Outline.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
-import { between, pick, seeded, shuffle, whole } from "../Random.ts";
-import { answerFor, grace, zeros, allHidden } from "../Rounds.ts";
-import { type Paint, type Spot, block, disc, flood, line, ring, shade, shadow, shape, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawProgressRing, drawText, ease, markers, pointerSize, popRise, pressFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { between, newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
+import { allHidden, answerFor, answerSlack, zeros } from "../Rounds.ts";
+import { type Paint, type Spot, block, disc, fireball, flood, line, ring, shade, shadow, shape, vignette, wash } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, daylight, domed, drawFinds, drawGlow, drawJoined, drawLayer, drawPlate, drawProgressRing, drawSoon, ease, fadeFor, gap, pillsAt, pointerSize, popRise, pressFor, shownFor, sizes, strokes, terrain, toldAhead } from "../Theme.ts";
+import { flavours, jellyBomb, keepJellies, showDrop, showJelly } from "../Toy/Jellies.ts";
+import { frosty, layShop, stirShop } from "../Toy/Places/JellyPop.ts";
+import { recorded } from "../Toy/Record.ts";
+import { drawPuff, steam } from "../Toy/Smoke.ts";
+import { drawToyLayer, hasToys, layAhead } from "../Toy/Toys.ts";
 
-interface Pop {
+type Swap = readonly [cell: number, to: number, at: number];
+
+export interface Bench {
     slot: number;
-    at: number;
-    was: string;
+    swaps: Swap[];
+    picked: readonly [cell: number, at: number] | null;
+    heard: number;
+}
+
+interface Row {
+    kind: number;
     cells: number[];
     pays: number;
 }
 
-interface Box {
+export interface Turn {
     at: number;
-    layout: number;
-    jellies: string;
-    ids: number[];
-}
-
-interface Claim {
-    seen: number;
-    ids: number[];
-}
-
-export interface JellyPopGame extends MiniGameState {
-    random: Random;
-    goAt: number;
-    endsAt: number;
-    turnAt: number;
-    specialAt: number;
-    layouts: number[];
-    looks: string;
-    boxes: Box[];
+    free: number;
+    box: number[];
+    behind: number[];
+    swap: readonly number[];
+    missed: boolean;
+    gone: number[];
+    fresh: number[];
+    rows: Row[];
+    step: number;
     made: number;
-    pops: { [id: number]: Pop };
-    popped: number;
-    claims: { [id: number]: Claim };
-    stuck: SomeSlots;
-    points: BySlot;
-    biggest: BySlot;
 }
 
-interface JellyPopView {
+export interface Plan {
     goAt: number;
-    endsAt: number;
-    layout: number;
+    seed: number;
+    layouts: number[];
+}
+
+export interface JellyPopGame extends MiniGameState, Plan {
     looks: string;
-    box: string;
-    pops: { [id: number]: Pop };
-    stuck: SomeSlots;
+    benches: { [slot: number]: Bench };
     points: BySlot;
+    longest: BySlot;
+    hits: { [slot: number]: readonly [at: number, pays: number] };
+    paidTill: number;
+    leader: number;
+}
+
+interface JellyPopView extends Plan {
+    endsAt: number;
+    looks: string;
+    points: BySlot;
+    hits: { [slot: number]: readonly [at: number, pays: number] };
 }
 
 export const boxesIn = 3;
@@ -63,20 +72,21 @@ export const length = boxesIn * boxFor;
 export const columns = 18;
 export const rows = 9;
 export const cellSize = 84;
-export const kinds = 5;
+export const kinds = 6;
 export const looksEach = 3;
-export const rainbow = "5";
-export const bomb = "6";
-const none = ".";
-const specialEvery = 5000;
-export const stuckFor = 400;
-export const nobody = -1;
-const alike = 0.12;
-const mostAtStart = 6;
+export const rainbow = kinds * 2;
+const none = -1;
+export const swapFor = 180;
+export const beatFor = 120;
+export const stuckFor = 1000;
+export const mostMoves = 10;
+export const leastMoves = 7;
 const gravity = 62;
 const squashFor = 220;
+const swellFor = 60;
+const shrinkFor = 130;
 export const showFor = 900;
-const keepFor = 1400;
+const hintAfter = 5000;
 
 const grid = [...Array(columns * rows).keys()];
 export const left = (boardWidth - columns * cellSize) / 2;
@@ -86,16 +96,16 @@ const columnOf = (cell: number) => cell % columns;
 const rowOf = (cell: number) => Math.floor(cell / columns);
 
 export const shapes: readonly ((x: number, y: number) => boolean)[] = [
-    () => true,
-    (x) => Math.abs(x) > 1,
-    (x, y) => Math.abs(x) > 3 || Math.abs(y) > 1,
-    (x, y) => Math.hypot(x / 9.3, y / 4.9) < 1,
+    (x) => Math.abs(x) < 6,
+    (x) => Math.abs(Math.abs(x) - 4.5) < 3.5,
+    (x, y) => Math.abs(x) < 8 && (Math.abs(x) > 3 || Math.abs(y) > 1),
+    (x, y) => Math.hypot(x / 8.3, y / 4.9) < 1,
     (x, y) => Math.abs(y) < 1.6 + Math.abs(x) * 0.42,
     (x, y) => Math.abs(x) / 10.5 + Math.abs(y) / 5.6 < 1,
     (x, y) => y > Math.floor((x + 9) / 4.5) * 1.5 - 4.5,
     (x, y) => Math.abs(y) < 2 || Math.abs(x) < 4,
-    (x) => Math.abs(x) !== 3.5,
-    (x, y) => Math.abs(y) !== 2 || (x + 10.5 + y) % 6 > 1,
+    (x) => Math.abs(x) !== 3.5 && Math.abs(x) < 8,
+    (x, y) => Math.abs(x) < 8 && (Math.abs(y) !== 2 || (x + 10.5 + y) % 6 > 2),
     (x, y) => ((x / 7.2) ** 2 + ((0.5 - y) / 3.9) ** 2 - 1) ** 3 < (x / 7.2) ** 2 * ((0.5 - y) / 3.9) ** 3,
     (x, y) => Math.abs(y - 1.7 * Math.sin(x / 2.6)) < 2.6,
 ];
@@ -135,135 +145,223 @@ export const spotOf = ({ lanes, laneOf, placeOf, way }: Layout, cell: number, be
     return { x: x + (next.x - x) * (place % 1), y: y + (next.y - y) * (place % 1) };
 };
 
-export const payOf = (count: number): number => Math.floor((count * count) / 4);
+const beside = [
+    grid.map((cell) => (columnOf(cell) ? cell - 1 : none)),
+    grid.map((cell) => (columnOf(cell) < columns - 1 ? cell + 1 : none)),
+    grid.map((cell) => cell - columns),
+    grid.map((cell) => (cell + columns < grid.length ? cell + columns : none)),
+];
+const pairs = [1, 3].flatMap((way) => grid.filter((cell) => beside[way][cell] >= 0).map((cell) => [cell, beside[way][cell]] as const));
+const kindsOf = Array.from({ length: rainbow + 1 }, (_, jelly) => (jelly === rainbow ? [...Array(kinds).keys()] : [jelly % kinds]));
+const isBomb = (jelly: number) => jelly >= kinds && jelly < rainbow;
 
-const besideOf = (cell: number): number[] => [cell >= columns ? cell - columns : -1, cell + columns < grid.length ? cell + columns : -1, columnOf(cell) ? cell - 1 : -1, columnOf(cell) < columns - 1 ? cell + 1 : -1].filter((next) => next >= 0);
-const isPlain = (jelly: string | undefined) => jelly !== undefined && jelly < rainbow && jelly !== none;
-
-const floodOf = (box: string, cell: number, kind: string): number[] => {
-    const group = [cell];
-    for (const each of group) for (const next of besideOf(each)) if ((box[next] === kind || box[next] === rainbow) && !group.includes(next)) group.push(next);
-    return group;
+const runFrom = (box: readonly number[], cell: number, way: number, kind: number): number => {
+    let run = 0;
+    for (let next = beside[way][cell]; next >= 0 && (box[next] === kind || box[next] === kind + kinds || box[next] === rainbow); next = beside[way][next]) run++;
+    return run;
+};
+const longestAt = (box: readonly number[], cell: number): number => {
+    let long = 0;
+    for (const kind of kindsOf[box[cell]]) long = Math.max(long, runFrom(box, cell, 0, kind) + runFrom(box, cell, 1, kind), runFrom(box, cell, 2, kind) + runFrom(box, cell, 3, kind));
+    return long + 1;
+};
+const exchange = (box: number[], cell: number, to: number): number[] => {
+    [box[cell], box[to]] = [box[to], box[cell]];
+    return box;
 };
 
-export const groupOf = (box: string, cell: number): number[] => {
-    if (box[cell] === bomb) return [cell, ...grid.filter((other) => other !== cell && box[other] !== none && Math.abs(columnOf(other) - columnOf(cell)) <= 1 && Math.abs(rowOf(other) - rowOf(cell)) <= 1)];
-    if (box[cell] !== rainbow) return floodOf(box, cell, box[cell]);
-    const floods = besideOf(cell).filter((next) => isPlain(box[next])).map((next) => floodOf(box, cell, box[next]));
-    return floods.reduce((best, flood) => (flood.length > best.length ? flood : best), [cell]);
+export interface Move {
+    cell: number;
+    to: number;
+    long: number;
+}
+
+export const movesIn = (box: number[], among: readonly (readonly [cell: number, to: number])[] = pairs): Move[] => {
+    const moves: Move[] = [];
+    for (const [cell, to] of among) {
+        if (box[cell] < 0 || box[to] < 0 || box[cell] === box[to]) continue;
+        exchange(box, cell, to);
+        const long = Math.max(longestAt(box, cell), longestAt(box, to));
+        exchange(box, cell, to);
+        if (long > 2) moves.push({ cell, to, long });
+    }
+    return moves;
 };
 
-const hasGroup = (box: string) => grid.some((cell) => box[cell] === bomb || box[cell] === rainbow || (box[cell] !== none && ((columnOf(cell) < columns - 1 && box[cell] === box[cell + 1]) || box[cell] === box[cell + columns])));
+export const payOf = (long: number): number => (long < 4 ? 1 : long < 5 ? 3 : 6);
+
+export const rowsIn = (box: readonly number[], step: number): Row[] =>
+    [1, 3].flatMap((way) =>
+        grid.filter((cell) => box[cell] >= 0).flatMap((cell) =>
+            kindsOf[box[cell]].flatMap((kind): Row[] => {
+                const long = runFrom(box, cell, way, kind) + 1;
+                if (long < 3 || runFrom(box, cell, way - 1, kind)) return [];
+                const cells = Array.from({ length: long }, (_, place) => cell + place * (way > 1 ? columns : 1));
+                return !kind || cells.some((each) => box[each] !== rainbow) ? [{ kind, cells, pays: payOf(long) + step - 1 }] : [];
+            }),
+        ),
+    );
+
+const pairsBy = grid.map((cell) => pairs.filter((pair) => pair.some((own) => (Math.abs(columnOf(own) - columnOf(cell)) < 3 && rowOf(own) === rowOf(cell)) || (Math.abs(rowOf(own) - rowOf(cell)) < 3 && columnOf(own) === columnOf(cell)))));
+const tallyOf = (box: number[], among: readonly (readonly [cell: number, to: number])[]): number[] => {
+    const moves = movesIn(box, among);
+    return [moves.length, moves.filter(({ long }) => long > 3).length, moves.filter(({ long }) => long > 4).length, among.filter(([cell, to]) => box[cell] >= 0 && box[cell] === box[to]).length];
+};
+const priceOf = ([moves, big, huge, alike]: readonly number[]): number => alike * 0.2 + Math.max(0, moves - mostMoves) + 2 * Math.max(0, leastMoves - moves) + 3 * Math.max(0, 2 - big) + (huge ? 0 : 4);
+const settle = (box: number[], cells: readonly number[], seed: number, tries: number): void => {
+    const random = seeded(seed);
+    const draw = (cell: number) => {
+        let again = 0;
+        do box[cell] = Math.floor(random() * kinds);
+        while (longestAt(box, cell) > 2 && ++again < 20);
+    };
+    for (const cell of cells) draw(cell);
+    let tally = tallyOf(box, pairs);
+    for (let round = 0; round < tries; round++) {
+        const cell = pick(random, cells);
+        const [was, before] = [box[cell], tallyOf(box, pairsBy[cell])];
+        draw(cell);
+        const after = tallyOf(box, pairsBy[cell]);
+        const next = tally.map((count, part) => count - before[part] + after[part]);
+        if (priceOf(next) > priceOf(tally)) box[cell] = was;
+        else tally = next;
+    }
+};
+
+const fallFor = (behind: readonly number[]) => Math.sqrt((2 * Math.max(...behind)) / gravity) * 1000;
+const newBox = ({ cells, lanes, laneOf }: Layout, seed: number, made: number, at: number, isFalling: boolean): Turn => {
+    const box = grid.map(() => none);
+    settle(box, cells, seed + made * 7919, 600);
+    const behind = grid.map((cell) => (isFalling ? (lanes[laneOf[cell]]?.length ?? 0) : 0));
+    return { at, free: at + fallFor(behind), box, behind, swap: [], missed: false, gone: [], fresh: [], rows: [], step: 0, made: made + cells.length };
+};
+
+const popped = (layout: Layout, seed: number, last: Turn, found: Row[], at: number, step: number): Turn => {
+    const gone = new Set(found.flatMap(({ cells }) => cells));
+    for (const cell of gone) if (isBomb(last.box[cell])) for (const next of layout.cells) if (Math.abs(columnOf(next) - columnOf(cell)) <= 1 && Math.abs(rowOf(next) - rowOf(cell)) <= 1) gone.add(next);
+    const stays = last.box.map((jelly, cell) => (gone.has(cell) ? none : jelly));
+    for (const { kind, cells } of found.toSorted((one, two) => one.cells.length - two.cells.length)) if (cells.length > 3) stays[cells.find((cell) => last.swap.includes(cell)) ?? cells[cells.length >> 1]] = cells.length > 4 ? rainbow : kind + kinds;
+    const [box, behind] = [grid.map(() => none), grid.map(() => 0)];
+    const [come, fresh]: number[][] = [[], []];
+    for (const lane of layout.lanes) {
+        const old = lane.filter((cell) => stays[cell] >= 0);
+        const holes = lane.length - old.length;
+        come.push(...lane.slice(0, holes));
+        for (const [place, cell] of lane.entries()) {
+            const from = old[place - holes];
+            behind[cell] = place - (layout.placeOf[from] ?? place - holes);
+            if (from === undefined) continue;
+            box[cell] = stays[from];
+            if (gone.has(from)) fresh.push(cell);
+        }
+    }
+    settle(box, come, seed + last.made * 7919, 120);
+    return { at, free: at + fallFor(behind), box, behind, swap: [], missed: false, gone: [...gone], fresh, rows: found, step, made: last.made + come.length };
+};
+
+export const swapped = (layout: Layout, seed: number, turns: readonly Turn[], [cell, to, at]: Swap): Turn[] => {
+    const { box, made } = turns[turns.length - 1];
+    const still = { behind: grid.map(() => 0), missed: false, gone: [], fresh: [], rows: [], step: 0, made };
+    const list: Turn[] = [...turns, { ...still, at, free: at + swapFor, box: exchange([...box], cell, to), swap: [cell, to] }];
+    for (let step = 1; ; step++) {
+        const last = list[list.length - 1];
+        const found = rowsIn(last.box, step);
+        if (found.length) {
+            list.push(popped(layout, seed, last, found, last.free + (step > 1 ? beatFor : 0), step));
+            continue;
+        }
+        if (step < 2) list.push({ ...still, at: last.free, free: at + stuckFor, box, swap: [to, cell], missed: true });
+        else if (!movesIn(last.box).length) list.push({ ...newBox(layout, seed, last.made, last.free + beatFor * 3, true), gone: layout.cells });
+        return list;
+    }
+};
+
+export const placeAt = ({ goAt }: Plan, at: number): number => clamp(Math.floor((at - goAt) / boxFor), 0, boxesIn - 1);
+const endOf = ({ goAt }: Plan, place: number) => goAt + (place + 1) * boxFor;
+
+const known = new Map<string, Turn[]>();
+export const turnsOf = (plan: Plan, place: number, swaps: readonly Swap[]): Turn[] => {
+    const own = swaps.filter(([, , at]) => placeAt(plan, at) === place);
+    const key = `${plan.goAt} ${plan.seed} ${plan.layouts[place]} ${place} ${own.join(" ")}`;
+    const turns = known.get(key);
+    if (turns) return turns;
+    const [layout, seed] = [layoutOf(plan.layouts[place]), plan.seed + place];
+    const last = own.pop();
+    const next = last ? swapped(layout, seed, turnsOf(plan, place, own), last) : [newBox(layout, seed, 0, place && endOf(plan, place - 1) + swellFor + shrinkFor, place > 0)];
+    known.set(key, next);
+    if (known.size > 400) known.delete(known.keys().next().value!);
+    return next;
+};
+
+const formerOf = ({ lanes, laneOf, placeOf }: Layout, { behind, swap }: Turn, cell: number): number => {
+    if (swap.includes(cell)) return swap[0] === cell ? swap[1] : swap[0];
+    return lanes[laneOf[cell]][placeOf[cell] - behind[cell]] ?? none;
+};
+const followed = (layout: Layout, turns: readonly Turn[], index: number, cell: number): number => turns.slice(index + 1).reduce((at, turn) => (at < 0 ? at : (layout.cells.find((each) => formerOf(layout, turn, each) === at) ?? none)), cell);
+const turnAt = (turns: readonly Turn[], now: number) => Math.max(0, turns.findLastIndex(({ at }) => at <= now));
 
 const remaining = (fall: number, age: number) => Math.max(0, fall - (gravity / 2) * (Math.max(0, age) / 1000) ** 2);
 const squashed = (fall: number, age: number) => {
     const share = (age - Math.sqrt((2 * fall) / gravity) * 1000) / squashFor;
-    return share <= 0 || share >= 1 ? 0 : Math.sin(share * Math.PI) * 0.17;
+    return !fall || share <= 0 || share >= 1 ? 0 : Math.sin(share * Math.PI) * 0.17;
 };
 
-const still = { behind: 0, squash: 0 };
-export const posesOf = ({ cells, lanes, laneOf, placeOf }: Layout, pops: readonly Pop[], now: number) => {
-    const recent = pops.filter((pop) => now - pop.at < showFor).reverse();
-    const gaps = recent.map((pop) => {
-        if (pop.slot === nobody) return lanes.map((lane) => [...lane.keys()]);
-        const gone: number[][] = lanes.map(() => []);
-        for (const cell of pop.cells) gone[laneOf[cell]]?.push(placeOf[cell]);
-        return gone.map((each) => each.sort((first, second) => first - second));
-    });
-    const poses: (typeof still)[] = [];
-    for (const cell of cells) {
-        const pose = { ...still };
-        let from = placeOf[cell];
-        for (let each = 0; each < recent.length && from >= 0; each++) {
-            const gone = gaps[each][laneOf[cell]];
-            if (!gone.length) continue;
-            let before = from - gone.length;
-            if (before >= 0) for (const place of gone) if (place <= before) before++;
-            const age = now - recent[each].at;
-            pose.behind += remaining(from - before, age);
-            if (from > before) pose.squash = Math.max(pose.squash, squashed(from - before, age));
-            from = before;
-        }
-        poses[cell] = pose;
+interface Pose extends Point {
+    behind: number;
+    squash: number;
+}
+
+export const posesOf = (layout: Layout, turns: readonly Turn[], now: number): Pose[] => {
+    const index = turnAt(turns, now);
+    const [turn, before] = [turns[index], turns[index - 1]];
+    const poses: Pose[] = [];
+    for (const cell of layout.cells) {
+        const was = before ? formerOf(layout, turn, cell) : none;
+        const behind = remaining(turn.behind[cell], now - turn.at);
+        const squash = squashed(turn.behind[cell], now - turn.at) || (was < 0 ? 0 : squashed(before.behind[was], now - before.at));
+        poses[cell] = { ...spotOf(layout, cell, behind), behind, squash };
+    }
+    const over = smooth(clamp((now - turn.at) / swapFor, 0, 1));
+    if (over < 1) for (const cell of turn.swap) {
+        const [from, to] = [centreOf(formerOf(layout, turn, cell)), centreOf(cell)];
+        Object.assign(poses[cell], { x: mix(from.x, to.x, over), y: mix(from.y, to.y, over), behind: 1 - over });
     }
     return poses;
 };
 
-export const jellyAt = (layout: Layout, pops: readonly Pop[], now: number, spot: Point): number => {
-    const poses = posesOf(layout, pops, now);
-    const inside = grid.find((cell) => Math.abs(centreOf(cell).x - spot.x) <= cellSize / 2 && Math.abs(centreOf(cell).y - spot.y) <= cellSize / 2);
-    if (inside === undefined || layout.placeOf[inside] === undefined) return -1;
-    return (
-        layout.lanes[layout.laneOf[inside]].find((cell) => {
-            const { x, y } = spotOf(layout, cell, poses[cell].behind);
-            return Math.abs(x - spot.x) <= cellSize / 2 && Math.abs(y - spot.y) <= cellSize / 2;
-        }) ?? -1
-    );
+export const jellyAt = (layout: Layout, turns: readonly Turn[], now: number, spot: Point): number => {
+    const isOn = ({ x, y }: Point) => Math.abs(x - spot.x) <= cellSize / 2 && Math.abs(y - spot.y) <= cellSize / 2;
+    if (!layout.cells.some((cell) => isOn(centreOf(cell)))) return none;
+    const poses = posesOf(layout, turns, now);
+    return layout.cells.find((cell) => isOn(poses[cell])) ?? none;
 };
 
-const boxNow = (game: JellyPopGame): Box => game.boxes[game.boxes.length - 1];
+const pickedIn = (plan: Plan, { picked }: Bench, now: number): number => (picked && placeAt(plan, picked[1]) === placeAt(plan, now) ? picked[0] : none);
 
-const fill = (game: JellyPopGame, layout: number, jellies: string[], ids: number[], now: number) => {
-    const fresh = layoutOf(layout).cells.filter((cell) => !jellies[cell]).reverse();
-    for (const cell of fresh) {
-        const beside = [jellies[cell + columns], columnOf(cell) < columns - 1 ? jellies[cell + 1] : undefined].filter(isPlain);
-        jellies[cell] = beside.length && game.random() < alike ? pick(game.random, beside)! : String(whole(game.random, 0, kinds - 1));
-        ids[cell] = game.made++;
-    }
-    game.boxes.push({ at: now, layout, jellies: grid.map((cell) => jellies[cell] || none).join(""), ids });
-    return fresh;
+export const pressed = (plan: Plan, bench: Bench, spot: Point, at: number): Bench => {
+    const place = placeAt(plan, at);
+    const layout = layoutOf(plan.layouts[place]);
+    const turns = turnsOf(plan, place, bench.swaps);
+    const last = turns[turns.length - 1];
+    if (last.missed && at >= last.at && at < last.free) return bench;
+    const cell = followed(layout, turns, turnAt(turns, at), jellyAt(layout, turns, at, spot));
+    const picked = pickedIn(plan, bench, at);
+    if (picked < 0 || cell < 0 || !beside.some((way) => way[picked] === cell)) return { ...bench, heard: at, picked: cell < 0 ? null : [cell, at] };
+    const start = Math.max(at, Math.ceil(last.free));
+    return { ...bench, heard: at, picked: null, swaps: start < endOf(plan, place) ? [...bench.swaps, [picked, cell, start]] : bench.swaps };
 };
-
-const freshBox = (game: JellyPopGame, layout: number, now: number) => {
-    do {
-        if (game.boxes.length && boxNow(game).at === now) game.boxes.pop();
-        fill(game, layout, [], [], now);
-    } while (!hasGroup(boxNow(game).jellies) || layoutOf(layout).cells.some((cell) => groupOf(boxNow(game).jellies, cell).length > mostAtStart));
-};
-
-const refill = (game: JellyPopGame, layout: number, now: number, effects: Effect[]) => {
-    const { jellies } = boxNow(game);
-    const gone = grid.filter((cell) => jellies[cell] !== none);
-    const at = Math.round(now);
-    game.pops[++game.popped] = { slot: nobody, at, was: gone.map((cell) => jellies[cell]).join(""), cells: gone, pays: 0 };
-    freshBox(game, layout, at);
-    effects.push({ kind: "sound", name: "spawn" }, { kind: "note", text: "Filled the Box Afresh" });
-};
-
-const popCells = (game: JellyPopGame, slot: number, gone: number[], seen: number, now: number) => {
-    const { jellies, ids, layout } = boxNow(game);
-    const [nextJellies, nextIds]: [string[], number[]] = [[], []];
-    const at = Math.round(now);
-    for (const lane of layoutOf(layout).lanes) {
-        let place = lane.length - 1;
-        for (const cell of lane.toReversed()) {
-            if (gone.includes(cell)) continue;
-            [nextJellies[lane[place]], nextIds[lane[place]]] = [jellies[cell], ids[cell]];
-            place--;
-        }
-    }
-    const id = ++game.popped;
-    game.pops[id] = { slot, at, was: gone.map((cell) => jellies[cell]).join(""), cells: gone, pays: payOf(gone.length) };
-    game.claims[id] = { seen, ids: gone.map((cell) => ids[cell]) };
-    const fresh = fill(game, layout, nextJellies, nextIds, at);
-    if (now < game.specialAt) return;
-    game.specialAt = now + specialEvery;
-    const box = boxNow(game);
-    const cell = pick(game.random, fresh);
-    box.jellies = box.jellies.slice(0, cell) + (game.random() < 0.5 ? rainbow : bomb) + box.jellies.slice(cell + 1);
-};
-
-const tones = ["#e9627f", "#86c65c", "#f3b04a", "#57acdf", "#ab8bea"];
 
 const blobs: { [look: number]: readonly (readonly [x: number, y: number, wide: number, high?: number, tilt?: number])[] } = {
     0: [[-13, -27, 8], [13, -27, 8], [0, -15, 19, 16], [0, 12, 21], [-21, 4, 9, 7], [21, 4, 9, 7], [-13, 28, 11, 8], [13, 28, 11, 8]],
     4: Array.from({ length: 6 }, (_, petal) => [Math.cos(petal * 1.047) * 19, Math.sin(petal * 1.047) * 19, 13.5] as const),
-    6: [[-14, -23, 10], [14, -23, 10], [0, -6, 30, 20], [0, 13, 24, 17], [-20, 26, 14, 8], [20, 26, 14, 8]],
-    7: [[-5, 13, 27, 19], [11, -13, 17], [30, -10, 9, 5], [-29, 1, 12, 8, 0.7]],
-    8: [[-5, 8, 29, 21], [25, -6, 8, 13, -0.5], [19, -22, 12, 7, 0.6], [34, -20, 12, 7, -0.6]],
-    9: [[-16, -16, 11.5], [0, -18, 11.5], [16, -16, 11.5], [-8, 0, 11.5], [8, 0, 11.5], [0, 17, 11.5]],
-    11: [[-13, -14, 15], [13, -14, 15], [-14, 10, 15], [14, 10, 15], [4, 26, 5, 11, -0.4]],
-    14: [[-18, -12, 17, 16, 0.4], [18, -12, 17, 16, -0.4], [-14, 15, 14, 12, -0.4], [14, 15, 14, 12, 0.4], [0, 0, 6, 27]],
+    5: [[-9, -25, 7, 14, -0.16], [9, -25, 7, 14, 0.16], [0, -4, 18, 15], [0, 15, 20, 17], [-13, 28, 11, 8], [13, 28, 11, 8]],
+    7: [[-14, -23, 10], [14, -23, 10], [0, -6, 30, 20], [0, 13, 24, 17], [-20, 26, 14, 8], [20, 26, 14, 8]],
+    8: [[-5, 13, 27, 19], [11, -13, 17], [30, -10, 9, 5], [-29, 1, 12, 8, 0.7]],
+    9: [[-5, 8, 29, 21], [25, -6, 8, 13, -0.5], [19, -22, 12, 7, 0.6], [34, -20, 12, 7, -0.6]],
+    10: [[-16, -16, 11.5], [0, -18, 11.5], [16, -16, 11.5], [-8, 0, 11.5], [8, 0, 11.5], [0, 17, 11.5]],
+    13: [[-13, -14, 15], [13, -14, 15], [-14, 10, 15], [14, 10, 15], [4, 26, 5, 11, -0.4]],
+    16: [[-18, -12, 17, 16, 0.4], [18, -12, 17, 16, -0.4], [-14, 15, 14, 12, -0.4], [14, 15, 14, 12, 0.4], [0, 0, 6, 27]],
+    17: [[-9, -9, 17, 16], [13, -6, 14], [-22, 9, 14, 12], [22, 9, 14, 12], [0, 9, 25, 15]],
 };
 
 const traceJelly = (context: Paint, look: number) => {
@@ -286,15 +384,19 @@ const traceJelly = (context: Paint, look: number) => {
         context.quadraticCurveTo(28, 22, 14, -2);
         context.moveTo(4, -17);
         context.ellipse(-8, -17, 12, 7, -0.3, 0, Math.PI * 2);
-    } else if (look === 5) {
+    } else if (look === 6) {
         context.moveTo(0, 33);
         context.bezierCurveTo(-52, 2, -36, -34, -16, -29);
         context.bezierCurveTo(-6, -27, 0, -20, 0, -15);
         context.bezierCurveTo(0, -20, 6, -27, 16, -29);
         context.bezierCurveTo(36, -34, 52, 2, 0, 33);
-    } else if (look === 10) traceSoft(context, [[-28, -18], [0, -26], [28, -18], [23, 10], [0, 35], [-23, 10]], 17);
-    else if (look === 12) traceSoft(context, Array.from({ length: 10 }, (_, point): Corner => [Math.sin(point * 0.628) * (point % 2 ? 20 : 38), 2 - Math.cos(point * 0.628) * (point % 2 ? 20 : 38)]), 10);
-    else if (look === 13) {
+    } else if (look === 11) {
+        context.moveTo(-27, 31);
+        context.bezierCurveTo(-31, -56, 31, -56, 27, 31);
+        for (let wave = 1; wave < 5; wave++) context.quadraticCurveTo(33.7 - wave * 13.5, wave % 2 ? 21 : 41, 27 - wave * 13.5, 31);
+    } else if (look === 12) traceSoft(context, [[-28, -18], [0, -26], [28, -18], [23, 10], [0, 35], [-23, 10]], 17);
+    else if (look === 14) traceSoft(context, Array.from({ length: 10 }, (_, point): Corner => [Math.sin(point * 0.628) * (point % 2 ? 20 : 38), 2 - Math.cos(point * 0.628) * (point % 2 ? 20 : 38)]), 10);
+    else if (look === 15) {
         context.moveTo(0, -36);
         context.bezierCurveTo(8, -14, 28, -2, 27, 13);
         context.bezierCurveTo(25, 38, -25, 38, -27, 13);
@@ -302,8 +404,8 @@ const traceJelly = (context: Paint, look: number) => {
     }
 };
 
-const face = (context: Paint, x: number, y: number, apartBy: number, size = 3) => {
-    for (const side of [-1, 1]) disc(context, alpha("#1c1826", 0.75), x + side * apartBy, y, size);
+const face = (context: Paint, y: number, apartBy: number, size: number) => {
+    for (const side of [-1, 1]) disc(context, alpha("#1c1826", 0.75), side * apartBy, y, size);
 };
 const shine = (context: Paint, strength: number, x: number, y: number, wide: number, high = wide, tilt = 0) => disc(context, alpha("#ffffff", strength), x, y, wide, high, tilt);
 
@@ -311,7 +413,7 @@ const details: ((context: Paint) => void)[] = [
     (context) => {
         shine(context, 0.26, 0, 14, 13);
         shine(context, alphas.faded, 0, -10, 8, 6);
-        face(context, 0, -18, 7, 2.6);
+        face(context, -18, 7, 2.6);
         disc(context, alpha("#4a1022", 0.75), 0, -12, 3, 2.2);
     },
     (context) => line(context, alpha("#ffffff", 0.3), 8, [[-17, 12], [-16, -10], [8, -17]]),
@@ -327,6 +429,11 @@ const details: ((context: Paint) => void)[] = [
     (context) => {
         disc(context, alpha("#fff3c4", alphas.others), 0, 0, 10);
         for (let petal = 0; petal < 6; petal++) shine(context, 0.2, Math.cos(petal * 1.047) * 20, Math.sin(petal * 1.047) * 20, 6);
+    },
+    (context) => {
+        for (const side of [-1, 1]) disc(context, alpha("#f08a98", alphas.soft), side * 9, -25, 3.4, 9, side * 0.16);
+        face(context, -7, 7, 2.6);
+        disc(context, alpha("#d8606e", alphas.others), 0, -1, 2.8, 2);
     },
     (context) => line(context, alpha("#ffffff", 0.3), 7, [[-24, -8], [-22, -20], [-13, -21]]),
     (context) => {
@@ -351,6 +458,10 @@ const details: ((context: Paint) => void)[] = [
         line(context, "#7fae5c", 4, [[0, -27], [3, -36]]);
     },
     (context) => {
+        face(context, -12, 9, 4);
+        disc(context, alpha("#1c1826", 0.75), 0, 2, 4, 5);
+    },
+    (context) => {
         shape(context, "#7cc069", [[-20, -22], [-9, -21], [0, -34], [9, -21], [20, -22], [0, -12]], 4);
         for (const [x, y] of [[-13, -4], [2, -2], [15, -5], [-7, 11], [9, 11], [0, 23]]) disc(context, alpha("#fff3c4", alphas.others), x, y, 1.9, 3);
     },
@@ -358,7 +469,7 @@ const details: ((context: Paint) => void)[] = [
         for (const [x, y] of [[-13, -14], [13, -14], [-14, 10], [14, 10]]) shine(context, 0.24, x, y, 7);
     },
     (context) => {
-        face(context, 0, -2, 8, 3);
+        face(context, -2, 8, 3);
         line(context, alpha("#1c1826", 0.7), 3, [[-5, 7], [0, 11], [5, 7]]);
     },
     (context) => line(context, alpha("#ffffff", 0.36), 6, [[-17, 10], [-14, 22], [-4, 26]]),
@@ -369,24 +480,29 @@ const details: ((context: Paint) => void)[] = [
         }
         disc(context, alpha("#3a1c5a", alphas.soft), 0, 0, 4, 22);
     },
+    (context) => {
+        face(context, 2, 9, 3);
+        line(context, alpha("#1c1826", 0.7), 3, [[-5, 10], [0, 13], [5, 10]]);
+    },
 ];
-const glints: Spot[] = [[-9, -26], [-18, -16], [-20, -17], [-18, -13], [-13, -25], [-18, -20], [-20, -10], [4, -22], [-18, -3], [-19, -20], [-15, -12], [-17, -20], [-5, -20], [-7, -14], [-23, -18]];
+const glints: Spot[] = [[-9, -26], [-18, -16], [-20, -17], [-18, -13], [-13, -25], [-9, -30], [-18, -20], [-20, -10], [4, -22], [-18, -3], [-19, -20], [-12, -24], [-15, -12], [-17, -20], [-5, -20], [-7, -14], [-23, -18], [-18, -20]];
 
-const drawSpecial = (context: Paint, jelly: string) => {
-    if (jelly === bomb) {
+const drawSpecial = (context: Paint, jelly: number) => {
+    if (jelly !== rainbow) {
         line(context, "#b98f5a", 5, [[12, -20], [18, -33], [29, -32]]);
         drawGlow(context, 30, -32, 20, colours.warning);
         disc(context, "#fff1b8", 30, -32, 5);
         disc(context, "#ffd9a0", 0, 5, 32);
-        disc(context, domed(context, "#4a5270", 0, 5, 28), 0, 5, 28);
+        disc(context, domed(context, flavours[jelly % kinds], 0, 5, 28), 0, 5, 28);
         block(context, "#ffd9a0", 3, -29, 18, 12, 4);
         return shine(context, alphas.soft, -11, -6, 7, 4.5, -0.7);
     }
-    for (const [part, tone] of tones.entries()) {
+    const part = (Math.PI * 2) / kinds;
+    for (const [kind, tone] of flavours.entries()) {
         context.fillStyle = tone;
         context.beginPath();
         context.moveTo(0, 0);
-        context.arc(0, 0, 33, part * 1.257 - 1.571, (part + 1) * 1.257 - 1.55);
+        context.arc(0, 0, 33, kind * part - 1.571, (kind + 1) * part - 1.55);
         context.fill();
     }
     shape(context, "#ffffff", Array.from({ length: 10 }, (_, point): Spot => [Math.sin(point * 0.628) * (point % 2 ? 8 : 17), -Math.cos(point * 0.628) * (point % 2 ? 8 : 17)]), 4);
@@ -395,15 +511,16 @@ const drawSpecial = (context: Paint, jelly: string) => {
 };
 
 type Lights = readonly CanvasGradient[];
-const drawJelly = (context: Paint, jelly: string, looks: string, lights: Lights, x: number, y: number, size: number, way: Spot = [0, 1], squash = 0, tilt = 0) => {
+const variantOf = (jelly: number, looks: string) => (jelly < kinds ? jelly + kinds * Number(looks[jelly]) : jellyBomb + jelly - kinds);
+const drawJelly = (context: Paint, jelly: number, looks: string, lights: Lights, x: number, y: number, size: number, way: Spot = [0, 1], squash = 0) => {
     const [tight, broad] = [size * (1 - squash), size * (1 + squash * 0.7)];
     context.save();
     context.translate(x + way[0] * squash * 38, y + way[1] * squash * 38);
-    if (tilt) context.rotate(tilt);
     context.scale(way[0] ? tight : broad, way[0] ? broad : tight);
-    if (isPlain(jelly)) {
-        const look = Number(jelly) + kinds * Number(looks[Number(jelly)]);
-        context.fillStyle = lights[Number(jelly)];
+    const look = variantOf(jelly, looks);
+    if (showJelly(context, look)) return context.restore();
+    if (jelly < kinds) {
+        context.fillStyle = lights[jelly];
         context.beginPath();
         traceJelly(context, look);
         context.fill();
@@ -448,8 +565,7 @@ const paintLolly = (context: Paint, x: number, foot: number, high: number, tone:
 
 const brass = "#95783f";
 const boiler = { x: 1820, foot: 912 };
-const gearAt: Spot = [1780, 506];
-const gauge: Spot = [1826, 640];
+const paintedAt = { gauge: [1826, 640], gear: [1780, 506] } as const;
 
 const paintShop = (context: Paint) => {
     const random = seeded(48);
@@ -483,6 +599,7 @@ const paintShop = (context: Paint) => {
     block(context, terrain.plank, 1736, 377, 204, 9, 4);
 
     const { x, foot } = boiler;
+    const { gauge } = paintedAt;
     shadow(context, x, foot, 96);
     for (const leg of [-58, 44]) block(context, terrain.trunk, x + leg, foot - 34, 16, 34, 5);
     block(context, brass, x - 78, foot - 372, 156, 344, 60);
@@ -537,7 +654,7 @@ const paintBox = (context: Paint, code: number) => {
         const { x, y } = centreOf(cell);
         block(context, "#4c332a", x - 39, y - 39, 78, 78, 14);
         block(context, "#412b24", x - 29, y - 29, 58, 58, 10);
-        line(context, alpha("#ffffff", alphas.tint), 5, [[x - 30, y + 18], [x - 31, y - 30], [x + 18, y - 32]]);
+        if (!hasToys()) line(context, alpha("#ffffff", alphas.tint), 5, [[x - 30, y + 18], [x - 31, y - 30], [x + 18, y - 32]]);
     }
     context.shadowColor = "transparent";
     trace(brass, 12);
@@ -550,15 +667,37 @@ const paintBox = (context: Paint, code: number) => {
         const { x, y } = centreOf(lane[0]);
         const [mouthX, mouthY] = [x - way[0] * (cellSize / 2 + 6), y - way[1] * (cellSize / 2 + 6)];
         const at = (along: number, side: number): Spot => [mouthX + way[0] * along + way[1] * side, mouthY + way[1] * along + way[0] * side];
-        shape(context, terrain.lane, [at(-12, -14), at(-12, 14), at(10, 27), at(10, -27)], 6);
+        shape(context, terrain.lane, [at(-12, -14), at(-12, 14), at(6, 27), at(6, -27)], 6);
         shape(context, terrain.gold, [at(-5, -5), at(-5, 5), at(5, 0)], 2);
     }
 };
 
+const boxOf = ({ layouts }: Plan, place: number): Parameters<typeof drawJoined>[2][number] => {
+    const style = {};
+    return [`jellyPopBox ${place % 2}`, String(layouts[place]), recorded((layer) => paintBox(layer, layouts[place]), daylight, true, style), style];
+};
+
 const bunting = ["#f7a3bf", "#ffe08a", "#9ad8f2", "#b9e39a"];
-const drawShop = (context: Paint, layout: number, pops: readonly Pop[], now: number) => {
+const drawShop = (context: Paint, view: JellyPopView, place: number, fresh: number, busy: number, now: number) => {
+    if (place < boxesIn - 1 && fresh === 1) layAhead(`jellyPop ${place + 1} ${view.endsAt}`, () => {
+        turnsOf(view, place + 1, []);
+        drawToyLayer(context, ...boxOf(view, place + 1));
+    });
+    const angle = Math.PI * (0.86 + 1.1 * (0.18 + 0.7 * busy)) + Math.sin(now / 130) * 0.03;
+    const shop = ["jellyPop", "shop", layShop, frosty] as const;
+    if (fresh > 0 && fresh < 1 && drawToyLayer(context, ...shop)) {
+        for (const each of [place - 1, place]) {
+            context.globalAlpha = Math.min(1, 2 * (each < place ? 1 - fresh : fresh));
+            drawToyLayer(context, ...boxOf(view, each));
+        }
+        context.globalAlpha = 1;
+        return stirShop(context, now, angle);
+    }
+    if (drawJoined(context, "jellyPopWhole", [shop, boxOf(view, fresh ? place : place - 1)])) return stirShop(context, now, angle);
     drawLayer(context, "jellyPop", "shop", paintShop);
-    drawLayer(context, "jellyPopBox", String(layout), (layer) => paintBox(layer, layout));
+    const code = view.layouts[fresh ? place : place - 1];
+    drawLayer(context, "jellyPopBox", String(code), (layer) => paintBox(layer, code));
+    const { gauge } = paintedAt;
     for (const [from, to] of [[-20, 196], [1724, 1940]]) {
         const at = (share: number): Spot => [from + (to - from) * share, 150 + Math.sin(share * Math.PI) * 26];
         line(context, "#f5e9dd", 3, [at(0), [(from + to) / 2, 202], at(1)]);
@@ -568,12 +707,10 @@ const drawShop = (context: Paint, layout: number, pops: readonly Pop[], now: num
             shape(context, bunting[flag % 4], [[x - 12, y], [x + 12, y], [x + sway, y + 25]], 5);
         }
     }
-    const busy = pops.length ? Math.min(1, pops.reduce((sum, pop) => sum + pop.cells.length * Math.max(0, 1 - (now - pop.at) / showFor), 0) / 12) : 0;
-    const angle = Math.PI * (0.86 + 1.1 * (0.18 + 0.7 * busy)) + Math.sin(now / 130) * 0.03;
     line(context, "#b8323f", 5, [gauge, [gauge[0] + Math.cos(angle) * 25, gauge[1] + Math.sin(angle) * 25]]);
     disc(context, "#4a3a2c", ...gauge, 6);
     context.save();
-    context.translate(...gearAt);
+    context.translate(...paintedAt.gear);
     context.rotate(now / 900);
     for (let tooth = 0; tooth < 9; tooth++) {
         context.rotate((Math.PI * 2) / 9);
@@ -588,92 +725,72 @@ const drawShop = (context: Paint, layout: number, pops: readonly Pop[], now: num
     }
 };
 
-const bridge = 30;
-const drawBridges = (context: Paint, box: string, layout: Layout, poses: readonly (typeof still)[], gone: ReadonlySet<number>) => {
-    for (let kind = 0; kind < kinds; kind++) {
-        const joins = (cell: number) => box[cell] === String(kind) || box[cell] === rainbow;
-        context.beginPath();
-        for (const cell of layout.cells) {
-            if (!joins(cell) || gone.has(cell)) continue;
-            for (const next of [columnOf(cell) < columns - 1 ? cell + 1 : -1, cell + columns]) {
-                if (next < 0 || !joins(next) || (box[next] === rainbow && box[cell] === rainbow) || gone.has(next)) continue;
-                const [from, to] = [spotOf(layout, cell, poses[cell].behind), spotOf(layout, next, poses[next].behind)];
-                if (apart(from, to) > cellSize * 1.05) continue;
-                context.moveTo(from.x, from.y);
-                context.lineTo(to.x, to.y);
-            }
-        }
-        context.lineCap = "round";
-        context.lineWidth = bridge;
-        context.strokeStyle = alpha(tones[kind], 0.5);
-        context.stroke();
-    }
-};
-
-const flashFor = 170;
-const drawBurst = (context: Paint, { was, cells }: Pick<Pop, "was" | "cells">, looks: string, lights: Lights, age: number) => {
-    const share = age / 420;
+const burstFor = 420;
+const drawBurst = (context: Paint, jellies: readonly (Point & { jelly: number })[], looks: string, lights: Lights, age: number) => {
+    const share = age / burstFor;
     if (share < 0 || share >= 1) return;
     const out = ease(share);
-    const base = context.globalAlpha;
-    for (const [index, cell] of cells.entries()) {
-        const { x, y } = centreOf(cell);
-        if (age < flashFor) {
-            context.globalAlpha = base * (1 - age / flashFor);
-            drawJelly(context, was[index], looks, lights, x, y, 1 + (0.5 * age) / flashFor);
-            context.globalAlpha = base;
+    const size = age < swellFor ? 1 + (0.16 * age) / swellFor : 1.16 * (1 - smooth((age - swellFor) / shrinkFor));
+    for (const { jelly, x, y } of jellies) {
+        const kind = jelly === rainbow ? kinds : jelly % kinds;
+        for (let drop = 0; drop < (jellies.length > 40 ? 3 : 7); drop++) {
+            const angle = drop * 0.898 + x + y;
+            const far = (22 + ((drop * 37 + x + y) % 26)) * out;
+            const [dropX, dropY, size] = [x + Math.cos(angle) * far, y + Math.sin(angle) * far + share * share * 34, (11 - (drop % 3) * 2.4) * (1 - share * 0.6)];
+            if (!showDrop(context, kind, dropX, dropY, size * Math.min(1, 2.4 - 2.4 * share))) disc(context, alpha(flavours[kind] ?? "#ffe9a8", 1 - share * share), dropX, dropY, size);
         }
-        ring(context, alpha("#ffffff", alphas.soft * (1 - share)), 8 * (1 - share), x, y, 22 + 26 * out);
-        for (let drop = 0; drop < (cells.length > 40 ? 3 : 7); drop++) {
-            const angle = drop * 0.898 + cell;
-            const far = (22 + ((drop * 37 + cell * 13) % 26)) * out;
-            disc(context, alpha(tones[Number(was[index])] ?? "#ffe9a8", 1 - share * share), x + Math.cos(angle) * far, y + Math.sin(angle) * far + share * share * 34, (11 - (drop % 3) * 2.4) * (1 - share * 0.6));
-        }
+        if (age < swellFor + shrinkFor) drawJelly(context, jelly, looks, lights, x, y, size);
+        context.globalCompositeOperation = "lighter";
+        context.globalAlpha = (1 - share) ** 3;
+        drawGlow(context, x, y, cellSize * 0.8, flavours[kind] ?? "#ffd98a");
+        context.globalAlpha = 1;
+        if (isBomb(jelly) && share < 0.5) fireball(context, x, y, 60 + 90 * out, 1 - share * 2);
+        context.globalCompositeOperation = "source-over";
     }
-    if (!was.includes(bomb) || cells.length > 9) return;
-    const { x, y } = centreOf(cells[was.indexOf(bomb)]);
-    disc(context, alpha("#fff1c9", 0.8 * (1 - share)), x, y, 40 + 100 * out);
-    ring(context, alpha(colours.warning, 1 - share), 14 * (1 - share), x, y, 40 + 130 * out);
 };
 
-let tap: { at: number; last: number; was: string; cells: number[]; single: number; shown: number[] } = { at: 0, last: 0, was: "", cells: [], single: -1, shown: [] };
+const isBench = (value: unknown): value is Bench => typeof value === "object" && value !== null && "swaps" in value && "heard" in value;
 
-const tapped = (view: JellyPopView, page: DrawPage, pops: readonly Pop[], spot: Point | undefined) => {
-    const { clickedAt, now, you } = page;
-    const layout = layoutOf(view.layout);
-    const held = you !== undefined && (view.stuck[you] ?? 0) > (clickedAt ?? 0);
-    if (clickedAt !== undefined && clickedAt !== tap.at) {
-        const open = spot && clickedAt >= view.goAt && clickedAt < view.endsAt && !held && clickedAt >= (tap.single < 0 ? 0 : tap.at + stuckFor);
-        const cell = open ? jellyAt(layout, pops, clickedAt, spot) : -1;
-        const group = cell < 0 ? [] : groupOf(view.box, cell);
-        tap = { at: clickedAt, last: Math.max(0, ...Object.keys(view.pops).map(Number)), was: group.map((each) => view.box[each]).join(""), cells: group.length > 1 ? group : [], single: group.length === 1 ? cell : -1, shown: group.length > 1 ? group : [] };
+let taps: { key: string; last: number; list: (Point & { at: number })[] } = { key: "", last: 0, list: [] };
+export const runOn = (view: JellyPopView, said: Bench, { clickedAt, clickedOn, now }: DrawPage): Bench => {
+    const key = `${view.goAt} ${said.slot}`;
+    if (taps.key !== key) taps = { key, last: 0, list: [] };
+    if (clickedOn && clickedAt !== undefined && clickedAt !== taps.last) {
+        taps.last = clickedAt;
+        if (clickedAt >= view.goAt && clickedAt < view.endsAt) taps.list.push({ ...clickedOn, at: Math.round(clickedAt) });
     }
-    for (const [key, pop] of Object.entries(view.pops)) {
-        if (Number(key) <= tap.last) continue;
-        tap.last = Number(key);
-        const moved = (cell: number) => {
-            const { lanes, laneOf, placeOf } = layout;
-            return lanes[laneOf[cell]][placeOf[cell] + pop.cells.filter((other) => laneOf[other] === laneOf[cell] && placeOf[other] > placeOf[cell]).length];
-        };
-        if (pop.slot === nobody) tap.single = -1;
-        tap.cells = pop.slot === you || pop.slot === nobody ? [] : tap.cells.filter((cell) => !pop.cells.includes(cell)).map(moved);
-        if (tap.single >= 0) tap.single = pop.cells.includes(tap.single) ? -1 : moved(tap.single);
-    }
-    if (now - tap.at > answerFor) tap = { ...tap, cells: [], single: -1, shown: [] };
+    taps.list = taps.list.filter(({ at }) => at > said.heard + answerSlack && now - at < answerFor);
+    return taps.list.reduce((bench, tap) => pressed(view, bench, tap, tap.at), said);
 };
 
-interface Plan {
-    cell: number;
-    kind: string;
-    go: number;
-}
-const isPlan = (value: unknown): value is Plan => typeof value === "object" && value !== null && "go" in value && "cell" in value;
+const drawMark = (context: Paint, text: string, x: number, y: number, share: number, fill: string, size = sizes.title) => {
+    if (share < 0 || share >= 1) return;
+    context.globalAlpha = Math.min(1, 4 * (1 - share));
+    drawPlate(context, text, x, y - popRise * ease(share), size, null, `color-mix(in srgb, ${fill} 80%, white)`);
+    context.globalAlpha = 1;
+};
+const marksOf = (found: readonly Row[]) => {
+    const marks: { cells: number[]; pays: number }[] = [];
+    for (const { cells, pays } of found) {
+        const met = marks.find((mark) => mark.cells.some((cell) => cells.includes(cell) || beside.some((way) => cells.includes(way[cell]))));
+        if (!met) marks.push({ cells: [...cells], pays });
+        else Object.assign(met, { cells: [...met.cells, ...cells], pays: met.pays + pays });
+    }
+    return marks;
+};
+
+const soundOf = ({ missed, rows: found, step, swap }: Turn, isBoom: boolean): string => {
+    if (missed) return "miss";
+    if (swap.length) return "flip";
+    if (!step) return "spawn";
+    return isBoom ? "boom" : found.some(({ cells }) => cells.length > 4) ? "perfect" : `pad${Math.min(5, step - 1 + (found.some(({ cells }) => cells.length > 3) ? 1 : 0))}`;
+};
 
 export default {
     id: "jellyPop",
     title: "Jelly Pop",
-    rules: ["Click jellies of one kind that touch", "Bigger groups pay far more"],
-    blurb: "Pop the biggest groups of jellies",
+    rules: ["Click two neighbors to swap them", "Rows of three pop and longer ones pay more"],
+    blurb: "Swap jellies into rows and pop them",
     track: "dance",
     mouse: "point",
     air: "glitter",
@@ -681,176 +798,186 @@ export default {
 
     start: (slots, random, goAt) => {
         const sides = [0, ...shuffle(random, [1, 2, 3])];
-        const codes = shuffle(random, [...shapes.keys()]).slice(0, boxesIn).map((shape, box) => shape * 8 + sides[box] * 2 + whole(random, 0, 1));
-        const looks = Array.from({ length: kinds }, () => whole(random, 0, looksEach - 1)).join("");
-        const game: JellyPopGame = { slots, random, goAt, endsAt: goAt + length, turnAt: goAt + boxFor, specialAt: goAt + specialEvery, layouts: codes, looks, boxes: [], made: 0, pops: {}, popped: 0, claims: {}, stuck: {}, points: zeros(slots), biggest: zeros(slots) };
-        freshBox(game, codes[0], 0);
-        return game;
+        return {
+            slots,
+            goAt,
+            seed: newSeed(random),
+            layouts: shuffle(random, [...shapes.keys()]).slice(0, boxesIn).map((shape, box) => shape * 8 + sides[box] * 2 + whole(random, 0, 1)),
+            looks: Array.from({ length: kinds }, () => whole(random, 0, looksEach - 1)).join(""),
+            benches: Object.fromEntries(slots.map((slot) => [slot, { slot, swaps: [], picked: null, heard: 0 }])),
+            points: zeros(slots),
+            longest: zeros(slots),
+            hits: {},
+            paidTill: goAt,
+            leader: slots[0],
+        };
     },
 
     tick: (game, now, positions, lags, effects) => {
-        for (const [key, claim] of Object.entries(game.claims)) {
-            if (now < claim.seen + grace) continue;
-            const pop = game.pops[Number(key)];
-            delete game.claims[Number(key)];
-            if (!pop || !game.slots.includes(pop.slot)) continue;
-            game.points[pop.slot] = (game.points[pop.slot] ?? 0) + pop.pays;
-            game.biggest[pop.slot] = Math.max(game.biggest[pop.slot] ?? 0, pop.cells.length);
+        if (now <= game.paidTill) return;
+        const [before, place] = [placeAt(game, game.paidTill), placeAt(game, now)];
+        for (const slot of game.slots) for (const box of new Set([before, place])) for (const { at, rows: found, step } of turnsOf(game, box, game.benches[slot].swaps)) {
+            if (!step || at <= game.paidTill || at > now || at >= endOf(game, box)) continue;
+            const pays = found.reduce((sum, row) => sum + row.pays, 0);
+            game.points[slot] += pays;
+            game.longest[slot] = Math.max(game.longest[slot], step);
+            game.hits[slot] = [Math.round(at), pays];
         }
-        for (const [key, pop] of Object.entries(game.pops)) if (now - pop.at > keepFor) delete game.pops[Number(key)];
-        while (game.boxes.length > 1 && game.boxes[1].at < now - keepFor) game.boxes.shift();
-        if (now >= game.turnAt && game.turnAt < game.endsAt) {
-            refill(game, game.layouts[Math.round((game.turnAt - game.goAt) / boxFor)], now, effects);
-            game.turnAt += boxFor;
-        } else if (!hasGroup(boxNow(game).jellies)) refill(game, boxNow(game).layout, now, effects);
+        if (placeAt(game, now + toldAhead) > placeAt(game, game.paidTill + toldAhead)) effects.push({ kind: "sound", name: "whistle" });
+        game.paidTill = now;
+        if (place > before) effects.push({ kind: "sound", name: "spawn" });
+        const here = game.slots.filter((slot) => !game.away?.has(slot));
+        if (here.length && (place > before || !here.includes(game.leader))) game.leader = here.reduce((best, slot) => (game.points[slot] > game.points[best] ? slot : best));
     },
 
     click: (game, slot, message, now, effects) => {
         if (!isClick(message) || !game.slots.includes(slot) || game.away?.has(slot)) return;
-        const seen = now - message.lag;
-        if (seen < game.goAt || seen >= game.endsAt || seen < (game.stuck[slot] ?? 0)) return;
-        const saw = game.boxes.findLast((box) => box.at <= seen - Math.max(0, message.lag - 1000 / 60)) ?? game.boxes[0];
-        const cell = jellyAt(layoutOf(saw.layout), Object.values(game.pops).filter((pop) => pop.at <= saw.at), seen, message);
-        if (cell < 0) return;
-        const id = saw.ids[cell];
-        const rival = Object.entries(game.claims).find(([, claim]) => claim.ids.includes(id));
-        if (rival) {
-            const [key, claim] = rival;
-            const pop = game.pops[Number(key)];
-            if (seen >= claim.seen || pop.slot === slot) return;
-            claim.seen = seen;
-            pop.slot = slot;
-            effects.push({ kind: "sound", name: "match", slot });
-            return;
-        }
-        const { jellies, ids } = boxNow(game);
-        if (!ids.includes(id)) return;
-        const group = groupOf(saw.jellies, cell).map((each) => ids.indexOf(saw.ids[each]));
-        const here = (group.length > 1 ? group : groupOf(jellies, ids.indexOf(id))).filter((each) => each >= 0);
-        if (here.length < 2) {
-            if (group.length > 1) return;
-            game.stuck[slot] = Math.round(seen + stuckFor);
-            effects.push({ kind: "sound", name: "miss", slot });
-            return;
-        }
-        popCells(game, slot, here, seen, now);
-        const boomed = saw.jellies[cell] === bomb;
-        effects.push({ kind: "sound", name: boomed ? "boom" : here.length >= 8 ? "perfect" : `pad${Math.min(5, here.length - 2)}`, slot });
+        const seen = Math.round(now - message.lag);
+        if (seen < game.goAt || seen >= game.goAt + length) return;
+        const [bench, place] = [game.benches[slot], placeAt(game, seen)];
+        const next = pressed(game, bench, message, seen);
+        game.benches[slot] = next;
+        if (next.picked && next !== bench) effects.push({ kind: "sound", name: "tick", slot });
+        if (next.swaps === bench.swaps) return;
+        const turns = turnsOf(game, place, next.swaps);
+        for (let index = turnsOf(game, place, bench.swaps).length; index < turns.length && turns[index].at < endOf(game, place); index++)
+            effects.push({ kind: "sound", name: soundOf(turns[index], turns[index].gone.some((cell) => isBomb(turns[index - 1].box[cell]))), slot, at: turns[index].at });
     },
 
-    view: (game, now) => ({
-        goAt: game.goAt,
-        endsAt: game.endsAt,
-        layout: boxNow(game).layout,
-        looks: game.looks,
-        box: boxNow(game).jellies,
-        pops: Object.fromEntries(Object.entries(game.pops).filter(([, pop]) => now - pop.at < showFor)),
-        stuck: game.stuck,
-        points: game.points,
-    }),
+    view: ({ goAt, seed, layouts, looks, points, hits }) => ({ goAt, endsAt: goAt + length, seed, layouts, looks, points, hits }),
+
+    secret: (game, slot) => game.benches[game.slots.includes(slot) ? slot : game.leader] ?? null,
 
     marks: allHidden,
 
-    control: () => pointing,
+    luckySpots: (game, now) => grid.filter((cell) => [now, now + luckyFor].every((at) => !layoutOf(game.layouts[placeAt(game, at)]).cells.includes(cell))).map(centreOf),
 
-    bot: (view, { slot, now, at, luck, noticed }) => {
-        if (now < view.goAt + 300 + 500 * luck("start") || now >= view.endsAt || now < (view.stuck[slot] ?? 0)) return null;
-        const last = noticed?.get("plan");
-        let plan = isPlan(last) ? last : null;
-        if (!plan || now > plan.go + 1400 || view.box[plan.cell] !== plan.kind) {
-            const turn = Math.floor(now / 100);
-            const slips = luck(`slip ${turn}`) < 0.04;
-            let best = { cell: -1, worth: 0 };
-            const done = new Set<number>();
-            for (const cell of layoutOf(view.layout).cells) {
-                if (done.has(cell)) continue;
-                const group = groupOf(view.box, cell);
-                if (isPlain(view.box[cell])) for (const each of group) done.add(each);
-                if (group.length < 2 && !slips) continue;
-                const worth = ((payOf(group.length) + 0.4) * (0.3 + luck(`eye ${turn} ${cell}`))) / (500 + apart(centreOf(cell), at));
-                if (worth > best.worth) best = { cell: isPlain(view.box[cell]) ? group[Math.floor(luck(`part ${turn}`) * group.length)] : cell, worth };
-            }
-            if (best.cell < 0) return null;
-            plan = { cell: best.cell, kind: view.box[best.cell], go: now + 350 + 350 * luck("pace") + 700 * luck(`think ${turn}`) };
-            noticed?.set("plan", plan);
-        }
-        const { x, y } = centreOf(plan.cell);
-        return { x: x + (luck(`x ${plan.go}`) - 0.5) * 40, y: y + (luck(`y ${plan.go}`) - 0.5) * 40, click: now >= plan.go };
+    control: () => ({ ...pointing, drag: cellSize }),
+
+    bot: (view, { now, luck, secret }) => {
+        if (!isBench(secret) || now < view.goAt || now >= view.endsAt) return null;
+        const place = placeAt(view, now);
+        const turns = turnsOf(view, place, secret.swaps);
+        const { box, free } = turns[turns.length - 1];
+        const key = `${place} ${turns.length}`;
+        const go = Math.max(view.goAt, free) + 1000 + 1500 * luck(`look ${key}`);
+        if (now < go - 500) return null;
+        const open = pairs.filter(([cell, to]) => box[cell] >= 0 && box[to] >= 0);
+        const moves = movesIn(box).sort((one, two) => two.long - one.long);
+        const move = moves[Math.floor(luck(`pick ${key}`) ** 2 * Math.min(6, moves.length))];
+        const [cell, to] = move && luck(`slip ${key}`) > 0.06 + 0.1 * luck("hand") ? [move.cell, move.to] : open[Math.floor(luck(`pick ${key}`) * open.length)];
+        const isHeld = pickedIn(view, secret, now) === cell;
+        return { ...centreOf(isHeld ? to : cell), click: now >= go + (isHeld ? 250 + 200 * luck(`hand ${key}`) : 0) };
     },
 
     draw: (context, view, page) => {
-        const { now, you } = page;
-        const spot = you === undefined || view.points[you] === undefined ? undefined : page.positions?.[you];
-        const pops = Object.values(view.pops);
-        const layout = layoutOf(view.layout);
-        tapped(view, page, pops, spot);
-        drawShop(context, view.layout, pops, now);
-        const poses = posesOf(layout, pops, now);
-        const gone = new Set(tap.cells);
-        const held = you === undefined ? 0 : Math.max((view.stuck[you] ?? 0) - now, tap.single >= 0 ? tap.at + stuckFor - now : 0);
-        const under = spot && now >= view.goAt && now < view.endsAt && held <= 0 ? jellyAt(layout, pops, now, spot) : -1;
-        const group = under < 0 || gone.has(under) ? [] : groupOf(view.box, under);
-        const hover = ease(shownFor("jellyPopHover", group.length > 1 ? `${view.box[under]} ${Math.min(...group)}` : null, now) / pressFor);
+        const { now, you, pointer } = page;
+        const said: Bench = isBench(page.secret) ? page.secret : { slot: none, swaps: [], picked: null, heard: 0 };
+        const isMine = said.slot === you;
+        const bench = isMine ? runOn(view, said, page) : said;
+        const place = placeAt(view, now);
+        const layout = layoutOf(view.layouts[place]);
+        const turns = turnsOf(view, place, bench.swaps);
+        const index = turnAt(turns, now);
+        const turn = turns[index];
+        const poses = posesOf(layout, turns, now);
+        const over = endOf(view, place - 1);
+        const past = place ? turnsOf(view, place - 1, bench.swaps).filter(({ at }) => at < over) : [];
+        const old = layoutOf(view.layouts[Math.max(0, place - 1)]);
+        const bursts = [...past, ...(place ? [{ at: over, gone: old.cells }] : []), ...turns];
+        const busy = Math.min(1, bursts.reduce((sum, { at, gone }) => sum + gone.length * ease((now - at) / pressFor) * Math.max(0, 1 - (now - at) / showFor), 0) / 12);
+        drawShop(context, view, place, place ? clamp((now - turns[0].at) / fadeFor, 0, 1) : 1, busy, now);
 
+        const wait = isMine && turn.missed ? turn.free - now : 0;
+        const under = isMine && pointer && now < view.endsAt && wait <= 0 ? jellyAt(layout, turns, now, pointer) : none;
+        const picked = pickedIn(view, bench, now);
+        const held = picked < 0 ? none : (layout.cells.find((cell) => followed(layout, turns, index, cell) === picked) ?? none);
+        const idle = isMine && held < 0 ? now - Math.max(turn.free, view.goAt, bench.heard) - hintAfter : 0;
+        const [hint] = idle > 0 ? movesIn([...turn.box]).sort((one, two) => one.long - two.long) : [];
+        const lit = new Set([held, under, hint?.cell ?? none, hint?.to ?? none]);
+        if (hint) for (const [cell, to] of [[hint.cell, hint.to], [hint.to, hint.cell]]) {
+            const lean = 0.16 * Math.sin(Math.PI * Math.min(1, (idle % 1400) / 700)) ** 2;
+            Object.assign(poses[cell], { x: mix(centreOf(cell).x, centreOf(to).x, lean), y: mix(centreOf(cell).y, centreOf(to).y, lean) });
+        }
+        const framed = held < 0 ? [] : [held, ...(under >= 0 && beside.some((way) => way[held] === under) ? [under] : [])];
+        const rise = ease(shownFor("jellyPopPicked", held < 0 ? null : picked, now) / pressFor);
+        const hover = ease(shownFor("jellyPopHover", under < 0 ? null : under, now) / pressFor);
+
+        if (framed.length) {
+            context.beginPath();
+            for (const loop of outlinesOf(framed.map((cell) => cornersOf(poses[cell], cellSize / 2 - 3)))) traceSoft(context, loop, 24);
+            context.fillStyle = alpha("#ffffff", 0.2 * rise);
+            context.fill();
+            context.lineWidth = strokes.thin;
+            context.strokeStyle = alpha("#ffffff", alphas.others * rise);
+            context.stroke();
+        }
+        const lights = flavours.map((tone) => domed(context, tone, 0, 0, 34));
+        const grown = clamp((now - turn.at - swellFor) / 260, 0, 1);
+        const isStill = (cell: number) => !lit.has(cell) && !poses[cell].behind && !poses[cell].squash && (grown === 1 || !turn.fresh.includes(cell));
+        const resting = layout.cells.map((cell) => (isStill(cell) ? turn.box[cell] : none));
+        const isToy = keepJellies(context, Array.from({ length: rainbow + 1 }, (_, jelly) => variantOf(jelly, view.looks)));
+        drawLayer(context, "jellyPopResting", `${isToy} ${view.looks} ${view.layouts[place]} ${resting.join(" ")}`, (layer) => {
+            for (const [order, cell] of layout.cells.entries()) if (resting[order] >= 0) drawJelly(layer, resting[order], view.looks, lights, centreOf(cell).x, centreOf(cell).y, 1);
+        }, null);
+        const paint = (cell: number) => {
+            const { x, y, behind, squash } = poses[cell];
+            const grows = turn.fresh.includes(cell) ? ease(grown) * (1 + 0.3 * Math.sin(grown * Math.PI)) : 1;
+            const passes = turn.swap.includes(cell) ? Math.sin(behind * Math.PI) * (cell === turn.swap[1] ? 0.14 : -0.12) : 0;
+            const lifts = cell === held ? 0.08 * rise + 0.03 * Math.sin(now / 130) * rise : cell === under ? 0.07 * hover : 0;
+            drawJelly(context, turn.box[cell], view.looks, lights, x, y, grows * (1 + passes + lifts), layout.way, squash);
+        };
+        const [sliding, inside]: number[][] = [[], []];
+        for (const cell of layout.cells) if (!isStill(cell) && !turn.swap.includes(cell)) (poses[cell].behind ? sliding : inside).push(cell);
         context.save();
         context.beginPath();
         for (const corners of layout.outlines) traceSoft(context, corners, 22);
         context.clip();
-        drawBridges(context, view.box, layout, poses, gone);
-        if (group.length > 1) {
-            context.beginPath();
-            for (const loop of outlinesOf(group.map((cell) => cornersOf(spotOf(layout, cell, poses[cell].behind))))) traceSoft(context, loop, 24);
-            context.fillStyle = alpha("#ffffff", 0.16 * hover);
-            context.fill();
-            context.lineWidth = strokes.thin;
-            context.strokeStyle = alpha("#ffffff", alphas.soft * hover);
-            context.stroke();
-        }
-        const lights = tones.map((tone) => domed(context, tone, 0, 0, 34));
-        const lit = new Set(group.length > 1 ? group : []);
-        const resting = grid.map((cell) => (!poses[cell] || gone.has(cell) || cell === tap.single || poses[cell].behind || poses[cell].squash ? none : view.box[cell]));
-        drawLayer(context, "jellyPopResting", `${view.looks} ${resting.join("")}`, (layer) => {
-            for (const cell of layout.cells) if (resting[cell] !== none) drawJelly(layer, resting[cell], view.looks, lights, centreOf(cell).x, centreOf(cell).y, 1);
-        }, null);
-        for (const cell of layout.cells) {
-            if (gone.has(cell) || (resting[cell] !== none && !lit.has(cell))) continue;
-            const { behind, squash } = poses[cell];
-            const { x, y } = spotOf(layout, cell, behind);
-            const wobble = cell === tap.single && held > 0 ? Math.sin((now - tap.at) / 34) * 0.24 * (held / stuckFor) : 0;
-            drawJelly(context, view.box[cell], view.looks, lights, x, y, lit.has(cell) ? 1 + 0.07 * hover : 1, layout.way, squash, wobble);
-        }
+        for (const cell of sliding) if (layout.cells.some((open) => Math.max(Math.abs(centreOf(open).x - poses[cell].x), Math.abs(centreOf(open).y - poses[cell].y)) < cellSize)) paint(cell);
         context.restore();
+        [...inside, ...turn.swap.filter((cell) => !isStill(cell))].forEach(paint);
 
-        for (const pop of pops) {
-            const puff = (now - pop.at) / 520;
-            if (puff >= 0 && puff < 1) for (const lane of new Set(pop.cells.map((cell) => layout.laneOf[cell]))) {
-                if (lane === undefined) continue;
-                const { x, y } = spotOf(layout, layout.lanes[lane][0], 0.55 + 0.2 * puff);
-                for (const side of [-1, 1]) disc(context, alpha("#ffffff", 0.42 * (1 - puff)), x + layout.way[1] * side * (12 + 26 * ease(puff)), y + layout.way[0] * side * (12 + 26 * ease(puff)), 8 + 13 * puff);
+        if (isToy) for (const { at, behind } of turns) {
+            const puff = (now - at) / 520;
+            if (puff >= 0 && puff < 1) for (const lane of layout.lanes) {
+                if (!behind[lane[0]]) continue;
+                const { x, y } = spotOf(layout, lane[0], 0.55 + 0.2 * puff);
+                context.globalAlpha = 0.8 * Math.min(1, puff * 8) * (1 - puff);
+                for (const side of [-1, 1]) drawPuff(context, steam, lane[0] + side, x + layout.way[1] * side * (12 + 26 * ease(puff)), y + layout.way[0] * side * (12 + 26 * ease(puff)), 12 + 20 * puff, lane[0] + side * puff);
+                context.globalAlpha = 1;
             }
-            if (pop.slot !== you) drawBurst(context, pop, view.looks, lights, now - pop.at);
         }
-        if (tap.shown.length) drawBurst(context, { was: tap.was, cells: tap.shown }, view.looks, lights, now - tap.at);
-        for (const pop of pops) {
-            if (pop.slot === nobody) continue;
-            const spots = pop.cells.map(centreOf);
-            const [x, y] = [spots.reduce((sum, each) => sum + each.x, 0) / spots.length, spots.reduce((sum, each) => sum + each.y, 0) / spots.length];
-            const share = (now - pop.at) / showFor;
-            context.globalAlpha = 1 - share ** 3;
-            const rise = y - popRise * ease(share);
-            drawMarkers(context, [{ slot: pop.slot, x: x - 34, y: rise, size: markers.card, alpha: context.globalAlpha }]);
-            drawText(context, `+${pop.pays}`, x - 12, rise, { size: pop.cells.length < 6 ? sizes.title : sizes.heading, weight: 700, colour: lookOf(pop.slot).colour });
-            context.globalAlpha = 1;
+        if (place && now - over < burstFor) {
+            const [{ box }, were] = [past[past.length - 1], posesOf(old, past, over)];
+            drawBurst(context, old.cells.map((cell) => ({ jelly: box[cell], x: were[cell].x, y: were[cell].y })), view.looks, lights, now - over);
         }
-        if (you === undefined || !spot) return;
-        if (group.length > 1) drawText(context, `+${payOf(group.length)}`, spot.x, spot.y - 40, { size: sizes.title, weight: 700, align: "center" });
-        if (held > 0) drawProgressRing(context, spot.x, spot.y, pointerSize + strokes.ring, 1 - held / stuckFor, colours.danger);
-        drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: held > 0 ? alphas.soft : 1 }]);
+        for (const [order, { at, gone }] of turns.entries()) if (gone.length && now - at < burstFor) drawBurst(context, gone.map((cell) => ({ jelly: turns[order - 1].box[cell], ...centreOf(cell) })), view.looks, lights, now - at);
+        for (const [order, { at, rows: found, step }] of turns.entries()) {
+            const share = (now - at) / Math.min(showFor, turns[order + 1]?.step ? turns[order + 1].at - at : showFor);
+            for (const { cells, pays } of marksOf(found)) {
+                const spots = cells.map(centreOf);
+                const [x, y] = [spots.reduce((sum, each) => sum + each.x, 0) / spots.length, spots.reduce((sum, each) => sum + each.y, 0) / spots.length];
+                drawMark(context, `${step > 1 ? "Chain " : ""}+${pays}`, x, y - cellSize * 0.4, share, pays > 2 ? "#ffd75e" : "#ffffff", pays > 2 ? sizes.heading : sizes.title);
+            }
+        }
+        for (const slot of Object.keys(view.hits).map(Number)) {
+            const [pill, [at, pays]] = [pillsAt.get(slot), view.hits[slot]];
+            if (pill && slot !== you) drawMark(context, `+${pays}`, pill.x + pill.width / 2, pill.y, (now - at) / showFor, lookOf(slot).colour);
+        }
+        if (!isMine && said.slot >= 0) drawFinds(context, [{ slot: said.slot, text: page.players?.find(({ slot }) => slot === said.slot)?.name }], boardWidth / 2, top + rows * cellSize + gap);
+        for (const box of [place - 1, place]) if (box >= 0 && box < boxesIn - 1) drawSoon(context, "New Box", endOf(view, box) - now, countFrom * 1000);
+        if (you === undefined || view.points[you] === undefined || !pointer) return;
+        if (wait > 0) {
+            disc(context, alpha("#1c1826", alphas.others), pointer.x, pointer.y, pointerSize + gap);
+            drawProgressRing(context, pointer.x, pointer.y, pointerSize + strokes.ring, 1 - wait / (turn.free - turn.at), colours.danger);
+            drawMark(context, "No Row", pointer.x, pointer.y - 50, (now - turn.at) / showFor, colours.danger);
+        }
+        drawMarkers(context, [{ slot: you, x: pointer.x, y: pointer.y, size: pointerSize, alpha: wait > 0 ? alphas.soft : 1 }]);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
-    done: (game, now) => now >= game.endsAt + grace && !Object.keys(game.claims).length,
+    done: (game, now) => now >= game.goAt + length,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] ?? 0 })),
 
@@ -858,8 +985,8 @@ export default {
 
     award: (game) => ({
         title: "Sweet Tooth",
-        lines: ["Waited for the big one", "Left nothing for dessert"],
+        lines: ["One swap did all the rest", "Left nothing for dessert"],
         lowest: false,
-        entries: game.slots.filter((slot) => (game.biggest[slot] ?? 0) >= 5).map((slot) => ({ slot, value: game.biggest[slot], text: `${game.biggest[slot]} Jellies` })),
+        entries: game.slots.filter((slot) => game.longest[slot] > 1).map((slot) => ({ slot, value: game.longest[slot], text: `Chain of ${game.longest[slot]}` })),
     }),
 } satisfies MiniGame<JellyPopGame, JellyPopView>;

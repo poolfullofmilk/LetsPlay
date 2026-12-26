@@ -25,6 +25,7 @@ interface Swept extends Point {
 }
 
 export const runnerRadius = 16;
+export const runnerDrawn = 1.2;
 export const runnerSpeed = 900;
 export const dashFactor = 2;
 export const dashMilliseconds = 300;
@@ -47,7 +48,7 @@ const inBoard = (point: Point, radius: number): Point => ({
     y: clamp(point.y, hudHeight + radius, boardHeight - radius),
 });
 
-const nearestIn = (wall: Rectangle, point: Point): Point => ({ x: clamp(point.x, wall.x, wall.x + wall.width), y: clamp(point.y, wall.y, wall.y + wall.height) });
+export const nearestIn = (wall: Rectangle, point: Point): Point => ({ x: clamp(point.x, wall.x, wall.x + wall.width), y: clamp(point.y, wall.y, wall.y + wall.height) });
 
 export const touches = (point: Point, radius: number, wall: Wall): boolean => {
     if (wall.radius != null) return apart(point, wall) < wall.radius + radius;
@@ -58,8 +59,9 @@ export const touchesAny = (point: Point, radius: number, walls?: readonly Wall[]
 
 const pushOut = (point: Point, radius: number, wall: Wall): Point => {
     if (wall.radius != null) {
-        const distance = apart(point, wall) || 1;
+        const distance = apart(point, wall);
         const reach = wall.radius + radius + clear;
+        if (!distance) return { x: wall.x, y: wall.y + reach };
         return { x: wall.x + ((point.x - wall.x) / distance) * reach, y: wall.y + ((point.y - wall.y) / distance) * reach };
     }
     const near = nearestIn(wall, point);
@@ -116,7 +118,10 @@ export const step = (runner: Runner, target: Point, milliseconds: number, now: n
     const radius = rules.radius ?? runnerRadius;
     const stunned = now < runner.stunUntil;
     const pushLeft = 1 - (now - runner.pushAt) / pushMilliseconds;
-    if (rules.frozen || (stunned && pushLeft <= 0)) return { touched: false };
+    if (rules.frozen || (stunned && pushLeft <= 0)) {
+        delete runner.slide;
+        return { touched: false };
+    }
     const seconds = Math.min(milliseconds, 100) / 1000;
     target = rules.holds?.find((hold) => apart(hold, runner) < hold.radius + radius) ?? target;
     const dashing = now < runner.dashUntil;
@@ -177,13 +182,13 @@ export const openFor = (lags: Lags, slots: readonly number[], first: number, mos
 };
 
 export const bumpSpeed = 700;
-export const shoveSpeed = 3000;
+export const shoveSpeed = 2550;
 export const shoveStun = 600;
 const bumpPause = 250;
 
 const pathMost = 100;
 
-export interface Shoved {
+interface Shoved {
     by: number;
     victim: number;
 }

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
-import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import SlideShot, {
     type End,
     type Places,
@@ -11,6 +11,7 @@ import SlideShot, {
     ends,
     farFrom,
     gainsOf,
+    houseGap,
     leastAim,
     lockFor,
     lockMost,
@@ -24,7 +25,8 @@ import SlideShot, {
     shotOf,
     slide,
     slideMost,
-    startRadius,
+    startGap,
+    startReach,
     stepsPerSecond,
     stopOf,
     targetReach,
@@ -37,8 +39,9 @@ import { apart } from "../../LetsPlay.Desktop/Scripts/Games/Geometry.ts";
 import { firstAfter, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const room = rink.radius - puckRadius;
-const gameOf = (count: number, seed = 1): SlideShotGame => SlideShot.start(slotsOf(count), seeded(seed), goAt);
+const gameOf = (count: number, seed: number): SlideShotGame => SlideShot.start(slotsOf(count), seeded(seed), goAt);
 const beside = (spot: Point, x: number, y = 0): Point => ({ x: spot.x + x, y: spot.y + y });
+const spread = (end: End) => Object.assign(end, { target: { x: rink.x, y: rink.y }, starts: Object.fromEntries(Object.keys(end.starts).map((slot, place) => [slot, beside(rink, [-300, 300, 0, 0][place], [0, 0, -300, 300][place])])) });
 
 const toEnd = (game: SlideShotGame, from: number): { end: End; now: number } => {
     const round = game.round;
@@ -49,14 +52,14 @@ const toEnd = (game: SlideShotGame, from: number): { end: End; now: number } => 
     throw new Error("No End Started");
 };
 
-const playEnd = (game: SlideShotGame, from: number, aimsOf: (end: End) => Positions, lags: Lags = {}) => {
+const playEnd = (game: SlideShotGame, from: number, aimsOf: (end: End) => Positions) => {
     const { end, now: announced } = toEnd(game, from);
     const positions = aimsOf(end);
     const effects: Timed[] = [];
     let now = announced + frame;
     for (; game.restAt === null && now < announced + 20000; now += frame) {
         const pushed: Effect[] = [];
-        SlideShot.tick(game, now, positions, lags, pushed);
+        SlideShot.tick(game, now, positions, {}, pushed);
         effects.push(...pushed.map((effect) => ({ ...effect, now })));
     }
     return { end, effects, now };
@@ -179,7 +182,8 @@ const bumpChecks = (check: Check) => {
 
 const endChecks = (check: Check) => {
     const faults: string[] = [];
-    const turns = new Set<number>();
+    const sides = new Set<string>();
+    const [near, far]: [number[], number[]] = [[], []];
     let widest = 0;
     let rounds = 0;
     for (let seed = 1; seed <= 25; seed++) {
@@ -191,19 +195,27 @@ const endChecks = (check: Check) => {
         for (let round = 1; round <= ends; round++) {
             const { end, now } = playEnd(game, from, aims);
             const slots = Object.keys(end.starts).map(Number);
-            const angles = slots.map((slot) => Math.atan2(end.starts[slot].y - rink.y, end.starts[slot].x - rink.x));
-            const even = angles.every((angle, place) => Math.abs(Math.sin(angle - angles[0] - (place * Math.PI * 2) / count)) < 1e-4 && Math.cos(angle - angles[0] - (place * Math.PI * 2) / count) > 0);
-            const ringed = slots.every((slot) => Math.abs(apart(end.starts[slot], rink) - startRadius) < 0.02 && apart(end.starts[slot], end.target) > rings[2]);
+            const spots = slots.map((slot) => end.starts[slot]);
+            const free = spots.every((spot, place) => apart(spot, rink) <= startReach + 1 && apart(spot, end.target) >= houseGap && spots.slice(place + 1).every((other) => apart(spot, other) >= startGap));
             const timed = end.at === nextAt && end.lockAt === end.at + aimFor && end.launchAt === end.lockAt + lockFor && game.round === round;
             widest = Math.max(widest, apart(end.target, rink));
-            turns.add(Math.round(angles[0] * 1000));
+            sides.add(`${Math.round(spots[0].x / 60)} ${Math.round(spots[0].y / 60)}`);
             rounds++;
-            if (!isDeepStrictEqual(slots, game.slots) || !even || !ringed || !timed || apart(end.target, rink) > targetReach) faults.push(`seed ${seed} round ${round}: ${JSON.stringify(end)}`);
+            if (!isDeepStrictEqual(slots, game.slots) || !free || !timed || apart(end.target, rink) > targetReach + 1) faults.push(`seed ${seed} round ${round}: ${JSON.stringify(end)}`);
             from = now;
             nextAt = (game.restAt ?? 0) + resultFor;
         }
+        const ways = game.slots.map((slot) => game.ways[slot] / ends);
+        near.push(Math.min(...ways));
+        far.push(Math.max(...ways));
     }
-    check("each end's target lies within 170 px of the middle, the pucks start evenly on a ring of 380 px, turned afresh", !faults.length && widest > 140 && turns.size > rounds * 0.95 && targetReach === 170 && startRadius === 380, faults.length ? faults[0] : `${rounds} ends, the furthest target ${widest.toFixed(0)} px out`);
+    const uneven = Math.max(...far.map((most, place) => most - near[place]));
+    check(
+        "each end's house lies anywhere, whole on the ice, and every puck anywhere outside of it, 90 px from another at least",
+        !faults.length && widest > 200 && sides.size > rounds * 0.4 && targetReach === 230 && targetReach + rings[2] < rink.radius && startReach === 390 && startGap === 90 && houseGap === 240,
+        faults.length ? faults[0] : `${rounds} ends, the furthest target ${widest.toFixed(0)} px out, one player's starts in ${sides.size} squares of 60 px`,
+    );
+    check("over a game everybody gets the same mix of short and long ways", uneven < 45, `${uneven.toFixed(0)} px an end apart at most, ${Math.min(...near).toFixed(0)} to ${Math.max(...far).toFixed(0)} px on average`);
     check("an end gives 4 s to aim, locks, launches 300 ms on, and the next shows 1.8 s after every puck stands", !faults.length && aimFor === 4000 && lockFor === 300 && resultFor === 1800 && firstAfter === 600 && isDeepStrictEqual(rings, [50, 120, 200]));
 };
 
@@ -253,7 +265,7 @@ const lockChecks = (check: Check) => {
     const idle = gameOf(4, 8);
     idle.away = new Set([3]);
     const started = toEnd(idle, goAt);
-    const starts = started.end.starts;
+    const { starts } = spread(started.end);
     let idleAt = null;
     for (let now = started.now + frame; idle.restAt === null && now < started.now + 20000; now += frame) {
         SlideShot.tick(idle, now, { 1: beside(starts[1], 6, 7), 2: started.end.target, 3: started.end.target }, { 3: 400 }, []);
@@ -273,7 +285,7 @@ const scoreChecks = (check: Check) => {
     check("the three closest in the house score 3, 2 and 1, an equal distance shares a place, outside the house scores nothing", placed && tied && housed, `${gains([30, 10, 40, 20, 60])} | ${gains([10, 20.3, 19.8, 30])} | ${gains([200, 201, 400])}`);
 
     const game = gameOf(3, 2);
-    const { end, effects } = playEnd(game, goAt, (shown) => ({ 0: shown.target, 1: beside(shown.target, 0, rings[2] - 20) }));
+    const { end, effects } = playEnd(game, goAt, (shown) => ({ 0: spread(shown).target, 1: beside(shown.target, rings[2] - 20) }));
     const sounds = effects.flatMap((effect) => (effect.kind === "sound" && effect.slot !== undefined ? [{ name: effect.name, slot: effect.slot, now: effect.now }] : []));
     const view = SlideShot.view(game);
     const scored = isDeepStrictEqual(view.gains, { 0: 3, 1: 2, 2: 0 }) && isDeepStrictEqual(game.points, { 0: 3, 1: 2, 2: 0 }) && isDeepStrictEqual(game.bullseyes, { 0: 1, 1: 0, 2: 0 });

@@ -1,14 +1,15 @@
 import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Positions, Random, Wall } from "../Contract.ts";
-import { angleBetween, apart, clamp, fenceOf } from "../Geometry.ts";
+import { angleBetween, apart, clamp, fenceOf, smooth } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
-import { lookOf } from "../Players.ts";
+import { lookOf, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { knockedMarks, lead, zeros } from "../Rounds.ts";
 import { bump, nearestTo, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
-import { block, bulbs, cloud, disc, fadeDown, flood, frame, glint, line, moon, type Paint, palm, pool, ring, shade, shape, type Spot, stars, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, domed, drawGlow, drawLayer, drawNotice, drawPlate, drawPop, drawProgressRing, drawZone, ease, fadeFor, popFor, ringGap, strokes, terrain } from "../Theme.ts";
+import { aloft, block, bulbs, cloud, disc, fadeDown, flood, frame, glint, line, moon, type Paint, palm, pool, ring, shade, shape, type Spot, stars, vignette } from "../Scenery.ts";
+import { drawHandTray, drawHound, drawJets, drawPair, drawPetal, drawSpill, drawTaverna, drawTumbler, drawWaiting } from "../Toy/Places/DontSpill.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, domed, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawSoon, drawZone, ease, fadeFor, glideOf, popFor, ringGap, strokes, terrain, toldAhead } from "../Theme.ts";
 
-export interface Slosh extends Point {
+interface Slosh extends Point {
     at: number;
     run: Point;
     fast: Point;
@@ -30,6 +31,7 @@ interface Serving extends Point {
 
 interface Puddle extends Point {
     at: number;
+    glass: number;
 }
 
 export const happenings = { dancers: 10000, rain: 9000, dog: 9000, toast: 6000, gust: 6000, double: 12000 } as const;
@@ -80,6 +82,7 @@ export interface DontSpillGame extends MiniGameState, DontSpillView {
     knocked: { [slot: number]: number | undefined };
     fullTrays: BySlot;
     happened: Happening["kind"][];
+    told: number;
 }
 
 export const length = 70000;
@@ -92,8 +95,8 @@ export const serveReach = tableRadius + runnerRadius + 12;
 const tableGap = 226;
 const stage: Pillar = { x: boardWidth - 20, y: 838, radius: 196 };
 
-export const smoothFor = 60;
-export const calmFor = 150;
+const smoothFor = 60;
+const calmFor = 150;
 export const sloshLimit = 210;
 export const tipEvery = 350;
 export const relitAfter = 400;
@@ -102,10 +105,13 @@ export const walkerReach = { couple: 36, dog: 28 };
 const walkerPaces = { couple: 150, dog: 520 };
 export const walkerPush = 800;
 const walkerPause = 900;
-export const judgeMost = 100;
+const judgeMost = 100;
 const puddleFor = 4000;
+const puddlesMost = 24;
+const dryFor = 1200;
 const servedFor = 1600;
 const fallFor = 420;
+const slideAhead = 200;
 
 export const litFor = (count: number): number => clamp(Math.ceil(count / 2) + 1, 2, 5);
 
@@ -127,7 +133,7 @@ export const tiltOf = ({ fast, calm }: Slosh, gusty = false): Point => {
     return { x: (fast.x - calm.x) / limit, y: (fast.y - calm.y) / limit };
 };
 
-export const isOn = (happens: readonly Happening[], kind: Happening["kind"], now: number): boolean => happens.some((each) => each.kind === kind && now >= each.at && now < each.at + happenings[kind]);
+const isOn = (happens: readonly Happening[], kind: Happening["kind"], now: number): boolean => happens.some((each) => each.kind === kind && now >= each.at && now < each.at + happenings[kind]);
 
 const atBar = (spot: Point) => spot.x <= room.left + barReach;
 
@@ -212,8 +218,14 @@ const jostle = (game: DontSpillGame, present: readonly number[], positions: Posi
     }
 };
 
-const rings = { dancers: "match", rain: "splash", dog: "whistle", toast: "cheer", gust: "glide", double: "star" } as const;
+const rings = { dancers: "match", rain: "splash", dog: "spawn", toast: "cheer", gust: "glide", double: "star" } as const;
+const helps = (kind: Happening["kind"]): boolean => kind === "toast" || kind === "double";
 const happen = (game: DontSpillGame, now: number, effects: Effect[]) => {
+    const next = game.happens[game.told];
+    if (next && now >= next.at - toldAhead - lead) {
+        game.told += 1;
+        if (!helps(next.kind)) effects.push({ kind: "sound", name: "whistle", at: next.at - toldAhead });
+    }
     for (const { kind, at } of game.happens) {
         if (now < at - lead || now >= at + happenings[kind]) continue;
         if (kind === "double" && now >= at && (game.double === null || !(game.double in game.lit))) game.double = Number(pick(game.random, Object.keys(game.lit)));
@@ -239,7 +251,7 @@ const carry = (game: DontSpillGame, slot: number, spot: Point, now: number, effe
     const { x, y } = tiltOf(slosh, isOn(game.happens, "gust", now));
     if (tray.glasses && Math.hypot(x, y) > 1 && now >= (tray.tippedAt ?? -Infinity) + tipEvery) {
         Object.assign(tray, { glasses: tray.glasses - 1, tippedAt: Math.round(now) });
-        game.puddles.push({ x: Math.round(spot.x), y: Math.round(spot.y), at: Math.round(now) });
+        game.puddles.push({ x: Math.round(spot.x), y: Math.round(spot.y), at: Math.round(now), glass: tray.glasses });
         effects.push({ kind: "sound", name: "splash", slot });
     }
 };
@@ -507,13 +519,18 @@ const drawEvening = (context: Paint, now: number) => {
     for (const [place, [x, y]] of ([[1738, 800], [1742, 914], [1812, 1000], [1806, 676]] as const).entries()) drawGlow(context, x, y, 34 + 6 * Math.sin(now / 500 + place * 2), colours.warning);
 };
 
-const drawLit = (context: Paint, { x, y }: Point, since: number, now: number) => {
-    const grown = ease((now - since) / 260);
+const drawLit = (context: Paint, { x, y }: Point, share: number, now: number, drawTable?: () => void) => {
+    const grown = smooth(share);
     if (grown <= 0) return;
     const pulse = 0.5 + 0.5 * Math.sin(now / 260 + x);
     context.globalAlpha = grown;
     drawGlow(context, x, y, 150 + pulse * 16, colours.warning);
     drawZone(context, x, y, (serveReach - runnerRadius) * (0.8 + 0.2 * grown), alpha(colours.warning, alphas.soft + pulse * 0.3), alpha(colours.warning, 0.1), strokes.ring);
+    if (drawTable) {
+        drawTable();
+        context.globalAlpha = 1;
+        return;
+    }
     context.fillStyle = domed(context, `color-mix(in srgb, ${colours.warning} 22%, white)`, x, y, 45);
     context.beginPath();
     context.arc(x, y, 45, 0, Math.PI * 2);
@@ -527,14 +544,18 @@ const drawLit = (context: Paint, { x, y }: Point, since: number, now: number) =>
     context.globalAlpha = 1;
 };
 
-const drawPuddle = (context: Paint, { x, y, at }: Puddle, now: number) => {
+const drawPuddle = (context: Paint, { x, y, at, glass }: Puddle, now: number) => {
     const age = now - at;
     const grown = ease(age / 260);
     if (grown <= 0) return;
-    const tone = drinks[(x + y) % drinks.length];
     const size = 24 * grown;
-    context.globalAlpha = clamp((puddleFor - age) / 1200, 0, 1) * alphas.soft;
-    pool(context, tone, [[x - size, y + 4], [x - size * 0.4, y - size * 0.55], [x + size * 0.5, y - size * 0.45], [x + size * 1.1, y + 3], [x + size * 0.45, y + size * 0.6], [x - size * 0.5, y + size * 0.5]]);
+    context.globalAlpha = clamp((puddleFor - age) / dryFor, 0, 1);
+    if (drawSpill(context, glass, x, y, grown)) {
+        context.globalAlpha = 1;
+        return;
+    }
+    context.globalAlpha *= alphas.soft;
+    pool(context, drinks[glass], [[x - size, y + 4], [x - size * 0.4, y - size * 0.55], [x + size * 0.5, y - size * 0.45], [x + size * 1.1, y + 3], [x + size * 0.45, y + size * 0.6], [x - size * 0.5, y + size * 0.5]]);
     context.beginPath();
     for (let drop = 0; drop < 7; drop++) {
         const [dropX, dropY, reach] = [x + Math.cos(drop * 0.9) * size * (1.2 + (drop % 3) * 0.25), y + Math.sin(drop * 0.9) * size * (0.9 + (drop % 3) * 0.2), 3.5 - (drop % 3)];
@@ -552,26 +573,34 @@ const drawTray = (context: Paint, { x, y }: Point, { glasses, at, tippedAt }: Tr
     const lean = clamp(tilt.x, -1.4, 1.4);
     const shown = ease((now - at) / fadeFor);
     const [trayX, trayY] = [x - lean * 7, y - trayAbove - clamp(tilt.y, -1.4, 1.4) * 4];
+    aloft(context, trayX, trayY, 46 * shown, trayAbove, 0.4);
     line(context, lookOf(slot).colour, 8, [[x, y - 14], [x - lean * 2, y - 34], [trayX, trayY + 7]]);
     context.save();
     context.translate(trayX, trayY);
     context.rotate(-lean * 0.2);
     context.scale(shown, shown);
-    shade(context, 0, 6, 50, 15, 0, 0.35);
-    disc(context, terrain.crag, 0, 3, 51, 17);
-    context.fillStyle = domed(context, terrain.drift, 0, 0, 50);
-    context.beginPath();
-    context.ellipse(0, 0, 51, 16, 0, 0, Math.PI * 2);
-    context.fill();
-    for (const glass of [3, 4, 1, 2, 0]) {
+    const isKept = drawHandTray(context, glasses, lean);
+    if (!isKept) shade(context, 0, 6, 50, 15, 0, 0.35);
+    if (!isKept) {
+        disc(context, terrain.crag, 0, 3, 51, 17);
+        context.fillStyle = domed(context, terrain.drift, 0, 0, 50);
+        context.beginPath();
+        context.ellipse(0, 0, 51, 16, 0, 0, Math.PI * 2);
+        context.fill();
+    }
+    for (const glass of isKept ? [glasses] : [3, 4, 1, 2, 0]) {
         const fallen = glass < glasses ? 0 : glass === glasses && tippedAt !== null ? (now - tippedAt) / fallFor : 1;
-        if (fallen >= 1) continue;
+        if (fallen >= 1 || glass >= glassesMost) continue;
         const [alongX, alongY] = glassSpots[glass];
         const side = glass % 2 ? -1 : 1;
         context.save();
         context.globalAlpha = 1 - fallen ** 3;
         context.translate(alongX + side * fallen * 34, alongY + fallen ** 2 * 74);
         context.rotate(side * fallen * 2.6);
+        if (isKept && drawTumbler(context, glass, 0, 0)) {
+            context.restore();
+            continue;
+        }
         block(context, alpha("#ffffff", alphas.soft), -8, -31, 16, 32, [5, 5, 7, 7]);
         context.fillStyle = drinks[glass];
         context.beginPath();
@@ -593,6 +622,7 @@ const drawServing = (context: Paint, { slot, x, y, at, glasses, worth }: Serving
     for (let glass = 0; glass < glasses; glass++) {
         const [glassX, glassY] = [x + Math.cos(glass * 1.257 - 1.57) * 27, y + Math.sin(glass * 1.257 - 1.57) * 27];
         const size = 8 * ease((age - glass * 50) / 160);
+        if (size <= 0 || drawTumbler(context, glass, glassX, glassY, size / 17)) continue;
         disc(context, "#ffffff", glassX, glassY, size);
         disc(context, drinks[glass], glassX, glassY, size * 0.74);
     }
@@ -602,7 +632,16 @@ const drawServing = (context: Paint, { slot, x, y, at, glasses, worth }: Serving
     drawPop(context, `+${worth}`, x, y - tableRadius, age, colour);
 };
 
-const drawCouple = (context: Paint, { x, y }: Point, place: number, grown: number, now: number) => {
+const litIn = 260;
+const ballAhead = 380;
+const shownOf = ({ path, dog }: Walker, now: number): number => ease(Math.min(now - path[0][2], Math.min(path.at(-1)![2], path[0][2] + happenings[dog ? "dog" : "dancers"]) - now) / 300);
+const drawCouple = (context: Paint, { x, y }: Point, place: number, grown: number, now: number, look: number | null) => {
+    if (look !== null) {
+        context.globalAlpha = grown;
+        drawPair(context, look, { x, y }, place, now / 420 + place * 2);
+        context.globalAlpha = 1;
+        return;
+    }
     const [shirt, dress, hair] = ([[terrain.cap, terrain.bloom, terrain.timber], [terrain.drift, terrain.lava, terrain.trunk], [terrain.sail, terrain.macaw, terrain.timber]] as const)[place % 3];
     context.save();
     context.translate(x, y);
@@ -617,15 +656,17 @@ const drawCouple = (context: Paint, { x, y }: Point, place: number, grown: numbe
     context.restore();
 };
 
-const drawDog = (context: Paint, walker: Walker, spot: Point, now: number) => {
-    const ball = walkerAt(walker, now + 380);
-    const ahead = walkerAt(walker, now + 60) ?? spot;
+const drawDog = (context: Paint, walker: Walker, spot: Point | null, now: number, look: number | null) => {
+    const ball = walkerAt(walker, now + ballAhead);
+    const ahead = walkerAt(walker, now + 120) ?? walkerAt(walker, now + 20) ?? spot;
+    if (look !== null) return drawHound(context, look, spot, ball, spot && ahead ? Math.atan2(ahead.y - spot.y, ahead.x - spot.x) : 0, now, shownOf(walker, now), shownOf(walker, now + ballAhead));
     if (ball) {
         const [ballX, ballY] = [ball.x, ball.y - Math.abs(Math.sin(now / 130)) * 16];
         shade(context, ball.x, ball.y + 8, 13, 7);
         disc(context, domed(context, colours.good, ballX, ballY, 11), ballX, ballY, 11);
         line(context, "#ffffff", strokes.hair, [[ballX - 8, ballY - 5], [ballX, ballY - 1], [ballX + 8, ballY - 5]]);
     }
+    if (!spot || !ahead) return;
     const run = Math.sin(now / 45);
     context.save();
     context.translate(spot.x, spot.y);
@@ -680,26 +721,23 @@ const drawWeather = (context: Paint, { happens }: DontSpillView, now: number) =>
             context.strokeStyle = alpha("#ffffff", alphas.soft);
             context.lineWidth = strokes.thin;
             context.stroke();
-            for (let leaf = 0; leaf < 16; leaf++) disc(context, leaf % 3 ? terrain.leaf : terrain.gold, ((now * (0.9 + (leaf % 5) * 0.12) + leaf * 337) % 2200) - 140, room.top + 20 + ((leaf * 197) % 740) + Math.sin(now / 160 + leaf) * 18, 11, 5, now / 130 + leaf);
+            for (let leaf = 0; leaf < 16; leaf++) {
+                const [x, y, turn] = [((now * (0.9 + (leaf % 5) * 0.12) + leaf * 337) % 2200) - 140, room.top + 20 + ((leaf * 197) % 740) + Math.sin(now / 160 + leaf) * 18, now / 130 + leaf];
+                if (!drawPetal(context, leaf, x, y, turn)) disc(context, leaf % 3 ? terrain.leaf : terrain.gold, x, y, 11, 5, turn);
+            }
         }
         context.globalAlpha = 1;
     }
 };
 
 const told = { dancers: "Dancers", rain: "Rain", dog: "Loose Dog", toast: "Toast", gust: "Gust", double: "Double Table" } as const;
-const tellFor = 2400;
 const drawTold = (context: Paint, { happens }: DontSpillView, now: number) => {
-    for (const { kind, at } of happens) {
-        const age = now - at + 900;
-        if (age < 0 || age > tellFor) continue;
-        context.globalAlpha = Math.min(1, age / fadeFor, (tellFor - age) / fadeFor);
-        drawNotice(context, { text: told[kind] });
-        context.globalAlpha = 1;
-    }
+    for (const { kind, at } of happens) drawSoon(context, told[kind], at - now, toldAhead, helps(kind) ? colours.tonal : undefined);
 };
 
-const drawHappenings = (context: Paint, { centre, walkers, double, tables }: DontSpillView, now: number) => {
-    if (centre.kind === "fountain" && centre.wall) {
+const drawHappenings = (context: Paint, { centre, walkers, double, tables }: DontSpillView, now: number, look: number | null) => {
+    if (centre.kind === "fountain" && centre.wall && look !== null) drawJets(context, centre.wall, look, now);
+    else if (centre.kind === "fountain" && centre.wall) {
         const { x, y } = centre.wall;
         for (const wave of [0, 0.5]) {
             const grown = (now / 1600 + wave) % 1;
@@ -712,15 +750,17 @@ const drawHappenings = (context: Paint, { centre, walkers, double, tables }: Don
     }
     for (const [place, walker] of walkers.entries()) {
         const spot = walkerAt(walker, now);
-        if (!spot) continue;
-        if (walker.dog) drawDog(context, walker, spot, now);
-        else drawCouple(context, spot, place, ease(Math.min(now - walker.path[0][2], walker.path[0][2] + happenings.dancers - now) / 300), now);
+        if (walker.dog) drawDog(context, walker, spot, now, look);
+        else if (spot) drawCouple(context, spot, place, shownOf(walker, now), now, look);
     }
-    if (double !== null) {
-        const { x, y } = tables[double];
+    for (const [table, { x, y }] of tables.entries()) {
+        const share = smooth(glideOf(`double table ${table}`, table === double, now, litIn));
+        if (!share) continue;
+        context.globalAlpha = share;
         ring(context, colours.warning, strokes.bold, x, y, tableRadius + 22 + Math.sin(now / 150) * 4);
         for (let spark = 0; spark < 6; spark++) glint(context, colours.warning, x + Math.cos(now / 900 + spark * 1.05) * 84, y + Math.sin(now / 900 + spark * 1.05) * 84, 11);
         drawPlate(context, "x2", x, y - 72, 28, colours.warningTonal);
+        context.globalAlpha = 1;
     }
 };
 
@@ -732,8 +772,8 @@ const sloshSeen = (slot: number, spot: Point, tray: Tray, now: number): Slosh =>
     return slosh;
 };
 
-const drawWaiters = (context: Paint, view: DontSpillView, { positions = {}, now, you }: DrawPage) => {
-    for (const [key, spot] of Object.entries(positions)) {
+const drawWaiters = (context: Paint, view: DontSpillView, { positions, now, you }: DrawPage) => {
+    for (const [key, spot] of yoursLast(positions, you)) {
         const slot = Number(key);
         const tray = view.trays[slot];
         if (!spot || !tray) continue;
@@ -753,8 +793,8 @@ export default {
     blurb: "Carry full glasses with a calm hand",
     track: "kitchen",
     mouse: "run",
-    golden: "points",
     air: "notes",
+    golden: "points",
     level: true,
 
     start: (slots, random, goAt) => {
@@ -766,7 +806,7 @@ export default {
             random,
             slots,
             endsAt: goAt + length,
-            starts: Object.fromEntries(slots.map((slot, place) => [slot, { x: room.left + 190, y: Math.round(room.top + ((place + 0.5) * (room.bottom - room.top)) / slots.length) }])),
+            starts: Object.fromEntries(shuffle(random, slots).map((slot, place) => [slot, { x: room.left + 190 + (slots.length > 8 ? (place % 2) * 90 - 45 : 0), y: Math.round(room.top + ((place + 0.5) * (room.bottom - room.top)) / slots.length) }])),
             look: whole(random, 0, looks.length - 1),
             centre,
             tables,
@@ -774,6 +814,7 @@ export default {
             walkers: happens.flatMap(({ kind, at }) => (kind === "dog" ? [strollOf(random, walls, at, true)] : kind === "dancers" ? [0, 1, 2].map(() => strollOf(random, walls, at, false)) : [])),
             double: null,
             happened: [],
+            told: 0,
             lit: {},
             trays: {},
             servings: [],
@@ -814,7 +855,8 @@ export default {
             effects.push({ kind: "sound", name: glasses === glassesMost ? "perfect" : "coin", slot });
         }
         if (game.servings.length) game.servings = game.servings.filter(({ at }) => now < at + servedFor);
-        if (game.puddles.length) game.puddles = game.puddles.filter(({ at }) => now < at + puddleFor).slice(-24);
+        if (game.puddles.length) game.puddles = game.puddles.filter(({ at }) => now < at + puddleFor);
+        for (const old of game.puddles.slice(0, -puddlesMost)) old.at = Math.min(old.at, Math.round(now) - puddleFor + dryFor);
     },
 
     view: ({ endsAt, starts, look, centre, tables, happens, walkers, double, lit, trays, servings, puddles, points }) => ({ endsAt, starts, look, centre, tables, happens, walkers, double, lit, trays, servings, puddles, points }),
@@ -855,6 +897,7 @@ export default {
         const hasty = page.luck(`hasty ${key}`);
         const eased = isOn(view.happens, "gust", page.now) && page.luck(`eased ${key}`) < 0.7 ? 0.5 : 1;
         const most = (1.9 + hasty * 1.8) * eased * (passed / 1000);
+        if (isOn(view.happens, "rain", page.now)) return { x: page.at.x + wayX * slideAhead, y: page.at.y + wayY * slideAhead };
         const turn = clamp(angleBetween(was, want), -most, most);
         const reach = Math.min(carrySpeed, Math.max(pace, 90) + (700 + hasty ** 2 * 1900) * eased * (passed / 1000)) * (passed / 1000);
         return { x: page.at.x + Math.cos(was + turn) * reach, y: page.at.y + Math.sin(was + turn) * reach };
@@ -862,17 +905,21 @@ export default {
 
     draw: (context, view, page) => {
         const { now, you = -1 } = page;
-        drawLayer(context, "dontSpill", JSON.stringify([view.look, view.centre, view.tables]), (layer) => paintTerrace(layer, looks[view.look], view.centre, view.tables), 1.8);
-        drawEvening(context, now);
-        if (view.points[you] !== undefined && !view.trays[you]?.glasses) {
-            context.globalAlpha = 0.6 + 0.4 * Math.sin(now / 220);
+        const isBuilt = drawTaverna(context, view, now);
+        if (!isBuilt) {
+            drawLayer(context, "dontSpill", JSON.stringify([view.look, view.centre, view.tables]), (layer) => paintTerrace(layer, looks[view.look], view.centre, view.tables), 1.8);
+            drawEvening(context, now);
+        }
+        const empty = ease(glideOf("dontSpillBar", view.points[you] !== undefined && !view.trays[you]?.glasses, now));
+        if (empty) {
+            context.globalAlpha = empty * (0.6 + 0.4 * Math.sin(now / 220));
             block(context, colours.accent, room.left - 8, room.top, 8, room.bottom - room.top, 4);
             context.globalAlpha = 1;
         }
         for (const puddle of view.puddles) drawPuddle(context, puddle, now);
-        for (const [table, since] of Object.entries(view.lit)) drawLit(context, view.tables[Number(table)], since, now);
+        for (const [table, spot] of view.tables.entries()) drawLit(context, spot, glideOf(`waiting table ${table}`, now >= (view.lit[table] ?? Infinity), now, litIn), now, isBuilt ? () => drawWaiting(context, view.look, table, spot, now) : undefined);
         for (const serving of view.servings) drawServing(context, serving, now);
-        drawHappenings(context, view, now);
+        drawHappenings(context, view, now, isBuilt ? view.look : null);
         drawWaiters(context, view, page);
         drawWeather(context, view, now);
         drawTold(context, view, now);

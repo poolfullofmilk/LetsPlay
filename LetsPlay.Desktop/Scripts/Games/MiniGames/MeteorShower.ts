@@ -6,10 +6,11 @@ import { nearestTo, runnerRadius } from "../Runner.ts";
 import { block, disc, dust, line, type Paint, shape, type Spot, stars, vignette, shade, flood } from "../Scenery.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawProgressRing, drawShield, ease, fadeFor, gap, hudHeight, ringGap, strokes, terrain, drawZone } from "../Theme.ts";
 import { zeros, lead } from "../Rounds.ts";
+import { drawBang, drawBeacon, drawFall, drawHole, drawMoon, drawPrize, drawStation } from "../Toy/Places/MeteorShower.ts";
 
 export const kinds = {
-    normal: { radius: 90, warning: 950 },
-    big: { radius: 150, warning: 1300 },
+    normal: { radius: 90, warning: 900 },
+    big: { radius: 150, warning: 1240 },
 };
 
 export interface Meteor extends Point {
@@ -58,14 +59,14 @@ interface MeteorShowerView {
     blocked: SomeSlots;
 }
 
-export const length = 45000;
+export const length = 40000;
 export const bigShare = 0.2;
 
-export const aimShare = 0.6;
+export const aimShare = 0.68;
 
-export const rates: [number, number] = [2.6, 7];
+export const rates: [number, number] = [3.5, 9.2];
 
-export const shortest = 0.72;
+export const shortest = 0.69;
 
 const starEvery: [number, number] = [5500, 7500];
 const starFall = 1200;
@@ -77,7 +78,6 @@ export const blockFor = 900;
 export const perPlayer = 1 / 12;
 export const stunFor = 800;
 export const safeFor = 1500;
-
 
 export const judgeWindow = 100;
 const spotTries = 6;
@@ -274,7 +274,7 @@ const paintPlain = (context: Paint) => {
 const coolFor = 5000;
 const scars = new Map<string, MeteorView>();
 
-const drawScars = (context: Paint, meteors: readonly MeteorView[], now: number) => {
+const drawScars = (context: Paint, meteors: readonly MeteorView[], now: number, isToy: boolean) => {
     for (const meteor of meteors) if (now >= meteor.lands) scars.set(`${meteor.lands} ${meteor.x} ${meteor.y}`, meteor);
     for (const [key, { x, y, radius, lands }] of scars) {
         const age = now - lands;
@@ -283,6 +283,10 @@ const drawScars = (context: Paint, meteors: readonly MeteorView[], now: number) 
             continue;
         }
         const [left, heat, size] = [Math.min(1, (coolFor - age) / 3400), Math.max(0, 1 - age / 1800), radius * 0.5];
+        if (isToy) {
+            drawHole(context, x, y, size, age, left);
+            continue;
+        }
         context.globalAlpha = left * 0.85;
         for (const grown of [1.6, 1.4, 1.24]) disc(context, alpha(terrain.shade, 0.18), x, y, size * grown, size * grown * 0.86);
         disc(context, terrain.pack, x, y - size * 0.04, size * 1.08, size * 0.94);
@@ -293,10 +297,12 @@ const drawScars = (context: Paint, meteors: readonly MeteorView[], now: number) 
     context.globalAlpha = 1;
 };
 
-const drawRock = (context: Paint, meteor: MeteorView, now: number) => {
+const drawRock = (context: Paint, meteor: MeteorView, now: number, isToy: boolean) => {
     const left = meteor.lands - now;
     if (left <= 0 || left > fallFor) return;
     const [x, y, size] = [meteor.x + (fall.x * left) / fallFor, meteor.y + (fall.y * left) / fallFor, meteor.radius * 0.24];
+    const near = ease((fallFor - left) / 170);
+    if (isToy) return drawFall(context, x, y, size * (0.16 + 0.84 * near), now, Math.round(meteor.x), Math.min(1, near * 6));
     const [alongX, alongY] = [fall.x / Math.hypot(fall.x, fall.y), fall.y / Math.hypot(fall.x, fall.y)];
     context.globalAlpha = ease((fallFor - left) / fadeFor);
     drawGlow(context, x, y, size * 4, terrain.lava);
@@ -312,7 +318,7 @@ const drawRock = (context: Paint, meteor: MeteorView, now: number) => {
     context.globalAlpha = 1;
 };
 
-const drawStar = (context: Paint, star: Star, now: number) => {
+const drawStar = (context: Paint, star: Star, now: number, isToy: boolean) => {
     if (star.by !== undefined) return;
     const fallen = (now - (star.lands - starFall)) / starFall;
     if (fallen < 0 || now >= star.until) return;
@@ -321,12 +327,15 @@ const drawStar = (context: Paint, star: Star, now: number) => {
     context.globalAlpha = Math.min(1, fallen * 4, (star.until - now) / 300);
     shade(context, star.x, star.y + 26, 30 * (1 - left), 10 * (1 - left), 0, 0.4);
     drawGlow(context, x, y, 84 + Math.sin(now / 130) * 8, colours.warning);
-    if (left > 0) shape(context, alpha(colours.warning, 0.5), [[x - 12, y + 8], [x - 70, y - 145], [x + 12, y - 8]]);
-    const beat = 1 + Math.sin(now / 160) * 0.08;
-    const points = (size: number) => Array.from({ length: 10 }, (_, corner): Spot => [x + Math.sin(now / 500 + (corner * Math.PI) / 5) * size * (corner % 2 ? 0.52 : 1) * beat, y - Math.cos(now / 500 + (corner * Math.PI) / 5) * size * (corner % 2 ? 0.52 : 1) * beat]);
-    shape(context, colours.chrome, points(starReach + 6));
-    shape(context, colours.warning, points(starReach));
-    shape(context, terrain.cap, points(starReach * 0.5));
+    if (isToy) drawPrize(context, x, y, now, left);
+    else {
+        if (left > 0) shape(context, alpha(colours.warning, 0.5), [[x - 12, y + 8], [x - 70, y - 145], [x + 12, y - 8]]);
+        const beat = 1 + Math.sin(now / 160) * 0.08;
+        const points = (size: number) => Array.from({ length: 10 }, (_, corner): Spot => [x + Math.sin(now / 500 + (corner * Math.PI) / 5) * size * (corner % 2 ? 0.52 : 1) * beat, y - Math.cos(now / 500 + (corner * Math.PI) / 5) * size * (corner % 2 ? 0.52 : 1) * beat]);
+        shape(context, colours.chrome, points(starReach + 6));
+        shape(context, colours.warning, points(starReach));
+        shape(context, terrain.cap, points(starReach * 0.5));
+    }
     if (now >= star.lands) drawProgressRing(context, star.x, star.y, starReach + 10, (star.until - now) / starWaits, colours.accent);
     context.globalAlpha = 1;
 };
@@ -435,10 +444,17 @@ export default {
     draw: (context, view, page) => {
         const now = page.now;
         const meteors = Object.values(view.meteors);
-        drawLayer(context, "meteorShower", "plain", paintPlain);
-        const blink = Math.max(0, Math.sin(now / 480)) ** 6;
-        disc(context, alpha(colours.accent, 0.3 + blink * 0.7), ...mast, 4);
-        drawScars(context, meteors, now);
+        const isToy = drawMoon(context);
+        if (!isToy) {
+            drawLayer(context, "meteorShower", "plain", paintPlain);
+            disc(context, alpha(colours.accent, 0.3 + Math.max(0, Math.sin(now / 480)) ** 6 * 0.7), ...mast, 4);
+        }
+        drawScars(context, meteors, now, isToy);
+        if (isToy) {
+            drawStation(context, now, scars.values());
+            drawBeacon(context, now);
+            for (const { x, y, radius, lands } of scars.values()) drawBang(context, x, y, radius, now - lands);
+        }
         for (const meteor of meteors) {
             if (now < meteor.shows || now >= meteor.lands) continue;
             const { x, y, radius } = meteor;
@@ -448,27 +464,23 @@ export default {
             drawZone(context, x, y, radius, colours.danger, colours.dangerTonal, strokes.ring);
             disc(context, alpha(colours.danger, 0.36), x, y, radius * nearing);
         }
+        context.globalAlpha = 1;
         for (const meteor of meteors) {
             const share = (now - meteor.lands) / impactFor;
-            if (share < 0 || share >= 1) continue;
+            if (isToy || share < 0 || share >= 1) continue;
             context.globalAlpha = (1 - ease(share)) * 0.6;
             disc(context, colours.warning, meteor.x, meteor.y, meteor.radius * (1 + ease(share) * 0.15));
             context.globalAlpha = 1;
             dust(context, terrain.capShade, meteor.x, meteor.y, meteor.radius, share);
         }
-        for (const meteor of meteors) drawRock(context, meteor, now);
-        if (view.star) drawStar(context, view.star, now);
-        for (const slot of Object.keys(view.shielded).map(Number)) {
-            const position = page.positions?.[slot];
-            if (position && view.shielded[slot]) drawShield(context, position.x, position.y, runnerRadius + ringGap + 3 + Math.sin(now / 180) * 2);
+        for (const meteor of meteors) drawRock(context, meteor, now, isToy);
+        if (view.star) drawStar(context, view.star, now, isToy);
+        for (const [key, position] of Object.entries(page.positions ?? {})) {
+            if (!position) continue;
+            const { x, y } = position;
+            drawShield(context, `held ${key}`, view.shielded[Number(key)] ? Infinity : 0, now, x, y, runnerRadius + ringGap + 3 + Math.sin(now / 180) * 2);
+            drawShield(context, key, safeUntil(view.struck[Number(key)]), now, x, y, runnerRadius + ringGap);
         }
-        for (const [key, struck] of Object.entries(view.struck)) {
-            const position = page.positions?.[Number(key)];
-            if (struck === undefined || !position || now < struck || now >= safeUntil(struck)) continue;
-            context.globalAlpha = Math.min(ease((now - struck) / fadeFor), ease((safeUntil(struck) - now) / fadeFor));
-            drawShield(context, position.x, position.y, runnerRadius + ringGap);
-        }
-        context.globalAlpha = 1;
         const yours = page.you === undefined ? undefined : view.struck[page.you];
         const spot = page.you === undefined ? undefined : page.positions?.[page.you];
         const saved = page.you === undefined ? undefined : view.blocked[page.you];

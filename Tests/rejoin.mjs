@@ -58,7 +58,7 @@ const steering = await back?.until(`window.letsPlay.peek()?.board?.phase != null
 check("Shows The Running Game Again", Boolean(steering), (await back.peek())?.board?.phase ?? "-");
 
 const amySlot = (await amy.peek()).you;
-await amy.leave("Leave");
+await amy.leave("Leave Party");
 const offered = await amy.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Rejoin")`, 15).catch(() => false);
 await amy.shot(path.join(folder, "Rejoin.png"));
 await amy.clickText("button", "Rejoin");
@@ -80,9 +80,9 @@ for (let tries = 0; tries < 240 && !next; tries++) {
 check("Late Joiner Plays The Next Mini Game", next, JSON.stringify((await cleo.peek())?.board ?? null).slice(0, 80));
 check("Counts Four Players", (await host.peek()).players === 4);
 
-for (const friend of [cleo, amy]) await friend.leave("Leave");
+for (const friend of [cleo, amy]) await friend.leave("Leave Party");
 await host.until(`window.letsPlay.peek()?.players === 2`, 10).catch(() => false);
-await host.leave("End");
+await host.leave("End Party");
 const home = await (back ?? ben).until(`!document.getElementById("board") || window.letsPlay.peek() == null`, 15).catch(() => false);
 check("Sends The Last Friend Home", Boolean(home));
 finish();

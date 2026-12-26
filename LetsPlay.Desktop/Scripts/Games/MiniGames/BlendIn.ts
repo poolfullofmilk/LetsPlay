@@ -1,30 +1,18 @@
 import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Position, Positions, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { mostBehind } from "../Lag.ts";
-import { apart, clamp, fenceOf } from "../Geometry.ts";
+import { apart, clamp, fenceOf, mix, roomiest } from "../Geometry.ts";
 import { drawMarker, drawShape, lookOf, trace } from "../Players.ts";
-import { between, newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
-import { dashCooldown, dashMilliseconds, runnerRadius, contactOf } from "../Runner.ts";
-import { type Paint, block, bulbs, disc, fountain, glint, lamp, nightfall, shadow, shape, spray, vignette, flood, ring } from "../Scenery.ts";
+import { between, pick, seeded, whole } from "../Random.ts";
+import { contactOf, dashCooldown, dashMilliseconds, nearestTo, runnerRadius } from "../Runner.ts";
+import { type Paint, block, bulbs, disc, fountain, lamp, litOnce, nightfall, shade, shadow, shape, shine, spray, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawPop, drawProgressRing, drawRim, drawShadowOf, drawShadows, drawStill, drawText, ease, fadeFor, fitText, gap, hitFor, hitGrowth, hudHeight, popFor, radii, ringGap, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
 import { lead, zeros, allHidden } from "../Rounds.ts";
+import { drawPlinth, drawSquare, drawSquareLife, drawWalker } from "../Toy/Places/BlendIn.ts";
 
-export interface Crowd {
-    seed: number;
-    count: number;
-}
+export type Walk = readonly [x: number, y: number, toX: number, toY: number, leaves: number];
 
-interface Leg {
-    from: Point;
-    to: Point;
-    leaves: number;
-    arrives: number;
-}
-
-interface Walk {
-    random: Random;
-    pedestals: readonly Point[];
-    first: Point;
-    legs: Leg[];
+interface Star extends Point {
+    lit: number;
 }
 
 interface Pop extends Point {
@@ -37,11 +25,12 @@ export interface BlendInGame extends MiniGameState {
     random: Random;
     goAt: number;
     endsAt: number;
-    crowd: Crowd;
-    pedestals: Point[];
+    crowd: { [index: number]: Walk };
+    rests: number[];
     starts: { [slot: number]: Point };
-    stars: { [pedestal: number]: number };
-    relights: { at: number; from: number }[];
+    stars: Star[];
+    relights: number[];
+    used: Point[];
     points: BySlot;
     catches: BySlot;
     tackledUntil: SomeSlots;
@@ -55,10 +44,9 @@ export interface BlendInGame extends MiniGameState {
 export interface BlendInView {
     endsAt: number;
     goAt: number;
-    crowd: Crowd;
-    pedestals: Point[];
+    crowd: { [index: number]: Walk };
     starts: { [slot: number]: Point };
-    stars: { [pedestal: number]: number };
+    stars: Star[];
     points: BySlot;
     struck: SomeSlots;
     revealed: SomeSlots;
@@ -76,19 +64,19 @@ const crowdEach = 3;
 const crowdMost = 36;
 
 export const pauses: [number, number] = [400, 2600];
-export const firstPause: [number, number] = [0, 2000];
-export const pedestalShare = 0.6;
-export const pedestalDrift = 30;
-
-export const pedestalCount = 8;
-export const pedestalInset = 120;
-export const pedestalGap = 260;
-export const startGap = 120;
+export const firstPause: [number, number] = [300, 2000];
+export const tellFor = 300;
 
 export const starCount = 3;
 export const starReach = 34;
-export const relightAfter = 1000;
-
+export const starShare = 0.4;
+export const starDrift = 30;
+export const starInset = 64;
+export const relightAfter = 600;
+export const startGap = 120;
+export const starGaps = [startGap * 2, startGap * 1.5, startGap];
+const starChoices = 4;
+export const parts = { across: 4, down: 3 };
 
 export const tackleReach = runnerRadius * 2;
 export const tacklePause = 550;
@@ -103,17 +91,11 @@ export const missReveal = 3000;
 export const levelMost = 100;
 
 const spotTries = 200;
-const layoutTries = 20;
-const walksMost = 400;
+const startTries = 12;
 const starSize = 18;
 const nameWidth = 240;
 
 const fence = fenceOf(room.top - runnerRadius, room.bottom + runnerRadius, room.left - runnerRadius, room.right + runnerRadius);
-
-const grid: Point[] = [...Array(pedestalCount).keys()].map((index) => ({
-    x: Math.round(room.left + pedestalInset + (((index % 4) + 0.5) * (room.right - room.left - pedestalInset * 2)) / 4),
-    y: Math.round(room.top + pedestalInset + ((Math.floor(index / 4) + 0.5) * (room.bottom - room.top - pedestalInset * 2)) / 2),
-}));
 
 export const crowdOf = (players: number) => Math.min(crowdMost, crowdBase + crowdEach * players);
 
@@ -121,110 +103,54 @@ const spotIn = (random: Random, inset: number): Point => ({ x: whole(random, roo
 
 const clearanceOf = (spot: Point, others: readonly Point[]) => Math.min(Infinity, ...others.map((other) => apart(spot, other)));
 
-const clearSpot = (random: Random, others: readonly Point[]): Point => {
-    let best = spotIn(random, 0);
-    let clearest = clearanceOf(best, others);
-    for (let attempt = 1; attempt < spotTries && clearest < startGap; attempt++) {
-        const spot = spotIn(random, 0);
-        const clearance = clearanceOf(spot, others);
-        if (clearance <= clearest) continue;
-        best = spot;
-        clearest = clearance;
-    }
-    return best;
+export const partOf = ({ x, y }: Point) => Math.floor(((x - room.left) / (room.right - room.left)) * parts.across) + parts.across * Math.floor(((y - room.top) / (room.bottom - room.top)) * parts.down);
+
+const lightStar = (game: BlendInGame, runners: readonly Point[], lit: number) => {
+    const others = [...runners, ...game.stars, ...game.used.slice(-starCount)];
+    const spots = Array.from({ length: spotTries }, () => spotIn(game.random, starInset));
+    const free = starGaps.map((gap) => spots.filter((spot) => clearanceOf(spot, others) >= gap)).find(({ length }) => length >= starChoices) ?? spots;
+    const usedBy = (spot: Point) => game.used.filter((other) => partOf(other) === partOf(spot)).length;
+    const { x, y } = free.slice(0, starChoices).reduce((best, spot) => (usedBy(spot) < usedBy(best) ? spot : best));
+    game.stars.push({ x, y, lit });
+    game.used.push({ x, y });
 };
 
-const pedestalsOf = (random: Random): Point[] => {
-    for (let layout = 0; layout < layoutTries; layout++) {
-        const pedestals: Point[] = [];
-        for (let attempt = 0; attempt < spotTries && pedestals.length < pedestalCount; attempt++) {
-            const spot = spotIn(random, pedestalInset);
-            if (pedestals.every((other) => apart(spot, other) >= pedestalGap)) pedestals.push(spot);
-        }
-        if (pedestals.length === pedestalCount) return pedestals;
-    }
-    return grid;
+const arrivesAt = ([x, y, toX, toY, leaves]: Walk) => leaves + Math.ceil((Math.hypot(toX - x, toY - y) / walkSpeed) * 1000);
+
+export const botAt = (walk: Walk, now: number): Point => {
+    const [x, y, toX, toY, leaves] = walk;
+    const share = clamp((now - leaves) / (arrivesAt(walk) - leaves || 1), 0, 1);
+    return { x: mix(x, toX, share), y: mix(y, toY, share) };
 };
 
-const startsOf = (slots: number[], random: Random, pedestals: readonly Point[]) => {
-    const starts: { [slot: number]: Point } = {};
-    for (const slot of slots) starts[slot] = clearSpot(random, [...pedestals, ...Object.values(starts)]);
-    return starts;
+export const botsAt = ({ crowd, endsAt }: Pick<BlendInView, "crowd" | "endsAt">, now: number): Point[] => Object.values(crowd).map((walk) => botAt(walk, Math.min(now, endsAt)));
+
+const walkOn = (game: BlendInGame, index: number, from: Point, leaves: number) => {
+    const { random, stars } = game;
+    const star = stars.length && random() < starShare ? pick(random, stars) : null;
+    const to = star ? { x: star.x + whole(random, -starDrift, starDrift), y: star.y + whole(random, -starDrift, starDrift) } : spotIn(random, 0);
+    const walk: Walk = [from.x, from.y, to.x, to.y, leaves];
+    game.crowd[index] = walk;
+    game.rests[index] = arrivesAt(walk) + whole(random, ...pauses);
 };
-
-const sameSpots = (first: readonly Point[], second: readonly Point[]) => first === second || (first.length === second.length && first.every((spot, place) => spot.x === second[place].x && spot.y === second[place].y));
-
-const walks = new Map<string, Walk>();
-
-const walkOf = (crowd: Crowd, index: number, pedestals: readonly Point[]): Walk => {
-    const key = `${crowd.seed} ${index}`;
-    const known = walks.get(key);
-    if (known && sameSpots(known.pedestals, pedestals)) return known;
-    if (walks.size > walksMost) walks.clear();
-    const random = seeded(crowd.seed + index * 7919);
-    const walk: Walk = { random, pedestals, first: clearSpot(random, pedestals), legs: [] };
-    walks.set(key, walk);
-    return walk;
-};
-
-const stopOf = (walk: Walk): Point => {
-    if (walk.random() >= pedestalShare) return spotIn(walk.random, 0);
-    const pedestal = pick(walk.random, walk.pedestals);
-    return { x: pedestal.x + whole(walk.random, -pedestalDrift, pedestalDrift), y: pedestal.y + whole(walk.random, -pedestalDrift, pedestalDrift) };
-};
-
-const extend = (walk: Walk) => {
-    const last = walk.legs.at(-1);
-    const from = last?.to ?? walk.first;
-    const leaves = last ? last.arrives + whole(walk.random, ...pauses) : whole(walk.random, ...firstPause);
-    const to = stopOf(walk);
-    walk.legs.push({ from, to, leaves, arrives: leaves + Math.ceil((apart(from, to) / walkSpeed) * 1000) });
-};
-
-export const botAt = (crowd: Crowd, index: number, now: number, goAt: number, pedestals: readonly Point[]): Point => {
-    const walk = walkOf(crowd, index, pedestals);
-    const played = Math.min(now - goAt, length);
-    while ((walk.legs.at(-1)?.leaves ?? -Infinity) <= played) extend(walk);
-    for (let place = walk.legs.length - 2; place >= 0; place--) {
-        const leg = walk.legs[place];
-        if (leg.leaves > played) continue;
-        if (played >= leg.arrives) return leg.to;
-        const share = (played - leg.leaves) / (leg.arrives - leg.leaves);
-        return { x: leg.from.x + (leg.to.x - leg.from.x) * share, y: leg.from.y + (leg.to.y - leg.from.y) * share };
-    }
-    return walk.first;
-};
-
-export const botsAt = (crowd: Crowd, now: number, goAt: number, pedestals: readonly Point[]): Point[] => [...Array(crowd.count).keys()].map((index) => botAt(crowd, index, now, goAt, pedestals));
 
 const reachOf = (dasher: Position, spot: Point) => apart(contactOf(dasher, spot), spot);
 
-const relight = (game: BlendInGame, now: number) => {
-    while (game.relights.length && now >= game.relights[0].at - lead) {
-        const { at, from } = game.relights.shift()!;
-        const dark = [...game.pedestals.keys()].filter((index) => game.stars[index] === undefined && index !== from);
-        const lit = Math.round(Math.max(at, now));
-        if (lit < game.endsAt) game.stars[pick(game.random, dark)] = lit;
+const relight = (game: BlendInGame, runners: readonly Point[], now: number) => {
+    while (game.relights.length && now >= game.relights[0] - lead) {
+        const lit = Math.round(Math.max(game.relights.shift()!, now));
+        if (lit < game.endsAt) lightStar(game, runners, lit);
     }
 };
 
 const takeStars = (game: BlendInGame, present: readonly number[], positions: Positions, now: number, effects: Effect[]) => {
-    for (const [key, lit] of Object.entries(game.stars)) {
-        if (now < lit) continue;
-        const pedestal = game.pedestals[Number(key)];
-        let taker: number | null = null;
-        let nearest = Infinity;
-        for (const slot of present) {
-            const distance = apart(positions[slot]!, pedestal);
-            if (distance > starReach || distance >= nearest) continue;
-            taker = slot;
-            nearest = distance;
-        }
+    for (const star of [...game.stars]) {
+        const taker = now >= star.lit ? nearestTo(star, present, positions, starReach) : null;
         if (taker === null) continue;
-        delete game.stars[Number(key)];
+        game.stars = game.stars.filter((other) => other !== star);
         game.points[taker] += 1;
-        game.relights.push({ at: Math.round(now) + relightAfter, from: Number(key) });
-        game.pops.push({ slot: taker, x: pedestal.x, y: pedestal.y, at: Math.round(now), points: 1 });
+        game.relights.push(Math.round(now) + relightAfter);
+        game.pops.push({ slot: taker, x: star.x, y: star.y, at: Math.round(now), points: 1 });
         effects.push({ kind: "sound", name: "coin", slot: taker });
     }
 };
@@ -253,7 +179,7 @@ const tackle = (game: BlendInGame, present: readonly number[], positions: Positi
             nearest = distance;
         }
         if (rival === null) {
-            bots ??= botsAt(game.crowd, now - mostBehind(lags, present, levelMost), game.goAt, game.pedestals);
+            bots ??= botsAt(game, now - mostBehind(lags, present, levelMost));
             if (!bots.some((bot) => reachOf(dasher, bot) < tackleReach)) continue;
         }
         tackles.push({ by, rival });
@@ -417,13 +343,13 @@ const paintSquare = (context: Paint) => {
     vignette(context, 0.35);
 };
 
-const podium = (context: Paint, { x, y }: Point) => {
-    disc(context, terrain.shadow, x + 4, y + 7, starReach + 2);
-    disc(context, terrain.ruin, x, y, starReach);
-    disc(context, terrain.slab, x - 1, y - 2, starReach - 3);
-    disc(context, terrain.stone, x + 1, y - 1, 25);
-    disc(context, terrain.plaster, x - 0.5, y - 4, 23.5);
-    disc(context, terrain.slab, x + 0.5, y - 3, 21.5);
+const podium = (context: Paint) => {
+    disc(context, terrain.shadow, 4, 7, starReach + 2);
+    disc(context, terrain.ruin, 0, 0, starReach);
+    disc(context, terrain.slab, -1, -2, starReach - 3);
+    disc(context, terrain.stone, 1, -1, 25);
+    disc(context, terrain.plaster, -0.5, -4, 23.5);
+    disc(context, terrain.slab, 0.5, -3, 21.5);
 };
 
 const drawLife = (context: Paint, now: number) => {
@@ -431,7 +357,7 @@ const drawLife = (context: Paint, now: number) => {
     for (const [index, [x, y]] of [[34, 486], [52, 636], [24, 660], [1876, 720], [1902, 896], [50, 330]].entries()) {
         const peck = Math.max(0, Math.sin(now / 260 + index * 2)) * Math.max(0, Math.sin(now / 1900 + index)) * 5;
         const way = index % 2 ? -1 : 1;
-        disc(context, terrain.shadow, x, y + 3, 9, 3);
+        shade(context, x + 3, y + 3, 10, 4, 0, 0.5);
         shape(context, terrain.crag, [[x - way * 5, y - 5], [x - way * 14, y - 3], [x - way * 5, y - 1]]);
         disc(context, terrain.rock, x, y - 4, 8, 5);
         disc(context, terrain.slate, x + way * 7, y - 9 + peck, 3.5);
@@ -441,31 +367,46 @@ const drawLife = (context: Paint, now: number) => {
         disc(context, alpha(leaf % 2 ? terrain.lava : terrain.gold, 0.5 * Math.sin(blown * Math.PI)), blown * boardWidth, 150 + ((leaf * 311) % 800) + Math.sin(now / 900 + leaf) * 30, 5, 2.5, now / 500 + leaf);
     }
 };
-const drawStars = (context: CanvasRenderingContext2D, view: BlendInView, now: number) => {
-    const stars = [
-        ...Object.entries(view.stars).map(([key, lit]) => ({ ...view.pedestals[Number(key)], alpha: ease((now - lit) / fadeFor) })),
-        ...view.pops.filter((pop) => pop.points === 1).map((pop) => ({ x: pop.x, y: pop.y, alpha: 1 - ease((now - pop.at) / fadeFor) })),
-    ];
-    for (const star of stars) {
-        if (star.alpha <= 0) continue;
-        context.globalAlpha = star.alpha;
-        drawGlow(context, star.x, star.y, starReach * 2.4, colours.warning);
-        drawShadowOf(context, depths.slight, () => trace(context, "star", star.x, star.y, starSize));
-        drawShape(context, "star", star.x, star.y, starSize, colours.warning);
-        glint(context, terrain.cap, star.x - 5, star.y - 7, 4 + 3 * Math.sin(now / 260 + star.x));
+
+interface Shown extends Point {
+    alpha: number;
+    lit: number;
+}
+
+const starsAt = (view: BlendInView, now: number): Shown[] =>
+    [
+        ...view.stars.map(({ x, y, lit }) => ({ x, y, lit, alpha: ease((now - lit) / fadeFor) })),
+        ...view.pops.filter((pop) => pop.points === 1).map(({ x, y, at }) => ({ x, y, lit: 0, alpha: 1 - ease((now - at) / fadeFor) })),
+    ].filter(({ alpha }) => alpha > 0);
+
+const drawPlinths = (context: CanvasRenderingContext2D, stars: readonly Shown[]) => {
+    for (const { x, y, alpha } of stars) {
+        context.globalAlpha = alpha;
+        if (!drawPlinth(context, x, y)) drawStill(context, "podium", [x, y, starReach * 2 + 16, starReach * 2 + 16], podium);
+    }
+    context.globalAlpha = 1;
+};
+
+const drawStars = (context: CanvasRenderingContext2D, stars: readonly Shown[], now: number) => {
+    for (const { x, y, lit, alpha } of stars) {
+        context.globalAlpha = alpha;
+        drawGlow(context, x, y, starReach * 2.4, colours.warning);
+        drawShadowOf(context, depths.slight, () => trace(context, "star", x, y, starSize));
+        drawShape(context, "star", x, y, starSize, colours.warning);
+        shine(context, x, y, starSize, litOnce(now - lit - fadeFor));
     }
     context.globalAlpha = 1;
 };
 
 const drawCrowd = (context: CanvasRenderingContext2D, view: BlendInView, page: DrawPage) => {
-    const walkers = botsAt(view.crowd, page.now, view.goAt, view.pedestals).map((bot) => ({ x: bot.x, y: bot.y, alpha: 1 }));
+    const walkers = botsAt(view, page.now).map((bot) => ({ ...bot, alpha: 1 }));
     for (const { slot, position } of walking(view, page)) walkers.push({ x: position.x, y: position.y, alpha: 1 - revealOf(view, slot, page.now) });
     walkers.sort((first, second) => first.y - second.y || first.x - second.x);
     for (const { x, y } of walkers) drawShadows(context, [{ x: x - runnerRadius, y: y - runnerRadius, width: runnerRadius * 2, height: runnerRadius * 2, radius: runnerRadius }]);
     for (const walker of walkers) {
         if (walker.alpha <= 0) continue;
         context.globalAlpha = walker.alpha;
-        drawStill(context, "walker", [walker.x, walker.y, runnerRadius * 2 + 12, runnerRadius * 2 + 12], (still) => {
+        if (!drawWalker(context, walker.x, walker.y)) drawStill(context, "walker", [walker.x, walker.y, runnerRadius * 2 + 12, runnerRadius * 2 + 12], (still) => {
             disc(still, terrain.wall, 0, 0, runnerRadius + strokes.hair);
             disc(still, terrain.drift, 0, 0, runnerRadius);
             disc(still, terrain.capShade, -1.5, -1.5, runnerRadius - 2.5);
@@ -479,7 +420,7 @@ const drawCrowd = (context: CanvasRenderingContext2D, view: BlendInView, page: D
 };
 
 const drawRevealed = (context: CanvasRenderingContext2D, view: BlendInView, page: DrawPage) => {
-    for (const { slot, position } of walking(view, page)) {
+    for (const { slot, position } of walking(view, page).sort((one, other) => Number(one.slot === page.you) - Number(other.slot === page.you))) {
         const shown = revealOf(view, slot, page.now);
         if (shown <= 0) continue;
         const burst = ease((page.now - (view.struck[slot] ?? page.now)) / hitFor);
@@ -520,19 +461,17 @@ export default {
     level: true,
 
     start: (slots, random, goAt) => {
-        const seed = newSeed(random);
-        const pedestals = pedestalsOf(random);
-        const lit = shuffle(random, [...pedestals.keys()]).slice(0, starCount);
-        return {
+        const game: BlendInGame = {
             random,
             slots,
             goAt,
             endsAt: goAt + length,
-            crowd: { seed, count: crowdOf(slots.length) },
-            pedestals,
-            starts: startsOf(slots, random, pedestals),
-            stars: Object.fromEntries(lit.map((index) => [index, goAt])),
+            crowd: {},
+            rests: [],
+            starts: {},
+            stars: [],
             relights: [],
+            used: [],
             points: zeros(slots),
             catches: zeros(slots),
             tackledUntil: {},
@@ -542,11 +481,20 @@ export default {
             immune: {},
             pops: [],
         };
+        for (let index = 0; index < crowdOf(slots.length); index++) {
+            const { x, y } = spotIn(random, 0);
+            game.crowd[index] = [x, y, x, y, goAt];
+            game.rests[index] = goAt + whole(random, ...firstPause);
+        }
+        while (game.stars.length < starCount) lightStar(game, [], goAt);
+        for (const slot of slots) game.starts[slot] = roomiest(startTries, [...game.stars, ...Object.values(game.starts)], () => spotIn(random, 0));
+        return game;
     },
 
     tick: (game, now, positions, lags, effects) => {
         const present = game.slots.filter((slot) => positions[slot] && !game.away?.has(slot));
-        relight(game, now);
+        for (const [index, leaves] of game.rests.entries()) if (now >= leaves - tellFor) walkOn(game, index, botAt(game.crowd[index], now), leaves);
+        relight(game, present.map((slot) => positions[slot]!), now);
         takeStars(game, present, positions, now, effects);
         tackle(game, present, positions, lags, now, effects);
         for (const slot of game.slots) {
@@ -560,10 +508,9 @@ export default {
     view: (game, now) => ({
         endsAt: game.endsAt,
         goAt: game.goAt,
-        crowd: game.crowd,
-        pedestals: game.pedestals,
+        crowd: { ...game.crowd },
         starts: game.starts,
-        stars: Object.fromEntries(Object.entries(game.stars).filter(([, lit]) => now >= lit - lead)),
+        stars: game.stars.filter(({ lit }) => now >= lit - lead),
         points: game.points,
         struck: game.struck,
         revealed: game.revealed,
@@ -582,22 +529,22 @@ export default {
             const prey = page.positions[clumsy]!;
             return { x: prey.x, y: prey.y, dash: apart(prey, page.at) < 170 && page.now > (view.struck[clumsy] ?? 0) + 300 + page.luck(`strike ${clumsy}`) * 400 };
         }
-        const wanted = Object.entries(view.stars)
-            .filter(([key, lit]) => page.now >= lit + 300 + page.luck(`star ${key} ${lit}`) * 500 && page.luck(`want ${key} ${lit}`) < 0.5)
-            .map(([key]) => view.pedestals[Number(key)])
-            .sort((first, second) => apart(first, page.at) - apart(second, page.at));
-        if (wanted.length) return wanted[0];
-        return botAt(view.crowd, Math.floor(page.luck(`mimic ${Math.floor((page.now - view.goAt) / 7000)}`) * view.crowd.count), page.now + 500, view.goAt, view.pedestals);
+        const wanted = view.stars.filter(({ x, lit }) => page.now >= lit + 300 + page.luck(`star ${x} ${lit}`) * 500 && page.luck(`want ${x} ${lit}`) < 0.5).sort((first, second) => apart(first, page.at) - apart(second, page.at));
+        if (wanted.length) return { x: wanted[0].x, y: wanted[0].y };
+        const [, , x, y] = pick(() => page.luck(`mimic ${Math.floor((page.now - view.goAt) / 7000)}`), Object.values(view.crowd));
+        return { x, y };
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "blendIn", String(view.crowd.seed), (layer) => {
-            paintSquare(layer);
-            for (const pedestal of view.pedestals) podium(layer, pedestal);
-        }, 1.8);
-        drawLife(context, page.now);
+        const stars = starsAt(view, page.now);
+        if (drawSquare(context)) drawSquareLife(context, page.now);
+        else {
+            drawLayer(context, "blendIn", "square", paintSquare, 1.8);
+            drawLife(context, page.now);
+        }
+        drawPlinths(context, stars);
         drawCrowd(context, view, page);
-        drawStars(context, view, page.now);
+        drawStars(context, stars, page.now);
         drawRevealed(context, view, page);
         drawYou(context, view, page);
         for (const pop of view.pops) drawPop(context, pop.points > 0 ? `+${pop.points}` : String(pop.points), pop.x, pop.y - runnerRadius - gap, page.now - pop.at, pop.points > 0 ? lookOf(pop.slot).colour : colours.textSoft);

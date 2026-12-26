@@ -27,12 +27,12 @@ const simulate = (game: SafeCrackerGame, from: number, to: number, act: (now: nu
     return { effects, now };
 };
 
-const toSafe = (game: SafeCrackerGame, round = 1, from = goAt): Safe => {
-    for (let now = from; now < from + 120000; now += frame) {
+const toSafe = (game: SafeCrackerGame): Safe => {
+    for (let now = goAt; now < goAt + 120000; now += frame) {
         SafeCracker.tick(game, now, {}, {}, []);
-        if (game.round === round && game.safe && game.endedAt === null) return game.safe;
+        if (game.round === 1 && game.safe && game.endedAt === null) return game.safe;
     }
-    throw new Error(`No Safe ${round}`);
+    throw new Error("No Safe Shown");
 };
 
 const openAll = (game: SafeCrackerGame, slot: number, safe: Safe, after: number, lag = 0) => safe.numbers.flatMap((number, bolt) => turnTo(game, slot, number, safe.at + after + bolt * 100 + lag, lag));

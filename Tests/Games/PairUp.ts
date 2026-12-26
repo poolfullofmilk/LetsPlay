@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import { pictureWords } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Pictures.ts";
 import PairUp, { type PairUpGame, type PairUpView, cardAt, columnsOf, dealAfter, dealLeft, length, missFor, pairFor, rows } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/PairUp.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, edge, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -73,15 +74,17 @@ const dealChecks = (check: Check) => {
     }
     check("cards never overlap and stay inside the play area", !faults.length && columnsOf(10) === 10, faults.slice(0, 2).join("; "));
     const decks = new Set<string>();
+    const seen = new Set<number>();
     let twice = true;
     for (let seed = 1; seed <= 30; seed++) {
         const deck = gameOf(5, seed).deck;
         decks.add(deck.join());
         const counts = new Map<number, number>();
         for (const face of deck) counts.set(face, (counts.get(face) ?? 0) + 1);
-        if (counts.size !== 16 || [...counts.values()].some((count) => count !== 2) || [...counts.keys()].some((face) => face < 0 || face >= 16)) twice = false;
+        if (counts.size !== 16 || [...counts.values()].some((count) => count !== 2) || [...counts.keys()].some((face) => !pictureWords[face])) twice = false;
+        for (const face of counts.keys()) seen.add(face);
     }
-    check("every face twice, the deal different for every seed", twice && decks.size === 30);
+    check("every picture twice, the deal different for every seed, all pictures used", twice && decks.size === 30 && seen.size > pictureWords.length * 0.9, `${seen.size} of ${pictureWords.length} pictures in 30 decks`);
 };
 
 const flipChecks = (check: Check) => {
@@ -162,6 +165,15 @@ const clearChecks = (check: Check) => {
     check("a deck cleared with less than 5 s left ends the game at once", late.nextDealAt === null && late.endsAt === lateAt && PairUp.done(late, lateAt) && PairUp.done(gameOf(2, 1), goAt + length) && !PairUp.done(gameOf(2, 1), goAt + length - 1));
 };
 
+const botChecks = (check: Check) => {
+    const game = gameOf(4, 13);
+    const { first, second } = pairIn(game);
+    game.gone = slotsOf(game.deck.length).filter((card) => card !== first && card !== second);
+    clickAt(game, 0, first, goAt + 1000);
+    const [holder, other] = [0, 1].map((slot) => PairUp.bot(PairUp.view(game), { slot, now: goAt + 1500, at: { x: 0, y: 0 }, positions: {}, luck: () => 0.5 }));
+    check("with one pair left a bot leaves the second card to whoever holds the first", other === null && isDeepStrictEqual(holder, { ...spotOf(game.columns, second), click: true }));
+};
+
 const rankChecks = (check: Check) => {
     const game = gameOf(2, 14);
     const faces = [...new Set(game.deck)];
@@ -238,6 +250,7 @@ export async function run({ check, fakeContext }: Harness) {
     flipChecks(check);
     awayChecks(check);
     clearChecks(check);
+    botChecks(check);
     rankChecks(check);
     wholeGame(check, fakeContext, 2);
     wholeGame(check, fakeContext, 10);

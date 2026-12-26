@@ -1,10 +1,12 @@
-import { block, coveTree, disc, flame, glint, jungleTree, line, palm, pool, rocks, shadow, shape, smoke, shade } from "../../Scenery.ts";
+import { block, coveTree, disc, flame, glint, jungleTree, line, palm, pool, ring, rocks, shadow, shape, smoke, shade } from "../../Scenery.ts";
 import { clamp } from "../../Geometry.ts";
 import type { Paint, Spot } from "../../Scenery.ts";
-import { alpha, colours, drawGlow, terrain } from "../../Theme.ts";
+import { alpha, colours, drawGlow, ease, terrain } from "../../Theme.ts";
+import { berths, bubbles, fires, lavaIsle, lavaSpace, lavaStep } from "../../Toy/LavaLagoonIsle.ts";
+import { lavaLamps, lavaLife, ride } from "../../Toy/LavaLagoonLife.ts";
 import { bandWidth, landWidth, shoreWidth } from "./Board.ts";
-import type { BoardSpec } from "./Board.ts";
-import { campfire, cloudShadows, spotsAlong, petals } from "./Pieces.ts";
+import type { BoardSpec, Stir } from "./Board.ts";
+import { campfire, cloudShadows, folk, notes, onCurve, spotsAlong, petals, snore, splash } from "./Pieces.ts";
 import { sinkingStones } from "./Tricks.ts";
 
 const basalt = "#37323c";
@@ -15,9 +17,8 @@ const steam = "#ffffff";
 
 const lagoon: Spot[] = [[800, 470], [885, 385], [1000, 415], [1112, 500], [1118, 625], [1062, 748], [965, 822], [868, 800], [795, 700], [770, 580]];
 const shrunk = (share: number): Spot[] => lagoon.map(([x, y]) => [945 + (x - 945) * share, 605 + (y - 605) * share]);
-const bubbles: [x: number, y: number, size: number, beat: number][] = [[1010, 500, 13, 0], [1060, 600, 10, 900], [860, 690, 12, 1700], [980, 740, 14, 2600], [835, 560, 9, 3300], [1005, 655, 8, 4100]];
 const hotPools: [x: number, y: number, wide: number][] = [[600, 742, 66], [520, 690, 40], [668, 692, 34]];
-const tikiFires: Spot[] = [[1330, 470], [1440, 414], [1088, 268], [1222, 300]];
+const masks = [[1118, 330, 30, 1, "#7a5638"], [1182, 312, 34, 1.25, "#5d6b66"], [1252, 345, 28, 0.9, "#8a4b38"], [820, 330, 24, 0.75, "#5d6b66"]] as const;
 
 const steppingStones: BoardSpec["bridge"] = (context, from, to) => {
     const { length, at } = spotsAlong(from, to);
@@ -75,13 +76,24 @@ const tikiMask = (context: Paint, x: number, y: number, size: number, tone: stri
     for (const tooth of [-7.4, -2.2, 3]) block(context, "#d8cfae", ...at(tooth, 21), 4 * size, 4 * size, 1);
 };
 
-const capybara = (context: Paint, x: number, y: number, faces: 1 | -1, orange = false) => {
-    disc(context, "#6d4a30", x, y, 17, 10);
-    disc(context, "#7f5839", x + faces * 13, y - 8, 11, 8.5);
-    disc(context, "#5a3b26", x + faces * 22, y - 6, 4.5, 5);
-    disc(context, "#1d1410", x + faces * 14, y - 11, 1.7);
-    for (const ear of [5, 10]) disc(context, "#5a3b26", x + faces * ear, y - 16, 2.6);
-    if (orange) disc(context, "#d07a1f", x + faces * 11, y - 21, 5);
+const capybaras = [[582, 738, 1, 1, "#a87148", "#c08a5c"], [632, 750, -1, 0.84, "#bd8a5e", "#d6a678"], [520, 688, 1, 0.92, "#8d5b3e", "#a87350"]] as const;
+
+const capybara = (context: Paint, [x, y, faces, size, coat, face]: (typeof capybaras)[number], now: number, stir: Stir) => {
+    context.save();
+    context.translate(x, y + Math.sin(now / 930 + x) * 1.5);
+    context.scale(faces * size, size);
+    disc(context, coat, 0, 0, 17, 10);
+    disc(context, face, 13, -8, 11, 8.5);
+    disc(context, "#8a5a3c", 22, -6, 4.5, 5);
+    disc(context, "#2b1d15", 14, -11, 1.8, (now + x * 9) % 3700 < 900 ? 0.6 : 1.8);
+    for (const ear of [5, 10]) disc(context, "#8a5a3c", ear, -16 + (ear > 5 ? Math.max(0, Math.sin(now / 90)) * Math.max(0, Math.sin(now / 1300 + x)) ** 8 * 2 : 0), 2.6);
+    const up = Math.abs(Math.sin(now / 170)) * stir.joy(x, y) * 26;
+    if (size === 1) disc(context, "#ff9f3b", 11, -21 - up, 5);
+    if (size === 0.92) {
+        block(context, "#ffffff", 1, -22 - up, 18, 6, 2);
+        block(context, "#8fd3f4", 1, -20 - up, 18, 2, 0);
+    }
+    context.restore();
 };
 
 const surfboard = (context: Paint, x: number, y: number, lean: number, tone: string) => {
@@ -93,45 +105,166 @@ const whale = (context: Paint, x: number, y: number, now: number) => {
     const bob = Math.sin(now / 1100) * 3;
     const blows = (now / 5200) % 1;
     disc(context, terrain.foam, x, y + 8, 82, 13);
-    context.fillStyle = "#3f78a8";
+    context.fillStyle = "#4a93d6";
     context.beginPath();
     context.moveTo(x - 66, y + 8);
     context.bezierCurveTo(x - 66, y - 52 + bob, x + 34, y - 56 + bob, x + 58, y + 8);
     context.fill();
     const tail = Math.sin(now / 900) * 5;
-    line(context, "#3f78a8", 13, [[x + 48, y + 4], [x + 70, y - 8], [x + 82, y - 26 + tail]]);
-    for (const side of [-1, 1]) disc(context, "#3f78a8", x + 82 + side * 12, y - 32 + tail, 13, 6, side * 0.5);
-    disc(context, "#bcd5e4", x - 34, y + 3, 26, 7);
+    line(context, "#4a93d6", 13, [[x + 48, y + 4], [x + 70, y - 8], [x + 82, y - 26 + tail]]);
+    for (const side of [-1, 1]) disc(context, "#4a93d6", x + 82 + side * 12, y - 32 + tail, 13, 6, side * 0.5);
+    disc(context, "#dff1ff", x - 34, y + 3, 26, 7);
     disc(context, "#10202c", x - 42, y - 12 + bob, 3);
     if (blows > 0.45) return;
     const high = Math.sin((blows / 0.45) * Math.PI) * 40;
     for (const side of [-1, 0, 1]) line(context, alpha(steam, 0.5), 4, [[x - 12, y - 38 + bob], [x - 12 + side * 8, y - 40 - high], [x - 12 + side * 20, y - 30 - high * 0.7]]);
 };
 
-const turtle = (context: Paint, x: number, y: number, now: number) => {
-    const paddle = Math.sin(now / 1300) * 0.22;
-    const drift = Math.sin(now / 2600) * 5;
+const turtle = { x: 1700, y: 862 };
+
+const shell = (context: Paint, x: number, y: number) => {
     disc(context, terrain.foam, x, y + 26, 138, 34);
-    for (const [alongX, alongY, tilt] of [[-84, 26, 0.5 + paddle], [84, 26, -0.5 - paddle], [-70, -26, -0.6 - paddle], [72, -28, 0.6 + paddle]]) disc(context, "#4f9a5c", x + alongX, y + alongY, 36, 14, tilt);
-    disc(context, "#4f9a5c", x - 122 + drift, y + 6, 27, 21);
-    disc(context, "#63b270", x - 126 + drift, y, 20, 14);
-    const asleep = now % 5200 < 2600;
-    if (asleep) line(context, "#1c3524", 2.5, [[x - 138 + drift, y + 1], [x - 133 + drift, y + 4], [x - 128 + drift, y + 1]]);
-    else disc(context, "#1c3524", x - 133 + drift, y + 1, 3.2);
     disc(context, "#6b5331", x, y + 6, 94, 48);
     disc(context, "#87693d", x, y - 2, 90, 44);
     for (const [alongX, alongY, wide] of [[0, -8, 27], [-46, -4, 20], [46, -4, 20], [-24, 20, 18], [24, 20, 18]]) disc(context, "#9d7e4a", x + alongX, y + alongY, wide, wide * 0.6);
     disc(context, "#5fa95a", x + 6, y - 20, 42, 15);
     palm(context, x - 8, y - 18, 1, 40);
     palm(context, x + 26, y - 14, 0.75, 28);
-    if (!asleep) return;
-    for (let letter = 0; letter < 2; letter++) {
-        const rise = (now / 2600 + letter / 2) % 1;
-        const [left, top, reach] = [x - 150 + rise * 10, y - 18 - rise * 34, 4 + rise * 4];
-        line(context, alpha(steam, 0.75 * Math.sin(rise * Math.PI)), 2.5, [[left - reach, top - reach], [left + reach, top - reach]]);
-        line(context, alpha(steam, 0.75 * Math.sin(rise * Math.PI)), 2.5, [[left + reach, top - reach], [left - reach, top + reach]]);
-        line(context, alpha(steam, 0.75 * Math.sin(rise * Math.PI)), 2.5, [[left - reach, top + reach], [left + reach, top + reach]]);
+};
+
+const swimming = (context: Paint, now: number) => {
+    const { x, y } = turtle;
+    const paddle = Math.sin(now / 1300) * 0.22;
+    const drift = Math.sin(now / 2600) * 5;
+    context.save();
+    context.beginPath();
+    context.rect(x - 180, y - 100, 360, 200);
+    context.ellipse(x, y + 6, 94, 48, 0, 0, Math.PI * 2);
+    context.ellipse(x, y - 2, 90, 44, 0, 0, Math.PI * 2);
+    context.clip("evenodd");
+    for (const [alongX, alongY, tilt] of [[-84, 26, 0.5 + paddle], [84, 26, -0.5 - paddle], [-70, -26, -0.6 - paddle], [72, -28, 0.6 + paddle]]) disc(context, "#6ccf7c", x + alongX, y + alongY, 36, 14, tilt);
+    context.restore();
+    disc(context, "#6ccf7c", x - 122 + drift, y + 6, 27, 21);
+    disc(context, "#8fe59a", x - 126 + drift, y, 20, 14);
+    if (now % 10400 > 5200) return disc(context, "#1c3524", x - 133 + drift, y + 1, 3.2);
+    line(context, "#1c3524", 2.5, [[x - 138 + drift, y + 1], [x - 133 + drift, y + 4], [x - 128 + drift, y + 1]]);
+    snore(context, x - 148, y - 20, now);
+};
+
+const hammock = (context: Paint, now: number, stir: Stir) => {
+    const [x, y] = [455 + Math.sin(now / 900) * 4, 640];
+    const wakes = stir.since(455, 640) < 2600 || stir.joy(455, 640) > 0;
+    disc(context, "#f6cfa4", x - 15, y - 21, 5.6);
+    if (wakes) for (const eye of [-17.5, -13]) disc(context, "#2b1d15", x + eye, y - 21.5, 1.3);
+    line(context, "#fff1cf", 9, [[x - 9, y - 17], [x + 2, y - 13], [x + 10, y - 14]]);
+    for (const foot of [17, 21]) line(context, "#f6cfa4", 3.4, [[x + 9, y - 14], [x + foot, y - 22 - Math.sin(now / 420 + foot) * 1.2]]);
+    line(context, "#ff7a5c", 10, [[426, y - 22], [x, y - 1], [484, y - 22]]);
+    line(context, "#ffc078", 3, [[426, y - 25], [x, y - 5], [484, y - 25]]);
+    line(context, "#f6cfa4", 3, [[x - 3, y - 12], [x - 1 + Math.sin(now / 900 - 0.5) * 6, y + 3]]);
+    disc(context, "#ffe08a", x - 15 - (wakes ? 5 : 0), y - (wakes ? 31 : 23), 8, 3.4, wakes ? -0.5 : -0.1);
+    if (!wakes) snore(context, 452, y - 38, now);
+};
+
+const surfer = (context: Paint, now: number) => {
+    const age = (now + 6000) % 28000;
+    if (age > 12600) return;
+    const share = Math.min(1, age / 9000);
+    const [x, y] = onCurve(ride, share);
+    context.save();
+    context.globalAlpha *= Math.min(1, age / 700, (12600 - age) / 700);
+    if (share < 1) {
+        for (let wash = 6; wash > 0; wash--) {
+            const [washX, washY] = onCurve(ride, Math.max(0, share - wash * 0.024));
+            disc(context, alpha("#ffffff", 0.7 - wash * 0.1), washX, washY + 7 + Math.sin(now / 120 + wash) * 2, 13 + wash * 1.6, 5 + wash * 0.7, -0.55);
+        }
+        context.translate(x, y + Math.sin(now / 300) * 2.4);
+        context.rotate(-0.42 + Math.sin(now / 460) * 0.2);
+        disc(context, "#ffffff", 1, 4, 27, 6.4);
+        disc(context, "#ff5f6d", 0, 0, 25, 5.4);
+        disc(context, "#ffe08a", 0, -1, 20, 1.6);
+        context.rotate(0.24);
+        const balance = Math.sin(now / 230) * 4;
+        for (const side of [-6, 7]) line(context, "#d99c6c", 4, [[side, -1], [side * 0.8, -8], [0, -12]]);
+        block(context, "#4fa3ff", -5, -17, 10, 7, 3);
+        line(context, "#d99c6c", 9, [[0, -17], [-2, -25]]);
+        for (const side of [-1, 1]) line(context, "#d99c6c", 3.4, [[-1, -24], [side * 9, -24 + side * balance * 0.4], [side * 16, -26 + side * balance]]);
+        disc(context, "#d99c6c", -3, -32, 5.4);
+        shape(context, "#ffd93b", [[-9, -33], [-6, -39], [2, -39], [6, -31], [1, -34]], 3);
+    } else {
+        const since = age - 9000;
+        const splash = clamp(since / 800, 0, 1);
+        for (let drop = 0; drop < 8; drop++) if (splash < 1) disc(context, alpha("#ffffff", 1 - splash), x + (drop - 3.5) * (4 + splash * 9), y - Math.sin(splash * Math.PI) * (20 + (drop % 3) * 12), 3.4);
+        ring(context, alpha("#ffffff", 0.6), 2, x, y + 2, 14 + ((since / 60) % 12), 5 + ((since / 60) % 12) * 0.4);
+        const board = clamp(since / 1600, 0, 1);
+        disc(context, "#ff5f6d", x + 26 + board * 10, y - Math.sin(Math.min(1, board * 1.6) * Math.PI) * 46, 5.4, 20, 0.5 + board * 6);
+        if (since > 900) {
+            const up = ease(clamp((since - 900) / 300, 0, 1));
+            line(context, "#d99c6c", 3.6, [[x + 4, y], [x + 9, y - 10 * up], [x + 9 + Math.sin(now / 110) * 6, y - 20 * up]]);
+            disc(context, "#d99c6c", x, y - 6 * up, 5.6, 5.6 * up);
+            disc(context, "#ffd93b", x, y - 10 * up, 6, 3 * up);
+        }
     }
+    context.restore();
+};
+
+const chanting = (context: Paint, now: number, stir: Stir) => {
+    for (const [index, [x, y, , size]] of masks.entries()) {
+        const joy = stir.joy(x, y);
+        if (!joy && (now + index * 170) % 12000 > 3800) continue;
+        for (const side of [-1, 1]) {
+            drawGlow(context, x + side * 7.5 * size, y - 39 * size, 15 * size, "#ffd257");
+            disc(context, "#fff3a8", x + side * 7.5 * size, y - 39 * size, 5.4 * size, 4.4 * size);
+        }
+        const open = Math.max(0, Math.sin(now / 140 + index * 1.6));
+        if (index) block(context, "#241b16", x - 9 * size, y - 21 * size, 18 * size, (7 + open * 9) * size, 4 * size);
+        if (index === 2) notes(context, x, y - 72, now, "#fff3a8");
+    }
+};
+
+const dancers = (context: Paint, now: number, stir: Stir, front: boolean) => {
+    for (const [each, [coat, hat]] of [["#ff8f6b", "#ffe27a"], ["#4fd1a5", "#ff9fd0"], ["#ffd257", "#ff6b8a"], ["#a98bff", "#fff1cf"]].entries()) {
+        const turn = now / 2300 + (each * Math.PI) / 2;
+        const down = Math.sin(turn);
+        if (down > 0 === front) folk(context, 1395 + Math.cos(turn) * 45, 478 + down * 17, coat, hat, now, Math.max(0.5, stir.joy(1395, 474)), 0.9);
+    }
+};
+
+const dolphins = (context: Paint, now: number) => {
+    for (const [each, size] of [1, 0.76].entries()) {
+        const age = (now % 6400) - each * 480;
+        const along = age / 1650;
+        splash(context, "#dff6ff", 1496, 138, age / 620);
+        splash(context, "#dff6ff", 1652, 138, (age - 1560) / 620);
+        if (along <= 0 || along >= 1) continue;
+        context.save();
+        context.translate(1496 + along * 156, 138 - Math.sin(along * Math.PI) * (54 - each * 14));
+        context.rotate((along - 0.5) * 1.9);
+        context.scale(size, size);
+        disc(context, ["#6fa3c4", "#8db9d3"][each], 0, 0, 21, 8);
+        for (const fin of [[[-2, -6], [-9, -17], [-11, -5]], [[-18, 0], [-31, -9], [-28, 9]], [[17, -2], [28, 1], [17, 4]]] as Spot[][]) shape(context, ["#6fa3c4", "#8db9d3"][each], fin, 3);
+        disc(context, "#d9e8f0", 3, 4, 13, 3.4);
+        disc(context, "#22364a", 14, -2, 1.5);
+        context.restore();
+    }
+};
+
+const leaping = (context: Paint, now: number) => {
+    const age = now % 7600;
+    const share = age / 1300;
+    const [from, to, y] = [952, 1036, 704];
+    splash(context, "#fff3a8", from, y, age / 620);
+    splash(context, "#fff3a8", to, y, (age - 1220) / 620);
+    if (share > 1) return;
+    context.save();
+    context.translate(from + (to - from) * share, y - Math.sin(share * Math.PI) * 62);
+    context.rotate((share - 0.5) * 2.4);
+    shape(context, "#ffe14d", [[-10, 0], [-22, -9], [-19, 0], [-22, 9]], 3);
+    shape(context, "#ffe14d", [[-4, -5], [2, -14], [7, -5]], 3);
+    disc(context, "#a3231c", 0, 0, 14, 7.6);
+    for (const stripe of [-5, 1]) line(context, "#ffe14d", 2.4, [[stripe, -5.4], [stripe + 1.6, 0], [stripe, 5.4]]);
+    disc(context, "#ffffff", 8, -2, 2.8);
+    disc(context, "#2b1d15", 8.8, -2, 1.4);
+    context.restore();
 };
 
 export default {
@@ -186,13 +319,16 @@ export default {
     lane: { from: "jetty", to: "camp", bends: [[260, 935]] },
     lair: "cinder",
     portals: [[[320, 560], [1600, 430]]],
-    die: [560, 590],
+    die: [546, 602],
     homes: {
         gift: [[1400, 440], [1590, 560], [1350, 750], [1160, 205], [600, 900], [330, 480], [1290, 350]],
         lucky: [[650, 215], [1640, 420], [985, 925], [310, 690], [1250, 215]],
         again: [[540, 440], [1150, 620], [1350, 550], [760, 730], [1040, 380]],
         heal: [[600, 900], [1440, 700]],
     },
+    sea: "rgba(255, 255, 255, 0.55)",
+    birds: ["#ffe066", "#8ff0a4", "#ff9a7a"],
+    sheds: "#c9f58c",
     ground: {
         open: "#17485a",
         bands: [
@@ -204,7 +340,7 @@ export default {
         ],
         patch: "#4a7a40",
         tuft: "#5c9350",
-        speck: terrain.wave,
+        speck: "rgba(255, 255, 255, 0.2)",
         trail: "#8a7768",
     },
     grow: {
@@ -213,8 +349,9 @@ export default {
         stone: (context, x, y, size) => rocks(context, x, y, size, basalt, ash),
     },
     bridge: steppingStones,
+    toy: { land: lavaIsle, life: lavaLife, lamps: lavaLamps, space: lavaSpace, step: lavaStep, berths },
     weather: cloudShadows,
-    lamps: [[665, 300, 110], [945, 605, 240], ...tikiFires.map(([x, y]) => [x, y - 34, 60] as const), [1395, 480, 70], [1300, 655, 50], [242, 818, 40], [490, 806, 44]],
+    lamps: [[665, 300, 110], [665, 300, 60], [945, 605, 340], [945, 600, 240], ...fires.map(([x, y]) => [x, y - 34, 60] as const), [1395, 480, 70], [1300, 655, 50], [242, 818, 40], [490, 806, 44]],
     under: (context) => {
         for (const [x, y, radiusX, radiusY, tilt] of [[190, 330, 160, 70, 0.5], [1700, 620, 130, 60, -0.4], [960, 1050, 420, 46, 0], [1500, 110, 260, 44, 0.1]]) disc(context, terrain.deep, x, y, radiusX, radiusY, tilt);
         for (const [x, y, colour] of [[1795, 560, "#b0566e"], [1818, 590, "#c9803e"], [1770, 600, "#8f66b0"], [120, 640, "#b0566e"], [92, 672, "#c9803e"], [1330, 930, "#8f66b0"], [1362, 950, "#b0566e"], [260, 130, "#c9803e"]] as const) {
@@ -257,10 +394,8 @@ export default {
         { x: 1478, y: 548, room: 44, paint: (context, x, y) => tikiHut(context, x, y, 0.85) },
         { x: 1395, y: 478, room: 60, paint: campfire },
         { x: 252, y: 842, room: 30, paint: (context, x, y) => tikiHut(context, x, y, 0.7, true) },
-        { x: 1118, y: 330, room: 30, paint: (context, x, y) => tikiMask(context, x, y, 1, "#7a5638") },
-        { x: 1182, y: 312, room: 34, paint: (context, x, y) => tikiMask(context, x, y, 1.25, "#5d6b66") },
-        { x: 1252, y: 345, room: 28, paint: (context, x, y) => tikiMask(context, x, y, 0.9, "#8a4b38") },
-        { x: 820, y: 330, room: 24, paint: (context, x, y) => tikiMask(context, x, y, 0.75, "#5d6b66") },
+        ...masks.map(([x, y, room, size, tone]) => ({ x, y, room, paint: (context: Paint) => tikiMask(context, x, y, size, tone) })),
+        { ...turtle, room: 10, paint: shell },
         {
             x: 1300,
             y: 690,
@@ -277,8 +412,6 @@ export default {
             room: 46,
             paint: (context, x, y) => {
                 for (const side of [-34, 34]) palm(context, x + side, y, 1, 42);
-                line(context, "#b0553d", 10, [[x - 29, y - 22], [x, y - 6], [x + 29, y - 22]]);
-                line(context, "#c98a4a", 4, [[x - 29, y - 24], [x, y - 8], [x + 29, y - 24]]);
             },
         },
         { x: 1778, y: 196, room: 20, paint: (context, x, y) => palm(context, x, y, 1.15, 44) },
@@ -294,7 +427,7 @@ export default {
         },
     ],
     bare: [[945, 590, 200], [965, 730, 130], [560, 590, 62], [1395, 470, 66], [760, 480, 60], [602, 755, 86], [512, 690, 52]],
-    moving: (context, now) => {
+    moving: (context, now, stir) => {
         const breath = 0.5 + 0.5 * Math.sin(now / 1500);
         drawGlow(context, 945, 605, 210 + breath * 24, molten);
         for (let flow = 0; flow < 5; flow++) {
@@ -320,44 +453,36 @@ export default {
             const lean = ((spark * 37) % 60) - 30;
             disc(context, alpha(ember, 1 - rise), 665 + lean * rise, 286 - Math.sin(rise * Math.PI * 0.6) * (54 + (spark % 4) * 12), 2.4);
         }
+        const puffed = (now % 9000) / 3000;
+        if (puffed < 1) ring(context, alpha(steam, 0.75 * Math.sin(puffed * Math.PI)), 7 - puffed * 4, 660 + Math.sin(puffed * 3) * 5, 270 - puffed * 160, 9 + puffed * 21, 4 + puffed * 8);
+        leaping(context, now);
         for (const [x, y, wide] of hotPools) smoke(context, x, y - 8, now + wide * 90, wide / 46);
-        capybara(context, 584, 738 + Math.sin(now / 900) * 1.5, 1, true);
-        capybara(context, 626, 748 + Math.sin(now / 1000 + 2) * 1.5, -1);
-        capybara(context, 520, 688 + Math.sin(now / 950 + 1) * 1.5, 1);
-        for (const [x, y] of tikiFires) {
-            block(context, terrain.timber, x - 2.5, y - 30, 5, 30);
-            flame(context, x, y - 30, now, 0.8);
+        for (const one of capybaras) capybara(context, one, now, stir);
+        hammock(context, now, stir);
+        chanting(context, now, stir);
+        for (const [x, y] of fires) {
+            block(context, "#8a5a3c", x - 2.5, y - 30, 5, 30);
+            flame(context, x, y - 30, now, 0.8 + stir.joy(x, y) * 0.5);
         }
-        flame(context, 1395, 474, now, 1);
+        dancers(context, now, stir, false);
+        flame(context, 1395, 474, now, 1 + stir.joy(1395, 474) * 0.4);
+        dancers(context, now, stir, true);
         whale(context, 178, 205, now);
-        turtle(context, 1700, 862, now);
+        swimming(context, now);
+        surfer(context, now);
+        folk(context, 1738, 232, "#fff1cf", "#c98a4a", now, now % 9400 < 4200 ? 0.6 : stir.joy(1738, 232));
         const trip = (now / 52000) % 1;
         const [boatX, boatY] = [1900 - trip * 900, 1000 + Math.sin(now / 900) * 2 - trip * 18];
         context.globalAlpha = Math.min(1, trip * 10, (1 - trip) * 10);
         disc(context, terrain.foam, boatX, boatY + 6, 48, 7);
-        shape(context, "#a8623a", [[boatX - 44, boatY - 8], [boatX + 44, boatY - 8], [boatX + 28, boatY + 8], [boatX - 28, boatY + 8]]);
+        shape(context, "#d98a4e", [[boatX - 44, boatY - 8], [boatX + 44, boatY - 8], [boatX + 28, boatY + 8], [boatX - 28, boatY + 8]]);
         for (const [seat, tone] of [[-16, "#e0b35a"], [12, "#63b270"]] as const) {
             disc(context, tone, boatX + seat, boatY - 18, 7);
             const stroke = Math.sin(now / 330) * 9;
             line(context, "#e6d3a8", 3, [[boatX + seat + 4, boatY - 14], [boatX + seat + stroke, boatY + 12]]);
         }
         context.globalAlpha = 1;
-        const leap = (now / 3800) % 1;
-        if (leap < 0.5) {
-            for (let dolphin = 0; dolphin < 2; dolphin++) {
-                const along = clamp(leap * 2.3 - dolphin * 0.15, 0, 1);
-                const [x, y] = [1500 + along * 150 + dolphin * 22, 130 - Math.sin(along * Math.PI) * 46 + dolphin * 8];
-                if (along <= 0 || along >= 1) continue;
-                context.save();
-                context.translate(x, y);
-                context.rotate((along - 0.5) * 1.7);
-                disc(context, "#6fa3c4", 0, 0, 21, 8);
-                shape(context, "#6fa3c4", [[-2, -6], [-9, -17], [-11, -5]], 3);
-                shape(context, "#6fa3c4", [[-18, 0], [-31, -9], [-28, 9]], 4);
-                disc(context, "#d9e8f0", 3, 4, 13, 3.4);
-                context.restore();
-            }
-        }
+        dolphins(context, now);
         const scuttle = Math.sin(now / 2400);
         const [crabX, crabY] = [1238 + scuttle * 34, 858 + Math.abs(Math.sin(now / 90)) * 1.5];
         for (const side of [-1, 1]) {

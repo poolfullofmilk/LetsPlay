@@ -5,9 +5,11 @@ import { lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { openFor } from "../Runner.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, bulbs, disc, fadeDown, house, lamp, line, pool, shadow, shape, stars, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { block, bulbs, disc, fadeDown, house, lamp, line, litOnce, pool, shadow, shape, shine, stars, vignette, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, fadeFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { glintAt } from "../Toon.ts";
 import { zeros, lead } from "../Rounds.ts";
+import { drawFairLife, fair, fuseAt, layFair, popToy, targetToy } from "../Toy/Places/TargetRush.ts";
 
 export const kinds = {
     big: { radius: 84, points: 1, life: 2600 },
@@ -33,7 +35,8 @@ export interface Target extends Point {
 }
 
 interface Pop extends Point {
-    text: string;
+    kind?: TargetKind;
+    text?: string;
     at: number;
     slot: number;
 }
@@ -48,7 +51,6 @@ export interface TargetRushGame extends MiniGameState {
     pops: Pop[];
     points: BySlot;
     hits: BySlot;
-    clicks: BySlot;
     misses: BySlot;
     streaks: BySlot;
     lockedUntil: BySlot;
@@ -118,10 +120,12 @@ const award = (game: TargetRushGame, slot: number, target: Target, now: number, 
     effects.push({ kind: "sound", name: "hit", slot });
 };
 
-const claim = (target: Target, slot: number, seen: number, now: number) => {
+const claim = (game: TargetRushGame, target: Target, slot: number, seen: number, now: number) => {
     if (!target.claims) {
         target.claimedAt = now;
         target.claims = [];
+        const spot = targetAt(target, seen);
+        game.pops.push({ x: Math.round(spot.x), y: Math.round(spot.y), kind: target.kind, at: Math.round(now), slot });
     }
     if (!target.claims.some((entry) => entry.slot === slot)) target.claims.push({ slot, seen });
 };
@@ -236,14 +240,14 @@ const paintFair = (context: Paint) => {
 
 const drawWheel = (context: Paint, now: number) => {
     const turned = ((now % wheel.turnFor) / wheel.turnFor) * Math.PI * 2;
-    const hubAt = (angle: number, reach: number): Spot => [wheel.x + Math.cos(angle) * reach, wheel.y + Math.sin(angle) * reach];
+    const hubAt = (angle: number): Spot => [wheel.x + Math.cos(angle) * wheel.radius, wheel.y + Math.sin(angle) * wheel.radius];
     const angles = [...Array(wheel.cabins).keys()].map((cabin) => turned + (cabin * Math.PI * 2) / wheel.cabins);
     context.strokeStyle = terrain.cliff;
     context.lineWidth = strokes.hair;
     context.beginPath();
     for (const angle of angles) {
         context.moveTo(wheel.x, wheel.y);
-        context.lineTo(...hubAt(angle, wheel.radius));
+        context.lineTo(...hubAt(angle));
     }
     context.stroke();
     context.lineWidth = strokes.ring;
@@ -255,13 +259,13 @@ const drawWheel = (context: Paint, now: number) => {
     context.stroke();
     for (const side of [-1, 1]) line(context, terrain.snow, 12, [[wheel.x, wheel.y], [wheel.x + side * 120, groundY + 22]]);
     for (const [cabin, angle] of angles.entries()) {
-        const [x, y] = hubAt(angle, wheel.radius);
+        const [x, y] = hubAt(angle);
         block(context, [terrain.tile, terrain.slate, terrain.moss][cabin % 3], x - 19, y + 4, 38, 28, 9);
         block(context, alpha(colours.chrome, 0.45), x - 19, y + 4, 38, 28, 9);
         block(context, alpha(colours.warning, 0.5), x - 12, y + 10, 24, 9, 3);
         line(context, terrain.cliff, strokes.thin, [[x, y], [x, y + 5]]);
         const light = (cabin + Math.floor(now / 400)) % 3 ? alphas.faded : alphas.others;
-        for (const ahead of [0.13, 0.39]) disc(context, alpha(colours.warning, light), ...hubAt(angle + ahead, wheel.radius), 3.5);
+        for (const ahead of [0.13, 0.39]) disc(context, alpha(colours.warning, light), ...hubAt(angle + ahead), 3.5);
     }
     disc(context, terrain.cliff, wheel.x, wheel.y, 17);
     disc(context, alpha(colours.warning, alphas.soft), wheel.x, wheel.y, 7);
@@ -282,7 +286,8 @@ const drawWalkers = (context: Paint, now: number) => {
 
 const tints = { big: 0, medium: 0.4, small: 0.8 };
 
-const drawBalloon = (context: Paint, x: number, y: number, radius: number, colour: string, tint: number, now: number) => {
+const drawBalloon = (context: Paint, kind: TargetKind, x: number, y: number, radius: number, colour: string, tint: number, now: number) => {
+    if (targetToy(context, kind, x, y, radius, 0.07 * Math.sin(now / 520 + x))) return;
     const sway = Math.sin(now / 520 + x) * radius * 0.2;
     line(context, alpha(terrain.cap, alphas.faded), strokes.hair, [[x, y + radius], [x + sway, y + radius * 1.5], [x - sway * 0.5, y + radius * 1.95]]);
     for (const tone of [colour, alpha(colours.accentBlue, tint)]) {
@@ -300,61 +305,51 @@ const drawBalloon = (context: Paint, x: number, y: number, radius: number, colou
     disc(context, alpha("#ffffff", 0.5), x - radius * 0.65, y - radius * 0.12, radius * 0.06);
 };
 
-const drawSparkles = (context: Paint, x: number, y: number, radius: number, now: number) => {
-    for (let sparkle = 0; sparkle < 4; sparkle++) {
-        const angle = now / 900 + (sparkle * Math.PI) / 2;
-        const size = radius * (0.1 + 0.12 * Math.abs(Math.sin(now / 260 + sparkle * 1.3)));
-        const [atX, atY] = [x + Math.cos(angle) * radius * 1.28, y + Math.sin(angle) * radius * 1.28];
-        shape(context, colours.warning, [[atX, atY - size], [atX + size * 0.25, atY], [atX, atY + size], [atX - size * 0.25, atY]]);
-        shape(context, colours.warning, [[atX - size, atY], [atX, atY + size * 0.25], [atX + size, atY], [atX, atY - size * 0.25]]);
-    }
-};
-
 const drawBomb = (context: Paint, x: number, y: number, radius: number, left: number, now: number) => {
     drawGlow(context, x, y, radius * (1.7 + 0.2 * Math.sin(now / 110)), colours.danger);
-    const along = (share: number): Spot => [x + radius * (0.62 + share * 0.7), y - radius * (0.72 + Math.sin(share * 2.2) * 0.62)];
-    line(context, terrain.plank, Math.max(2, radius * 0.09), [0, left * 0.5, left].map(along));
-    disc(context, colours.danger, x, y, radius);
-    disc(context, colours.chrome, x, y, radius * 0.86);
-    disc(context, colours.lifted, x - radius * 0.14, y - radius * 0.16, radius * 0.62);
-    disc(context, colours.chrome, x - radius * 0.06, y - radius * 0.07, radius * 0.6);
-    context.save();
-    context.translate(x + radius * 0.6, y - radius * 0.66);
-    context.rotate(0.74);
-    block(context, terrain.crag, -radius * 0.24, -radius * 0.14, radius * 0.48, radius * 0.3, radius * 0.06);
-    context.restore();
-    disc(context, colours.danger, x, y - radius * 0.1, radius * 0.4, radius * 0.36);
-    block(context, colours.danger, x - radius * 0.22, y + radius * 0.12, radius * 0.44, radius * 0.3, radius * 0.08);
-    for (const side of [-1, 1]) {
-        disc(context, colours.chrome, x + side * radius * 0.16, y - radius * 0.06, radius * 0.11, radius * 0.13);
-        block(context, colours.chrome, x + side * radius * 0.08 - radius * 0.02, y + radius * 0.24, radius * 0.04, radius * 0.18, 0);
+    const along = (share: number): Spot => { const [aside, down] = fuseAt(share); return [x + radius * aside, y + radius * down]; };
+    if (!targetToy(context, "bomb", x, y, radius, 0, left)) {
+        line(context, terrain.plank, Math.max(2, radius * 0.09), Array.from({ length: 9 }, (_, step) => along((step / 8) * left)));
+        disc(context, colours.danger, x, y, radius);
+        disc(context, colours.chrome, x, y, radius * 0.86);
+        disc(context, colours.lifted, x - radius * 0.14, y - radius * 0.16, radius * 0.62);
+        disc(context, colours.chrome, x - radius * 0.06, y - radius * 0.07, radius * 0.6);
+        context.save();
+        context.translate(x + radius * 0.6, y - radius * 0.66);
+        context.rotate(0.74);
+        block(context, terrain.crag, -radius * 0.24, -radius * 0.14, radius * 0.48, radius * 0.3, radius * 0.06);
+        context.restore();
+        disc(context, colours.danger, x, y - radius * 0.1, radius * 0.4, radius * 0.36);
+        block(context, colours.danger, x - radius * 0.22, y + radius * 0.12, radius * 0.44, radius * 0.3, radius * 0.08);
+        for (const side of [-1, 1]) {
+            disc(context, colours.chrome, x + side * radius * 0.16, y - radius * 0.06, radius * 0.11, radius * 0.13);
+            block(context, colours.chrome, x + side * radius * 0.08 - radius * 0.02, y + radius * 0.24, radius * 0.04, radius * 0.18, 0);
+        }
     }
     const [tipX, tipY] = along(left);
-    const spark = radius * (0.3 + 0.1 * Math.sin(now / 37));
-    disc(context, colours.warning, tipX, tipY, spark * 0.55);
-    for (const turn of [now / 70, now / 70 + Math.PI / 4]) {
-        const [reachX, reachY] = [Math.cos(turn) * spark, Math.sin(turn) * spark];
-        line(context, colours.warning, strokes.hair, [[tipX - reachX, tipY - reachY], [tipX + reachX, tipY + reachY]]);
-        line(context, colours.warning, strokes.hair, [[tipX + reachY, tipY - reachX], [tipX - reachY, tipY + reachX]]);
-    }
-    disc(context, terrain.cap, tipX, tipY, spark * 0.28);
+    const spark = radius * (0.5 + 0.12 * Math.sin(now / 37));
+    drawGlow(context, tipX, tipY, spark * 1.6, colours.warning);
+    glintAt(context, colours.warning, 8, tipX, tipY, spark / 18);
 };
 
 const drawBurst = (context: Paint, pop: Pop, now: number) => {
     const share = (now - pop.at) / popFor;
     if (share < 0 || share >= 1) return;
     const gone = ease(share);
-    const points = Number(pop.text);
     context.globalAlpha = 1 - share;
-    if (points < 0) {
+    if (popToy(context, pop.x, pop.y, share, pop.kind)) {
+        context.globalAlpha = 1;
+        return;
+    }
+    if (pop.kind === "bomb") {
         for (const [colour, reach, turn] of [[colours.danger, 120, 0], [terrain.lava, 92, 0.2], [colours.warning, 60, 0.1]] as const)
             shape(context, colour, [...Array(20).keys()].map((corner): Spot => {
                 const far = reach * (0.35 + 0.65 * gone) * (corner % 2 ? 0.6 : 1);
                 return [pop.x + Math.cos(turn + (corner * Math.PI) / 10) * far, pop.y + Math.sin(turn + (corner * Math.PI) / 10) * far];
             }));
         for (let puff = 0; puff < 6; puff++) disc(context, colours.lifted, pop.x + Math.cos(puff * 1.05) * 110 * gone, pop.y + Math.sin(puff * 1.05) * 110 * gone, 26 * gone);
-    } else if (points > 0) {
-        const colour = points % 5 ? colours.accent : colours.warning;
+    } else if (pop.kind) {
+        const colour = pop.kind === "gold" ? colours.warning : colours.accent;
         ring(context, colour, strokes.ring * (1 - share), pop.x, pop.y, 24 + 66 * gone);
         for (let shred = 0; shred < 10; shred++) {
             const angle = shred * 0.628 + (pop.at % 7);
@@ -389,7 +384,6 @@ export default {
         pops: [],
         points: zeros(slots),
         hits: zeros(slots),
-        clicks: zeros(slots),
         misses: zeros(slots),
         streaks: zeros(slots),
         lockedUntil: {},
@@ -416,7 +410,6 @@ export default {
         if (!isClick(message) || !game.slots.includes(slot)) return;
         const seen = now - message.lag;
         if (seen < game.goAt || seen >= game.endsAt || seen < (game.lockedUntil[slot] ?? -Infinity)) return;
-        game.clicks[slot] += 1;
         const target = game.targets.findLast((candidate) => {
             if (!alive(candidate, seen) || (candidate.claimedAt && seen > candidate.claimedAt + claimWindow)) return false;
             const spot = targetAt(candidate, seen);
@@ -424,7 +417,7 @@ export default {
         });
         if (target?.done) return;
         if (target && target.kind !== "bomb") {
-            claim(target, slot, seen, now);
+            claim(game, target, slot, seen, now);
             return;
         }
         game.streaks[slot] = 0;
@@ -432,7 +425,7 @@ export default {
         game.lockedUntil[slot] = seen + missLock;
         if (target) {
             game.points[slot] += kinds.bomb.points;
-            claim(target, slot, seen, now);
+            claim(game, target, slot, seen, now);
         }
         game.pops.push({ x: Math.round(message.x), y: Math.round(message.y), text: target ? String(kinds.bomb.points) : "Miss", at: Math.round(now), slot });
         effects.push({ kind: "sound", name: "miss", slot });
@@ -459,24 +452,31 @@ export default {
 
     draw: (context, view, page) => {
         const now = page.now;
-        drawLayer(context, "targetRush", "fair", paintFair, 2.5);
-        drawWheel(context, now);
-        drawWalkers(context, now);
-        const spots = view.targets.map((target) => ({ kind: target.kind, left: 1 - (now - target.born) / kinds[target.kind].life, ...targetAt(target, now) })).filter((spot) => spot.radius > 0);
+        if (!fair.layer(context, "targetRush", "fair", layFair, undefined, true)) {
+            drawLayer(context, "targetRush", "fair", paintFair, 2.5);
+            drawWheel(context, now);
+            drawWalkers(context, now);
+        } else drawFairLife(context, now);
+        const spots = view.targets
+            .map((target) => {
+                const [age, { life }, { x, y, radius }] = [now - target.born, kinds[target.kind], targetAt(target, now)];
+                return { kind: target.kind, age, left: 1 - age / life, x, y, radius: radius * ease(Math.min(age, life - age) / fadeFor) };
+            })
+            .filter((spot) => spot.radius > 0);
         drawShadows(
             context,
             spots.map((spot) => ({ x: spot.x - spot.radius, y: spot.y - spot.radius, width: spot.radius * 2, height: spot.radius * 2, radius: spot.radius })),
         );
-        for (const { kind, left, x, y, radius } of spots) {
+        for (const { kind, age, left, x, y, radius } of spots) {
             if (kind === "bomb") drawBomb(context, x, y, radius, left, now);
             else if (kind === "gold") {
                 drawGlow(context, x, y, radius * 1.9, colours.warning);
-                drawBalloon(context, x, y, radius, colours.warning, 0, now);
-                drawSparkles(context, x, y, radius, now);
-            } else drawBalloon(context, x, y, radius, colours.accent, tints[kind], now);
+                drawBalloon(context, kind, x, y, radius, colours.warning, 0, now);
+                shine(context, x, y, radius, litOnce(age));
+            } else drawBalloon(context, kind, x, y, radius, colours.accent, tints[kind], now);
         }
-        for (const pop of view.pops) drawBurst(context, pop, now);
-        for (const pop of view.pops) drawPop(context, pop.text, pop.x, pop.y, now - pop.at, lookOf(pop.slot).colour);
+        for (const pop of view.pops) if (pop.kind || pop.text === "Miss") drawBurst(context, pop, now);
+        for (const pop of view.pops) if (pop.text) drawPop(context, pop.text, pop.x, pop.y, now - pop.at, lookOf(pop.slot).colour);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

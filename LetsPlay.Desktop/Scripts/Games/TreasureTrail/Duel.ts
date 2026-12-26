@@ -1,141 +1,214 @@
-import type { BotMove, Effect } from "../Contract.ts";
+import type { BotMove, DrawPage, Effect, Random } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
-import { drawMarkers } from "../Players.ts";
-import { between, seeded } from "../Random.ts";
-import { block, cloud, disc, fadeDown, line } from "../Scenery.ts";
-import { alphas, boardWidth, colours, countText, depths, drawBoxes, drawPlate, ease, fadeFor, fitText, named, radii, shownFor, sizes, strokes } from "../Theme.ts";
-import { drawBurst, drawRays } from "../Toon.ts";
+import { drawShape, lookOf } from "../Players.ts";
+import { newSeed, seeded } from "../Random.ts";
+import { answerFor, grace, lead, tickFor } from "../Rounds.ts";
+import type { Paint, Spot } from "../Scenery.ts";
+import { frame } from "../Scenery.ts";
+import { drawStage } from "../Toy/Places/DuelStages.ts";
+import { isFinding } from "../Toy/Toys.ts";
+import { boardHeight, boardWidth, colours, countFrom, countText, depths, drawBoxes, drawCountdown, drawGlow, drawLayer, drawPlate, drawShadowOf, drawText, ease, fadeFor, gap, named, overLayer, padding, radii, sizes, textWidth } from "../Theme.ts";
+import { bounceIn, drawBurst, drawConfetti } from "../Toon.ts";
+import { brake } from "./Duels/Brake.ts";
+import { dice } from "./Duels/Dice.ts";
+import { plank } from "./Duels/Plank.ts";
+import { pump } from "./Duels/Pump.ts";
+import { draw } from "./Duels/QuickDraw.ts";
+import { tug } from "./Duels/Tug.ts";
+import type { Bout, Kind } from "./Duels/Stage.ts";
+import { card, drawStamp, middle, sides, wayOf } from "./Duels/Stage.ts";
+
+const kinds = { plank, draw, tug, pump, brake, dice } satisfies { [kind: string]: Kind };
+export type DuelKind = keyof typeof kinds;
+export const duelKinds = Object.keys(kinds) as DuelKind[];
 
 export interface Duel {
+    kind: DuelKind;
     slots: [number, number];
     seed: number;
     at: number;
-    hits: { [slot: number]: { [pass: number]: boolean } };
-    judged: number;
-    lead: number;
+    clicks: { [slot: number]: { [count: number]: number } };
+    hidden: number[];
+    told: readonly number[];
+    sounded: number;
     winner: number | null;
     stars: number;
     endsAt: number | null;
 }
 
 export const duelStars = 3;
-const duelReady = 2200;
-const duelShown = 1800;
-const clickGrace = 150;
-const pushesToWin = 3;
-const passLengths = [1350, 1300, 1240, 1180, 1120, 1060, 1000, 940, 880];
-export const passes = passLengths.length;
+const readyFor = 1500;
+const countEvery = 500;
+const shownFor = 800;
+const staysFor = 500;
+const leavesFor = 220;
+const longest = 60000;
 
-const startOf = (duel: Duel, pass: number) => duel.at + duelReady + passLengths.slice(0, pass).reduce((sum, length) => sum + length, 0);
-const zoneOf = (duel: Duel, pass: number) => ({ middle: between(seeded(duel.seed + pass * 31), 0.2, 0.8), half: 0.1 - pass * 0.005 });
-const passAt = (duel: Duel, now: number) => passLengths.findIndex((_, pass) => now >= startOf(duel, pass) && now < startOf(duel, pass + 1));
-const needleAt = (duel: Duel, pass: number, now: number) => {
-    const share = (now - startOf(duel, pass)) / passLengths[pass];
-    return pass % 2 ? 1 - share : share;
+const kindOf = (duel: Pick<Duel, "kind">): Kind => kinds[duel.kind];
+export const goOf = (duel: Duel): number => duel.at + readyFor;
+export const duelUntil = (duel: Duel): number => duel.endsAt ?? duel.at + longest;
+export const duelGone = (duel: Duel): number => duelUntil(duel) + staysFor + leavesFor;
+
+const boutOf = ({ seed, hidden, told, slots, clicks }: Duel): Bout & { clicks: [number[], number[]] } => ({ seed, hidden, told, clicks: [Object.values(clicks[slots[0]] ?? {}), Object.values(clicks[slots[1]] ?? {})] });
+
+export const newDuel = (kind: DuelKind, slots: [number, number], random: Random, now: number, effects: Effect[]): Duel => {
+    const at = Math.round(now);
+    for (let count = countFrom; count > 0; count--) effects.push({ kind: "sound", name: "count", at: at + readyFor - count * countEvery });
+    effects.push({ kind: "sound", name: "go", at: at + readyFor });
+    return { kind, slots, seed: newSeed(random), at, clicks: {}, hidden: kindOf({ kind }).hide?.(random) ?? [], told: [], sounded: 0, winner: null, stars: 0, endsAt: null };
 };
 
-export const newDuel = (slots: [number, number], seed: number, now: number): Duel => ({ slots, seed, at: Math.round(now), hits: { [slots[0]]: {}, [slots[1]]: {} }, judged: 0, lead: 0, winner: null, stars: 0, endsAt: null });
-
-export const duelUntil = (duel: Duel): number => duel.endsAt ?? startOf(duel, passes) + clickGrace;
-
-export const clickDuel = (duel: Duel, slot: number, seenAt: number, effects: Effect[]): void => {
-    const pass = passAt(duel, seenAt);
-    if (duel.endsAt !== null || pass < duel.judged || duel.hits[slot]?.[pass] !== undefined) return;
-    const { middle, half } = zoneOf(duel, pass);
-    const hit = Math.abs(needleAt(duel, pass, seenAt) - middle) <= half;
-    duel.hits[slot][pass] = hit;
-    effects.push({ kind: "sound", name: hit ? "perfect" : "miss", slot });
+export const clickDuel = (duel: Duel, slot: number, seenAt: number): void => {
+    const time = Math.round(seenAt) - goOf(duel);
+    const bout = boutOf(duel);
+    const side = duel.slots.indexOf(slot);
+    if (duel.endsAt === null && time >= 0 && kindOf(duel).takes(bout, side, time)) (duel.clicks[slot] ??= {})[bout.clicks[side].length] = time;
 };
 
-export const tickDuel = (duel: Duel, now: number, effects: Effect[]): boolean => {
-    while (duel.endsAt === null && now >= startOf(duel, duel.judged + 1) + clickGrace) {
-        const [one, other] = duel.slots.map((slot) => Number(duel.hits[slot][duel.judged] ?? false));
-        duel.lead += one - other;
-        duel.judged += 1;
-        if (one || other) effects.push({ kind: "sound", name: one && other ? "bump" : "hit" });
-        if (Math.abs(duel.lead) < pushesToWin && duel.judged < passes) continue;
-        duel.winner = duel.lead ? duel.slots[duel.lead > 0 ? 0 : 1] : null;
-        duel.endsAt = Math.round(now) + duelShown;
-        effects.push({ kind: "sound", name: duel.winner === null ? "finish" : "splash" });
-        return true;
+const wants = (duel: Duel, slot: number, now: number) => duel.endsAt === null && now >= goOf(duel) && kindOf(duel).wants(boutOf(duel), duel.slots.indexOf(slot), now - goOf(duel), (key) => seeded(duel.seed + slot * 1009 + key * 31)());
+
+export const botDuel = (duel: Duel, slot: number, now: number): BotMove | null => (wants(duel, slot, now) ? { click: true } : null);
+
+export const tickDuel = (duel: Duel, players: readonly { slot: number; away: boolean; gone: boolean }[], now: number, effects: Effect[]): boolean => {
+    if (duel.endsAt !== null) return false;
+    const kind = kindOf(duel);
+    const here = duel.slots.filter((slot) => players.some((player) => player.slot === slot && !player.gone));
+    for (const slot of here) if (players.some((player) => player.slot === slot && player.away) && wants(duel, slot, now)) clickDuel(duel, slot, now);
+    const bout = boutOf(duel);
+    const time = now - goOf(duel);
+    duel.told = kind.tell?.(bout, time + lead) ?? duel.told;
+    const sounds = kind.sounds?.({ ...bout, told: duel.told }, time) ?? [];
+    for (const [at, name] of sounds.slice(duel.sounded)) effects.push({ kind: "sound", name, at: Math.round(goOf(duel) + at) });
+    duel.sounded = Math.max(duel.sounded, sounds.length);
+    const side = here.length < 2 || time < grace ? undefined : kind.winner({ ...bout, told: duel.told }, time - grace);
+    if (here.length === 2 && side === undefined) return false;
+    const winner = here.length < 2 ? (here[0] ?? null) : side === null ? null : duel.slots[side!];
+    Object.assign(duel, { winner, endsAt: Math.round(now) + shownFor } satisfies Partial<Duel>);
+    effects.push({ kind: "sound", name: winner === null ? "slow" : "finish" });
+    if (winner !== null && kind.fall) effects.push({ kind: "sound", name: kind.fall[1], at: Math.round(now) + kind.fall[0] });
+    return true;
+};
+
+let own: { at: number; slot: number | undefined; clicked: number | undefined; clicks: number[] } = { at: 0, slot: undefined, clicked: undefined, clicks: [] };
+
+const seenBy = (duel: Duel, slot: number | undefined, now: number): Bout => {
+    const bout = boutOf(duel);
+    const side = duel.slots.indexOf(slot ?? -1);
+    if (side < 0 || duel.endsAt !== null || own.at !== duel.at || own.slot !== slot) return bout;
+    for (const click of own.clicks) if (click >= 0 && click > (bout.clicks[side].at(-1) ?? -1) && now - goOf(duel) - click < answerFor && kindOf(duel).takes(bout, side, click)) bout.clicks[side].push(click);
+    return bout;
+};
+
+export const duelSound = (duel: Duel, slot: number, now: number): string | undefined => {
+    const time = now - goOf(duel);
+    const bout = seenBy(duel, slot, now);
+    const side = duel.slots.indexOf(slot);
+    return duel.endsAt === null && time >= 0 && kindOf(duel).takes(bout, side, time) ? kindOf(duel).click(bout, side, time) : undefined;
+};
+
+const starFor = 460;
+const starEvery = 110;
+const drawStars = (context: Paint, stars: number, from: Spot, [toX, toY]: Spot, age: number, pot?: readonly Spot[]) => {
+    for (let star = 0; star < stars; star++) {
+        const share = (age - star * starEvery) / starFor;
+        if (share > 1) drawBurst(context, toX, toY, 90, colours.warning, (age - star * starEvery - starFor) / 320, 8);
+        if (share <= 0 || share >= 1) continue;
+        const [fromX, fromY] = pot?.[star] ?? from;
+        const [x, y] = [fromX + (toX - fromX) * share, fromY + (toY - fromY) * share - Math.sin(share * Math.PI) * 190];
+        context.save();
+        context.globalAlpha *= Math.min(1, share * 5);
+        drawGlow(context, x, y, 54, colours.warning);
+        context.restore();
+        context.save();
+        context.translate(x, y);
+        context.rotate(share * 6);
+        drawShape(context, "star", 0, 0, 24 * (pot ? 1 : bounceIn(share * 4)), colours.warning);
+        context.restore();
     }
-    return false;
 };
 
-export const botDuel = (duel: Duel, slot: number, now: number, luck: (key: string) => number): BotMove | null => {
-    const pass = passAt(duel, now);
-    if (pass < 0 || duel.hits[slot][pass] !== undefined) return null;
-    const aim = zoneOf(duel, pass).middle + (luck(`duel ${pass}`) - 0.5) * 0.34;
-    const at = startOf(duel, pass) + (pass % 2 ? 1 - aim : aim) * passLengths[pass];
-    return now >= at ? { click: true } : null;
-};
-
-const card = { x: boardWidth / 2 - 520, y: 290, width: 1040, height: 540 };
-const gauge = { x: boardWidth / 2 - 360, y: 484, width: 720, height: 34 };
-const plank = { y: 702, half: 330 };
-const sea = card.y + card.height - 92;
-const stepWide = 82;
-
-const drawSea = (context: CanvasRenderingContext2D, now: number, front: boolean) => {
-    for (const [row, colour] of ["#1f86c7", "#1a75b3", "#15649c"].entries()) {
-        if (front === !row) continue;
-        for (let wave = -1; wave < 13; wave++) disc(context, colour, card.x + wave * 96 + ((now / (24 + row * 7)) % 96), sea + row * 26 + 14, 66, 22);
-        block(context, colour, card.x, sea + row * 26 + 16, card.width, 90, 0);
-    }
-};
-
-export const drawDuel = (context: CanvasRenderingContext2D, duel: Duel, nameOf: (slot: number) => string, you: number | undefined, now: number): void => {
-    const age = now - duel.at;
-    const pass = passAt(duel, now);
-    const before = duel.judged ? duel.lead - duel.slots.reduce((sum, slot, side) => sum + Number(duel.hits[slot][duel.judged - 1] ?? false) * (side ? -1 : 1), 0) : 0;
-    const pushed = shownFor("duel", duel.judged, now);
-    const lead = before + (duel.lead - before) * ease(pushed / 320);
+export const drawDuel = (context: Paint, duel: Duel, nameOf: (slot: number) => string, page: Pick<DrawPage, "you" | "now" | "clickedAt">): void => {
+    const kind = kindOf(duel);
+    const { you, now, clickedAt } = page;
+    if (own.at !== duel.at || own.slot !== you) own = { at: duel.at, slot: you, clicked: clickedAt, clicks: [] };
+    if (clickedAt !== undefined && clickedAt !== own.clicked) own.clicks.push(Math.round(clickedAt) - goOf(duel));
+    own.clicked = clickedAt;
+    const left = duelUntil(duel) - now;
+    const ending = duel.endsAt === null ? null : { winner: duel.winner === null ? null : duel.slots.indexOf(duel.winner), age: Math.max(0, shownFor - left), stars: duel.stars };
+    const bout = seenBy(duel, you, now);
     context.save();
-    context.globalAlpha = ease(Math.min(1, age / fadeFor, (duelUntil(duel) - now + fadeFor) / fadeFor));
-    drawBoxes(context, [{ x: card.x - strokes.bold, y: card.y - strokes.bold, width: card.width + strokes.bold * 2, height: card.height + strokes.bold * 2, radius: radii.panel + strokes.bold }], { fill: "#8a5a30", depth: depths.panel });
+    context.globalAlpha = 0.55 * ease((now - duel.at) / 260) * clamp(1 + left / leavesFor, 0, 1);
+    context.fillStyle = "#000000";
+    context.fillRect(-gap, -gap, boardWidth + gap * 2, boardHeight + gap * 2);
+    context.globalAlpha = 1;
+    context.translate(0, 1000 * (bounceIn((now - duel.at) / 440) - 1 - clamp((-left - staysFor) / leavesFor, 0, 1) ** 2));
+    const time = now - goOf(duel);
+    const outline = () => context.roundRect(card.x, card.y, card.width, card.height, card.radius);
+    drawShadowOf(context, depths.panel, outline);
+    context.save();
     context.beginPath();
-    context.roundRect(card.x, card.y, card.width, card.height, radii.panel);
+    outline();
     context.clip();
-    context.fillStyle = fadeDown(context, card.y, card.y + card.height, "#2f9fe0", "#a8e4fb");
-    context.fillRect(card.x, card.y, card.width, card.height);
-    context.globalAlpha *= alphas.tint;
-    drawRays(context, card.x + 110, card.y + 70, "#fff2b0", now);
-    context.globalAlpha /= alphas.tint;
-    disc(context, "#ffd84a", card.x + 110, card.y + 70, 40);
-    for (const [along, up, size, pace] of [[250, 76, 1, 60], [690, 130, 0.8, 45], [980, 60, 1.1, 75]]) cloud(context, "rgba(255, 255, 255, 0.9)", card.x - 100 + ((along + now / pace) % (card.width + 200)), card.y + up, size * 0.8);
-    drawSea(context, now, false);
-    for (const side of [-1, 1]) {
-        block(context, "#6d4526", boardWidth / 2 + side * 250 - 16, plank.y + 10, 32, 170, 8);
-        block(context, "#8a5a30", boardWidth / 2 + side * 250 - 16, plank.y + 10, 12, 170, 6);
+    if (!drawStage(context, duel.kind, now)) drawLayer(context, "duel", duel.kind, kind.paint);
+    const [lateLeft, lateRight] = duel.slots.map((slot) => (slot === you ? 0 : lead));
+    const spots = kind.draw(context, { bout, slots: duel.slots, time, times: [time - lateLeft, time - lateRight], ending });
+    context.restore();
+    context.lineWidth = 8;
+    for (const [tone, down] of [["#9aa0b4", 7], ["#ffffff", 0]] as const) {
+        context.strokeStyle = tone;
+        frame(context, card.x, card.y + down, card.width, card.height, card.radius);
     }
-    block(context, "#7a4f2b", boardWidth / 2 - plank.half, plank.y + 8, plank.half * 2, 24, 12);
-    block(context, "#c08a52", boardWidth / 2 - plank.half, plank.y, plank.half * 2, 22, 11);
-    for (let board = 1; board < 11; board++) line(context, "#9c6a3a", 3, [[boardWidth / 2 - plank.half + board * 60, plank.y + 4], [boardWidth / 2 - plank.half + board * 60, plank.y + 18]]);
-    const middle = boardWidth / 2 + lead * stepWide;
-    duel.slots.forEach((slot, side) => {
-        const lost = duel.winner !== null && duel.winner !== slot;
-        const fall = lost ? clamp(pushed - 260, 0, 1400) : 0;
-        const x = middle + (side ? 62 : -62) + (lost ? (side ? 1 : -1) * Math.min(150, fall * 0.4) : 0);
-        const y = plank.y - 36 - Math.abs(Math.sin(now / 190 + side)) * 6 + (fall * fall) / 3600;
-        if (y < sea + 20) drawMarkers(context, [{ slot, x, y, size: 36 }]);
-        else drawBurst(context, x, sea + 4, 150, "#ffffff", (fall - 560) / 800, 14);
-        drawPlate(context, slot === you ? named(slot, "You") : fitText(context, nameOf(slot), 260, sizes.title, 700), boardWidth / 2 + (side ? 300 : -300), 440, sizes.title);
-    });
-    drawSea(context, now, true);
-    if (duel.judged) drawBurst(context, middle, plank.y - 40, 110, colours.warning, pushed / 420);
-    const won = duel.winner === null ? "It is a Draw" : `${duel.winner === you ? "You Win" : `${fitText(context, nameOf(duel.winner), 360, sizes.heading, 700)} Wins`} ${countText(duel.stars, "Star")}`;
-    drawPlate(context, duel.endsAt === null ? "Duel" : won, boardWidth / 2, 360, sizes.heading);
-    if (duel.endsAt === null) {
-        block(context, "#0f2233", gauge.x - 9, gauge.y - 9, gauge.width + 18, gauge.height + 18, radii.pill);
-        const shown = pass < 0 ? 0 : pass;
-        const { middle: zone, half } = zoneOf(duel, shown);
-        block(context, "#22c98a", gauge.x + (zone - half) * gauge.width, gauge.y, half * 2 * gauge.width, gauge.height, radii.inner);
-        if (pass >= 0) block(context, "#ffffff", gauge.x + needleAt(duel, pass, now) * gauge.width - 6, gauge.y - 16, 12, gauge.height + 32, 6);
-        duel.slots.forEach((slot, side) => {
-            const hit = duel.hits[slot][shown];
-            if (hit !== undefined) drawPlate(context, hit ? "Hit" : "Miss", boardWidth / 2 + (side ? 300 : -300), gauge.y + 78, sizes.body, hit ? colours.goodTonal : colours.dangerTonal);
-        });
-        if (pass < 0) drawPlate(context, "Click when the needle is in the green", boardWidth / 2, gauge.y + 78, sizes.body);
+    for (const side of sides) drawPlate(context, duel.slots[side] === you ? named(you, "You") : nameOf(duel.slots[side]), ...(kind.names?.[side] ?? ([middle + wayOf(side) * (card.width / 2 - 130), card.y + card.height - 38] as const)));
+    context.globalAlpha = ease(Math.abs(time) / fadeFor) * (1 - ease((ending?.age ?? 0) / fadeFor));
+    if (time < 0) {
+        const width = Math.max(textWidth(context, kind.title, sizes.display, 700), textWidth(context, kind.line, sizes.body, 500)) + padding * 4;
+        drawBoxes(context, [{ x: middle - width / 2, y: card.y + 34, width, height: 156, radius: radii.panel }]);
+        drawText(context, kind.title, middle, card.y + 86, { size: sizes.display, weight: 700, align: "center" });
+        drawText(context, kind.line, middle, card.y + 154, { size: sizes.body, weight: 500, align: "center" });
+    } else if (!ending || ending.age < fadeFor) drawPlate(context, kind.line, middle, card.y + 44, sizes.body);
+    context.globalAlpha = 1;
+    context.save();
+    context.translate(middle * 0.3, (kind.countAt ?? boardHeight / 2) - boardHeight * 0.35);
+    context.scale(0.7, 0.7);
+    if (!ending) drawCountdown(context, (-time * 1000) / countEvery);
+    context.restore();
+    if (ending) {
+        if (duel.winner !== null && ending.winner !== null) {
+            drawConfetti(context, [lookOf(duel.winner).colour, colours.warning, "#ffffff"], Math.max(0, ending.age - 100));
+            drawStars(context, duel.stars, spots[1 - ending.winner], spots[ending.winner], ending.age - 150, kind.pot);
+        }
+        const won = duel.stars ? ` ${countText(duel.stars, "Star")}` : "";
+        const text = duel.winner === null ? "It is a Draw" : duel.winner === you ? `${named(you, "You")} Win${won}` : `${nameOf(duel.winner)} Wins${won}`;
+        drawStamp(context, text, middle, card.y + 110, ending.age, sizes.display);
     }
     context.restore();
+};
+
+let practice: { key: string; duel: Duel; now: number } | null = null;
+const practised = new Set<string>();
+const practiceStep = 310;
+
+export const rehearseDuel = (context: Paint, kind: DuelKind, pairs: readonly [number, number][], nameOf: (slot: number) => string, you: number | undefined): void => {
+    const keyOf = (pair: readonly number[]) => `${kind} ${pair.join(" ")} ${context.canvas.width}`;
+    if (practice && practice.duel.kind !== kind) practised.clear();
+    if (pairs.length === 1 && practice?.key !== keyOf(pairs[0])) practised.delete(keyOf(pairs[0]));
+    const slots = pairs.find((pair) => !practised.has(keyOf(pair)));
+    if (!slots) return;
+    const key = keyOf(slots);
+    if (practice?.key !== key) practice = { key, duel: { ...newDuel(kind, slots, seeded(7), 0, []), stars: duelStars }, now: 0 };
+    const { duel } = practice;
+    do {
+        const { now } = practice;
+        if (now >= duelGone(duel)) return void practised.add(key);
+        const over = overLayer.draw;
+        overLayer.draw = null;
+        drawLayer(context, "duelMap", "", () => {}, null);
+        drawDuel(context, duel, nameOf, { you, now });
+        Object.assign(overLayer, { first: true, draw: over });
+        for (; practice.now < now + practiceStep; practice.now += tickFor) {
+            for (const slot of slots) if (wants(duel, slot, practice.now)) clickDuel(duel, slot, practice.now);
+            tickDuel(duel, slots.map((slot) => ({ slot, away: false, gone: false })), practice.now, []);
+        }
+        if (duel.endsAt !== null) duel.winner = duel.winner === slots[0] ? slots[1] : duel.winner === null ? slots[0] : null;
+    } while (isFinding());
 };

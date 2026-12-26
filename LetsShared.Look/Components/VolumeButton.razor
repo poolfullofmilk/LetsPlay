@@ -1,0 +1,34 @@
+<MudElement HtmlTag="div"
+            Class="volume">
+    <IconButton Icon="@Icon"
+                Text="@Text"
+                Color="@(Value <= 0 ? Color.Error : Color.Default)"
+                Placement="Placement.Left"
+                Disabled="Disabled"
+                OnClick="OnClick" />
+    @if (!Disabled)
+    {
+        <MudElement HtmlTag="div"
+                    Class="volume-pop"
+                    @onpointerdown="() => _from = Value"
+                    @onpointerup="() => _from = 0">
+            <MudPaper Elevation="4"
+                      Class="volume-paper">
+                <MudText Typo="Typo.caption"
+                         Class="volume-level">
+                    @LevelText
+                </MudText>
+                <MudSlider T="double"
+                           Vertical
+                           Value="Value"
+                           ValueChanged="SlideAsync"
+                           Max="Max"
+                           Step="Step"
+                           Color="Color.Info"
+                           Size="Size.Medium"
+                           Variant="Variant.Filled"
+                           aria-label="@($"{Text.Split(' ', 2)[^1]} Volume")" />
+            </MudPaper>
+        </MudElement>
+    }
+</MudElement>

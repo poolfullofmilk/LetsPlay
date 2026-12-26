@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import WindShot, { type WindShotGame, best, endOf, flyFor, partsAt, ranks, revealFor, ringWidth, rounds, shootFor, shotOf, standOf, stuckAt, swayAt, turnsFrom, windAt, yourShot } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/WindShot.ts";
+import WindShot, { type WindShotGame, best, endOf, flyFor, partsAt, ranks, revealFor, ringWidth, rounds, shootFor, shotOf, standOf, stuckAt, swayAt, turnFor, turnTold, turnsFrom, windAt, yourShot } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/WindShot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 import { boardWidth } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -10,8 +10,8 @@ import { frame, goAt, names, slotsOf, sounds, survivesJson } from "../Shared.ts"
 
 const kinds = ranks.flat();
 const stills = kinds.map(() => kinds[0]);
-const endIn = (round: number, seed = 3, kind = kinds[0]) => endOf(seeded(seed), kinds.map(() => kind), round, firstEnd).end;
-const gameOf = (count: number, seed = count): WindShotGame => {
+const endIn = (round: number, seed = 3, kind = kinds[0]) => endOf(seeded(seed), kinds.map(() => kind), round, firstEnd);
+const gameOf = (count: number, seed: number): WindShotGame => {
     const game = WindShot.start(slotsOf(count), seeded(seed), goAt);
     return Object.assign(game, { order: stills, end: { ...game.end, kind: kinds[0] } });
 };
@@ -26,24 +26,21 @@ const clickAt = (game: WindShotGame, slot: number, aim: Point, now: number, lag 
     WindShot.click(game, slot, { kind: "click", x: aim.x, y: aim.y, lag }, now, effects);
     return effects;
 };
-const runs = (game: WindShotGame, from: number, to: number, each: (now: number) => void = () => {}) => {
+const runs = (game: WindShotGame, from: number, to: number) => {
     const effects: Effect[] = [];
-    for (let now = from; now < to; now += frame) {
-        WindShot.tick(game, now, {}, {}, effects);
-        each(now);
-    }
+    for (let now = from; now < to; now += frame) WindShot.tick(game, now, {}, {}, effects);
     return effects;
 };
 const windChecks = (check: Check) => {
     const faults: string[] = [];
     for (let seed = 1; seed <= 200; seed++)
         for (let round = 1; round <= rounds; round++) {
-            const { end, turnsTo } = endOf(seeded(seed * 9 + round), kinds, round, goAt);
+            const end = endOf(seeded(seed * 9 + round), kinds, round, goAt);
             if (!Number.isInteger(end.wind) || !end.wind || Math.abs(end.wind) > 7) faults.push(`wind ${end.wind}`);
             if ((round >= turnsFrom && round % 2 === 0) !== Boolean(end.turn)) faults.push(`round ${round} turns`);
-            if (end.turn && (end.turn.at < goAt + 2200 || end.turn.at > goAt + 3800 || Math.abs(turnsTo - end.wind) < 3)) faults.push(`turn ${end.wind} to ${turnsTo}`);
+            if (end.turn && (end.turn.at < goAt + 2200 || end.turn.at + turnFor > end.until - 2000 || Math.abs(end.turn.wind - end.wind) < 3)) faults.push(`turn ${end.wind} to ${end.turn.wind}`);
         }
-    check("the wind is 1 to 7 rings from either side, and in every even round from 4 turns once by 3 rings or more", !faults.length, faults.slice(0, 3).join("; "));
+    check("the wind is 1 to 7 rings from either side, and in every even round from 4 turns once by 3 rings or more, never in the last two seconds", !faults.length, faults.slice(0, 3).join("; "));
 
     const end = { ...endIn(2), wind: 3 };
     const at = firstEnd + 1000;
@@ -87,7 +84,8 @@ const targetChecks = (check: Check) => {
     const games = Array.from({ length: 60 }, (_, seed) => WindShot.start(slotsOf(2), seeded(seed + 1), goAt).order);
     check("ten different targets a game, standing ones first, and games differ", games.every((order) => order.length === rounds && new Set(order).size === rounds && order.every((kind, index) => ranks[index < 3 ? 0 : index < 7 ? 1 : 2].includes(kind))) && new Set(games.map((order) => order.join())).size === 60);
 
-    const scored = (kind: (typeof kinds)[number], worth: number, at = firstEnd + 1000) => {
+    const scored = (kind: (typeof kinds)[number], worth: number) => {
+        const at = firstEnd + 1000;
         const end = endIn(2, 5, kind);
         const part = partsAt(end, at).find((each) => each.worth === worth);
         return part ? shotOf(end, aimAt(end, at, part), at).score : null;
@@ -114,16 +112,16 @@ const shootChecks = (check: Check) => {
     const page = { now: now + 10, secret: null, clickedAt: now, pointer: aimFor(game, now) };
     check("your own arrow flies at your click, and comes back when the host never heard it", yourShot(fresh, page)?.score === best && yourShot(fresh, { ...page, now: now + 800 }) === null && yourShot(fresh, { ...page, secret: game.shots[0] }) === game.shots[0]);
 
-    const turning = gameOf(2, 7);
-    Object.assign(turning, endOf(turning.random, stills, turnsFrom, goAt));
-    const at = turning.end.turn!.at;
-    let leaked = 0;
-    const effects = runs(turning, goAt, at + frame, (time) => (leaked += WindShot.view(turning).end.turn!.wind !== null && time < at - lead ? 1 : 0));
-    const [before, after] = [windAt(turning.end, at - 1), windAt(turning.end, at)];
-    clickAt(turning, 0, { x: boardWidth / 2, y: 520 }, at + 60, 80);
-    clickAt(turning, 1, { x: boardWidth / 2, y: 520 }, at + 60, 20);
-    const drift = [0, 1].map((slot) => turning.shots[slot].x - boardWidth / 2 - swayAt(at + (slot ? 40 : -20)).x);
-    check("the turned wind reaches the view 150 ms ahead, and an arrow flies in the wind its player saw", leaked === 0 && effects.some((effect) => effect.kind === "sound" && effect.name === "whistle" && effect.at === at) && after === turning.turnsTo && Math.abs(drift[0] - before * ringWidth) <= 1 && Math.abs(drift[1] - after * ringWidth) <= 1, `${before} to ${after}`);
+    const turning = gameOf(3, 7);
+    turning.end = endOf(turning.random, stills, turnsFrom, goAt);
+    const { at, wind } = turning.end.turn!;
+    const known = WindShot.view(turning).end.turn?.wind;
+    const calls = runs(turning, goAt, at + turnFor + 100).flatMap((effect) => (effect.kind === "sound" ? [`${effect.name} ${effect.at! - at}`] : []));
+    const drifts = [-20, 120, turnFor + 20].map((since, slot) => {
+        clickAt(turning, slot, { x: boardWidth / 2, y: 520 }, at + turnFor + 100, turnFor + 100 - since);
+        return [(turning.shots[slot].x - boardWidth / 2 - swayAt(at + since).x) / ringWidth, windAt(turning.end, at + since)];
+    });
+    check("the wind to come stands in the view from the start, a whistle calls it a second before, and an arrow flies in the wind its player saw, while it turns too", known === wind && calls.join() === `whistle ${-turnTold},glide 0` && drifts[0][1] === turning.end.wind && drifts[2][1] === wind && new Set(drifts.map(([, seen]) => seen)).size === 3 && drifts.every(([drifted, seen]) => Math.abs(drifted - seen) < 0.05), `${calls.join()}; ${drifts.map(([, seen]) => seen).join(" to ")}`);
 };
 
 const payChecks = (check: Check) => {

@@ -1,15 +1,17 @@
 import { type BySlot, type DrawPage, type Effect, type MiniGame, type MiniGameState, type Point, type Random, isClick, pointing } from "../Contract.ts";
-import { clamp } from "../Geometry.ts";
+import { clamp, mix, smooth } from "../Geometry.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
 import { between, newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
 import { type Paint, type Spot, block, bush, cloud, disc, flood, line, oak, ring, shade, shadow, shape, vignette, wash } from "../Scenery.ts";
-import { alpha, belowRound, boardWidth, cardsTop, colours, countText, domed, drawFinds, drawLayer, drawPlate, drawPop, drawResultCards, drawRound, drawText, ease, fadeFor, markers, pointerSize, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, belowRound, boardWidth, cardsTop, colours, countText, domed, drawFinds, drawLayer, drawPlate, drawPop, drawResultCards, drawRound, drawText, ease, fadeFor, markers, pillHeight, pointerSize, roundTop, sizes, strokes, swell, terrain } from "../Theme.ts";
 import { answerFor, firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
+import { arrowStep, arrowToy, bannerToy, drawComingSign, drawFairLife, drawGrass, drawMoves, drawSockToy, drawWayToy, fair, layFair, layStand, pieceToy, way } from "../Toy/Places/WindShot.ts";
+import { layAhead } from "../Toy/Toys.ts";
 import { paintCastle, paintSign, waving } from "./MiniGolf.ts";
 
 interface Turn {
     at: number;
-    wind: number | null;
+    wind: number;
 }
 
 interface End {
@@ -22,7 +24,7 @@ interface End {
     turn: Turn | null;
 }
 
-export interface Shot extends Point {
+interface Shot extends Point {
     part: number;
     score: number;
     at: number;
@@ -34,7 +36,8 @@ export interface WindShotGame extends MiniGameState {
     random: Random;
     order: Kind[];
     end: End;
-    turnsTo: number;
+    called: number;
+    next: End | null;
     shots: Shots;
     endedAt: number | null;
     nextAt: number;
@@ -45,6 +48,7 @@ export interface WindShotGame extends MiniGameState {
 interface WindShotView {
     endsAt: number;
     end: End;
+    next: End | null;
     shot: number[];
     shots: Shots | null;
     endedAt: number | null;
@@ -55,6 +59,8 @@ export const rounds = 10;
 export const shootFor = 7000;
 export const revealFor = 3000;
 export const turnsFrom = 4;
+export const turnTold = 1000;
+export const turnFor = 500;
 
 export const ringWidth = 32;
 export const best = 10;
@@ -84,10 +90,10 @@ const grown = (share: number): number => clamp(Math.min(share, 1 - share) * 9, 0
 const sided = (random: Random): number => (random() < 0.5 ? -1 : 1);
 const range = (count: number): number[] => Array.from({ length: count }, (_, index) => index);
 
-export const field = { left: 560, right: 1580, middle: 1070, ground: 872 };
+const field = { left: 560, right: 1580, middle: 1070, ground: 872 };
 const high = 206;
 const beltRows = [{ y: 408, radius: 48, worths: [10, 7] }, { y: 622, radius: 60, worths: [5, 3] }];
-export const balesAt = [0, 1, 2, 3].map((index) => ({ x: 670 + index * 268, y: 770 + (index % 2) * 26 }));
+const balesAt = [0, 1, 2, 3].map((index) => ({ x: 670 + index * 268, y: 770 + (index % 2) * 26 }));
 
 const kinds = {
     still: (random) => {
@@ -209,7 +215,8 @@ const scoreOn = ({ x, y, radius, squeeze = 1, worth, rings }: Piece, spot: Point
 
 export const swayAt = (at: number): Point => ({ x: Math.sin(at / 520) * swayBy.x, y: Math.sin(at / 370 + 1) * swayBy.y });
 
-export const windAt = (end: End, at: number): number => (end.turn && end.turn.wind !== null && at >= end.turn.at ? end.turn.wind : end.wind);
+const blowingAt = ({ wind, turn }: End, at: number): number => (turn ? mix(wind, turn.wind, ease((at - turn.at) / turnFor)) : wind);
+export const windAt = (end: End, at: number): number => Math.round(blowingAt(end, at));
 
 export const shotOf = (end: End, aim: Point, at: number): Shot => {
     const sway = swayAt(at);
@@ -227,22 +234,23 @@ export const stuckAt = (end: End, shot: Shot, at: number, over = 0): Point => {
 
 const windOf = (random: Random, round: number): number => whole(random, round > 3 ? 2 : 1, Math.min(7, round + 3)) * sided(random);
 
-export const endOf = (random: Random, order: readonly Kind[], round: number, at: number): { end: End; turnsTo: number } => {
+export const endOf = (random: Random, order: readonly Kind[], round: number, at: number): End => {
     const wind = windOf(random, round);
-    let turnsTo = windOf(random, round);
-    while (Math.abs(turnsTo - wind) < 3) turnsTo = windOf(random, round);
-    const turn = round >= turnsFrom && round % 2 === 0 ? { at: at + Math.round(between(random, 2200, 3800)), wind: null } : null;
-    return { end: { round, kind: order[round - 1], seed: newSeed(random), at, until: at + shootFor, wind, turn }, turnsTo };
+    let after = windOf(random, round);
+    while (Math.abs(after - wind) < 3) after = windOf(random, round);
+    const turn = round >= turnsFrom && round % 2 === 0 ? { at: at + Math.round(between(random, 2200, 3800)), wind: after } : null;
+    return { round, kind: order[round - 1], seed: newSeed(random), at, until: at + shootFor, wind, turn };
 };
 
 const startEnd = (game: WindShotGame, effects: Effect[]) => {
-    Object.assign(game, endOf(game.random, game.order, game.end.round + 1, game.nextAt), { shots: {}, endedAt: null });
+    Object.assign(game, { end: game.next, next: null, called: 0, shots: {}, endedAt: null });
     effects.push({ kind: "note", text: `Started Arrow ${game.end.round} Of ${rounds}` });
 };
 
 const settle = (game: WindShotGame, now: number, effects: Effect[]) => {
     game.endedAt = Math.round(now);
     game.nextAt = game.endedAt + revealFor;
+    game.next = game.end.round < rounds ? endOf(game.random, game.order, game.end.round + 1, game.nextAt) : null;
     for (const slot of game.slots) {
         const score = game.shots[slot]?.score ?? 0;
         game.points[slot] += score;
@@ -365,13 +373,22 @@ const paintMeadow = (context: Paint) => {
     vignette(context, 0.3);
 };
 
+const layMeadow = layFair(tents, post, board, roundTop);
 const sockTones = ["#e8694f", "#fff3df"];
 const drawSock = (context: Paint, wind: number, now: number) => {
     const lift = clamp(Math.abs(wind) / 6, 0.12, 1);
     const side = wind < 0 ? -1 : 1;
     let [x, y, angle] = [post.x + side * 8, post.top, Math.PI / 2 - lift * 1.45];
+    const spots = Array.from({ length: 6 }, (_, part): [number, number, number] => {
+        const bent = angle + Math.sin(now / 230 - part * 0.9) * 0.1 * lift;
+        const spot: [number, number, number] = [x, y, side < 0 ? Math.PI - bent : bent];
+        [x, y, angle] = [x + Math.cos(bent) * 29 * side, y + Math.sin(bent) * 29, angle + 0.05 * (1 - lift)];
+        return spot;
+    });
+    if (drawSockToy(context, spots)) return;
+    [x, y, angle] = [post.x + side * 8, post.top, Math.PI / 2 - lift * 1.45];
     for (let part = 0; part < 6; part++) {
-        const bent = angle + Math.sin(now / (340 - lift * 160) - part * 0.9) * 0.1 * lift;
+        const bent = angle + Math.sin(now / 230 - part * 0.9) * 0.1 * lift;
         const [wide, narrow, long] = [27 - part * 2.6, 24.4 - part * 2.6, 29];
         const [endX, endY] = [x + Math.cos(bent) * long * side, y + Math.sin(bent) * long];
         const [acrossX, acrossY] = [-Math.sin(bent) * side, Math.cos(bent)];
@@ -380,25 +397,68 @@ const drawSock = (context: Paint, wind: number, now: number) => {
     }
 };
 
-const drawWind = (context: Paint, wind: number, now: number) => {
-    const [middleX, middleY] = [post.x, board.y + board.height / 2];
-    const side = wind < 0 ? -1 : 1;
-    const slide = Math.sin(now / 260) * 5 * side;
-    const at = (across: number, down: number): Spot => [middleX - 56 + side * across + slide, middleY + down];
-    shape(context, colours.warning, [at(-58, -15), at(6, -15), at(6, -44), at(60, 0), at(6, 44), at(6, 15), at(-58, 15)], 9);
-    drawText(context, String(Math.abs(wind)), middleX + 72, middleY, { size: sizes.huge, weight: 700, align: "center" });
+const drawWay = (context: Paint, x: number, y: number, size: number, wind: number) => {
+    if (!wind) return;
+    context.save();
+    context.translate(x, y);
+    context.scale(clamp(wind, -1, 1) * size, size);
+    if (!drawWayToy(context)) shape(context, colours.warning, way, 9);
+    context.restore();
 };
 
-const drawGusts = (context: Paint, wind: number, now: number) => {
-    context.lineCap = "round";
-    for (let gust = 0; gust < 16; gust++) {
-        const pace = (0.05 + Math.abs(wind) * 0.07) * (0.8 + (gust % 5) * 0.1);
-        const span = boardWidth + 500;
-        const along = (gust * 397 + now * pace) % span;
-        const x = (wind < 0 ? span - along : along) - 250;
-        const y = 150 + ((gust * 211) % 720) + Math.sin(now / 900 + gust) * 14;
+const signAt = ({ end, next, endedAt }: WindShotView, at: number): number => {
+    const blown = blowingAt(end, Math.min(at, endedAt ?? at));
+    return next ? mix(blown, next.wind, ease((at - next.at + lead) / turnFor + 1)) : blown;
+};
+
+const drawWind = (context: Paint, wind: number, now: number) => {
+    const y = board.y + board.height / 2;
+    drawWay(context, post.x - 56 + Math.sin(now / 260) * 5, y - 2, 1, wind);
+    drawText(context, String(Math.abs(Math.round(wind))), post.x + 72, y, { size: sizes.huge, weight: 700, align: "center" });
+};
+
+const drawComing = (context: Paint, { end: { at, turn }, endedAt }: WindShotView, now: number) => {
+    if (!turn) return;
+    const left = turn.at - now;
+    const shown = ease((now - at + lead) / 260) * (1 - ease((-left - turnFor / 2) / fadeFor)) * (endedAt === null ? 1 : 1 - ease((now - endedAt) / fadeFor));
+    if (shown <= 0) return;
+    const [top, middle] = [board.y + board.height + 8, 92];
+    swell(context, post.x, top, shown, () => {
+        if (!drawComingSign(context)) {
+            disc(context, terrain.trunk, 0, middle, 72);
+            disc(context, "#3a2c22", 0, middle, 58);
+        }
+        drawWay(context, -20, middle - 1, 0.44, turn.wind);
+        drawText(context, String(Math.abs(turn.wind)), 28, middle, { size: sizes.heading, weight: 700, align: "center" });
+        context.lineWidth = strokes.bold;
+        context.lineCap = "round";
+        context.strokeStyle = colours.warning;
+        context.beginPath();
+        context.arc(0, middle, 65, -Math.PI / 2, -Math.PI / 2 + clamp(left / (turn.at - at), 0.001, 1) * Math.PI * 2);
+        context.stroke();
+    }, 0.13 * Math.sin(now / 75) * ease(1 - left / turnTold) * Number(left < turnTold));
+    if (left <= 0) return;
+    context.globalAlpha = Math.min(1, shown, left / 300);
+    drawPlate(context, `Turns in ${Math.ceil(left / 1000)}s`, post.x, top + middle + 104, sizes.body, colours.warningTonal);
+    context.globalAlpha = 1;
+};
+
+const swungAt = ({ end, next, endedAt }: WindShotView, at: number): number => {
+    const { wind, turn } = end;
+    const swung = turn ? mix(wind, turn.wind, smooth(clamp((Math.min(at, endedAt ?? at) - turn.at + turnTold) / (turnTold + turnFor), 0, 1))) : wind;
+    return next ? mix(swung, next.wind, smooth(clamp((at - next.at + lead) / turnTold + 1, 0, 1))) : swung;
+};
+
+const gustFor = 1800;
+const drawGusts = (context: Paint, view: WindShotView, now: number) => {
+    const { end, endedAt } = view;
+    const shown = endedAt === null ? (end.round > 1 ? ease((now - end.at + lead) / 400) : 1) : 1 - ease((now - endedAt) / 400);
+    for (let gust = 0; gust < 22; gust++) {
+        const [age, turn] = [(now + gust * 397) % gustFor, Math.floor((now + gust * 397) / gustFor)];
+        const wind = swungAt(view, now - age / 2);
+        const [x, y] = [((gust * 397 + turn * 613) % (boardWidth + 200)) - 100 + wind * age * 0.075, 150 + ((gust * 211 + turn * 149) % 720) + Math.sin(now / 900 + gust) * 14];
         const long = 46 + Math.abs(wind) * 20;
-        line(context, alpha("#ffffff", 0.1 + Math.abs(wind) * 0.035), 4, [[x - long / 2, y + 5], [x - long / 6, y - 7], [x + long / 6, y + 7], [x + long / 2, y - 3]]);
+        line(context, alpha("#ffffff", (0.12 + Math.abs(wind) * 0.045) * shown * Math.sin((age / gustFor) * Math.PI)), 4, [[x - long / 2, y + 5], [x - long / 6, y - 7], [x + long / 6, y + 7], [x + long / 2, y - 3]]);
     }
 };
 
@@ -406,7 +466,7 @@ const timber = { dark: "#6d4f35", light: "#8d6a48", pale: "#a77e55", deep: "#4c3
 const gold = "#e2a832";
 const toneOf = (worth: number): string => (worth === best ? gold : worth > 5 ? "#d2553f" : worth > 2 ? "#3f7fc0" : "#4a9a80");
 
-const beam = (context: Paint, from: Spot, to: Spot, width = 24) => {
+const beam = (context: Paint, from: Spot, to: Spot, width: number) => {
     line(context, timber.dark, width, [from, to]);
     line(context, timber.light, width * 0.4, [[from[0] - width * 0.2, from[1] - width * 0.1], [to[0] - width * 0.2, to[1] - width * 0.1]]);
 };
@@ -539,6 +599,14 @@ const drawRings = (context: Paint, { x, y, radius, rings = best, squeeze = 1 }: 
     }
     context.stroke();
     disc(context, alpha("#ffffff", 0.1), -radius * 0.28, -radius * 0.34, radius * 0.6, radius * 0.47, -0.6);
+    context.restore();
+};
+
+const drawNumbers = (context: Paint, { x, y, radius, rings = best, squeeze = 1 }: Piece) => {
+    const each = radius / rings;
+    context.save();
+    context.translate(x, y);
+    context.scale(squeeze, 1);
     if (each > 26) for (let index = 0; index < rings - 1; index++) for (const side of [-1, 1]) drawText(context, String((index + 1) * (best / rings)), side * (radius - (index + 0.5) * each), 0, { weight: 700, align: "center" });
     drawText(context, String(best), 0, 1, { size: each > 26 ? sizes.label : Math.max(14, Math.round(each * 1.1)), weight: 700, align: "center" });
     context.restore();
@@ -548,10 +616,21 @@ const drawWorth = (context: Paint, { x, y, radius, worth }: Piece, down = 0) => 
     if (radius > 26) drawText(context, String(worth), x, y + down, { size: radius > 50 ? sizes.heading : sizes.title, weight: 700, align: "center" });
 };
 
+const drawWords: { [look in Look]?: (context: Paint, part: Piece) => void } = {
+    rings: drawNumbers,
+    aloft: drawNumbers,
+    straw: (context, part) => drawWorth(context, part, (-4 * part.radius) / 80),
+    apple: (context, { x, y, worth }) => drawText(context, String(worth), x, y, { size: sizes.title, weight: 700, align: "center" }),
+    shield: (context, { x, y, worth }) => drawText(context, String(worth), x, y, { size: sizes.heading, weight: 700, align: "center" }),
+    duck: (context, part) => drawWorth(context, part, part.radius * 0.06),
+    plate: (context, part) => drawWorth(context, part),
+    balloon: (context, part) => drawWorth(context, part),
+    pumpkin: (context, part) => drawWorth(context, part),
+};
+
 const drawParts: { [look in Look]: (context: Paint, part: Piece, tone: number, now: number) => void } = {
     rings: drawRings,
-    straw: (context, part) => {
-        const { x, y, radius } = part;
+    straw: (context, { x, y, radius }) => {
         const size = radius / 80;
         shade(context, x, y + 178 * size, 78 * size, 16 * size);
         beam(context, [x, y - 40 * size], [x, y + 176 * size], 18 * size);
@@ -560,7 +639,6 @@ const drawParts: { [look in Look]: (context: Paint, part: Piece, tone: number, n
         for (const lean of [-44, -24, -4, 18, 40]) line(context, "#f0d283", 7, [[x + lean * size, y + 62 * size], [x + lean * 1.3 * size, y + 96 * size]]);
         shape(context, "#3f7fc0", [[x - 96 * size, y - 58 * size], [x + 96 * size, y - 58 * size], [x + 92 * size, y - 10 * size], [x + 60 * size, y - 6 * size], [x + 68 * size, y + 78 * size], [x - 68 * size, y + 78 * size], [x - 60 * size, y - 6 * size], [x - 92 * size, y - 10 * size]], 16);
         line(context, "#2f5f92", 9, [[x - 64 * size, y + 48 * size], [x + 64 * size, y + 48 * size]], "butt");
-        drawWorth(context, part, -4 * size);
     },
     head: (context, { x, y, radius }) => {
         shape(context, "#d2553f", [[x - radius * 0.8, y + radius * 0.75], [x + radius * 0.8, y + radius * 0.75], [x + radius * 0.5, y + radius * 1.3], [x - radius * 0.5, y + radius * 1.3]], 8);
@@ -571,24 +649,19 @@ const drawParts: { [look in Look]: (context: Paint, part: Piece, tone: number, n
         }
         line(context, "#3a2c22", 4, [[x - radius * 0.34, y + radius * 0.4], [x - radius * 0.12, y + radius * 0.52], [x + radius * 0.12, y + radius * 0.52], [x + radius * 0.34, y + radius * 0.4]]);
     },
-    apple: (context, part) => {
-        const { x, y, radius } = part;
+    apple: (context, { x, y, radius }) => {
         line(context, timber.deep, 6, [[x, y - radius * 0.7], [x + 5, y - radius * 1.3]]);
         disc(context, "#6cb35c", x + 18, y - radius * 1.12, 15, 7, -0.5);
         disc(context, domed(context, "#d8402f", x, y, radius), x, y, radius);
-        drawText(context, String(part.worth), x, y, { size: sizes.title, weight: 700, align: "center" });
     },
-    shield: (context, part) => {
-        const { x, y, radius, worth } = part;
+    shield: (context, { x, y, radius, worth }) => {
         const at = (size: number): Spot[] => [[x - size, y - size * 0.86], [x, y - size], [x + size, y - size * 0.86], [x + size * 0.94, y + size * 0.2], [x, y + size * 1.08], [x - size * 0.94, y + size * 0.2]];
         shape(context, alpha(colours.chrome, 0.28), at(radius + 7), 22);
         shape(context, "#e9dcc2", at(radius), 20);
         shape(context, toneOf(worth), at(radius - 9), 16);
         shape(context, alpha("#ffffff", 0.14), [[x, y - radius + 10], [x + radius - 10, y - radius * 0.76], [x + radius * 0.82, y + radius * 0.16], [x, y + radius * 0.92]], 12);
-        drawText(context, String(worth), x, y, { size: sizes.heading, weight: 700, align: "center" });
     },
-    duck: (context, part) => {
-        const { x, y, radius, worth, turned = 1 } = part;
+    duck: (context, { x, y, radius, worth, turned = 1 }) => {
         const tone = toneOf(worth);
         const at = (across: number, up: number): Spot => [x + across * radius * turned, y - up * radius];
         shape(context, tone, [at(-0.6, 0.1), at(-1.35, 0.62), at(-0.9, -0.5)], 8);
@@ -597,14 +670,11 @@ const drawParts: { [look in Look]: (context: Paint, part: Piece, tone: number, n
         disc(context, domed(context, tone, x, y, radius), ...at(0, -0.06), radius * 1.04, radius * 0.8);
         disc(context, "#ffffff", ...at(0.7, 0.9), radius * 0.13);
         disc(context, "#22282f", ...at(0.74, 0.9), radius * 0.07);
-        drawWorth(context, part, radius * 0.06);
     },
-    plate: (context, part) => {
-        const { x, y, radius, worth } = part;
+    plate: (context, { x, y, radius, worth }) => {
         disc(context, alpha(colours.chrome, 0.28), x, y + 3, radius + 6);
         disc(context, "#e9dcc2", x, y, radius);
         disc(context, domed(context, toneOf(worth), x, y, radius - 8), x, y, radius - 8);
-        drawWorth(context, part);
     },
     boar: (context, { x, y, radius, turned = 1 }, _tone, now) => {
         const at = (across: number, up: number): Spot => [x + across * radius * turned, y - up * radius];
@@ -630,24 +700,20 @@ const drawParts: { [look in Look]: (context: Paint, part: Piece, tone: number, n
         for (let straw = 0; straw < 16; straw++) line(context, straw % 2 ? "#f2d27f" : "#c4973f", 4, [[x - 104 + (straw % 8) * 28, y - 46 + straw * 7], [x - 86 + (straw % 8) * 28, y - 52 + straw * 7]]);
         for (const across of [-54, 54]) block(context, "#a5502f", x + across - 6, y - 71, 12, 150, 4);
     },
-    balloon: (context, part) => {
-        const { x, y, radius, worth, turned = 0 } = part;
+    balloon: (context, { x, y, radius, worth, turned = 0 }) => {
         const tone = toneOf(worth);
         line(context, alpha("#ffffff", 0.6), 3, [[x, y + radius * 1.16], [x + Math.sin(y / 60 + turned) * 8, y + radius * 1.16 + 34], [x, y + radius * 1.16 + 64]]);
         shape(context, tone, [[x, y + radius * 0.9], [x - radius * 0.2, y + radius * 1.22], [x + radius * 0.2, y + radius * 1.22]], 4);
         disc(context, domed(context, tone, x, y, radius), x, y, radius, radius * 1.08);
         disc(context, alpha("#ffffff", 0.4), x - radius * 0.42, y - radius * 0.5, radius * 0.2, radius * 0.3, 0.6);
-        drawWorth(context, part);
     },
-    pumpkin: (context, part) => {
-        const { x, y, radius, turned = 0 } = part;
+    pumpkin: (context, { x, y, radius, turned = 0 }) => {
         context.save();
         context.translate(x, y);
         context.rotate(turned * 7);
         block(context, "#4f7d3a", -6, -radius * 1.2, 13, radius * 0.4, 5);
         for (const [across, wide] of [[-0.5, 0.5], [0.5, 0.5], [-0.22, 0.46], [0.22, 0.46], [0, 0.4]]) disc(context, domed(context, across % 0.5 ? "#ee8f35" : "#c96a1f", across * radius, 0, radius), across * radius, 0, wide * radius, radius * 0.92);
         context.restore();
-        drawWorth(context, part);
     },
     aloft: (context, part, tone) => {
         const { x, y, radius } = part;
@@ -677,23 +743,49 @@ const drawTarget = (context: Paint, end: End, now: number, over: number, popped:
     const { tone, x = field.middle, flies } = standOf(end);
     const parts = partsAt(end, now, over);
     const base = context.globalAlpha;
-    if (end.round > 1) context.globalAlpha = ease((now - end.at + lead) / 260);
-    drawBacks[end.kind]?.(context, parts, x);
-    for (const [index, part] of parts.entries()) if (!flies || !popped.some((shot) => shot.part === index)) drawParts[part.look](context, part, tone, now);
+    if (end.round > 1) context.globalAlpha = base * ease((now - end.at + lead) / 260);
+    const isLaid = fair.layer(context, `windShot stand ${end.round % 2}`, `${end.kind} ${end.seed}`, layStand(end.kind, parts, x, palettes[tone], toneOf));
+    if (isLaid) drawMoves(context, end.kind, parts, x);
+    else drawBacks[end.kind]?.(context, parts, x);
+    for (const [index, part] of parts.entries()) {
+        if (flies && popped.some((shot) => shot.part === index)) continue;
+        if (!isLaid || !pieceToy(context, end.kind, part, tone, palettes[tone], toneOf(part.worth), now)) drawParts[part.look](context, part, tone, now);
+        drawWords[part.look]?.(context, part);
+    }
     context.globalAlpha = base;
 };
 
-const drawArrow = (context: Paint, slot: number, hit: Point, fan: number, size: number, yours: boolean) => {
-    const angle = Math.PI / 2 + fan;
-    const at = (far: number, aside = 0): Spot => [hit.x + (Math.cos(angle) * far - Math.sin(angle) * aside) * size, hit.y + (Math.sin(angle) * far + Math.cos(angle) * aside) * size];
-    disc(context, alpha(colours.chrome, 0.5), hit.x, hit.y, 8 * size);
-    line(context, "#f7ead0", 6 * size, [at(0), at(58)]);
-    for (const aside of [-1, 1]) line(context, lookOf(slot).colour, 6 * size, [at(34), at(50, aside * 11)]);
-    const [x, y] = at(68);
-    disc(context, yours ? colours.text : alpha(colours.chrome, 0.4), x, y, 20 * size);
-    disc(context, colours.page, x, y, 17 * size);
-    drawMarker(context, slot, x, y, (markers.card - 3) * size);
+const drawBanners = (context: Paint, wind: number, now: number) => {
+    for (const [at, { x, foot, size }] of tents.entries()) if (!bannerToy(context, x, foot - 240 * size, wind, size * 1.2, at, now)) shape(context, "#f0b45c", waving(x, foot - 244 * size, (wind < 0 ? -1 : 1) * (26 + Math.abs(wind) * 5) * size, 26 * size, now), 4);
 };
+
+const drawAhead = (context: Paint, end: End, now: number, slots: readonly number[]) => {
+    drawTarget(context, end, end.at, 0, []);
+    for (const slot of slots) for (let step = -2; step < 3; step++) drawArrow(context, slot, { x: 0, y: 0 }, step * arrowStep, 1, !step);
+    for (const wind of [-7, -4, -1, 1, 4, 7]) {
+        drawBanners(context, wind, now);
+        drawSock(context, wind, now);
+    }
+    drawComingSign(context);
+    drawWayToy(context);
+    drawGrass(context, 0, now);
+    drawFairLife(context, 7, 6000);
+};
+
+const drawArrow = (context: Paint, slot: number, hit: Point, fan: number, size: number, yours: boolean) =>
+    swell(context, hit.x, hit.y, size, () => {
+        const at = (far: number, aside = 0): Spot => [-Math.sin(fan) * far - Math.cos(fan) * aside, Math.cos(fan) * far - Math.sin(fan) * aside];
+        const { colour } = lookOf(slot);
+        const [x, y] = at(68);
+        disc(context, alpha(colours.chrome, 0.5), 0, 0, 8);
+        if (!arrowToy(context, colour, fan, yours ? "#f4f4f4" : "#5a5a5a")) {
+            line(context, "#f7ead0", 6, [at(0), at(58)]);
+            for (const aside of [-1, 1]) line(context, colour, 6, [at(34), at(50, aside * 11)]);
+            disc(context, yours ? colours.text : alpha(colours.chrome, 0.4), x, y, 20);
+            disc(context, colours.page, x, y, 17);
+        }
+        drawMarker(context, slot, x, y, markers.card - 3);
+    });
 
 export const flyFor = 280;
 const drawFlying = (context: Paint, slot: number, shot: Shot, to: Point, now: number) => {
@@ -710,22 +802,21 @@ const drawSight = (context: Paint, slot: number, { x, y }: Point) => {
     drawMarkers(context, [{ slot, x, y, size: pointerSize - 3 }]);
 };
 
-const turnShown = 2000;
 const anotherTry = 420;
 
 export default {
     id: "windShot",
     title: "Wind Shot",
-    rules: ["Aim against the wind", "Hit the highest number"],
+    rules: ["Aim against the wind", "Hit the highest number", "Small sign shows the next wind"],
     blurb: "Shoot arrows against the wind",
     track: "western",
     mouse: "point",
     air: "leaves",
-    noticeTop: belowRound,
+    noticeTop: belowRound + pillHeight,
 
     start: (slots, random, goAt) => {
         const order = orderOf(random);
-        return { slots, random, order, ...endOf(random, order, 1, Math.round(goAt) + firstAfter), shots: {}, endedAt: null, nextAt: 0, points: zeros(slots), tens: zeros(slots) };
+        return { slots, random, order, end: endOf(random, order, 1, Math.round(goAt) + firstAfter), called: 0, next: null, shots: {}, endedAt: null, nextAt: 0, points: zeros(slots), tens: zeros(slots) };
     },
 
     tick: (game, now, _positions, _lags, effects) => {
@@ -734,9 +825,10 @@ export default {
             if (end.round < rounds && now >= game.nextAt - lead) startEnd(game, effects);
             return;
         }
-        if (end.turn && end.turn.wind === null && now >= end.turn.at - lead) {
-            game.end = { ...end, turn: { at: end.turn.at, wind: game.turnsTo } };
-            effects.push({ kind: "sound", name: "whistle", at: end.turn.at });
+        const call = end.turn && [{ name: "whistle", at: end.turn.at - turnTold }, { name: "glide", at: end.turn.at }][game.called];
+        if (call && now >= call.at - lead) {
+            game.called += 1;
+            effects.push({ kind: "sound", ...call });
         }
         const present = game.slots.filter((slot) => !game.away?.has(slot));
         if (now >= end.until + grace || (now >= end.at && present.every((slot) => game.shots[slot] && now >= game.shots[slot].at + flyFor + grace))) settle(game, now, effects);
@@ -754,6 +846,7 @@ export default {
     view: (game) => ({
         endsAt: game.endedAt === null ? game.end.until : game.nextAt,
         end: game.end,
+        next: game.next,
         shot: game.slots.filter((slot) => game.shots[slot]),
         shots: game.endedAt === null ? null : Object.fromEntries(game.slots.flatMap((slot) => (game.shots[slot] ? [[slot, game.shots[slot]]] : []))),
         endedAt: game.endedAt,
@@ -784,35 +877,44 @@ export default {
     draw: (context, view, page) => {
         const { now, you } = page;
         const { end, endedAt, shots } = view;
-        drawLayer(context, "windShot", "meadow", paintMeadow, 1.5);
-        const was = end.wind;
-        const turned = end.turn && end.turn.wind !== null ? ease((now - end.turn.at) / 500) : 0;
-        const wind = was + (windAt(end, now) - was) * turned;
-        for (const { x, foot, size } of tents) shape(context, "#f0b45c", waving(x, foot - 244 * size, (wind < 0 ? -1 : 1) * (26 + Math.abs(wind) * 5) * size, 26 * size, now), 4);
+        const coming = view.next ?? (now < end.at ? end : null);
+        if (coming) layAhead(`windShot ${coming.round} ${coming.seed}`, () => drawAhead(context, coming, now, Object.keys(view.points).map(Number)));
+        const wind = swungAt(view, now);
+        if (!fair.sky(context, "windShot", now + wind * 2500, 6) || !fair.layer(context, "windShot", "meadow", layMeadow)) drawLayer(context, "windShot", "meadow", paintMeadow, 1.5);
+        drawFairLife(context, wind, now);
+        drawBanners(context, wind, now);
         drawSock(context, wind, now);
-        drawGusts(context, wind, now);
+        drawGusts(context, view, now);
         const live = now >= end.at;
-        if (live) drawWind(context, windAt(end, now), now);
-        if (live && end.turn && endedAt === null && now < end.turn.at + turnShown) drawPlate(context, now < end.turn.at ? `Turns in ${Math.ceil((end.turn.at - now) / 1000)}s` : "The Wind Turned", post.x, board.y + board.height + 44, sizes.body, colours.warningTonal);
-        drawRound(context, end.round, rounds);
+        context.globalAlpha = end.round > 1 ? 1 : ease((now - end.at) / fadeFor);
+        drawWind(context, signAt(view, now), now);
+        context.globalAlpha = 1;
+        drawComing(context, view, now);
+        drawGrass(context, wind, now);
+        drawRound(context, end.round, rounds, true);
         const mine = you !== undefined && view.points[you] !== undefined && endedAt === null ? yourShot(view, page) : null;
         const over = endedAt === null ? 0 : ease((now - endedAt) / fadeFor);
         const popped = [...Object.values(shots ?? {}).map((shot) => ({ ...shot, gone: endedAt ?? 0 })), ...(mine && now >= mine.at + flyFor ? [{ ...mine, gone: mine.at + flyFor }] : [])];
+        const leaving = endedAt === null || end.round === rounds ? 1 : ease((view.endsAt - lead - now) / fadeFor);
+        context.globalAlpha = leaving;
         drawTarget(context, end, endedAt ?? now, over, popped);
+        context.globalAlpha = 1;
         if (standOf(end).flies) for (const shot of popped) if (shot.part >= 0) drawBurstAt(context, shot, toneOf(shot.score), now - shot.gone);
         const playing = you !== undefined && view.points[you] !== undefined;
         const pointer = playing ? (page.pointer ?? page.positions?.[you]) : undefined;
         if (shots && endedAt !== null) {
             const order = Object.keys(view.points).map(Number).sort((one, other) => (shots[other]?.score ?? -1) - (shots[one]?.score ?? -1) || one - other);
             const stuck = order.filter((slot) => shots[slot] && shots[slot].x > 0 && shots[slot].x < boardWidth && shots[slot].y < 900);
-            stuck.toReversed().forEach((slot, place) => {
-                if (slot !== you) context.globalAlpha = over;
-                drawArrow(context, slot, stuckAt(end, shots[slot], endedAt, over), (place - (stuck.length - 1) / 2) * Math.min(0.5, 2.6 / stuck.length), 1 + 0.3 * (1 - over), slot === you);
+            const fanned = stuck.toReversed().map((slot, place) => ({ slot, place }));
+            for (const { slot, place } of fanned.sort((one, other) => Number(one.slot === you) - Number(other.slot === you))) {
+                context.globalAlpha = leaving * (slot === you ? 1 : over);
+                drawArrow(context, slot, stuckAt(end, shots[slot], endedAt, over), over * (place - (stuck.length - 1) / 2) * Math.min(0.5, 2.6 / stuck.length), 1 + 0.3 * (1 - over), slot === you);
                 context.globalAlpha = 1;
-            });
+            }
             const yours = you !== undefined && shots[you] ? stuckAt(end, shots[you], endedAt, over) : null;
             if (yours) drawPop(context, `+${shots[you!].score}`, yours.x, yours.y - 34, (now - endedAt) / 2, colours.warning);
             context.save();
+            context.globalAlpha = leaving;
             context.translate(0, 856 - cardsTop);
             drawResultCards(context, order.map((slot, place) => ({ slot, value: shots[slot] ? (shots[slot].score ? `+${shots[slot].score}` : "Missed") : "No Shot", scored: (shots[slot]?.score ?? 0) > 0, since: endedAt + 150 + place * 50 })), page);
             context.restore();
@@ -823,7 +925,10 @@ export default {
                 drawSight(context, you, { x: pointer.x + sway.x, y: pointer.y + sway.y });
             }
         }
-        if (live && endedAt === null && view.shot.length) drawFinds(context, view.shot.map((slot) => ({ slot })), boardWidth / 2, belowRound);
+        if (!live || over === 1) return;
+        context.globalAlpha = 1 - over;
+        drawFinds(context, view.shot.map((slot) => ({ slot })), boardWidth / 2, belowRound);
+        context.globalAlpha = 1;
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

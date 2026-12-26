@@ -1,11 +1,14 @@
-import type { DrawPage, MiniGame, MiniGameState, Point, Positions, Random } from "../Contract.ts";
-import { apart, clamp } from "../Geometry.ts";
+import type { DrawPage, MiniGame, MiniGameState, Point, Positions, Random, Wall } from "../Contract.ts";
+import { apart, clamp, fenceOf } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
 import { block, disc, house, line, pine, pool, shadow, shape, smoke, type Paint, type Spot, vignette, flood, shade } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, hudHeight, strokes, terrain } from "../Theme.ts";
+import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, glideOf, hudHeight, strokes, terrain } from "../Theme.ts";
 import { knockedMarks, zeros } from "../Rounds.ts";
+import { focus } from "../Toy/Focus.ts";
+import { bannerToy, drawAlpLife, drawCableCar, knollToy, layAlp, noon, readyBanners } from "../Toy/Places/KingOfTheHill.ts";
+import { drawToyLayer, hasToys, inWeather } from "../Toy/Toys.ts";
 
 type Wave = [period: number, start: number];
 
@@ -56,6 +59,8 @@ export const smallest = 90;
 const pointsPerSecond = 3;
 const shoveWatch = 600;
 const dashSpacing = 1000;
+export const meadow = { left: 96, right: boardWidth - 96, top: 160, bottom: boardHeight - hudHeight };
+const walls: Wall[] = [...fenceOf(meadow.top, meadow.bottom, meadow.left, meadow.right), { x: 60, y: 1060, radius: 190 }, { x: 262, y: 1085, radius: 114 }];
 
 export const breath = 0.12;
 
@@ -65,8 +70,8 @@ const wide = 0.65;
 const wave = (time: number, [period, start]: Wave) => Math.sin((time / period + start) * Math.PI * 2);
 const drawWave = (random: Random, low: number, high: number): Wave => [Math.round(between(random, low, high)), Math.round(random() * 100) / 100];
 export const wanderOf = (random: Random): Wander => ({
-    x: [drawWave(random, 15000, 21000), drawWave(random, 7500, 10500)],
-    y: [drawWave(random, 10000, 13000), drawWave(random, 4500, 6000)],
+    x: [drawWave(random, 13200, 18500), drawWave(random, 6600, 9200)],
+    y: [drawWave(random, 8800, 11400), drawWave(random, 4000, 5300)],
     size: drawWave(random, 5000, 8000),
     pace: drawWave(random, 8000, 12000),
 });
@@ -78,12 +83,12 @@ export const hillsAt = (game: Pick<KingOfTheHillView, "goAt" | "hills" | "wander
     const moved = played + ((rush * pace[0]) / (Math.PI * 2)) * wave(played, pace);
     const across = wide * wave(moved, x[0]) + (1 - wide) * wave(moved, x[1]);
     const down = wide * wave(moved, y[0]) + (1 - wide) * wave(moved, y[1]);
-    const reachY = (boardHeight - hudHeight * 2) / 2 - radius;
-    const halves = game.hills === 2 ? [boardWidth / 4, (boardWidth * 3) / 4] : [boardWidth / 2];
-    const reachX = boardWidth / 2 / halves.length - radius;
+    const [field, reachY] = [meadow.right - meadow.left, (meadow.bottom - meadow.top) / 2 - radius];
+    const halves = (game.hills === 2 ? [0.25, 0.75] : [0.5]).map((share) => meadow.left + field * share);
+    const reachX = field / 2 / halves.length - radius;
     return halves.map((middle, index) => {
         const side = index ? -1 : 1;
-        return { x: middle + side * across * reachX, y: boardHeight / 2 + side * down * reachY, radius };
+        return { x: middle + side * across * reachX, y: (meadow.top + meadow.bottom) / 2 + side * down * reachY, radius };
     });
 };
 
@@ -209,9 +214,7 @@ const terraces = [
     [0.34, 0.2, terrain.crown, terrain.leaf],
 ] as const;
 
-const drawHill = (context: Paint, { x, y, radius }: Hill, page: DrawPage) => {
-    const holders = Object.entries(page.positions ?? {}).filter(([, spot]) => spot && within(spot, { x, y, radius }));
-    const banner = holders.length === 1 ? lookOf(Number(holders[0][0])).colour : colours.accent;
+const paintKnoll = (context: Paint, { x, y, radius }: Hill) => {
     shade(context, x, y + 2, radius + 10, undefined, 0, 0.5);
     disc(context, terrain.frond, x, y, radius);
     let below = 0;
@@ -221,16 +224,42 @@ const drawHill = (context: Paint, { x, y, radius }: Hill, page: DrawPage) => {
         below = high;
     }
     disc(context, alpha(terrain.cap, 0.1), x - radius * 0.06, y - radius * 0.24, radius * 0.25, radius * 0.2);
-    const glow = context.createRadialGradient(x, y, radius * 0.76, x, y, radius);
-    glow.addColorStop(0, alpha(banner, 0));
-    glow.addColorStop(1, alpha(banner, 0.55));
-    context.fillStyle = glow;
+};
+
+const drawHill = (context: Paint, { x, y, radius }: Hill, at: number, page: DrawPage) => {
+    const holders = Object.entries(page.positions ?? {}).filter(([, spot]) => spot && within(spot, { x, y, radius }));
+    const banner = holders.length === 1 ? lookOf(Number(holders[0][0])).colour : colours.accent;
+    if (hasToys()) shade(context, x + radius * 0.09, y + radius * 0.1, radius * 1.05, undefined, 0, 0.34);
+    let isToy = false;
+    inWeather(noon, () => (isToy = knollToy(context, { x, y }, radius, at)));
+    if (!isToy) paintKnoll(context, { x, y, radius });
+    const base = context.globalAlpha;
+    const shares = [colours.accent, ...Object.keys(page.positions ?? {}).map((slot) => lookOf(Number(slot)).colour)]
+        .map((tone) => [tone, glideOf(`hill ${at} ${tone}`, tone === banner, page.now)] as const)
+        .filter(([tone, share]) => share > 0 || tone === banner)
+        .toSorted(([one], [other]) => Number(one === banner) - Number(other === banner));
     context.beginPath();
     context.arc(x, y, radius, 0, Math.PI * 2);
-    context.fill();
+    for (const [tone, share] of shares) {
+        const glow = context.createRadialGradient(x, y, radius * (isToy ? 0.86 : 0.76), x, y, radius);
+        glow.addColorStop(0, alpha(tone, 0));
+        glow.addColorStop(1, alpha(tone, 0.55));
+        context.fillStyle = glow;
+        context.globalAlpha = base * share;
+        context.fill();
+    }
+    context.globalAlpha = base;
     context.lineWidth = strokes.bold;
     context.strokeStyle = colours.accent;
     context.stroke();
+    if (isToy) {
+        const flown = shares.map(([tone, share]) => {
+            context.globalAlpha = tone === banner ? base * share : base;
+            return bannerToy(context, { x, y }, radius, tone, page.now);
+        });
+        context.globalAlpha = base;
+        if (flown.every(Boolean)) return;
+    }
     const foot = y - radius * 0.2;
     disc(context, terrain.shadow, x, foot, 14, 5);
     block(context, terrain.sail, x - 2, foot - 64, 4, 64);
@@ -296,12 +325,12 @@ export default {
         starts: game.starts,
         hills: game.hills,
         wander: game.wander,
-        points: Object.fromEntries(game.slots.map((slot) => [slot, Math.round(game.points[slot] * 10) / 10])),
+        points: Object.fromEntries(game.slots.map((slot) => [slot, Math.floor(game.points[slot])])),
     }),
 
     marks: knockedMarks,
 
-    control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
+    control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls }),
 
     bot: (view, { slot, now, at, positions, luck }) => {
         const beat = Math.floor(now / 900);
@@ -314,14 +343,21 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "kingOfTheHill", "meadow", paintMeadow);
-        drawHeads(context, page.now);
-        smoke(context, ...chimney, page.now);
-        for (const hill of hillsAt(view, page.now)) drawHill(context, hill, page);
-        drawClouds(context, page.now);
+        const isLaid = drawToyLayer(context, "kingOfTheHill", "alp", layAlp, noon);
+        if (isLaid) {
+            inWeather(noon, () => drawAlpLife(context, page.now));
+            readyBanners(context, [colours.accent, ...Object.keys(view.points).map((slot) => lookOf(Number(slot)).colour)], page.now);
+        } else {
+            drawLayer(context, "kingOfTheHill", "meadow", paintMeadow);
+            drawHeads(context, page.now);
+            smoke(context, ...chimney, page.now);
+        }
+        for (const [at, hill] of hillsAt(view, page.now).entries()) drawHill(context, hill, at, page);
+        if (!focus.weather) drawClouds(context, page.now);
+        if (isLaid && focus.weather !== "rain" && focus.weather !== "fog") drawCableCar(context, page.now);
     },
 
-    scoreOf: (view, slot) => String(Math.floor(view.points[slot] ?? 0)),
+    scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
     done: (game, now) => now >= game.endsAt,
 

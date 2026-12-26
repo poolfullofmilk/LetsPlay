@@ -7,6 +7,8 @@ import { block, disc, flame, line, shape, vignette, shade, ring } from "../Scene
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawRound, ease, fadeFor, gap, pointerSize, pressFor, radii, revealFor, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
 import { drawDie } from "../TreasureTrail/Die.ts";
 import { firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
+import { cedar, drawBall, drawBeaker, laySouk, layTable, souk, stirSouk, stirTable } from "../Toy/Places/CupShuffle.ts";
+import { drawToyLayer } from "../Toy/Toys.ts";
 
 export interface Shuffle {
     round: number;
@@ -181,7 +183,7 @@ const drawPicks = (context: CanvasRenderingContext2D, shuffle: Shuffle, picks: B
 const tableTop = 316;
 const candles: readonly Spot[] = [[118, 262], [1802, 262]];
 
-const paintSoft = (context: Paint, colour: string, x: number, y: number, width: number, height: number, radius = 8) => {
+const paintSoft = (context: Paint, colour: string, x: number, y: number, width: number, height: number, radius: number) => {
     for (const grow of [12, 8, 4, 0]) block(context, alpha(colour, 0.34), x - grow, y - grow, width + grow * 2, height + grow * 2, radius + grow);
 };
 
@@ -354,15 +356,21 @@ const drawBeakers = (context: Paint, spots: readonly Point[]) => {
 
 const drawMarble = (context: Paint, x: number, y: number) => {
     drawGlow(context, x, y, 92, colours.accent);
-    shade(context, x, y + ballRadius - 1, ballRadius, 7);
+    shade(context, x + 7, y + ballRadius - 2, ballRadius * 1.1, 8, 0, 0.5);
+    if (drawBall(context, x, y)) return;
     disc(context, colours.accent, x, y, ballRadius);
     line(context, colours.accentBlue, 8, [[x - 15, y + 9], [x + 1, y - 3], [x + 16, y + 7]]);
     disc(context, alpha(colours.chrome, 0.12), x + 3, y + 5, ballRadius - 5);
     disc(context, "#ffffff", x - 8, y - 10, 7, 4.5, -0.6);
 };
 
+const watchedAt = (shuffle: Shuffle, now: number): number => {
+    const steps = Array.from({ length: 12 }, (_, step) => cupsAt(shuffle, now - step * 40).reduce((most, { x, y }) => (Math.abs(y - rowY) > Math.abs(most.y) ? { x, y: y - rowY } : most), { x: 960, y: 0 }).x);
+    return steps.reduce((sum, x) => sum + x / 960 - 1, 0) / steps.length;
+};
+
 const drawCups = (context: CanvasRenderingContext2D, view: CupShuffleView, shuffle: Shuffle, now: number, you: number | undefined, pointerAt: Point | undefined) => {
-    const fade = Math.min(ease((now - shuffle.at) / fadeFor), view.endedAt === null ? 1 : ease((view.endedAt + revealFor - lead - now) / fadeFor));
+    const fade = Math.min(ease((now - shuffle.at) / fadeFor), view.endedAt === null || view.round === rounds ? 1 : ease((view.endedAt + revealFor - lead - now) / fadeFor));
     if (fade <= 0) return;
     const ended = view.endedAt;
     const ball = ended === null ? shuffle.ball : finalOf(shuffle);
@@ -371,17 +379,20 @@ const drawCups = (context: CanvasRenderingContext2D, view: CupShuffleView, shuff
     context.globalAlpha = fade;
     spots.forEach((spot, place) => {
         const lift = liftOf(place);
-        shade(context, spot.x, spot.y + liftBy * lift + cupHeight / 2 + 1, 92 * (1 - lift * 0.15), 18, 0, 0.45 - lift * 0.2);
+        shade(context, spot.x + 20 + lift * 58, spot.y + liftBy * lift + cupHeight / 2 - 5 - lift * 8, 94 * (1 - lift * 0.12), 22, -0.06, 0.5 - lift * 0.14);
     });
     if (liftOf(ball) > 0) drawMarble(context, xOf(shuffle.cups, ball), rowY + cupHeight / 2 - ballRadius);
-    drawBeakers(context, spots);
+    if (!spots.every((spot) => drawBeaker(context, spot.x, spot.y))) drawBeakers(context, spots);
     const pick = you === undefined ? undefined : view.picks[you];
     const open = ended === null && now >= shuffle.shuffledAt && now < shuffle.shuffledAt + guessFor;
     const hovered = open && pick === undefined && pointerAt ? placeAt(shuffle.cups, pointerAt) : -1;
     const hover = ease(shownFor("cupHover", hovered >= 0 ? hovered : null, now) / pressFor);
     const picked = ease(shownFor("cupPick", pick === undefined ? null : `${shuffle.round} ${pick}`, now) / fadeFor);
     if (hovered >= 0) ringCup(context, spots[hovered], colours.textFaint, hover);
-    if (pick !== undefined) ringCup(context, spots[pick], colours.accent, picked);
+    if (pick !== undefined) {
+        ringCup(context, spots[pick], colours.textFaint, 1 - picked);
+        ringCup(context, spots[pick], colours.accent, picked);
+    }
     if (ended !== null) {
         context.globalAlpha = fade * ease((now - ended) / fadeFor);
         drawPicks(context, shuffle, view.picks, ball);
@@ -398,6 +409,7 @@ export default {
     mouse: "point",
     air: "embers",
     noticeTop: belowRound,
+    luckySpots: () => [[110, 380], [110, 780], [1810, 380], [1810, 780]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => ({
         random,
@@ -455,10 +467,16 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "cupShuffle", "tavern", paintTavern);
-        drawDie(context, 5, { x: 1416, y: 940, size: 40, spin: 0, tilt: 1, lift: 0 });
-        drawDie(context, 3, { x: 1484, y: 968, size: 40, spin: 0, tilt: 1, lift: 0 });
-        drawCandleLight(context, page.now);
+        for (const early of [drawBeaker, drawBall]) early(context, 0, 0);
+        const isSouk = souk.layer(context, "cupShuffle", "souk", laySouk);
+        if (isSouk) stirSouk(context, page.now, view.shuffle ? watchedAt(view.shuffle, page.now) : 0);
+        if (isSouk && drawToyLayer(context, "cupShuffleTable", "cedar", layTable, cedar)) stirTable(context, page.now);
+        else {
+            drawLayer(context, "cupShuffle", "tavern", paintTavern);
+            drawDie(context, 5, { x: 1416, y: 940, size: 40, spin: 0, tilt: 1, lift: 0 });
+            drawDie(context, 3, { x: 1484, y: 968, size: 40, spin: 0, tilt: 1, lift: 0 });
+            drawCandleLight(context, page.now);
+        }
         drawRound(context, Math.max(view.round, 1), rounds);
         const you = page.you;
         const spot = you === undefined ? undefined : page.positions?.[you];

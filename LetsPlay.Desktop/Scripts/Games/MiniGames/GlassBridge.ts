@@ -1,12 +1,15 @@
-import type { Effect, Marks, MiniGame, MiniGameState, Point, Positions, Rectangle } from "../Contract.ts";
+import type { Effect, Marks, MiniGame, MiniGameState, Point, Positions, Random, Rectangle } from "../Contract.ts";
 import { endRound, startRound, zeros, roundBreak, placePoints } from "../Rounds.ts";
 import { clamp, fenceOf } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
-import { drawShape, lookOf } from "../Players.ts";
-import { between, seeded, whole } from "../Random.ts";
-import { bump, runnerRadius, shoveStun } from "../Runner.ts";
+import { drawBumped, keepFloating, lookOf } from "../Players.ts";
+import { between, seeded, shuffle, whole } from "../Random.ts";
+import { bump, runnerDrawn, runnerRadius, shoveStun } from "../Runner.ts";
 import { block, disc, fadeDown, flame, frame, glint, house, lamp, line, oak, pine, shape, smoke, rocks, tuft, type Spot, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countFrom, countText, drawBetweenRounds, drawLayer, drawPop, drawText, ease, fadeFor, gap, hitGrowth, revealFor, sizes, strokes, terrain } from "../Theme.ts";
+import { drawAbyss, drawBridge } from "../Toy/Places/GlassBridge.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countFrom, countText, drawBetweenRounds, drawLayer, drawPop, drawSoon, drawStill, drawText, ease, fadeFor, gap, glideOf, hitGrowth, revealFor, sizes, strokes, terrain, toldAhead } from "../Theme.ts";
+import { drawPuff, steam } from "../Toy/Smoke.ts";
+import { hasToys } from "../Toy/Toys.ts";
 
 interface Tried {
     at: number;
@@ -19,6 +22,7 @@ interface Fall extends Point {
 }
 
 export interface GlassBridgeGame extends MiniGameState {
+    random: Random;
     round: number;
     goAt: number;
     closesAt: number;
@@ -51,7 +55,7 @@ export const nudge = 0.3;
 export const weighFor = 80;
 export const fallFor = 1000;
 
-export const closeFor = 1000;
+export const closeFor = toldAhead;
 
 
 export const steps = 8;
@@ -93,7 +97,7 @@ const isAcross = (game: Pick<GlassBridgeGame, "across">, slot: number) => game.a
 
 const nextRound = (game: GlassBridgeGame, effects: Effect[]) => {
     const goAt = game.endedAt! + roundBreak;
-    Object.assign(game, { round: game.round + 1, goAt, closesAt: goAt + roundFor, endedAt: null, tried: {}, falls: {}, across: [], stood: {}, knocked: {} });
+    Object.assign(game, { round: game.round + 1, goAt, closesAt: goAt + roundFor, endedAt: null, starts: startsOf(shuffle(game.random, game.slots)), tried: {}, falls: {}, across: [], stood: {}, knocked: {} });
     startRound(game.slots, game.starts, `Bridge ${game.round}`, effects);
 };
 
@@ -251,73 +255,137 @@ const paintCliffs = (context: CanvasRenderingContext2D) => {
 
 const cornersOf = ({ x, y, width, height }: Rectangle): Spot[] => [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
 
-const paneRadius = 14;
+const paneRadius = 12;
+const [frost, gloom] = ["#e2eff2", "#141b3a"];
 
-const drawRim = (context: CanvasRenderingContext2D, pane: number, box: Rectangle) => {
-    const random = seeded(pane + 1);
+const paintHole = (context: CanvasRenderingContext2D, width: number, height: number) => {
+    const deep = context.createRadialGradient(0, 0, 10, 0, 0, Math.max(width, height) * 0.62);
+    for (const [share, strength] of [[0, 0.2], [0.55, 0.36], [1, 0.74]] as const) deep.addColorStop(share, alpha(gloom, strength));
+    context.fillStyle = deep;
     context.beginPath();
-    context.roundRect(box.x + 3, box.y + 3, box.width - 6, box.height - 6, paneRadius);
+    context.roundRect(-width / 2, -height / 2, width, height, paneRadius);
+    context.fill();
+};
+
+const paintRim = (context: CanvasRenderingContext2D, width: number, height: number, variant: number) => {
+    const random = seeded(variant + 1);
     const teeth: Spot[] = [];
-    for (const [side, [x, y]] of cornersOf(box).entries()) {
+    for (const [side, [x, y]] of cornersOf({ x: -width / 2, y: -height / 2, width, height }).entries()) {
         const [alongX, alongY] = [[1, 0], [0, 1], [-1, 0], [0, -1]][side];
-        const length = side % 2 ? box.height : box.width;
-        for (let along = 14; along < length - 8; along += between(random, 12, 24)) {
-            const deep = random() < 0.45 ? between(random, 14, 32) : between(random, 4, 11);
+        const length = side % 2 ? height : width;
+        for (let [along, tooth] = [between(random, 10, 18), variant + side]; along < length - 8; along += between(random, 9, 30), tooth++) {
+            const deep = tooth % 2 ? between(random, 4, 9) : between(random, 11, 24) + (random() < 0.3 ? 16 : 0);
             teeth.push([x + alongX * along - alongY * deep, y + alongY * along + alongX * deep]);
         }
     }
-    traceSoft(context, teeth, 8);
-    context.fillStyle = alpha(terrain.cap, 0.3);
+    context.save();
+    context.beginPath();
+    context.roundRect(2 - width / 2, 2 - height / 2, width - 4, height - 4, paneRadius);
+    context.clip();
+    context.save();
+    context.translate(3, 5);
+    context.beginPath();
+    traceSoft(context, teeth, 3);
+    context.strokeStyle = alpha(gloom, 0.4);
+    context.lineWidth = 9;
+    context.stroke();
+    context.restore();
+    context.beginPath();
+    context.roundRect(-width / 2, -height / 2, width, height, paneRadius);
+    traceSoft(context, teeth, 3);
+    const light = context.createLinearGradient(-width / 2, -height / 2, width / 2, height / 2);
+    for (const [share, strength] of [[0, 0.6], [0.5, 0.3], [1, 0.46]] as const) light.addColorStop(share, alpha(frost, strength));
+    context.fillStyle = light;
     context.fill("evenodd");
+    context.beginPath();
+    traceSoft(context, teeth, 3);
+    context.strokeStyle = alpha(terrain.cap, 0.95);
+    context.lineWidth = 2;
+    context.stroke();
+    context.beginPath();
+    for (const [tooth, [x, y]] of teeth.entries()) if (tooth % 3 === 0) { context.moveTo(x, y); context.lineTo(x * 1.2 + between(random, -9, 9), y * 1.2 + between(random, -9, 9)); }
+    context.strokeStyle = alpha(gloom, 0.28);
+    context.lineWidth = 1.4;
+    context.stroke();
+    context.restore();
 };
 
-const sunk = ({ x, y }: Point, size: number): Point => ({ x: x + (middle.x - x) * (1 - size) * 0.12, y: y + (middle.y - y) * (1 - size) * 0.12 });
+const sunk = ({ x, y }: Point, size: number): Point => ({ x: x + (middle.x - x) * (1 - size) * 0.06, y: y + (middle.y - y) * (1 - size) * 0.06 });
 
 const shardsFor = 900;
 const drawShards = (context: CanvasRenderingContext2D, pane: number, box: Rectangle, share: number) => {
     const random = seeded(pane + 90);
     const size = 1 / (1 + share * share * 7);
     const down = Math.round(box.height / 46);
-    context.beginPath();
+    context.lineWidth = 1.6 * size;
     for (let shard = 0; shard < down * 3; shard++) {
         const from = { x: box.x + ((shard % 3) + between(random, 0.2, 0.8)) * (box.width / 3), y: box.y + (Math.floor(shard / 3) + between(random, 0.2, 0.8)) * (box.height / down) };
         const turn = random() * 6 + share * between(random, -6, 6);
         const wide = between(random, 12, 34) * size;
         const { x, y } = sunk({ x: from.x + share * between(random, -24, 24), y: from.y + share * between(random, -24, 24) }, size);
-        traceSoft(context, [[0, 1], [1.7, 0.8], [3.6, 0.8]].map(([corner, share]) => [x + Math.cos(turn + corner) * wide * share, y + Math.sin(turn + corner) * wide * share]), wide * 0.3);
+        context.beginPath();
+        traceSoft(context, [[0, 1], [1.7, 0.8], [3.6, 0.8]].map(([corner, share]) => [x + Math.cos(turn + corner) * wide * share, y + Math.sin(turn + corner) * wide * share]), wide * 0.12);
+        context.fillStyle = alpha(frost, (0.16 + 0.5 * Math.sin(turn * 2) ** 2) * (1 - share));
+        context.fill();
+        context.strokeStyle = alpha(terrain.cap, 0.9 * (1 - share));
+        context.stroke();
     }
-    context.fillStyle = alpha(terrain.cap, 0.6 * (1 - share));
-    context.fill();
 };
 
-const drawUntried = (context: CanvasRenderingContext2D, { x, y, width, height }: Rectangle, weighed: boolean) => {
-    block(context, alpha(terrain.cap, weighed ? 0.5 : 0.2), x, y, width, height, paneRadius);
-    for (const [from, wide] of [[14, 40], [68, 14]]) shape(context, alpha(terrain.cap, 0.08), [[x + from, y + height], [x + from + wide, y + height], [x + from + wide + 38, y], [x + from + 38, y]]);
-    context.strokeStyle = alpha(terrain.cap, weighed ? 1 : alphas.faded);
-    context.lineWidth = strokes.hair;
-    frame(context, x + 6, y + 6, width - 12, height - 12, paneRadius - 4);
+const paintUntried = (context: CanvasRenderingContext2D, width: number, height: number) => {
+    const [x, y, glass] = [-width / 2, -height / 2, context.createLinearGradient(-width / 2, -height / 2, width / 2, height / 2)];
+    for (const [share, strength] of [[0, 0.46], [0.5, 0.2], [1, 0.36]] as const) glass.addColorStop(share, alpha(frost, strength));
+    context.save();
+    context.beginPath();
+    context.roundRect(x, y, width, height, paneRadius);
+    context.clip();
+    context.fillStyle = glass;
+    context.fillRect(x, y, width, height);
+    for (const [from, wide, strength] of [[8, 34, 0.17], [54, 10, 0.13]]) shape(context, alpha(frost, strength), [[x + from, y + height], [x + from + wide, y + height], [x + from + wide + height * 0.36, y], [x + from + height * 0.36, y]]);
+    context.restore();
+    for (const [inset, colour, wide] of [[6.4, alpha(gloom, 0.3), 2.6], [5, alpha(terrain.cap, 0.86), 2]] as const) {
+        context.strokeStyle = colour;
+        context.lineWidth = wide;
+        frame(context, x + inset, y + inset, width - 2 * inset, height - 2 * inset, paneRadius - 4);
+    }
 };
+
+const paintLit = (context: CanvasRenderingContext2D, width: number, height: number) => {
+    const [x, y, glow] = [-width / 2, -height / 2, context.createRadialGradient(0, 0, 10, 0, 0, Math.max(width, height) * 0.66)];
+    for (const [share, strength] of [[0, 0.24], [0.6, 0.42], [1, 0.76]] as const) glow.addColorStop(share, alpha(colours.good, strength));
+    block(context, alpha(frost, 0.2), x, y, width, height, paneRadius);
+    context.fillStyle = glow;
+    context.beginPath();
+    context.roundRect(x, y, width, height, paneRadius);
+    context.fill();
+    for (const [inset, colour, wide] of [[4, colours.good, strokes.thin], [7.6, alpha(terrain.cap, 0.55), 1.6]] as const) {
+        context.strokeStyle = colour;
+        context.lineWidth = wide;
+        frame(context, x + inset, y + inset, width - 2 * inset, height - 2 * inset, paneRadius - 4);
+    }
+};
+
+const drawPane = (context: CanvasRenderingContext2D, kind: string, { x, y, width, height }: Rectangle, paint: (still: CanvasRenderingContext2D, width: number, height: number) => void) => drawStill(context, `plate glass ${kind} ${height}`, [x + width / 2, y + height / 2, width, height], (still) => paint(still, width, height));
 
 const drawLit = (context: CanvasRenderingContext2D, pane: number, box: Rectangle, since: number, now: number) => {
     const flash = 1 - ease(since / 500);
-    block(context, alpha(colours.good, 0.34 + flash * 0.4), box.x, box.y, box.width, box.height, paneRadius);
-    context.strokeStyle = colours.good;
-    context.lineWidth = strokes.thin;
-    frame(context, box.x + 6, box.y + 6, box.width - 12, box.height - 12, paneRadius - 4);
+    drawPane(context, "lit", box, paintLit);
+    if (flash > 0) block(context, alpha(terrain.cap, flash * 0.6), box.x, box.y, box.width, box.height, paneRadius);
     for (const [corner, [x, y]] of cornersOf(box).entries()) glint(context, alpha(terrain.cap, 0.75 + 0.25 * Math.sin(now / 500 + corner + pane)), x + (x > box.x ? -13 : 13), y + (y > box.y ? -13 : 13), 9 + flash * 10);
 };
 
 const shownOf = (view: GlassBridgeView, step: number, now: number) => {
-    if (view.endedAt !== null) return view.round < rounds ? ease((view.endedAt + revealFor - now) / fadeFor) : 1;
+    if (view.endedAt !== null) return 1;
     return view.round > 1 ? ease((now - view.goAt + countFrom * 1000 - step * 100) / (fadeFor * 2)) : 1;
 };
 
 const drawHoles = (context: CanvasRenderingContext2D, view: GlassBridgeView, now: number) => {
     for (const [key, tried] of Object.entries(view.tried)) {
         if (!tried || tried.holds) continue;
-        const { x, y, width, height } = boxOf(Number(key), view.rows);
-        block(context, alpha(colours.chrome, 0.5 * shownOf(view, 0, now)), x, y, width, height, paneRadius);
+        context.globalAlpha = shownOf(view, 0, now);
+        drawPane(context, "hole", boxOf(Number(key), view.rows), paintHole);
     }
+    context.globalAlpha = 1;
 };
 
 const drawGlass = (context: CanvasRenderingContext2D, view: GlassBridgeView, positions: Positions, now: number) => {
@@ -327,10 +395,14 @@ const drawGlass = (context: CanvasRenderingContext2D, view: GlassBridgeView, pos
         if (!context.globalAlpha) continue;
         const box = boxOf(pane, view.rows);
         const tried = view.tried[pane];
-        if (!tried) drawUntried(context, box, weighed.has(pane));
-        else if (tried.holds) drawLit(context, pane, box, now - tried.at, now);
+        if (!tried) {
+            drawPane(context, "untried", box, paintUntried);
+            const share = glideOf(`weighed ${pane}`, weighed.has(pane), now, weighFor);
+            if (share) block(context, alpha(frost, 0.32 * share), box.x, box.y, box.width, box.height, paneRadius);
+        } else if (tried.holds) drawLit(context, pane, box, now - tried.at, now);
         else {
-            drawRim(context, pane, box);
+            const variant = (Math.floor(pane / view.rows) * 3 + (pane % view.rows) * 2) % 5;
+            drawPane(context, `rim ${variant}`, box, (still, width, height) => paintRim(still, width, height, variant));
             const share = Math.max(0, (now - tried.at) / shardsFor);
             if (share < 1) drawShards(context, pane, box, share);
         }
@@ -338,19 +410,28 @@ const drawGlass = (context: CanvasRenderingContext2D, view: GlassBridgeView, pos
     context.globalAlpha = 1;
 };
 
-const drawFalls = (context: CanvasRenderingContext2D, view: GlassBridgeView, now: number) => {
+const slipped: Positions = {};
+const isBy = (spot: Point | null | undefined, { x, y }: Point): spot is Point => !!spot && spot.x > deck.left && Math.hypot(spot.x - x, spot.y - y) < paneLength;
+const drawFalls = (context: CanvasRenderingContext2D, view: GlassBridgeView, positions: Positions, now: number) => {
+    for (const step of [12, 15, runnerRadius * runnerDrawn]) keepFloating(context, Object.keys(view.points).map(Number), step);
     for (const [key, fall] of Object.entries(view.falls)) {
         if (!fall) continue;
+        const slot = Number(key);
+        const from = (slipped[slot] = [positions[slot], slipped[slot]].find((spot) => isBy(spot, fall)) ?? fall);
         const share = clamp((now - fall.at) / fallFor, 0, 1);
         const size = 1 / (1 + share * share * 8);
-        const { shape: kind, colour } = lookOf(Number(key));
-        const { x, y } = sunk(fall, size);
+        const hole = deck.left + Math.floor((fall.x - deck.left) / pitch) * pitch + paneLength / 2;
+        const { x, y } = sunk({ x: from.x + (hole - from.x) * ease(share * 2), y: from.y }, size);
         const puff = Math.max(0, share * 5 - 4);
-        if (puff) disc(context, alpha(terrain.sail, 0.35 * (1 - puff)), x, y, 6 + puff * 16);
+        if (puff && hasToys()) {
+            context.globalAlpha = Math.min(1, puff * 6) * (1 - puff);
+            for (const side of [-1, 1]) drawPuff(context, steam, slot + side + 1, x + side * puff * 12, y - puff * 8, 16 + puff * 30, side * puff * 0.4);
+            context.globalAlpha = 1;
+        } else if (puff) disc(context, alpha(terrain.sail, 0.35 * (1 - puff)), x, y, 6 + puff * 16);
         context.save();
         context.translate(x, y);
         context.rotate(share * share * 9);
-        drawShape(context, kind, 0, 0, runnerRadius * size, colour, Math.min(1, (1 - share) * 4));
+        drawBumped(context, slot, 0, 0, runnerRadius * runnerDrawn * size, Math.min(1, (1 - share) * 4), true);
         context.restore();
     }
 };
@@ -364,16 +445,20 @@ const drawReturns = (context: CanvasRenderingContext2D, view: GlassBridgeView, n
     }
 };
 
-const drawLandings = (context: CanvasRenderingContext2D, view: GlassBridgeView, now: number) => {
+const drawLandings = (context: CanvasRenderingContext2D, view: GlassBridgeView, now: number, isLaid: boolean) => {
     for (const [place, tone] of [terrain.gold, terrain.capShade, terrain.tile].entries()) {
         const { x, y } = landings[place];
-        disc(context, terrain.shadow, x + 3, y + 5, 34, 30);
-        disc(context, terrain.crag, x, y, 33, 29);
-        disc(context, terrain.slab, x, y - 3, 31, 27);
-        ring(context, tone, strokes.thin, x, y - 3, 25, 21);
+        if (!isLaid) {
+            disc(context, terrain.shadow, x + 3, y + 5, 34, 30);
+            disc(context, terrain.crag, x, y, 33, 29);
+            disc(context, terrain.slab, x, y - 3, 31, 27);
+            ring(context, tone, strokes.thin, x, y - 3, 25, 21);
+        }
+        context.globalAlpha = 1 - ease((now - (view.across[place]?.at ?? now)) / fadeFor);
         drawText(context, String(place + 1), x, y, { size: sizes.title, weight: 700, colour: colours.chrome, align: "center" });
+        context.globalAlpha = 1;
     }
-    for (const [place, { slot, at }] of view.across.entries()) if (place < placePoints.length) drawPop(context, `+${placePoints[place]}`, landings[place].x, landings[place].y - 44, now - at - 400, lookOf(slot).colour);
+    for (const [place, { slot, at }] of view.across.entries()) if (place < placePoints.length) drawPop(context, `+${placePoints[place]}`, landings[place].x + 52, landings[place].y + 12, now - at - 400, lookOf(slot).colour);
 };
 
 const dareEvery = 400;
@@ -387,17 +472,23 @@ export default {
     mouse: "run",
     air: "leaves",
     level: true,
+    luckySpots: ({ rows, tried }) =>
+        Object.entries(tried).flatMap(([pane, glass]) => {
+            const { x, y, width, height } = boxOf(Number(pane), rows);
+            return glass?.holds ? [{ x: x + width / 2, y: y + height / 2 }] : [];
+        }),
 
     start: (slots, random, goAt) => {
         const rows = rowsFor(slots.length);
         return {
+            random,
             slots,
             round: 1,
             goAt,
             closesAt: goAt + roundFor,
             endedAt: null,
             rows,
-            starts: startsOf(slots),
+            starts: startsOf(shuffle(random, slots)),
             ways: Array.from({ length: rounds }, () => Array.from({ length: steps }, () => whole(random, 0, rows - 1))),
             tried: {},
             falls: {},
@@ -433,7 +524,10 @@ export default {
             game.across.push({ slot, at: Math.round(now) });
             effects.push({ kind: "sound", name: "win", slot });
         }
-        if (game.across.length >= placePoints.length || present.every((slot) => isAcross(game, slot))) game.closesAt = Math.min(game.closesAt, now + closeFor);
+        if (now + closeFor < game.closesAt && (game.across.length >= placePoints.length || present.every((slot) => isAcross(game, slot)))) {
+            game.closesAt = now + closeFor;
+            effects.push({ kind: "sound", name: "whistle" });
+        }
         if (now >= game.closesAt) endRound(game, rounds, roundBreak, now, effects);
     },
 
@@ -464,29 +558,6 @@ export default {
         return { mode: "run", at: view.starts[slot], speed, walls: rails, holds: place < 0 ? [] : [{ ...landings[place], radius: boardWidth }], frozen: now < view.goAt || view.endedAt !== null || now < (view.falls[slot]?.at ?? -Infinity) + fallFor };
     },
 
-    draw: (context, view, page) => {
-        const { now } = page;
-        drawLayer(context, "glassBridgeDepth", "depth", paintDepth, 1.8);
-        drawBelow(context, now);
-        drawHoles(context, view, now);
-        drawFalls(context, view, now);
-        drawGlass(context, view, page.positions ?? {}, now);
-        drawLayer(context, "glassBridge", `bridge ${view.rows}`, (layer) => {
-            paintSteel(layer, view.rows);
-            paintCliffs(layer);
-        }, 1.9);
-        flame(context, 1832, 942, now, 1.5);
-        smoke(context, 1832, 914, now, 1.4);
-        drawLandings(context, view, now);
-        drawReturns(context, view, now);
-        for (const [key, tried] of Object.entries(view.tried)) {
-            if (!tried?.holds) continue;
-            const box = boxOf(Number(key), view.rows);
-            drawPop(context, "+1", box.x + box.width / 2, box.y + box.height / 2 - runnerRadius - gap, now - tried.at, lookOf(tried.slot).colour);
-        }
-        drawBetweenRounds(context, { ...view, out: {}, winner: view.across[0]?.slot ?? null }, page, rounds);
-    },
-
     bot: (view, page) => {
         if (page.now < view.goAt || view.endedAt !== null || view.falls[page.slot] || isAcross(view, page.slot)) return null;
         const { rows } = view;
@@ -505,6 +576,39 @@ export default {
         const aligned = Math.abs(page.at.y - (box.y + box.height / 2)) < box.height / 2 - runnerRadius;
         const dares = lit !== undefined || open.length === 1 || page.luck(`dare ${view.round} ${ahead} ${open.length} ${Math.floor(page.now / dareEvery)}`) < 0.15 + page.luck("nerve") * 0.55;
         return { x: aligned && dares ? beam + pitch : beam, y: lane };
+    },
+
+    draw: (context, view, page) => {
+        const { now } = page;
+        const isBuilt = drawAbyss(context, now);
+        if (!isBuilt) {
+            drawLayer(context, "glassBridgeDepth", "depth", paintDepth, 1.8);
+            drawBelow(context, now);
+        }
+        drawHoles(context, view, now);
+        drawFalls(context, view, page.positions ?? {}, now);
+        drawGlass(context, view, page.positions ?? {}, now);
+        const isLaid = isBuilt && drawBridge(context, view.rows, now);
+        if (!isLaid) {
+            drawLayer(context, "glassBridge", `bridge ${view.rows}`, (layer) => {
+                paintSteel(layer, view.rows);
+                paintCliffs(layer);
+            }, 1.9);
+            flame(context, 1832, 942, now, 1.5);
+            smoke(context, 1832, 914, now, 1.4);
+        }
+        drawLandings(context, view, now, isLaid);
+        drawReturns(context, view, now);
+        for (const [key, tried] of Object.entries(view.tried)) {
+            if (!tried?.holds) continue;
+            const box = boxOf(Number(key), view.rows);
+            drawPop(context, "+1", box.x + box.width / 2, box.y + box.height / 2 - runnerRadius - gap, now - tried.at, lookOf(tried.slot).colour);
+        }
+        const closes = glideOf("closes", view.endedAt === null && view.endsAt > view.goAt && view.endsAt - page.now < toldAhead, page.now, fadeFor, fadeFor, 0);
+        context.globalAlpha = ease(closes);
+        if (closes) drawSoon(context, "The Bridge Closes", view.endedAt === null ? view.endsAt - page.now : 0);
+        context.globalAlpha = 1;
+        drawBetweenRounds(context, { ...view, out: {}, winner: view.across[0]?.slot ?? null }, page, rounds);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

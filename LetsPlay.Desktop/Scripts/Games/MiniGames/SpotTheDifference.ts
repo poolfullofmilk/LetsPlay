@@ -1,15 +1,18 @@
 import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, SomeSlots } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { apart } from "../Geometry.ts";
+import { apart, clamp } from "../Geometry.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { answerFor, firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
 import { type Paint, type Spot, block, cloud, disc, flood, frame, line, pool, ring, shade, shadow, shape, vignette, wash } from "../Scenery.ts";
-import { type Box, alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, ease, markers, pointerSize, revealFor, strokes, terrain } from "../Theme.ts";
+import { type Box, alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawProgressRing, drawRound, drawStill, drawText, ease, markers, pointerSize, revealFor, strokes, swell, terrain } from "../Theme.ts";
 import { bounceIn, drawBurst } from "../Toon.ts";
+import { drawHall, drawSocket, type Shows } from "../Toy/Places/SpotTheDifference.ts";
+import { recorded } from "../Toy/Record.ts";
+import { drawToy } from "../Toy/Toys.ts";
 import { cow } from "./MineSweep.ts";
 
-export interface Thing {
+interface Thing {
     what: string;
     x: number;
     y: number;
@@ -18,7 +21,7 @@ export interface Thing {
     turned: boolean;
 }
 
-export interface Change {
+interface Change {
     left: Thing | null;
     right: Thing | null;
 }
@@ -43,6 +46,7 @@ export interface SpotTheDifferenceGame extends MiniGameState {
     scenes: number[];
     round: number;
     pair: Pair | null;
+    next: Pair | null;
     found: { [change: number]: Find };
     seen: { [change: number]: number };
     endedAt: number | null;
@@ -57,6 +61,7 @@ interface SpotTheDifferenceView {
     endsAt: number | null;
     round: number;
     pair: Pair | null;
+    next: Pair | null;
     found: { [change: number]: Find };
     endedAt: number | null;
     points: BySlot;
@@ -68,7 +73,7 @@ export const differencesIn = (round: number): number => (round < 3 ? 4 : 5);
 export const thingsIn = (round: number): number => 14 + round;
 export const roundFor = 14000;
 export const lockFor = 1000;
-export const leastAcross = 60;
+const leastAcross = 60;
 export const leastApart = 150;
 const mostHidden = 0.18;
 const grown = 1.5;
@@ -91,7 +96,7 @@ interface Kind {
 }
 
 const eye = (context: Paint, x: number, y: number, size = 2.6) => disc(context, colours.chrome, x, y, size);
-const gloss = (context: Paint, x: number, y: number, wide: number, high = wide, tilt = 0) => disc(context, alpha("#ffffff", 0.24), x, y, wide, high, tilt);
+const gloss = (context: Paint, x: number, y: number, wide: number, high: number, tilt = 0) => disc(context, alpha("#ffffff", 0.24), x, y, wide, high, tilt);
 
 export const kinds: { [what: string]: Kind } = {
     cloud: { wide: 128, high: 50, floats: true, paint: (context) => cloud(context, terrain.cap, 0, 0, 0.7) },
@@ -1800,7 +1805,7 @@ export const scenes: Scene[] = [
     },
     {
         places: [
-            ["cloud", 120, 84, 1], ["cloud kite", 398, 90, 0.9], ["cloud", 690, 96, 1.1], ["barn", 190, 336, 1], ["tree", 398, 322, 0.9], ["tree", 780, 326, 1], ["tractor car", 616, 356, 0.95], ["gull", 540, 160, 1], ["cow horse", 330, 448, 0.9], ["cow", 722, 452, 0.95], ["sheep", 86, 446, 1], ["sheep", 516, 462, 1], ["well", 206, 470, 0.85],
+            ["cloud", 120, 84, 1], ["cloud kite", 398, 150, 0.9], ["cloud", 690, 96, 1.1], ["barn", 190, 336, 1], ["tree", 398, 322, 0.9], ["tree", 780, 326, 1], ["tractor car", 616, 356, 0.95], ["gull", 540, 160, 1], ["cow horse", 330, 448, 0.9], ["cow", 722, 452, 0.95], ["sheep", 86, 446, 1], ["sheep", 516, 462, 1], ["well", 206, 470, 0.85],
             ["hen", 226, 534, 1], ["hen duck", 622, 566, 1], ["hay", 792, 570, 1.05], ["hay", 428, 560, 0.95], ["pumpkin", 62, 580, 1], ["pumpkin basket", 154, 594, 0.95], ["pumpkin", 318, 590, 0.95], ["sunflower", 522, 600, 1], ["sunflower", 704, 602, 1], ["dog cat", 400, 600, 0.95],
         ],
         paint: (context, random) => {
@@ -2120,7 +2125,7 @@ export const scenes: Scene[] = [
     },
 ];
 
-export const boxOf = ({ what, x, y, size }: Thing): Box => {
+const boxOf = ({ what, x, y, size }: Thing): Box => {
     const { wide, high } = kinds[what];
     return { x: x - (wide * size) / 2, y: y - high * size, width: wide * size, height: high * size, radius: 0 };
 };
@@ -2212,11 +2217,9 @@ export const changeAt = (pair: Pair, spot: Point): number => {
     return inside.sort((first, second) => farFrom(first) - farFrom(second))[0] ?? -1;
 };
 
-const startRound = (game: SpotTheDifferenceGame, effects: Effect[]) => {
-    game.round += 1;
-    game.pair = pairOf(game.random, game.scenes[game.round - 1], game.round, game.nextAt);
-    Object.assign(game, { found: {}, seen: {}, inRound: {}, endedAt: null });
-    effects.push({ kind: "sound", name: "flip", at: game.nextAt }, { kind: "note", text: `Started Round ${game.round}` });
+const startRound = (game: SpotTheDifferenceGame, pair: Pair, effects: Effect[]) => {
+    Object.assign(game, { round: pair.round, pair, next: null, found: {}, seen: {}, inRound: {}, endedAt: null });
+    effects.push({ kind: "sound", name: "flip", at: pair.at }, { kind: "note", text: `Started Round ${game.round}` });
 };
 
 const give = (game: SpotTheDifferenceGame, slot: number, count: number) => {
@@ -2332,12 +2335,11 @@ const paintGallery = (context: Paint) => {
     vignette(context, 0.36);
 };
 
-const drawGallery = (context: Paint, now: number) => {
-    drawLayer(context, "spotTheDifference", "gallery", paintGallery);
+const drawSnores = (context: Paint, now: number, isToy: boolean) => {
     for (let letter = 0; letter < 3; letter++) {
         const rise = (now / 3400 + letter / 3) % 1;
         context.globalAlpha = Math.sin(rise * Math.PI) * alphas.others;
-        drawText(context, "z", guardAt[0] - 52 - rise * 34 + Math.sin(rise * 7) * 5, guardAt[1] - 112 - rise * 36, { weight: 700, align: "center" });
+        drawText(context, "z", guardAt[0] - (isToy ? 34 : 52) - rise * 34 + Math.sin(rise * 7) * 5, guardAt[1] - (isToy ? 96 : 112) - rise * 36, { weight: 700, align: "center" });
     }
     context.globalAlpha = 1;
 };
@@ -2346,8 +2348,10 @@ const drawTally = (context: Paint, pair: Pair | null, found: { [change: number]:
     const finders = Object.values(found).sort((first, second) => first.at - second.at);
     for (const [lamp] of (pair?.changes ?? []).entries()) {
         const y = corners[0].y + picture.height / 2 + (lamp - (pair!.changes.length - 1) / 2) * 46;
-        disc(context, "#c49d4f", boardWidth / 2, y, 16);
-        disc(context, colours.chrome, boardWidth / 2, y, 13);
+        if (!drawSocket(context, boardWidth / 2, y)) {
+            disc(context, "#c49d4f", boardWidth / 2, y, 16);
+            disc(context, colours.chrome, boardWidth / 2, y, 13);
+        }
         if (finders[lamp]) drawMarkers(context, [{ slot: finders[lamp].slot, x: boardWidth / 2, y, size: markers.small }]);
     }
 };
@@ -2374,21 +2378,42 @@ const drawCurtains = (context: Paint, open: number) => {
     }
 };
 
+const ringAt = (context: Paint, colour: string, x: number, y: number, wide: number, high: number, size: number) => {
+    const key = `ring ${colour} ${wide} ${high}`;
+    const [across, down] = [wide * 2 + 60, high * 2 + 60];
+    const paint = (still: Paint) => {
+        for (const [tone, thick] of [["#ffffff", strokes.bold * 2], [colour, strokes.bold]] as const) ring(still, tone, thick, 0, 0, wide, high, -0.06);
+    };
+    if (!drawToy(context, key, x, y, [across, down, 0, 12], recorded(paint, 1, false), { size, steady: true })) swell(context, x, y, size, () => drawStill(context, `splash ${key}`, [0, 0, across, down], paint));
+};
+
 const drawRings = (context: Paint, pair: Pair, index: number, slot: number | null, age: number) => {
     const { width, height } = areaOf(pair.changes[index]);
     const middle = middleOf(pair.changes[index]);
-    const size = bounceIn(age / 300);
-    const [wide, high] = [(width / 2 + 18) * size, (height / 2 + 18) * size];
+    const size = Math.max(0.01, bounceIn(age / 300));
+    const [wide, high] = [width, height].map((side) => Math.round(side / 2 + 18));
     const colour = slot === null ? colours.warning : lookOf(slot).colour;
     for (const { x, y } of corners) {
         const [ringX, ringY] = [x + middle.x, y + middle.y];
-        for (const [tone, thick] of [["#ffffff", strokes.bold * 2], [colour, strokes.bold]] as const) ring(context, tone, thick, ringX, ringY, wide, high, -0.06);
+        ringAt(context, colour, ringX, ringY, wide, high, size);
         if (slot === null) continue;
         drawBurst(context, ringX, ringY, 150, colour, age / 700);
-        const [markX, markY] = [ringX + wide * 0.72, ringY - high * 0.72];
+        const [markX, markY] = [ringX + wide * size * 0.72, ringY - high * size * 0.72];
         disc(context, colours.chrome, markX, markY, 20);
         drawMarkers(context, [{ slot, x: markX, y: markY, size: markers.small }]);
     }
+};
+
+const shows = new WeakMap<Pair, Shows>();
+const showsOf = (pair: Pair): Shows => {
+    const known = shows.get(pair);
+    if (known) return known;
+    const held = (side: "left" | "right") => sideOf(pair, side).map(({ size, ...thing }) => ({ ...thing, wide: kinds[thing.what].wide * size, high: kinds[thing.what].high * size }));
+    const sides = [held("left"), held("right")] as const;
+    const keyOf = (things: (typeof sides)[number]) => `${pair.scene} ${pair.mirrored} ${JSON.stringify(things)}`;
+    const own: Shows = { scene: pair.scene, mirrored: pair.mirrored, sides, keys: [keyOf(sides[0]), keyOf(sides[1])] };
+    shows.set(pair, own);
+    return own;
 };
 
 let tap = { at: 0, change: -1, missed: false };
@@ -2411,35 +2436,27 @@ export default {
     blurb: "Find what differs before they do",
     track: "think",
     mouse: "point",
+    luckySpots: () => [[450, 935], [765, 935], [1155, 935], [1500, 965]].map(([x, y]) => ({ x, y })),
     air: "glitter",
     noticeTop: belowRound,
 
-    start: (slots, random, goAt): SpotTheDifferenceGame => ({
-        slots,
-        random,
-        scenes: shuffle(random, [...scenes.keys()]).slice(0, rounds),
-        round: 0,
-        pair: null,
-        found: {},
-        seen: {},
-        endedAt: null,
-        nextAt: goAt + firstAfter,
-        points: zeros(slots),
-        inRound: {},
-        most: zeros(slots),
-        lockedUntil: {},
-    }),
+    start: (slots, random, goAt): SpotTheDifferenceGame => {
+        const order = shuffle(random, [...scenes.keys()]).slice(0, rounds);
+        const nextAt = goAt + firstAfter;
+        return { slots, random, scenes: order, round: 0, pair: null, next: pairOf(random, order[0], 1, nextAt), found: {}, seen: {}, endedAt: null, nextAt, points: zeros(slots), inRound: {}, most: zeros(slots), lockedUntil: {} };
+    },
 
     tick: (game, now, positions, lags, effects) => {
         const pair = game.pair;
         if (!pair || game.endedAt !== null) {
-            if (game.round < rounds && now >= game.nextAt - lead) startRound(game, effects);
+            if (game.next && now >= game.nextAt - lead) startRound(game, game.next, effects);
             return;
         }
         const all = Object.keys(game.found).length === pair.changes.length;
         if (now < (all ? Math.max(...Object.values(game.seen)) : pair.until) + grace) return;
         game.endedAt = Math.round(now);
         game.nextAt = game.endedAt + revealFor;
+        game.next = game.round < rounds ? pairOf(game.random, game.scenes[game.round], game.round + 1, game.nextAt) : null;
         for (const slot of game.slots) game.most[slot] = Math.max(game.most[slot] ?? 0, game.inRound[slot] ?? 0);
         effects.push({ kind: "sound", name: all ? "cheer" : "finish" });
     },
@@ -2465,7 +2482,7 @@ export default {
         effects.push({ kind: "sound", name: "ding", slot });
     },
 
-    view: (game) => ({ endsAt: game.pair && game.endedAt === null ? game.pair.until : null, round: game.round, pair: game.pair, found: game.found, endedAt: game.endedAt, points: game.points, locks: game.lockedUntil }),
+    view: (game) => ({ endsAt: game.pair && game.endedAt === null ? game.pair.until : null, round: game.round, pair: game.pair, next: game.next, found: game.found, endedAt: game.endedAt, points: game.points, locks: game.lockedUntil }),
 
     marks: allHidden,
 
@@ -2491,18 +2508,24 @@ export default {
         const { now, you } = page;
         const pair = view.pair;
         const spot = you === undefined || view.points[you] === undefined ? undefined : page.positions?.[you];
-        drawGallery(context, now);
+        const closing = view.endedAt !== null && view.round < rounds ? ease((view.endedAt + revealFor - lead - now) / curtainFor) : 1;
+        const open = pair ? Math.min(ease((now - pair.at) / curtainFor), closing) : 0;
+        const isToy = drawHall(context, now, pair && showsOf(pair), view.next && showsOf(view.next), view.round % 2, open);
+        if (!isToy) drawLayer(context, "spotTheDifference", "gallery", paintGallery);
+        drawSnores(context, now, isToy);
         drawRound(context, Math.max(view.round, 1), rounds);
         drawTally(context, pair, view.found);
         if (pair) {
             tapped(view, pair, page, spot);
-            drawLayer(context, "spotTheDifferencePair", String(pair.at), (layer) => paintPair(layer, pair), 1.42);
+            if (!isToy) drawLayer(context, "spotTheDifferencePair", String(pair.at), (layer) => paintPair(layer, pair), 1.42);
+            context.save();
+            context.globalAlpha = clamp(8 * open - 7, 0, 1);
             for (const [key, find] of Object.entries(view.found)) drawRings(context, pair, Number(key), find.slot, now - find.at);
             if (tap.change >= 0 && you !== undefined) drawRings(context, pair, tap.change, you, now - tap.at);
             if (view.endedAt !== null) for (const index of pair.changes.keys()) if (!view.found[index]) drawRings(context, pair, index, null, now - view.endedAt);
+            context.restore();
         }
-        const closing = view.endedAt !== null && view.round < rounds ? ease((view.endedAt + revealFor - lead - now) / curtainFor) : 1;
-        drawCurtains(context, pair ? Math.min(ease((now - pair.at) / curtainFor), closing) : 0);
+        if (!isToy) drawCurtains(context, open);
         if (you === undefined || !spot) return;
         const held = Math.max((view.locks[you] ?? 0) - now, tap.missed ? tap.at + lockFor - now : 0);
         const shift = corners[1].x - corners[0].x;

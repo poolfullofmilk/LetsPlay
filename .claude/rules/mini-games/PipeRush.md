@@ -1,6 +1,7 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/PipeRush.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/PipeRush.ts"
   - "Tests/Games/PipeRush.ts"
 ---
 
@@ -11,4 +12,4 @@ paths:
 - A click by seen time turns a tile a quarter clockwise, on your own board at once. `secret` holds your own tiles; the view holds only the board as it started, the finish times and how many columns each player's water crossed, shown as tanks. Hidden pointers.
 - The first three through score 3, 2 and 1. A round ends 150 ms after the third, once everyone is through or when time is up; the water runs 0.9 s before the cards show.
 - Ranked by points; the fastest finish feeds Master Plumber.
-- The place: the board is bolted to a boiler room's brick wall, the tanks are glass.
+- The place: a submarine's engine room, the pipes lie in the round troughs of an iron board that hangs from the ceiling, the tanks on brass rails. After a round the board stays solid under a dark veil. Board and tanks stand there from the countdown on, and between two rounds only the pipes fade, or the bare wall flashes. Without WebGL2 it is still the painted boiler room.

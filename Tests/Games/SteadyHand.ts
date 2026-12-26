@@ -76,7 +76,7 @@ export async function run({ check, fakeContext }: Harness) {
     simulate(whole, goAt, whole.endsAt + mostRewind, (now) => ({ 0: ringAt(whole, now), 1: ringAt(whole, now - 120) }), { 0: 0, 1: 120 });
     const unfinished = SteadyHand.done(whole, whole.endsAt + mostRewind - 1);
     simulate(whole, whole.endsAt + mostRewind, whole.endsAt + mostRewind + 1, (now) => ({ 0: ringAt(whole, now), 1: ringAt(whole, now - 120) }), { 0: 0, 1: 120 });
-    check("a whole game inside scores 770 whatever the lag, done 150 ms after the end", !unfinished && SteadyHand.done(whole, whole.endsAt + mostRewind) && [0, 1].every((slot) => Math.abs(whole.points[slot] - 770) < 1 && whole.judgedAt[slot] === whole.endsAt), `${whole.points[0].toFixed(1)} and ${whole.points[1].toFixed(1)}`);
+    check("a whole game inside scores 1280 whatever the lag, done 150 ms after the end", !unfinished && SteadyHand.done(whole, whole.endsAt + mostRewind) && [0, 1].every((slot) => Math.abs(whole.points[slot] - 1280) < 1 && whole.judgedAt[slot] === whole.endsAt), `${whole.points[0].toFixed(1)} and ${whole.points[1].toFixed(1)}`);
 
     const resting = fresh();
     simulate(resting, goAt, goAt + 2000 + 1, (now) => ({ 0: corner, 1: ringAt(resting, now) }));

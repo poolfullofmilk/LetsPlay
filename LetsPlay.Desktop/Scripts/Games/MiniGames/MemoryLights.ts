@@ -1,12 +1,14 @@
 import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { drawMarkers, drawShape, looks } from "../Players.ts";
+import { drawLook, drawMarkers, looks } from "../Players.ts";
 import { between as amid, seeded, whole } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { beam, block, disc, oak, pool, shadow, shape, rocks, tuft, vignette, wash, flood, shade } from "../Scenery.ts";
-import { alpha, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawRound, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain, timerWidth } from "../Theme.ts";
+import { alpha, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawRound, drawText, drawTimerIn, ease, fadeFor, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, strokeGlow, strokes, terrain, timerWidth } from "../Theme.ts";
+import { glintAt } from "../Toon.ts";
 import { grace, lead, zeros } from "../Rounds.ts";
+import { drawGiant, drawWood, pond, warts } from "../Toy/Places/MemoryLights.ts";
 
 export interface Light {
     pad: number;
@@ -15,7 +17,6 @@ export interface Light {
 
 export interface MemoryLightsGame extends MiniGameState {
     random: Random;
-    goAt: number;
     endsAt: number;
     round: number;
     sequence: number[];
@@ -126,12 +127,11 @@ const statusOf = (view: MemoryLightsView, now: number, you: number | undefined):
     const steps = you === undefined ? undefined : view.steps[you];
     if (you !== undefined && view.out[you] !== undefined) return { text: "Out", hint: "Watching the others" };
     if (steps === undefined || now < view.playFrom || (view.endedAt !== null && steps < view.lights.length)) return { text: "Watch" };
-    if (steps >= view.lights.length) return { text: "Done", hint: view.endedAt === null ? "Waiting for the others" : undefined };
+    if (steps >= view.lights.length) return { text: "Done", hint: "Waiting for the others", steps };
     return { text: "Your Turn", steps };
 };
 
 const night = "#0b1233";
-const pond = { across: 186, down: 178 };
 
 const fern = (context: Paint, x: number, y: number, size: number) => {
     for (const lean of [-2.6, -2.1, -1.57, -1.04, -0.54]) {
@@ -312,33 +312,19 @@ const paintForest = (context: Paint) => {
     vignette(context, 0.42);
 };
 
-const drawNightLife = (context: Paint, now: number) => {
-    context.strokeStyle = alpha(terrain.cap, 0.1);
-    context.lineWidth = strokes.hair;
+const drawRipples = (context: Paint, now: number) => {
     for (const [x, y, late] of [
         [-70, -90, 0],
         [80, 96, 0.5],
     ]) {
         const share = (now / 5200 + late) % 1;
-        context.globalAlpha = 1 - share;
+        context.globalAlpha = Math.sin(share * Math.PI);
         context.beginPath();
         context.ellipse(middle.x + x, middle.y + y, 8 + share * 60, 5 + share * 38, 0, 0, Math.PI * 2);
-        context.stroke();
+        strokeGlow(context, terrain.cap, [[18, 0.018], [12, 0.022], [6, 0.03]]);
     }
     context.globalAlpha = 1;
-    for (let fly = 0; fly < 30; fly++) {
-        const blink = Math.max(0, Math.sin(now / 700 + fly * 1.9));
-        if (!blink) continue;
-        const angle = fly * 2.4;
-        const x = middle.x + Math.cos(angle) * (420 + (fly % 5) * 108) + Math.sin(now / 1900 + fly) * 34;
-        const y = middle.y - 40 + Math.sin(angle) * (290 + (fly % 4) * 52) + Math.cos(now / 1500 + fly * 2) * 24;
-        disc(context, alpha(colours.warning, 0.13 * blink), x, y, 9);
-        disc(context, alpha(colours.warning, 0.9 * blink), x, y, 2.4);
-    }
 };
-
-const wartRandom = seeded(9);
-const warts = padSpots.map(() => Array.from({ length: 7 }, (_, wart) => ({ angle: (wart * Math.PI) / 3.5 + amid(wartRandom, -0.3, 0.3), reach: amid(wartRandom, 68, 80), size: wart % 2 ? amid(wartRandom, 5, 8) : amid(wartRandom, 10, 14) })));
 
 const drawPad = (context: Paint, pad: number, lit: number, hover: number) => {
     const { x, y } = padSpots[pad];
@@ -385,16 +371,16 @@ const drawPad = (context: Paint, pad: number, lit: number, hover: number) => {
     context.beginPath();
     context.arc(x, y, padRadius - 7, -2.75, -1.9);
     context.stroke();
-    drawShape(context, look.shape, x, y, shapeSize, look.colour, 1 - lit);
-    drawShape(context, look.shape, x, y, shapeSize, colours.chrome, lit);
 };
 
 const drawSpores = (context: Paint, pad: number, lit: number, now: number) => {
     const { x, y } = padSpots[pad];
     for (let spore = 0; spore < 12; spore++) {
         const rise = (now / 1500 + spore * 0.29) % 1;
-        disc(context, alpha(looks[pad].colour, lit * (1 - rise)), x + Math.sin(spore * 2.4) * 92 + Math.sin(rise * 5 + spore) * 10, y + 30 - rise * 170, 4 * (1 - rise * 0.5));
+        context.globalAlpha = lit * Math.min(1, rise * 8) * (1 - rise);
+        glintAt(context, looks[pad].colour, 0, x + Math.sin(spore * 2.4) * 92 + Math.sin(rise * 5 + spore) * 10, y + 30 - rise * 170, 0.9 - rise * 0.4);
     }
+    context.globalAlpha = 1;
     context.save();
     context.beginPath();
     context.ellipse(middle.x, middle.y, pond.across - 4, pond.down - 4, 0, 0, Math.PI * 2);
@@ -407,10 +393,14 @@ const drawSpores = (context: Paint, pad: number, lit: number, now: number) => {
 const drawMiddle = (context: Paint, view: MemoryLightsView, now: number, status: Status | null) => {
     if (!status) return;
     drawRound(context, view.round);
-    const steps = status.steps;
-    context.globalAlpha = steps === undefined ? 1 : ease((now - view.playFrom) / fadeFor);
+    const { hint, steps } = status;
+    const said = ease(shownFor("memoryLightsSaid", status.text, now) / fadeFor);
+    const turn = steps === undefined ? 1 : ease((now - view.playFrom) / fadeFor) * (view.endedAt === null ? 1 : 1 - ease((now - view.endedAt) / fadeFor));
+    context.globalAlpha = said;
     drawText(context, status.text, middle.x, middle.y - 56, { size: sizes.heading, weight: 700, align: "center" });
-    if (status.hint) drawText(context, status.hint, middle.x, middle.y, { size: sizes.body, colour: colours.textSoft, align: "center" });
+    context.globalAlpha = said * turn;
+    if (hint) drawText(context, hint, middle.x, middle.y + (steps === undefined ? 0 : pillHeight * 2), { size: sizes.body, colour: colours.textSoft, align: "center" });
+    context.globalAlpha = turn;
     if (steps === undefined) return;
     view.lights.forEach((light, index) => {
         disc(context, index < steps ? colours.accent : colours.lineStrong, middle.x + (index - (view.lights.length - 1) / 2) * 28, middle.y, 7);
@@ -435,7 +425,6 @@ export default {
     start: (slots, random, goAt) => ({
         random,
         slots,
-        goAt,
         endsAt: goAt + length,
         round: 0,
         sequence: [],
@@ -528,17 +517,24 @@ export default {
         const stepAt = you === undefined ? undefined : view.stepAt[you];
         const last = view.lights[(you === undefined ? 0 : (view.steps[you] ?? 0)) - 1];
         if (last && stepAt !== undefined) lit[last.pad] = Math.max(lit[last.pad], litAt(page.now - stepAt, flashFor));
-        const hovered = status?.steps !== undefined && spot ? padAt(spot) : -1;
+        const hovered = spot && status && (status.steps ?? Infinity) < view.lights.length ? padAt(spot) : -1;
         const hover = ease(shownFor("memoryLights", hovered >= 0 ? hovered : null, page.now) / pressFor);
-        drawLayer(context, "memoryLights", "forest", paintForest, 2.5);
-        drawNightLife(context, page.now);
-        padSpots.forEach((pad, index) => drawPad(context, index, lit[index], index === hovered ? hover : 0));
+        const isWood = drawWood(context, lit, page.now - (view.endsAt - length));
+        if (!isWood) drawLayer(context, "memoryLights", "forest", paintForest, 2.5);
+        drawRipples(context, page.now);
+        padSpots.forEach(({ x, y }, pad) => {
+            (isWood ? drawGiant : drawPad)(context, pad, lit[pad], pad === hovered ? hover : 0);
+            drawLook(context, looks[pad], x, y, shapeSize, 1, false, null);
+            drawLook(context, { shape: looks[pad].shape, colour: colours.chrome }, x, y, shapeSize, lit[pad], false, null);
+        });
         lit.forEach((light, pad) => {
             if (light > 0) drawSpores(context, pad, light, page.now);
         });
         drawMiddle(context, view, page.now, status);
         if (view.hidden && spot && you !== undefined) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
     },
+
+    luckySpots: () => [[470, 550], [452, 768], [962, 952], [1466, 396], [1474, 556]].map(([x, y]) => ({ x, y })),
 
     outs: (view) => Object.keys(view.out).map(Number),
 

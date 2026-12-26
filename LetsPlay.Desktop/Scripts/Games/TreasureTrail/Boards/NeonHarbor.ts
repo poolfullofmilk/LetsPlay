@@ -1,10 +1,13 @@
+import { clamp } from "../../Geometry.ts";
 import { between, pick, seeded } from "../../Random.ts";
 import { block, bulbs, disc, lamp, line, luckAt, pool, shadow, shape, smoke, shade, ring, beam } from "../../Scenery.ts";
 import type { Paint, Spot } from "../../Scenery.ts";
-import { alpha, boardWidth, colours, drawGlow, strokes, terrain } from "../../Theme.ts";
+import { alpha, boardWidth, colours, drawGlow, ease, strokes, terrain, phaseOf } from "../../Theme.ts";
+import { berths, harborSpace, harborStep, neonHarborIsle, neonMood } from "../../Toy/NeonHarborIsle.ts";
+import { craneAt, harborLamps, harborLife, kaijuAt, routes } from "../../Toy/NeonHarborLife.ts";
 import { bandWidth, landWidth, shoreWidth } from "./Board.ts";
-import type { BoardSpec } from "./Board.ts";
-import { fallingLeaves, mist, spotsAlong, skyLanterns } from "./Pieces.ts";
+import type { BoardSpec, Stir } from "./Board.ts";
+import { fallingLeaves, folk, fromHole, mist, notes, shy, splash, spotsAlong, skyLanterns } from "./Pieces.ts";
 import { monorailLine } from "./Tricks.ts";
 
 const neon = { pink: "#ff5fae", blue: "#4fc8ff", mint: "#4fe3b0", gold: "#ffc857", violet: "#a98bff", red: "#ff6b6b" };
@@ -76,7 +79,17 @@ const drawSign = (context: Paint, x: number, y: number, size: number, icon: Icon
 
 type Roof = "flat" | "tank" | "mast" | "garden" | "slope" | "dome";
 
-const building = (context: Paint, x: number, foot: number, width: number, high: number, roof: Roof, shop?: Tone) => {
+type House = [x: number, foot: number, width: number, high: number, roof: Roof, shop?: Tone];
+
+const panesOf = ([x, foot, width, high, , shop]: House): Spot[] => {
+    const rows = Math.floor((high - (shop ? 34 : 14)) / 15);
+    const columns = Math.floor((width - 10) / 13);
+    const step = (width - 12) / columns;
+    return Array.from({ length: rows * columns }, (_, pane): Spot => [x - width / 2 + 6 + (pane % columns) * step + (step - 8) / 2, foot - high + 9 + Math.floor(pane / columns) * 15]);
+};
+
+const building = (context: Paint, house: House) => {
+    const [x, foot, width, high, roof, shop] = house;
     const random = luckAt(x, foot);
     const wall = pick(random, walls);
     const [left, top] = [x - width / 2, foot - high];
@@ -96,10 +109,7 @@ const building = (context: Paint, x: number, foot: number, width: number, high: 
     block(context, "rgba(0, 0, 0, 0.2)", left + width * 0.68, top, width * 0.32, high, 7);
     if (roof === "garden") for (let plant = 0; plant < 4; plant++) disc(context, plant % 2 ? "#2f6b4c" : "#3c8058", left + 9 + plant * ((width - 18) / 3), top, 9, 7);
     const lit = pick(random, ["#b98d45", "#a87f52", "#5f8fae"]);
-    const rows = Math.floor((high - (shop ? 34 : 14)) / 15);
-    const columns = Math.floor((width - 10) / 13);
-    const step = (width - 12) / columns;
-    for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) block(context, random() < 0.62 ? lit : "#1c1b38", left + 6 + column * step + (step - 8) / 2, top + 9 + row * 15, 8, 9, 2);
+    for (const pane of panesOf(house)) block(context, random() < 0.62 ? lit : "#1c1b38", ...pane, 8, 9, 2);
     if (!shop) return block(context, "#15142b", x - 5, foot - 14, 10, 14, 4);
     block(context, "#c79a58", left + 5, foot - 19, width - 10, 19, 4);
     block(context, "#54406a", x - 5, foot - 16, 10, 16, 3);
@@ -107,7 +117,7 @@ const building = (context: Paint, x: number, foot: number, width: number, high: 
     for (let stripe = 0; stripe < stripes; stripe++) block(context, stripe % 2 ? "#b9b2c9" : dusk[shop], left - 2 + stripe * ((width + 4) / stripes), foot - 27, (width + 4) / stripes, 11, 3);
 };
 
-const blocks: [x: number, foot: number, width: number, high: number, roof: Roof, shop?: Tone][] = [
+const blocks: House[] = [
     [505, 372, 58, 96, "tank", "blue"],
     [568, 330, 48, 74, "flat"],
     [600, 376, 66, 134, "mast", "violet"],
@@ -135,6 +145,16 @@ const blocks: [x: number, foot: number, width: number, high: number, roof: Roof,
     [1896, 820, 60, 90, "garden"],
     [1880, 1010, 66, 110, "slope"],
 ];
+const switched = [3, 9, 10, 21, 22, 23, 24, 25].flatMap((house) => panesOf(blocks[house])).filter((_, pane) => pane % 4 === 1);
+
+const windows = (context: Paint, now: number) => {
+    for (const lit of [true, false]) {
+        context.fillStyle = lit ? "#ffe27a" : "#38316f";
+        context.beginPath();
+        for (const [pane, [x, y]] of switched.entries()) if (Math.floor(now / 6100 + pane * 0.618) % 3 > 0 === lit) context.roundRect(x, y, 8, 9, 2);
+        context.fill();
+    }
+};
 
 const cherryTree = (context: Paint, x: number, y: number, size: number) => {
     const random = luckAt(x, y);
@@ -161,8 +181,6 @@ const clockTower = (context: Paint, x: number, y: number) => {
     shape(context, "#1b1530", [[x - 34, y - 90], [x - 10, y - 122], [x + 2, y - 142], [x + 14, y - 122], [x + 34, y - 90]], 7);
     disc(context, "#8f86b5", x, y - 72, 15);
     disc(context, "#e6dff5", x, y - 72, 12);
-    line(context, "#1b1530", 2.6, [[x, y - 72], [x, y - 81]]);
-    line(context, "#1b1530", 2.6, [[x, y - 72], [x + 6, y - 68]]);
     for (const [pane, up] of [[-14, 44], [6, 44], [-14, 24]]) block(context, dusk.violet, x + pane, y - up, 9, 13, 4);
     block(context, "#120d22", x + 2, y - 22, 14, 22, 6);
     line(context, "#4b3f70", 2, [[x - 20, y - 14], [x - 10, y - 36], [x - 22, y - 56]]);
@@ -193,10 +211,83 @@ const lighthouse = (context: Paint, x: number, y: number) => {
 const craneBarge = (context: Paint, x: number, y: number) => {
     disc(context, terrain.foam, x, y + 8, 44, 12);
     block(context, "#4c4468", x - 30, y - 8, 60, 16, 5);
-    for (const [left, tone, up] of [[-28, dusk.blue, 24], [2, dusk.red, 24], [-14, dusk.gold, 40]] as const) block(context, tone, x + left, y - up, 26, 15, 3);
+    for (const [left, tone] of [[-28, dusk.blue], [2, dusk.red]] as const) block(context, tone, x + left, y - 24, 26, 15, 3);
     line(context, "#8d8aa5", 5, [[x + 22, y - 8], [x + 22, y - 84]]);
     line(context, "#8d8aa5", 5, [[x + 34, y - 76], [x - 46, y - 80]]);
-    line(context, "#8d8aa5", 2, [[x - 34, y - 78], [x - 34, y - 52]]);
+};
+
+const hauling = (context: Paint, now: number) => {
+    const { x, y, age, dunk, boom, left, top, leaps } = craneAt(now);
+    line(context, "#e9e2f2", 2, [[boom, y - 78], [left, top]]);
+    if (dunk > 0.75) ring(context, "rgba(255, 255, 255, 0.6)", 2, left, y + 6, 17 + ((now / 90) % 12), 5 + ((now / 90) % 12) * 0.35);
+    block(context, "#ffcb3d", left - 13, top, 26, 15, 3);
+    for (const rib of [-7, 0, 7]) block(context, "#e39e1c", left + rib - 1, top + 2, 2, 11, 0);
+    if (age < 6000 || leaps >= 1) {
+        const since = (age - 11000) / 700;
+        if (since > 0 && since < 1) for (const drop of [-1, 0, 1]) disc(context, alpha("#ffffff", 1 - since), x - 76 + drop * 12 * since, y + 10 - Math.sin(since * Math.PI) * 16, 3);
+        return;
+    }
+    const [atX, atY] = [left + (x - 76 - left) * leaps, top - 1 + (y + 10 - top) * leaps - Math.sin(leaps * Math.PI) * 30];
+    for (const arm of [-7, -2.5, 2.5, 7]) line(context, "#ff7fb0", 3.2, [[atX + arm * 0.5, atY - 3], [atX + arm, atY + 2], [atX + arm * 1.3 + Math.sin(now / 160 + arm) * 2, atY + 7]]);
+    disc(context, "#ff7fb0", atX, atY - 7, 8, 7.4);
+    const looks = Math.sin(now / 620) * 1.4;
+    for (const side of [-3, 3]) {
+        disc(context, "#ffffff", atX + side, atY - 7, 2.5);
+        disc(context, night, atX + side + looks, atY - 7, 1.3);
+    }
+};
+
+const kaiju = (context: Paint, now: number, stir: Stir) => {
+    const { x, y, up, spread, charge, roars, reach, far, waves } = kaijuAt(now, stir);
+    if (up < 0.02) return;
+    ring(context, `rgba(255, 255, 255, ${0.55 * (1 - spread / 18)})`, 2.4, x + 2, y + 2, 32 + spread, 9 + spread * 0.35);
+    const [skin, light] = ["#4fd1a5", "#c9f7e2"];
+    if (roars) {
+        beam(context, neon.pink, 1.5, [x + 32, y - 46], far, 5, 34 * reach);
+        beam(context, neon.blue, 1.5, [x + 32, y - 46], far, 2, 14 * reach);
+    }
+    fromHole(context, x, y, 32, () => {
+        const foot = y + 14 + (1 - up) * 92;
+        for (const [index, [alongX, high, size]] of [[-27, 22, 8], [-28, 40, 10], [-24, 58, 9], [-14, 74, 7]].entries()) {
+            const lit = charge > index / 4;
+            if (lit) drawGlow(context, x + alongX, foot - high, 20, neon.blue);
+            shape(context, lit ? "#e9fbff" : "#2f9f80", [[x + alongX + 7, foot - high + size], [x + alongX - size, foot - high - size * 0.4], [x + alongX + 9, foot - high - size]], 3);
+        }
+        block(context, skin, x - 25, foot - 64, 46, 70, [20, 22, 10, 10]);
+        block(context, skin, x - 19, foot - 84, 42, 36, [17, 15, 10, 10]);
+        block(context, skin, x + 2, foot - 74, 32, 20, 9);
+        disc(context, light, x + 4, foot - 26, 13, 22);
+        for (const rib of [16, 26, 36]) line(context, "#93e3c5", 2, [[x - 5, foot - rib], [x + 13, foot - rib]]);
+        block(context, night, x + 12, foot - (roars ? 64 : 61), 22, roars ? 12 : 2.4, 3);
+        if (roars) disc(context, "#ffffff", x + 30, foot - 59, 5, 4);
+        disc(context, "#ffffff", x + 9, foot - 73, 5.4, now % 3300 < 130 ? 0.8 : 5.4);
+        if (now % 3300 > 130) disc(context, night, x + 11, foot - 73, 2.6);
+        line(context, "#2f9f80", 3, [[x + 3, foot - 80], [x + 15, foot - 77]]);
+        for (const [alongX, beat] of [[-14, 0], [16, 1.6]]) line(context, "#3dbb91", 6, [[x + alongX, foot - 42], [x + alongX + 7, foot - 44], [x + alongX + 12, foot - (waves ? 56 + Math.sin(now / 110 + beat) * 6 : 38)]]);
+    });
+};
+
+const clockHands = (context: Paint, now: number, stir: Stir) => {
+    const spun = phaseOf("harbor clock", stir.joy(996, 628) > 0 ? 41 : 1, now);
+    for (const [pace, long, wide] of [[60000, 9, 2], [720000, 6, 2.8]]) {
+        const turn = (spun / pace) * Math.PI * 2;
+        line(context, "#2a2048", wide, [[996, 628], [996 + Math.sin(turn) * long, 628 - Math.cos(turn) * long]]);
+    }
+    disc(context, "#2a2048", 996, 628, 1.8);
+};
+
+const wisps = (context: Paint, now: number, stir: Stir) => {
+    const joy = stir.joy(1530, 780);
+    for (let wisp = 0; wisp < 3; wisp++) {
+        const turn = now / 1900 + (wisp * Math.PI * 2) / 3;
+        const [x, y, wind] = [1530 + Math.cos(turn) * 46, 780 + Math.sin(turn) * 12 - Math.sin(now / 700 + wisp * 2) * 4 - joy * 16, Math.sin(turn) * 7 + Math.sin(now / 210 + wisp * 2) * 2];
+        drawGlow(context, x, y, 34, neon.blue);
+        for (const [tone, size] of [["#4fb8f5", 0.84 + wisp * 0.16], ["#d5f5ff", 0.52 + wisp * 0.1]] as const) {
+            line(context, tone, 8 * size, [[x, y - 3], [x + wind * 0.4, y - 11 * size], [x + wind, y - 15 * size]]);
+            disc(context, tone, x, y, 8.6 * size);
+        }
+        for (const eye of [-2.4, 2.4]) disc(context, night, x + eye - Math.sin(turn), y - 0.6, 1.3, 1.9);
+    }
 };
 
 const boat = (context: Paint, x: number, y: number, size: number, hull: string, light: string) => {
@@ -208,32 +299,41 @@ const boat = (context: Paint, x: number, y: number, size: number, hull: string, 
     block(context, hull, x - 24 * size, y - 37 * size, 42 * size, 7 * size, 4);
 };
 
-const luckyCat = (context: Paint, x: number, y: number, now: number) => {
+const luckyCat = (context: Paint, x: number, y: number, now: number, joy: number) => {
     const [fur, skin, ink] = ["#f4efe6", "#f1b7bd", "#3a2c34"];
     shadow(context, x, y, 40);
     disc(context, "#c9414d", x, y - 2, 42, 13);
     disc(context, fur, x, y - 28, 34, 30);
-    context.save();
-    context.translate(x + 27, y - 46);
-    context.rotate(0.15 + Math.sin(now / 420) * 0.35);
-    block(context, fur, -8, -36, 16, 40, 8);
-    for (const toe of [-3.6, 0, 3.6]) disc(context, skin, toe, -31, 1.7);
-    context.restore();
     for (const side of [-1, 1]) {
         shape(context, fur, [[x + side * 25, y - 66], [x + side * 23, y - 94], [x + side * 5, y - 80]], 5);
         shape(context, skin, [[x + side * 21, y - 72], [x + side * 20, y - 86], [x + side * 10, y - 78]], 3);
     }
     disc(context, fur, x, y - 64, 30, 24);
     for (const side of [-1, 1]) {
-        line(context, ink, 2.6, [[x + side * 16, y - 66], [x + side * 11, y - 70], [x + side * 6, y - 66]]);
+        if (joy) disc(context, ink, x + side * 11, y - 67, 4.4, 5.4);
+        if (joy) disc(context, "#ffffff", x + side * 11 + 1.4, y - 69, 1.6);
+        else line(context, ink, 2.6, [[x + side * 16, y - 66], [x + side * 11, y - 70], [x + side * 6, y - 66]]);
         for (const whisker of [-2, 4]) line(context, "#c8bdb4", 1.6, [[x + side * 15, y - 58 + whisker * 0.4], [x + side * 27, y - 59 + whisker]]);
     }
     disc(context, "#e8848f", x, y - 59, 2.8, 2);
-    line(context, ink, 2, [[x - 5, y - 54], [x, y - 57], [x + 5, y - 54]]);
+    if (joy) disc(context, "#c9414d", x, y - 52, 4.6, 4);
+    line(context, ink, 2, [[x - 8, y - 56], [x - 4, y - 51], [x, y - 57], [x + 4, y - 51], [x + 8, y - 56]]);
     block(context, "#c9414d", x - 23, y - 46, 46, 7, 3);
     disc(context, neon.gold, x, y - 39, 6);
+    context.save();
+    context.translate(x + 29, y - 38);
+    context.rotate(0.12 + Math.sin(phaseOf("harbor paw", 1 / (joy ? 85 : 420), now)) * 0.3);
+    for (const [tone, wide] of [["#d6cabb", 10.5], [fur, 8.5]] as const) line(context, tone, wide * 1.7, [[0, 0], [2, -30]]), disc(context, tone, 1, -37, wide + 1);
+    disc(context, skin, 1, -35, 4.4, 3.6);
+    for (const toe of [-5, 1, 7]) disc(context, skin, toe, -42, 1.8);
+    context.restore();
     disc(context, neon.gold, x - 12, y - 18, 13, 17);
     disc(context, "#d99a2b", x - 12, y - 18, 8, 12);
+    if (joy) for (let coin = 0; coin < 6; coin++) {
+        const flown = (now / 900 + coin / 6) % 1;
+        const side = coin % 2 ? 1 : -1;
+        disc(context, alpha(neon.gold, (1 - flown) * Math.min(1, joy * 3)), x + side * (18 + coin * 5 * flown), y - 74 - Math.sin(flown * 2.6) * 44, 5 * Math.abs(Math.cos(now / 120 + coin)) + 1, 5);
+    }
 };
 
 const wheel = { x: 1590, y: 538, radius: 70, cabins: 10 };
@@ -291,7 +391,8 @@ const lighthouseBeam = (context: Paint, x: number, y: number, now: number) => {
 const ducks = (context: Paint, x: number, y: number, now: number) => {
     for (let duck = 0; duck < 3; duck++) {
         const swum = now / 5200 - duck * 0.34;
-        const [left, top, faces, size] = [x + Math.cos(swum) * 66, y + Math.sin(swum) * 24, Math.sin(swum) > 0 ? -1 : 1, duck ? 0.62 : 1];
+        const [along, aside] = [Math.cos(swum) * 62, Math.sin(swum) * 9];
+        const [left, top, faces, size] = [x + along * 0.89 + aside * 0.45, y - along * 0.45 + aside * 0.89, Math.sin(swum) > 0 ? -1 : 1, duck ? 0.62 : 1];
         disc(context, terrain.foam, left, top + 5 * size, 17 * size, 4 * size);
         disc(context, "#ffd45e", left, top, 12 * size, 8 * size);
         disc(context, "#ffd45e", left + faces * 9 * size, top - 9 * size, 6.5 * size);
@@ -301,7 +402,10 @@ const ducks = (context: Paint, x: number, y: number, now: number) => {
 };
 
 const koi = (context: Paint, x: number, y: number, now: number) => {
-    const along = ((now / 2900) % 1) / 0.42;
+    const age = now % 5800;
+    const along = age / 1220;
+    splash(context, "#bfd4ff", x, y, age / 620);
+    splash(context, "#bfd4ff", x + 76, y, (age - 1130) / 620);
     if (along >= 1) return;
     context.save();
     context.translate(x + along * 76, y - Math.sin(along * Math.PI) * 44);
@@ -313,30 +417,46 @@ const koi = (context: Paint, x: number, y: number, now: number) => {
 };
 
 const bats = (context: Paint, x: number, y: number, now: number) => {
-    for (const [bat, pace] of [2100, 2600, 1800].entries()) {
+    for (const [bat, [pace, size, coat]] of ([[2100, 1, "#0f0b1c"], [2600, 0.68, "#4a3a6b"], [1800, 1.26, "#1f1638"]] as const).entries()) {
         const angle = now / pace + bat * 2;
         const [left, top, flap] = [x + Math.cos(angle) * (40 + bat * 12), y + Math.sin(angle * 1.4) * 14 + bat * 5, Math.sin(now / 90 + bat) * 6];
-        for (const side of [-1, 1]) line(context, "#0f0b1c", 4, [[left + side * 12, top - flap], [left + side * 4, top + 2], [left, top]]);
-        disc(context, "#0f0b1c", left, top, 3.6, 4.4);
+        for (const side of [-1, 1]) line(context, coat, 4 * size, [[left + side * 12 * size, top - flap * size], [left + side * 4 * size, top + 2 * size], [left, top]]);
+        disc(context, coat, left, top, 3.6 * size, 4.4 * size);
     }
 };
 
-const roofCat = (context: Paint, x: number, y: number, now: number) => {
+const roofCat = (context: Paint, x: number, roof: number, now: number, gone: number) => {
     const fur = "#17132a";
-    if (now % 7000 > 5200) return;
+    const naps = now % 9000;
+    const hides = Math.max(gone, ease(clamp((naps - 6600) / 260, 0, 1)) - ease(clamp((naps - 8500) / 400, 0, 1)));
+    if (hides > 0.98) return;
+    context.save();
+    context.beginPath();
+    context.rect(x - 22, roof - 30, 48, 36);
+    context.clip();
+    const y = roof + hides * 27;
     disc(context, fur, x, y, 9, 7);
     disc(context, fur, x + 8, y - 7, 5.5);
     for (const ear of [5, 11]) shape(context, fur, [[x + ear - 2.6, y - 10], [x + ear, y - 17], [x + ear + 2.6, y - 10]], 1);
     line(context, fur, 3, [[x - 7, y + 3], [x - 15, y + 1], [x - 16 + Math.sin(now / 600) * 3, y - 8]]);
     if (now % 1900 > 130) for (const eye of [6, 10]) disc(context, neon.mint, x + eye, y - 7.5, 1.4);
+    context.restore();
 };
 
 const drones = (context: Paint, now: number) => {
-    for (let drone = 0; drone < 3; drone++) {
-        const [x, y] = [1960 - ((now / 26000 + drone * 0.37) % 1) * 1300, 610 - drone * 176 + Math.sin(now / 800 + drone) * 10];
-        line(context, "#b9bce6", 2.5, [[x - 12, y], [x + 12, y]]);
-        for (const side of [-12, 12]) disc(context, alpha("#ffffff", 0.35), x + side, y - 3, 8, 2);
-        block(context, "#d9dcf2", x - 5, y - 1, 10, 7, 3);
+    for (const [drone, [from, to]] of routes.entries()) {
+        const flight = (now / 34000 + drone * 0.31) % 1;
+        const [back, share] = [flight > 0.5, ease(clamp((flight * 2) % 1 * 1.15 - 0.075, 0, 1))];
+        const gone = back ? 1 - share : share;
+        const [x, y] = [from[0] + (to[0] - from[0]) * gone, from[1] + (to[1] - from[1]) * gone + Math.sin(now / 800 + drone) * 4];
+        const [arm, parcel] = [[12, 16, 10][drone], [14, 20, 11][drone]];
+        if (!back) {
+            block(context, ["#d9a05f", "#ff8fb4", "#5cc7bd"][drone], x - parcel / 2, y + 9, parcel, 11, 2);
+            block(context, "#fff1cf", x - 1.5, y + 9, 3, 11, 0);
+        }
+        line(context, "#b9bce6", 2.5, [[x - arm, y], [x + arm, y]]);
+        for (const side of [-arm, arm]) disc(context, alpha("#ffffff", 0.5), x + side, y - 3, 8 * Math.abs(Math.cos(now / 23 + side)) + 1, 2);
+        block(context, ["#d9dcf2", "#ffd479", "#a9e6dc"][drone], x - arm * 0.42, y - 1, arm * 0.84, 7, 3);
         disc(context, now % 900 < 450 ? colours.danger : colours.good, x, y + 8, 2.4);
     }
 };
@@ -469,13 +589,16 @@ export default {
     lane: { from: "ferry", to: "quay", bends: [[130, 870]] },
     lair: "tower",
     portals: [[[125, 470], [1765, 500]]],
-    die: [1480, 560],
+    die: [1444, 548],
     homes: {
         gift: [[560, 190], [870, 220], [1180, 230], [970, 765], [1260, 700], [1170, 925], [1370, 800], [480, 470], [1290, 320], [660, 880]],
         lucky: [[1790, 220], [280, 270], [190, 720], [1500, 170], [400, 890], [1690, 780], [600, 570]],
         again: [[690, 300], [960, 410], [1070, 510], [1380, 440], [1560, 660], [230, 560], [1490, 920]],
         heal: [[1560, 665], [1660, 390], [420, 760], [920, 860]],
     },
+    sea: "rgba(150, 190, 255, 0.4)",
+    birds: ["#d9dcf2", "#b9bce6"],
+    sheds: "#ffc4dc",
     ground: {
         open: "#131d42",
         bands: [
@@ -487,7 +610,7 @@ export default {
         ],
         patch: "#41426a",
         tuft: "#4b4d78",
-        speck: "#2c3c78",
+        speck: "rgba(150, 190, 255, 0.35)",
         trail: "#6c6fa0",
     },
     grow: { most: 64, tree: cherryTree, stone: vendingMachine },
@@ -496,15 +619,13 @@ export default {
         mist(context, now);
         fallingLeaves(context, now, ["#f2a7c3", "#ffd1e1", "#e58bb0"], 18);
     },
-    lamps: [...lampPosts.map(([x, y]) => [x, y - 52, 60] as const), [60, 222, 130], [1590, 538, 130], [1180, 880, 90], [990, 590, 70]],
+    lamps: [...lampPosts.map(([x, y]) => [x, y - 52, 60] as const), [98, 210, 130], [1590, 538, 130], [1180, 880, 90], [990, 590, 70]],
     under: (context) => {
         const random = seeded(31);
-        for (const [x, top, tone] of [[250, 600, dusk.pink], [420, 600, dusk.gold], [560, 560, dusk.violet], [690, 560, dusk.blue], [820, 560, dusk.mint], [60, 260, dusk.gold]] as const) {
+        for (const [x, top, tone] of [[250, 600, dusk.pink], [420, 600, dusk.gold], [560, 560, dusk.violet], [690, 560, dusk.blue], [820, 560, dusk.mint]] as const) {
             for (let dash = 0; dash < 11; dash++) block(context, alpha(tone, 0.34 - dash * 0.024), x + between(random, -26, 26), top + dash * 24, between(random, 18, 52), 5, 3);
         }
         for (const [x, y, wide] of [[90, 180, 120], [300, 1040, 220], [790, 1040, 260], [330, 660, 90]]) shade(context, x, y, wide, wide * 0.3);
-        disc(context, "#1c1b33", 62, 262, 46, 26);
-        disc(context, "#54557a", 62, 246, 46, 26);
     },
     detail: (context) => {
         line(context, "#1b1a33", 13, [[track.from - 40, track.y + 4], [boardWidth + 20, track.y + 4]]);
@@ -519,34 +640,36 @@ export default {
         }
         pool(context, "#2f5f4d", [[1360, 520], [1440, 492], [1500, 520], [1716, 470], [1730, 560], [1680, 606], [1500, 636], [1390, 610]]);
         pool(context, "#387058", [[1376, 528], [1440, 504], [1500, 532], [1700, 486], [1712, 556], [1664, 594], [1500, 622], [1404, 600]]);
-        disc(context, "#54557a", 1418, 566, 52, 29);
-        disc(context, "#1f5573", 1418, 566, 44, 23);
-        disc(context, "#2f7896", 1410, 561, 26, 11);
+        disc(context, "#54557a", 1444, 556, 48, 27);
+        disc(context, "#1f5573", 1444, 556, 40, 21);
+        disc(context, "#2f7896", 1436, 551, 24, 10);
         disc(context, "#4d3a55", 1530, 800, 78, 42);
         disc(context, "#5d4866", 1530, 798, 68, 35);
         disc(context, "#4a2f4d", 1180, 884, 66, 24);
     },
     landmarks: [
-        ...blocks.map(([x, y, width, high, roof, shop]) => ({ x, y, room: width * 0.5 + 12, paint: (context: Paint) => building(context, x, y, width, high, roof, shop) })),
+        ...blocks.map((house) => ({ x: house[0], y: house[1], room: house[2] * 0.5 + 12, paint: (context: Paint) => building(context, house) })),
         ...orchard.map(([x, y, size]) => ({ x, y, room: 26, paint: (context: Paint) => cherryTree(context, x, y, size) })),
         ...lampPosts.map(([x, y]) => ({ x, y, room: 12, paint: (context: Paint) => lamp(context, x, y, 44) })),
         { x: 996, y: 700, room: 62, paint: clockTower },
         { x: 1530, y: 812, room: 72, paint: shrineGate },
-        { x: 60, y: 254, room: 60, paint: lighthouse },
+        { x: 98, y: 290, room: 60, paint: lighthouse },
         { x: 452, y: 600, room: 30, paint: craneBarge },
     ],
     bare: [[1480, 560, 56], [690, 690, 140], [1180, 870, 70], [1590, 600, 92], [1420, 580, 60]],
-    moving: (context, now) => {
+    toy: { land: neonHarborIsle, mood: neonMood, life: harborLife, lamps: harborLamps, space: harborSpace, step: harborStep, berths },
+    moving: (context, now, stir) => {
+        windows(context, now);
         for (const { x, y, icon, tone, size = 1 } of signs) {
-            const out = icon === "ghost" && now % 5200 < 420 && now % 140 < 70;
+            const out = icon === "ghost" && now % 5200 < 420;
             drawSign(context, x, y, size, icon, (out ? dusk : neon)[tone]);
             if (!out) drawGlow(context, x, y, (42 + Math.sin(now / 700 + x) * 5) * size, neon[tone]);
         }
         monorail(context, now);
         ferrisWheel(context, now);
-        luckyCat(context, 1180, 886, now);
+        luckyCat(context, 1180, 886, now, stir.joy(1180, 850));
         for (const [from, to] of lanterns) bulbs(context, from, to, 12, 7, now);
-        lighthouseBeam(context, 60, 154, now);
+        lighthouseBeam(context, 98, 190, now);
         boat(context, 250, 428 + Math.sin(now / 1000) * 2, 0.9, dusk.red, "#ffdf9a");
         const bob = Math.sin(now / 900) * 2.4;
         boat(context, 700, 712 + bob, 1.15, "#c9414d", "#ffdf9a");
@@ -556,13 +679,20 @@ export default {
         const sail = (now / 64000) % 1;
         context.save();
         context.globalAlpha *= Math.min(1, (1 - sail) * 8);
-        boat(context, sail * 900 - 120, 1034 + Math.sin(now / 1100) * 1.5, 1.1, dusk.violet, "#bfe7ff");
+        boat(context, sail * 900 - 120, 1046 + Math.sin(now / 1100) * 1.5, 1.1, dusk.violet, "#bfe7ff");
         context.restore();
-        ducks(context, 655, 800, now);
+        ducks(context, 620, 794, now);
         koi(context, 330, 690, now);
+        hauling(context, now);
+        kaiju(context, now, stir);
+        clockHands(context, now, stir);
+        wisps(context, now, stir);
+        for (const [x, y, coat, hat] of [[800, 422, neon.gold, neon.violet], [850, 420, neon.mint, neon.red]] as const) folk(context, x, y, coat, hat, now, Math.max(stir.joy(824, 404), now % 9000 < 4200 ? 0.35 : 0));
+        if (now % 9000 < 4200) notes(context, 825, 284, now, neon.pink);
+        const walked = Math.abs(((now / 7000) % 2) - 1);
+        folk(context, 871 + walked * 26, 386 + walked * 74 - Math.abs(Math.sin(now / 140)) * 2, neon.blue, "#fff1cf", now, stir.joy(884, 420));
         bats(context, 996, 566, now);
-        roofCat(context, 568, 252, now);
-        roofCat(context, 1520, 234, now + 2600);
+        for (const [x, y] of [[568, 252], [1520, 234]]) roofCat(context, x, y, now + x * 3, shy(stir.since(x, y)));
         drones(context, now);
     },
 } satisfies BoardSpec;

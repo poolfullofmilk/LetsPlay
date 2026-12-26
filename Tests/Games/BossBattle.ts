@@ -1,7 +1,7 @@
 import type { Harness, Check, FakeContext } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { BotPage, Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import BossBattle, { armsOf, type Attack, bossRadius, type BossBattleGame, catches, crystalAt, crystalRadius, crystalsFor, fallFor, firstAfter, floorOf, gapHalf, gapsOf, healthFor, hopAfter, hunterAt, lastWorth, length, middle, moves, paces, rockRadius, safeFor, slamReach, sliceEvery, slices, smashWorth, stageFor, stages, strikeFor, stunFor, waveAt, waveHalf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BossBattle.ts";
+import BossBattle, { armsOf, type Attack, bossRadius, type BossBattleGame, catches, crystalAt, crystalRadius, crystalsFor, fallFor, firstAfter, floorOf, gapHalf, gapsOf, healthFor, hopAfter, hunterAt, lastWorth, length, middle, moves, paces, rockRadius, safeFor, slamReach, sliceEvery, slices, smashWorth, stageFor, stages, stormReach, strikeFor, stunFor, waveAt, waveHalf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BossBattle.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerRadius, runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
@@ -90,6 +90,10 @@ const attackChecks = (check: Check) => {
     const slam = attackOf("slam", 6000);
     check("a slam catches everyone near the golem, nobody further out", catches(slam, around(1, slamReach - 10), 6020) && !catches(slam, around(1, slamReach + 10), 6020) && !catches(slam, around(1, 300), 6000 + strikeFor + 20));
 
+    const storm = attackOf("storm", 6000, 0, 3);
+    const burnt = [0, 1, 2].map((beat) => [stormReach - 10, stormReach + 10, slamReach - 10, slamReach + 10].map((reach) => Number(catches(storm, around(1, reach), 6020 + beat * sliceEvery))).join(""));
+    check("the storm burns everything far from the golem, then near it, then far again, each for a moment", burnt.join() === "0111,1110,0111" && [5990, 6020 + strikeFor, 5990 + sliceEvery].every((now) => !catches(storm, around(1, 800), now) && !catches(storm, around(1, 250), now)), burnt.join());
+
     const hunted = calmGame(2);
     hunted.hunters = [{ id: 5, until: 12000, legs: [{ x: 500, y: 300, at: 5000, alongX: 0, alongY: 0 }] }];
     const prey = { x: 1300, y: 800 };
@@ -99,7 +103,7 @@ const attackChecks = (check: Check) => {
     check("a boulder rolls after the nearest runner, slower than one runs, and is gone after a while", caughtAt !== undefined && moves.hunter.speed * fastest.speeds < runnerSpeed * 0.8 && hunter.legs.length === 2 && Math.hypot(hunterAt(hunter, 9000).x - hunterAt(hunter, 9016).x, hunterAt(hunter, 9000).y - hunterAt(hunter, 9016).y) < 12 && (simulate(hunted, 9000, 12100, () => ({ 0: prey, 1: corner })), !hunted.hunters.length));
 
     const out = (degrees: number, reach: number) => (degrees * reach) / runnerSpeed;
-    const reachable = paces.every(({ warns, falls }) => out(Math.PI / 3 - gapHalf, 400) * 1000 < moves.stomp.warning * warns && out(Math.PI / slices, 600) * 1000 < Math.min(moves.slices.warning * warns, sliceEvery) && ((slamReach - bossRadius) / runnerSpeed) * 1000 < moves.slam.warning * warns && ((rockRadius + runnerRadius) / runnerSpeed) * 1000 < falls);
+    const reachable = paces.every(({ warns, falls }) => out(Math.PI / 3 - gapHalf, 400) * 1000 < moves.stomp.warning * warns && out(Math.PI / slices, 600) * 1000 < Math.min(moves.slices.warning * warns, sliceEvery) && ((slamReach - bossRadius) / runnerSpeed) * 1000 < moves.slam.warning * warns && ((Math.hypot(middle.x, middle.y) - stormReach) / runnerSpeed) * 1000 < moves.storm.warning * warns * 0.7 && ((rockRadius + runnerRadius) / runnerSpeed) * 1000 < falls);
     check("every attack leaves time to get clear, the last stage too", reachable);
 
     const rock = calmGame(2);
@@ -120,8 +124,8 @@ const attackChecks = (check: Check) => {
 };
 
 const scheduleChecks = (check: Check) => {
-    const attacksIn = (stage: number, seed = 8) => {
-        const game = gameOf(4, seed);
+    const attacksIn = (stage: number) => {
+        const game = gameOf(4, 8);
         Object.assign(game, { stage, health: floorOf({ ...game, stage }) + 5 });
         const seen = new Map<number, Attack>();
         let [leastAhead, most] = [Infinity, 0];
@@ -137,10 +141,10 @@ const scheduleChecks = (check: Check) => {
         }
         return { attacks: [...seen.values()], leastAhead, most };
     };
-    const staged = [0, 1, 2, 3].map((stage) => attacksIn(stage));
+    const staged = [0, 1, 2, 3, 4].map((stage) => attacksIn(stage));
     const kinds = staged.map(({ attacks }) => new Set(attacks.map((attack) => attack.kind)).size);
-    check("each stage adds an attack and comes quicker, every one announced", kinds.join() === "2,3,4,5" && staged.every(({ leastAhead, attacks }) => leastAhead > 130 && attacks[0].from >= goAt + firstAfter) && staged[3].attacks.length > staged[0].attacks.length * 1.4, `${kinds.join()}, ${staged.map(({ attacks }) => attacks.length).join()}`);
-    check("one attack at a time, from stage 3 rocks along with it, then a boulder too, never two over the whole arena", staged.map(({ most }) => most).join() === "1,1,2,3", staged.map(({ most }) => most).join());
+    check("each stage adds an attack and comes quicker, every one announced", kinds.join() === "2,3,4,5,6" && staged.every(({ leastAhead, attacks }) => leastAhead > 130 && attacks[0].from >= goAt + firstAfter) && staged[4].attacks.length > staged[0].attacks.length * 1.4, `${kinds.join()}, ${staged.map(({ attacks }) => attacks.length).join()}`);
+    check("one attack at a time, from stage 3 rocks along with it, then a boulder too, never two over the whole arena", staged.map(({ most }) => most).join() === "1,1,2,3,3", staged.map(({ most }) => most).join());
     const fights = [...Array(60).keys()].map((seed) => gameOf(4, seed)).map(({ golem, kinds: order }) => `${golem} ${order.join()}`);
     check("hardly two fights alike", new Set(fights).size > 45 && new Set(fights.map((fight) => fight[0])).size === 4, `${new Set(fights).size} of 60`);
 
@@ -151,7 +155,13 @@ const scheduleChecks = (check: Check) => {
     const spot = crystalAt(angered.crystals[0], goAt, 5000);
     const effects: Effect[] = [];
     BossBattle.tick(angered, 5000, { 0: { ...spot, dashing: true }, 1: around(2, 400) }, {}, effects);
-    check("a quarter of its health gone it roars: attacks stop, everyone is pushed back, the crystals grow anew", angered.stage === 1 && angered.health === floor && !angered.attacks.length && !angered.rocks.length && angered.crystals.length === lit && angered.crystals.every((crystal) => crystal.born === 5000 + stageFor) && angered.nextAt === 5000 + stageFor && effects.filter((effect) => effect.kind === "push").length === 2 && angered.points[0] === smashWorth, JSON.stringify([angered.stage, angered.health, floor]));
+    check("a fifth of its health gone it roars: attacks stop, everyone is pushed back, the crystals grow anew", angered.stage === 1 && angered.health === floor && !angered.attacks.length && !angered.rocks.length && angered.crystals.length === lit && angered.crystals.every((crystal) => crystal.born === 5000 + stageFor) && angered.nextAt === 5000 + stageFor && effects.filter((effect) => effect.kind === "push").length === 2 && angered.points[0] === smashWorth, JSON.stringify([angered.stage, angered.health, floor]));
+
+    const cornered = calmGame(3);
+    Object.assign(cornered, { stage: stages - 2, health: 1 + floorOf({ ...cornered, stage: stages - 2 }) });
+    BossBattle.tick(cornered, 5000, { 0: { ...crystalAt(cornered.crystals[0], goAt, 5000), dashing: true }, 1: corner }, {}, []);
+    simulate(cornered, 5020, 5040 + stageFor, () => ({ 0: corner, 1: corner }));
+    check("the last stage opens with the storm, which no other stage knows", cornered.stage === stages - 1 && cornered.attacks[0]?.kind === "storm" && staged.slice(0, -1).every(({ attacks }) => attacks.every(({ kind }) => kind !== "storm")) && staged[4].attacks.some(({ kind }) => kind === "storm"));
 
     const away = gameOf(6, 4, new Set([2, 3, 4, 5]));
     simulate(away, goAt, goAt + length, () => ({ 0: corner, 1: { x: 1700, y: 300 }, 2: { x: 500, y: 500 }, 3: around(0, bossRadius + 20), 4: around(2, 400), 5: around(4, 300) }));
@@ -224,7 +234,7 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
     } catch (error) {
         faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));
     }
-    check("boss battle views survive JSON and stay small, every phase draws and nobody runs through the golem", !faults.length && largest < 9000 && inside === 0 && ["stage 0", "stage 3", "fell", "stomp", "beam", "slices", "slam", "rocks", "hunter"].every((kind) => kinds.has(kind)), faults.length ? faults.slice(0, 3).join("; ") : `view ${largest} bytes, ${[...kinds].join(", ")}`);
+    check("boss battle views survive JSON and stay small, every phase draws and nobody runs through the golem", !faults.length && largest < 9000 && inside === 0 && ["stage 0", "stage 4", "fell", "stomp", "beam", "slices", "slam", "storm", "rocks", "hunter"].every((kind) => kinds.has(kind)), faults.length ? faults.slice(0, 3).join("; ") : `view ${largest} bytes, ${[...kinds].join(", ")}`);
 };
 
 export async function run({ check, fakeContext }: Harness) {

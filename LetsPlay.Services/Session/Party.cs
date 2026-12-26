@@ -36,6 +36,11 @@ public sealed class Party
     private bool _asksLog;
     private TaskCompletionSource? _shown;
 
+    public Party()
+    {
+        Likes.Changed += TellLikes;
+    }
+
     public event Action? Changed;
 
     public event Action<string, NoticeLevel>? Said;
@@ -57,6 +62,8 @@ public sealed class Party
     public RoomState Room => _hosting?.State ?? RoomState.Locked;
 
     public string? Code => _hosting?.Code;
+
+    public Likes Likes { get; } = new();
 
     private bool IsBusy => State != PartyState.Off || _stop is not null;
 
@@ -279,6 +286,15 @@ public sealed class Party
     }
 
     [JSInvokable]
+    public void Like(string game, bool liked)
+    {
+        if (State != PartyState.Off && Stats.IsGame(game))
+        {
+            Likes.Press(game, liked);
+        }
+    }
+
+    [JSInvokable]
     public async Task HandOver(int slot, string[] keys, bool hostLeft)
     {
         if (
@@ -394,6 +410,11 @@ public sealed class Party
             return;
         }
 
+        if (lobby.StartsIn is not null && Lobby?.StartsIn is null)
+        {
+            Likes.Ask();
+        }
+
         Lobby = lobby;
         if (_asksLog)
         {
@@ -442,8 +463,9 @@ public sealed class Party
         return _stop.Token;
     }
 
-    private Task StartPageAsync(UserSettings settings) =>
-        CallAsync(
+    private async Task StartPageAsync(UserSettings settings)
+    {
+        await CallAsync(
             "letsPlayStart",
             _self,
             IsHost,
@@ -451,6 +473,9 @@ public sealed class Party
             AppInfo.VersionText,
             settings.InstallId
         );
+        TellLikes();
+        Likes.Ask();
+    }
 
     private void Welcome(SecureChannel channel, Uri server)
     {
@@ -657,6 +682,14 @@ public sealed class Party
         foreach (var link in _links.Values)
         {
             _ = TellCodeAsync(link);
+        }
+    }
+
+    private void TellLikes()
+    {
+        if (_stop is not null)
+        {
+            _ = CallAsync("letsPlay.likes", Likes.Totals, Likes.Mine);
         }
     }
 

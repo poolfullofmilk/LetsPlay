@@ -1,3 +1,4 @@
+using LetsPlay.Data.Enums;
 using LetsPlay.Services.Session;
 using LetsPlay.Services.Storage;
 using Microsoft.AspNetCore.Components;
@@ -8,8 +9,8 @@ namespace LetsPlay.Desktop.Components.Shared.Dialogs;
 
 public partial class SettingsDialog
 {
-    private double _effects = UserSettings.Load().EffectsVolume;
-    private double _music = UserSettings.Load().MusicVolume;
+    private UserSettings _settings = UserSettings.Load();
+    private GraphicsQuality? _graphics;
 
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
@@ -20,31 +21,37 @@ public partial class SettingsDialog
     [Parameter]
     public required Func<IEnumerable<GameAction>> Actions { get; set; }
 
-    private (string Title, double Value, EventCallback<double> Changed)[] Volumes =>
-        [
-            ("Effects", _effects, Slide(value => SetAsync(value, _music))),
-            ("Music", _music, Slide(value => SetAsync(_effects, value))),
-        ];
+    protected override async Task OnInitializedAsync() =>
+        _graphics = await AskGraphicsAsync(_settings.Graphics);
 
-    private EventCallback<double> Slide(Func<double, Task> set) =>
-        EventCallback.Factory.Create<double>(this, value => set(Math.Round(value, 1)));
-
-    private async Task SetAsync(double effects, double music)
-    {
-        if ((effects, music) == (_effects, _music))
+    private static string? AboutOf(GraphicsQuality? quality) =>
+        quality switch
         {
-            return;
-        }
+            GraphicsQuality.Low => "Simpler for weak PCs",
+            GraphicsQuality.Medium => "Sharp with moving light",
+            GraphicsQuality.Maximum => "All effects for strong PCs",
+            _ => null,
+        };
 
-        (_effects, _music) = (effects, music);
-        await JavaScript.CallAsync("letsPlayVolume", effects, music);
-        UserSettings.Update(settings =>
-            settings with
-            {
-                EffectsVolume = effects,
-                MusicVolume = music,
-            }
-        );
+    private Task<GraphicsQuality?> AskGraphicsAsync(GraphicsQuality? chosen) =>
+        JavaScript.AskAsync<GraphicsQuality?>("letsPlayGraphics", chosen);
+
+    private async Task PickGraphicsAsync(GraphicsQuality? picked)
+    {
+        Keep(settings => settings with { Graphics = picked });
+        _graphics = await AskGraphicsAsync(picked);
+    }
+
+    private Task KeepSoundAsync(Func<UserSettings, UserSettings> change)
+    {
+        Keep(change);
+        return JavaScript.CallAsync("letsPlayVolume", _settings.EffectsLevel, _settings.MusicLevel);
+    }
+
+    private void Keep(Func<UserSettings, UserSettings> change)
+    {
+        _settings = change(_settings);
+        UserSettings.Update(change);
     }
 
     private Task RunAsync(GameAction action)
@@ -53,8 +60,10 @@ public partial class SettingsDialog
         return action.RunAsync();
     }
 
-    public sealed record GameAction(string Title, string Button, Func<Task> RunAsync)
+    public sealed record GameAction(string Title, Func<Task> RunAsync)
     {
+        public string Button { get; init; } = "Open";
+
         public string? About { get; init; }
 
         public bool Removes { get; init; }

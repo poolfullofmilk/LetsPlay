@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import DrawAndGuess, { type DrawAndGuessGame, chunkSize, clearBox, drawFor, holdLeast, inkOf, likeness, ownStrokes, padBoxes, revealFor, sheetOf, strokesOf, turnOf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/DrawAndGuess.ts";
-import { curveOf, doodles, extend, mostInk, spacing } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Drawings.ts";
+import DrawAndGuess, { type DrawAndGuessGame, chunkSize, clearBox, doodleOf, drawFor, holdLeast, inkOf, likeness, ownStrokes, padBoxes, revealFor, sheetOf, strokesOf, turnOf, wordsOf } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/DrawAndGuess.ts";
+import { extend, mostInk, spacing } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Drawings.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 import { firstAfter, grace, lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
@@ -35,23 +35,24 @@ const toRound = (game: DrawAndGuessGame, from: number) => {
 };
 
 const wordChecks = (check: Check) => {
-    const words = Object.values(doodles).flatMap((kind) => Object.entries(kind));
-    const lengths = words.map(([word, strokes]) => ({ word, spots: strokes.reduce((sum, stroke) => sum + curveOf(stroke).map(({ x, y }) => ({ x: x * 4.7, y: y * 4.7 })).reduce(extend, [{ x: stroke[0][0] * 4.7, y: stroke[0][1] * 4.7 }]).length, 0) }));
+    const kinds = Object.keys(wordsOf);
+    const words = Object.values(wordsOf).flat().map((word) => [word, doodleOf(word)] as const);
+    const lengths = words.map(([word, strokes]) => ({ word, spots: strokes.reduce((sum, stroke) => sum + stroke.map(({ x, y }) => ({ x: x * 4.7, y: y * 4.7 })).reduce(extend, [{ x: stroke[0].x * 4.7, y: stroke[0].y * 4.7 }]).length, 0) }));
     const long = lengths.filter(({ spots }) => spots > mostInk / 2);
-    check("60 words or more, each once, of a kind for every round with four words at least, every one drawn with half the chalk", words.length >= 60 && new Set(words.map(([word]) => word)).size === words.length && Object.keys(doodles).length >= 5 && Object.values(doodles).every((kind) => Object.keys(kind).length >= 4) && !long.length, `${words.length} words, ${JSON.stringify(long)}`);
+    check("120 words or more, each once, a kind for every round of a game with six words at least, every one drawn with half the chalk", words.length >= 120 && new Set(words.map(([word]) => word)).size === words.length && kinds.length >= 10 && Object.values(wordsOf).every((kind) => kind.length >= 6) && !long.length, `${words.length} words, ${JSON.stringify(long)}`);
     const faults = new Set<string>();
     const places = [0, 0, 0, 0];
     for (let seed = 1; seed <= 400; seed++) {
-        const kind = Object.keys(doodles)[seed % Object.keys(doodles).length];
+        const kind = kinds[seed % kinds.length];
         const turn = turnOf(seeded(seed), [0], kind, 1000);
-        if (turn.answers.length !== 4 || new Set(turn.answers).size !== 4 || !turn.answers.every((word) => word in doodles[kind])) faults.add(turn.answers.join());
+        if (turn.answers.length !== 4 || new Set(turn.answers).size !== 4 || !turn.answers.every((word) => wordsOf[kind].includes(word))) faults.add(turn.answers.join());
         places[turn.answers.indexOf(turn.word)] += 1;
     }
     check("four answers of one kind, the right one anywhere", !faults.size && Math.min(...places) > 60, `${places} ${[...faults][0] ?? ""}`);
     const lost = words.filter(([word, strokes]) => {
-        const drawn = strokes.map((stroke) => curveOf(stroke).map(({ x, y }) => ({ x: 40 + x * 5, y: y * 5 })));
-        const rivals = Object.values(doodles).find((kind) => word in kind)!;
-        return Object.keys(rivals).some((rival) => rival !== word && likeness(rival, drawn) >= likeness(word, drawn));
+        const drawn = strokes.map((stroke) => stroke.map(({ x, y }) => ({ x: 40 + x * 5, y: y * 5 })));
+        const rivals = Object.values(wordsOf).find((kind) => kind.includes(word))!;
+        return rivals.some((rival) => rival !== word && likeness(rival, drawn) >= likeness(word, drawn));
     });
     check("a bot tells every word's drawing from the rest of its kind", !lost.length, lost.map(([word]) => word).join());
 };
@@ -99,12 +100,12 @@ const guessChecks = (check: Check) => {
     clickAt(game, guessers[1], middleOf(padBoxes[right]), at + 3050, 140);
     clickAt(game, guessers[2], middleOf(padBoxes[wrong]), at + 2000);
     const again = clickAt(game, guessers[2], middleOf(padBoxes[right]), at + 2500);
-    const artistGuess = clickAt(game, artists[1], middleOf(padBoxes[right]), at + 2500);
+    clickAt(game, artists[1], middleOf(padBoxes[right]), at + 2500);
     const view = DrawAndGuess.view(game);
     const text = JSON.stringify({ ...view, turn: { ...view.turn, answers: [] } });
     const secrets = game.slots.map((slot) => DrawAndGuess.secret(game, slot));
     check("until the reveal only the artists know the word, the view saying no more than who guessed", !text.includes(game.word) && view.reveal === null && view.guessed.length === 3 && guessers.every((slot) => !JSON.stringify(secrets[slot]).includes(game.word)) && artists.every((slot) => JSON.stringify(secrets[slot]).includes(game.word)) && isDeepStrictEqual(secrets[guessers[2]], { guess: wrong }), text);
-    check("one guess a round, final, never an artist's and never before the answers were seen", !early && !again && !artistGuess);
+    check("one guess a round, final, never an artist's and never before the answers were seen", !early && !again && !game.guesses.some(({ slot }) => artists.includes(slot)));
     tickTo(game, at + 3100, until + grace - 1);
     const waited = game.endedAt === null;
     clickAt(game, guessers[3], middleOf(padBoxes[right]), until + 60, 100);
@@ -158,7 +159,7 @@ const inkChecks = (check: Check) => {
     const drawn = own(at + 140, at + 110, 340);
     const lifted = own(at + 160, at + 150, 380);
     const wiped = ownStrokes(turn, { ...page(at + 300, at + 290), positions: { [artist]: middleOf(clearBox) } }, artist, secret, [[{ x: 1, y: 1 }]]);
-    check("your own line shows and wipes at your click, before the host answers", before === 1 && drawn.length === 2 && drawn[1].length === 2 && lifted[1].length === 2 && !wiped.length, JSON.stringify([before, drawn, lifted, wiped]));
+    check("your own line shows and wipes at your click, before the host answers", before === 1 && drawn.length === 2 && drawn[1][0].x === 300 && drawn[1].at(-1)!.x === 340 && lifted[1].at(-1)!.x === 380 && !wiped.length, JSON.stringify([before, drawn, lifted, wiped]));
 };
 
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {

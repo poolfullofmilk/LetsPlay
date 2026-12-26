@@ -2,12 +2,17 @@ import type { DrawPage, Effect, Marks, MiniGame, MiniGameState, Point, Random, W
 import { behindHost } from "../Lag.ts";
 import { apart, clamp, fenceOf } from "../Geometry.ts";
 import { drawCoin } from "../Icons.ts";
-import { drawMarker } from "../Players.ts";
+import { drawMarker, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
 import { type Spot, beam, block, disc, glint, line, pool, shape, vignette, flood, ring, shade } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, drawGlow, drawLayer, drawPop, drawShield, durationText, ease, gap, markers, popFor, popRise, radii, ringGap, sizes, strokes, terrain, textWidth, tileGap, drawShadows } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, drawGlow, drawLayer, drawPop, drawShield, drawStill, drawSoon, durationText, ease, gap, markers, popFor, popRise, radii, ringGap, sizes, strokes, terrain, textWidth, tileGap, toldAhead, drawShadows } from "../Theme.ts";
 import { lead, stillIn, zeros } from "../Rounds.ts";
+import { glintAt } from "../Toon.ts";
+import { lightUp } from "../Toy/Light.ts";
+import { drawSplinter, drawStore } from "../Toy/Places/ShortFuse.ts";
+import { drawPuff } from "../Toy/Smoke.ts";
+import { hasToys } from "../Toy/Toys.ts";
 
 interface Bomb {
     id: number;
@@ -58,6 +63,7 @@ export interface ShortFuseGame extends MiniGameState, Field {
     backfires: BySlot;
     signalled: { [slot: number]: boolean | undefined };
     sounded: { [id: number]: boolean | undefined };
+    told: number;
 }
 
 export interface ShortFuseView extends Field, Pick<ShortFuseGame, "starts" | "lives" | "hits" | "out" | "finds" | "held" | "found"> {}
@@ -75,7 +81,8 @@ export const flameFor = 350;
 export const stunFor = 400;
 export const safeFor = 2000;
 
-export const reachAt = (goAt: number, at: number): number => 2 + Math.floor(Math.max(0, at - goAt) / 10000);
+const growEvery = 10000;
+export const reachAt = (goAt: number, at: number): number => 2 + Math.floor(Math.max(0, at - goAt) / growEvery);
 
 export const droppingFor = (columns: number): { factor: number; cooldown: number } => ({ factor: 1, cooldown: columns < 17 ? 700 : columns < 21 ? 1300 : 1800 });
 
@@ -522,15 +529,25 @@ const paintCrates = (context: CanvasRenderingContext2D, crates: string) => {
     for (const { x, y, seed } of standing) paintCrate(context, x, y, seeded(seed));
 };
 
+const drawBall = (context: CanvasRenderingContext2D, x: number, y: number, size: number) => {
+    context.save();
+    context.translate(x, y);
+    context.scale(size / 40, size / 40);
+    drawStill(context, "fuse bomb", [0, 0, 86, 86], (still) => {
+        disc(still, colours.chrome, 0, 0, 40);
+        disc(still, alpha(terrain.cap, 0.28), -16, -18, 10.4, 7.2, -0.7);
+    });
+    context.restore();
+};
+
 const drawBomb = (context: CanvasRenderingContext2D, bomb: Pick<Bomb, "slot" | "cell" | "at">, columns: number, now: number) => {
     const { x, y } = middleOf(bomb.cell, columns);
     const left = Math.max(0, bomb.at - now);
     const last = Math.max(0, 1 - left / 500);
     const size = 28 * (0.7 + 0.3 * ease((fuseFor - left) / 140)) * (1 + last * 0.3 + Math.sin(now / (last ? 26 : 110)) * (0.02 + last * 0.04));
     shade(context, x, y + 2, size * 1.1, undefined, 0, 0.6);
-    disc(context, colours.chrome, x, y, size);
+    drawBall(context, x, y, size);
     if (last) disc(context, alpha(colours.danger, last * alphas.soft), x, y, size);
-    disc(context, alpha(terrain.cap, 0.28), x - size * 0.4, y - size * 0.45, size * 0.26, size * 0.18, -0.7);
     const burnt = left / fuseFor;
     const tip: Spot = [x + size * 0.62 + 20 * burnt, y - size * 0.74 - 14 * Math.sin(burnt * 2.2)];
     line(context, terrain.thatch, 4, [[x + size * 0.55, y - size * 0.6], [x + size * 0.62 + 10 * burnt, y - size * 0.74 - 12 * burnt], tip]);
@@ -559,36 +576,65 @@ const drawBurnt = (context: CanvasRenderingContext2D, blast: Blast, columns: num
         context.globalAlpha = 1 - age / coolFor;
         drawGlow(context, x, y, 56, "#000000");
         context.globalAlpha = 1;
-        if (age < flameFor) block(context, alpha(terrain.lava, 0.34 * thinAt(age)), x - cellSize / 2 + 2, y - cellSize / 2 + 2, cellSize - 4, cellSize - 4, 18);
+        if (age < flameFor) block(context, alpha(terrain.lava, 0.34 * Math.min(age / 90, thinAt(age))), x - cellSize / 2 + 2, y - cellSize / 2 + 2, cellSize - 4, cellSize - 4, 18);
     }
+};
+
+const flames = [[terrain.tile, 39], [terrain.lava, 34], [colours.warning, 24], ["#fff0b4", 12]] as const;
+const drawFlame = (context: CanvasRenderingContext2D, tone: number, x: number, y: number, size: number, roll: number) => {
+    const [colour, wide] = flames[tone];
+    const box = Math.max(50, wide * 2.1);
+    context.save();
+    context.translate(x, y);
+    context.rotate(roll);
+    context.scale(size, size);
+    drawStill(
+        context,
+        `flame ${tone}`,
+        [0, 0, box, box],
+        (still) => {
+            disc(still, colour, 0, 0, wide * 0.86);
+            for (const [lobe, share] of [0.65, 0.55, 0.48].entries()) disc(still, colour, Math.cos(lobe * 2.1) * wide * 0.4, Math.sin(lobe * 2.1) * wide * 0.4, wide * share);
+        },
+        1,
+    );
+    context.restore();
 };
 
 const drawBlast = (context: CanvasRenderingContext2D, blast: Blast, columns: number, now: number) => {
     const age = now - blast.at;
     const { x, y } = middleOf(blast.cell, columns);
+    for (const [arm, far] of [0, ...blast.arms].entries()) lightUp(context, [x + (ways[arm - 1]?.[0] ?? 0) * far * cellSize, y + (ways[arm - 1]?.[1] ?? 0) * far * cellSize, 80], 400, "#ffa050", (arm && !far ? 0 : 3) * Math.min(1, age / 70) * (1 - age / coolFor) ** 2);
     if (age < flameFor) {
         const balls = [{ x, y, wait: 0, size: 1.25, seed: blast.cell }];
         for (const [way, far] of blast.arms.entries()) {
             for (let step = 1; step <= far * 2; step++) balls.push({ x: x + (ways[way][0] * step * cellSize) / 2, y: y + (ways[way][1] * step * cellSize) / 2, wait: step * 11, size: 0.84 + (((blast.cell + way * 3 + step * 7) % 5) / 5) * 0.4, seed: blast.cell + way * 17 + step * 5 });
         }
         const thin = thinAt(age);
-        for (const [colour, wide] of [[terrain.tile, 39], [terrain.lava, 34], [colours.warning, 24], [terrain.cap, 12]] as const) {
+        for (const tone of flames.keys()) {
             for (const ball of balls) {
                 const grown = ease((age - ball.wait) / 90);
-                if (grown <= 0) continue;
-                const roll = now / 60 + ball.seed;
-                const size = wide * ball.size * grown * (0.35 + 0.65 * thin);
-                disc(context, colour, ball.x, ball.y, size * 0.86);
-                for (let lobe = 0; lobe < 3; lobe++) disc(context, colour, ball.x + Math.cos(roll + lobe * 2.1) * size * 0.4, ball.y + Math.sin(roll + lobe * 2.1) * size * 0.4, size * (0.56 + 0.1 * Math.sin(roll * 1.7 + lobe)));
+                if (grown > 0) drawFlame(context, tone, ball.x, ball.y, ball.size * grown * (0.35 + 0.65 * thin), now / 60 + ball.seed);
             }
         }
         const share = age / flameFor;
         context.globalAlpha = (1 - share) ** 1.5;
-        ring(context, terrain.cap, 10 * (1 - share) + 1, x, y, 24 + 110 * ease(share));
+        if (!hasToys()) ring(context, terrain.cap, 10 * (1 - share) + 1, x, y, 24 + 110 * ease(share));
         const random = seeded(blast.cell + 11);
-        for (let spark = 0; spark < 14; spark++) {
-            const [angle, far] = [random() * Math.PI * 2, between(random, 60, 170) * ease(share)];
-            disc(context, spark % 2 ? colours.warning : terrain.cap, x + Math.cos(angle) * far, y + Math.sin(angle) * far, 5 * (1 - share));
+        for (const colour of [colours.warning, terrain.cap]) {
+            context.beginPath();
+            for (let spark = 0; spark < 7; spark++) {
+                const [angle, far] = [random() * Math.PI * 2, between(random, 60, 170) * ease(share)];
+                const [sparkX, sparkY, reach] = [x + Math.cos(angle) * far, y + Math.sin(angle) * far, 5 * (1 - share)];
+                if (hasToys()) {
+                    glintAt(context, colour, 0, sparkX, sparkY, reach / 4);
+                    continue;
+                }
+                context.moveTo(sparkX + reach, sparkY);
+                context.arc(sparkX, sparkY, reach, 0, Math.PI * 2);
+            }
+            context.fillStyle = colour;
+            context.fill();
         }
         context.globalAlpha = 1;
     }
@@ -597,7 +643,9 @@ const drawBlast = (context: CanvasRenderingContext2D, blast: Blast, columns: num
     if (smoked > 0) {
         for (const [index, cell] of cellsOf(blast, columns).entries()) {
             const spot = middleOf(cell, columns);
-            drawGlow(context, spot.x + Math.sin(index * 2.3 + smoked * 2) * 12, spot.y - smoked * 30, 40 + 26 * smoked, terrain.capShade);
+            const [puffX, puffY, reach] = [spot.x + Math.sin(index * 2.3 + smoked * 2) * 12, spot.y - smoked * 30, 40 + 26 * smoked];
+            if (hasToys()) drawPuff(context, ["#e4dfda", "#8b8792"], index, puffX, puffY, reach, index * 1.7 + smoked);
+            else drawGlow(context, puffX, puffY, reach, terrain.capShade);
         }
     }
     context.globalAlpha = 1;
@@ -606,10 +654,19 @@ const drawBlast = (context: CanvasRenderingContext2D, blast: Blast, columns: num
     for (const cell of blast.broken) {
         const random = seeded(cell + 3);
         const from = middleOf(cell, columns);
-        for (let splinter = 0; splinter < 11; splinter++) {
-            const [angle, far, turn] = [random() * Math.PI * 2, between(random, 26, 88) * ease(flown), random() * 6 + flown * between(random, -7, 7)];
-            const [middleX, middleY, reach] = [from.x + Math.cos(angle) * far, from.y + Math.sin(angle) * far - Math.sin(flown * Math.PI) * 14, between(random, 6, 15)];
-            line(context, alpha(splinter % 3 ? terrain.plank : terrain.trunk, 1 - flown ** 2), between(random, 4, 8), [[middleX - Math.cos(turn) * reach, middleY - Math.sin(turn) * reach], [middleX + Math.cos(turn) * reach, middleY + Math.sin(turn) * reach]], "butt");
+        for (const [kind, colour, wide, count] of [[0, terrain.plank, 5, 4], [0, terrain.plank, 7, 3], [1, terrain.trunk, 6, 4]] as const) {
+            context.globalAlpha = 1 - flown ** 2;
+            context.beginPath();
+            for (let splinter = 0; splinter < count; splinter++) {
+                const [angle, far, turn] = [random() * Math.PI * 2, between(random, 26, 88) * ease(flown), random() * 6 + flown * between(random, -7, 7)];
+                const [middleX, middleY, reach] = [from.x + Math.cos(angle) * far, from.y + Math.sin(angle) * far - Math.sin(flown * Math.PI) * 14, between(random, 6, 15)];
+                if (drawSplinter(context, kind, middleX, middleY, turn, reach / 14)) continue;
+                context.moveTo(middleX - Math.cos(turn) * reach, middleY - Math.sin(turn) * reach);
+                context.lineTo(middleX + Math.cos(turn) * reach, middleY + Math.sin(turn) * reach);
+            }
+            Object.assign(context, { strokeStyle: colour, lineWidth: wide, lineCap: "butt" });
+            context.stroke();
+            context.globalAlpha = 1;
         }
     }
 };
@@ -689,6 +746,7 @@ export default {
             backfires: zeros(slots),
             signalled: {},
             sounded: {},
+            told: 0,
         };
     },
 
@@ -727,6 +785,11 @@ export default {
             game.sounded[bomb.id] = true;
             effects.push({ kind: "sound", name: "boom", at: bomb.at });
         }
+        const growsAt = game.goAt + (game.told + 1) * growEvery;
+        if (growsAt < game.endsAt && now >= growsAt - toldAhead - lead) {
+            game.told += 1;
+            effects.push({ kind: "sound", name: "whistle", at: growsAt - toldAhead });
+        }
         if (stillIn(game).length <= 1) game.endsAt = Math.min(game.endsAt, Math.round(now) + endRest);
     },
 
@@ -744,10 +807,16 @@ export default {
         const { now } = page;
         const columns = columnsOf(view.crates);
         const field = fieldAt(view, now);
+        if (now < view.goAt) {
+            for (const tone of flames.keys()) for (const size of [0.5, 0.7, 1, 1.25]) drawFlame(context, tone, 0, 0, size, 0);
+            for (const size of [20, 28, 40]) drawBall(context, 0, 0, size);
+        }
         const blasts = Object.values(field.blasts).filter((blast) => now < blast.at + coolFor);
-        drawLayer(context, "shortFuse", `floor ${columns}`, (layer) => paintWarehouse(layer, columns), 1.8);
-        drawHarbour(context, now);
-        drawLayer(context, "shortFuseCrates", field.crates, (layer) => paintCrates(layer, field.crates));
+        if (!drawStore(context, { columns, ...planOf(columns) }, field.crates, now)) {
+            drawLayer(context, "shortFuse", `floor ${columns}`, (layer) => paintWarehouse(layer, columns), 1.8);
+            drawHarbour(context, now);
+            drawLayer(context, "shortFuseCrates", field.crates, (layer) => paintCrates(layer, field.crates));
+        }
         for (const blast of blasts) drawBurnt(context, blast, columns, now);
         for (const blast of blasts) drawBlast(context, blast, columns, now);
         for (const [cell, find] of Object.entries(view.finds)) drawFind(context, find, Number(cell), columns, now);
@@ -755,19 +824,19 @@ export default {
         drawLaid(context, view, field, page);
         for (const { cell, at } of blasts) {
             const light = 1 - (now - at) / 260;
-            if (light <= 0) continue;
+            if (light <= 0 || hasToys()) continue;
             const { x, y } = middleOf(cell, columns);
             context.globalAlpha = light;
             drawGlow(context, x, y, 360, colours.warning);
             context.globalAlpha = 1;
         }
-        for (const [key, held] of Object.entries(view.held)) {
+        for (const [key, held] of yoursLast(view.held, page.you)) {
             const slot = Number(key);
             const spot = page.positions?.[slot];
             if (!spot) continue;
             const [hit, found] = [view.hits[slot], view.found[slot]];
             const popY = Math.max(top + popRise, spot.y - runnerRadius - gap);
-            if (view.out[slot] === undefined && (held.shield || (hit && now < hit.at + safeFor))) drawShield(context, spot.x, spot.y, runnerRadius + ringGap);
+            drawShield(context, slot, view.out[slot] !== undefined ? 0 : held.shield ? Infinity : (hit?.at ?? -Infinity) + safeFor, now, spot.x, spot.y, runnerRadius + ringGap);
             if (found) drawPop(context, boosts[found.kind].name, spot.x, popY, now - found.at, colours.good);
             if (!hit) continue;
             const age = now - hit.at;
@@ -776,6 +845,8 @@ export default {
             const share = ease(age / popFor);
             if (share < 1) drawMarker(context, hit.by, spot.x - textWidth(context, text, sizes.body, 700) / 2 - tileGap - markers.small, popY - share * popRise, markers.small, 1 - share);
         }
+        const growsAt = view.goAt + Math.max(1, Math.round((now - view.goAt) / growEvery)) * growEvery;
+        if (growsAt < view.endsAt) drawSoon(context, "Blasts Reach Further", growsAt - now);
     },
 
     bot: (view, page) => {

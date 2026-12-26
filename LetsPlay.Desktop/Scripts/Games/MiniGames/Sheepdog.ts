@@ -1,10 +1,12 @@
-import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
+import type { Control, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, Wall } from "../Contract.ts";
 import { angleBetween, apart, clamp } from "../Geometry.ts";
 import { drawShape, lookOf } from "../Players.ts";
-import { between, pick, seeded } from "../Random.ts";
+import { between, pick, seeded, shuffle } from "../Random.ts";
 import { beam, block, disc, house, line, nightfall, oak, type Paint, pool, shape, smoke, type Spot, tuft, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, ease, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, ease, glideOf, popFor, strokes, terrain } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
+import { collieToy, dawn, drawFarmLife, eweToy, homeToy, layFarm, penToy } from "../Toy/Places/Sheepdog.ts";
+import { drawToyLayer, inWeather } from "../Toy/Toys.ts";
 
 export const kinds = {
     white: { notices: 150, speeds: [150, 430], worth: 1 },
@@ -78,7 +80,18 @@ export const paddock = { left: 384, right: 1536, top: 440, bottom: 640, reach: 3
 
 export const pensAt = 232;
 
-const walls = [{ x: 0, y: boardHeight - hudHeight, width: boardWidth, height: hudHeight }];
+const railAt = paddock.reach + 26;
+const roundness = 600;
+const walls: Wall[] = [
+    { x: 0, y: 0, width: boardWidth, height: paddock.top - railAt },
+    { x: 0, y: paddock.bottom + railAt, width: boardWidth, height: boardHeight },
+    { x: 0, y: 0, width: paddock.left - railAt, height: boardHeight },
+    { x: paddock.right + railAt, y: 0, width: boardWidth, height: boardHeight },
+    ...Array.from({ length: 32 }, (_, side): Wall => {
+        const [across, down] = [Math.cos((side * Math.PI) / 16), Math.sin((side * Math.PI) / 16)];
+        return { x: (across > 0 ? paddock.right : paddock.left) + across * (railAt + roundness), y: (down > 0 ? paddock.bottom : paddock.top) + down * (railAt + roundness), radius: roundness };
+    }),
+];
 const spotTries = 12;
 
 const outside = 70;
@@ -115,6 +128,12 @@ const railSpot = (share: number): Point => {
     }
 };
 
+const inTheWay = [[0.063, 0.096], [0.535, 0.562], [0.91, 0.941]];
+const gateBy = (share: number): Point => {
+    const way = inTheWay.find(([from, to]) => share > from && share < to);
+    return railSpot(way ? way.reduce((one, other) => (Math.abs(one - share) < Math.abs(other - share) ? one : other)) : share);
+};
+
 const keepIn = (spot: Point, from: Point, shut: readonly Point[], room = penRadius): Point => {
     const off = offMiddle(spot);
     const over = 1 - Math.min(1, Math.max(paddock.reach, outBy(from)) / (outBy(spot) || 1));
@@ -134,10 +153,12 @@ export const along = ([fromX, fromY, x, y]: Path, since: number): Point => {
 const kindOf = (letter: string): SheepKind => (letter === "b" ? "black" : "white");
 const worthOf = (pen: string | undefined) => [...(pen ?? "")].reduce((sum, letter) => sum + kinds[kindOf(letter)].worth, 0);
 
+const pensFor = (count: number): Point[] => Array.from({ length: count }, (_, place) => outTo(railSpot(place / count), pensAt));
+
 const trotIn = (game: SheepdogGame, kind: SheepKind, dogs: readonly Point[], now: number): Sheep => {
-    const pens = Object.values(game.starts);
+    const pens = pensFor(Object.keys(game.starts).length);
     const gap = game.nextId % pens.length;
-    const gate = railSpot((gap + 0.5) / pens.length);
+    const gate = gateBy((gap + 0.5) / pens.length);
     const from = outTo(gate, paddock.reach + outside);
     const rail = outTo(gate, paddock.reach);
     const inward = { x: (rail.x - from.x) / outside, y: (rail.y - from.y) / outside };
@@ -260,17 +281,17 @@ const bringHome = (game: SheepdogGame, sheep: Sheep, slot: number, now: number, 
 
 const longShadow = (context: Paint, x: number, y: number, reach: number) => disc(context, terrain.shadow, x - reach * 0.6, y, reach, reach * 0.24);
 
-const railAt = paddock.reach + 26;
+const lower = 26;
 const traceRail = (context: Paint, up: number) => {
     context.beginPath();
-    context.roundRect(paddock.left - railAt, paddock.top - railAt - up, paddock.right - paddock.left + railAt * 2, paddock.bottom - paddock.top + railAt * 2, railAt);
+    context.roundRect(paddock.left - railAt, paddock.top - railAt - up, paddock.right - paddock.left + railAt * 2, paddock.bottom - paddock.top + railAt * 2 + lower, railAt);
 };
 
 const posts = [[paddock.left, paddock.top, 2, 18], [paddock.right, paddock.top, 3, 3], [paddock.right, paddock.bottom, 0, 18], [paddock.left, paddock.bottom, 1, 3]].flatMap(([x, y, quarter, along]) =>
     Array.from({ length: 8 + along }, (_, post): Spot => {
         const turn = ((quarter + Math.min(1, post / 8)) * Math.PI) / 2;
         const run = Math.max(0, post - 8) * 64;
-        return [x + Math.cos(turn) * railAt - Math.sin(turn) * run, y + Math.sin(turn) * railAt + Math.cos(turn) * run];
+        return [x + Math.cos(turn) * railAt - Math.sin(turn) * run, y + Math.sin(turn) * railAt + Math.max(0, Math.sin(turn)) * lower + Math.cos(turn) * run];
     }),
 );
 
@@ -425,6 +446,8 @@ interface Stance extends Point {
 }
 
 const easeFor = 40;
+const stepPace = 0.24;
+const comesFor = 250;
 
 const stances = new Map<string, Stance>();
 const stanceOf = (key: string, spot: Point, facing: number, now: number, easing = 0): Stance => {
@@ -441,7 +464,7 @@ const stanceOf = (key: string, spot: Point, facing: number, now: number, easing 
         last.angle += angleBetween(last.angle, Math.atan2(y - last.y, x - last.x)) * Math.min(1, moved / 24);
     }
     last.low += ((moved > 0.2 ? 0 : 1) - last.low) * clamp((now - last.at) / 250, 0, 1);
-    return Object.assign(last, { x, y, gone: last.gone + moved, at: now });
+    return Object.assign(last, { x, y, gone: last.gone + Math.min(moved, Math.max(0, now - last.at) * stepPace), at: now });
 };
 
 const drawFace = (context: Paint, x: number, y: number, ahead: number, black: boolean) => {
@@ -462,10 +485,12 @@ const drawWool = (context: Paint, x: number, y: number, black: boolean) => {
     context.fill();
 };
 
-const drawSheep = (context: Paint, { x, y, angle, gone, low }: Stance, black: boolean, lift: number) => {
+const drawSheep = (context: Paint, stance: Stance, black: boolean, lift: number, now: number) => {
+    const { x, y, angle, gone, low } = stance;
     const [ahead, down] = [Math.cos(angle), Math.sin(angle) * 0.6];
     const top = y - lift - Math.abs(Math.sin(gone / 14)) * 2;
     if (black) drawGlow(context, x, y, 62, colours.warning);
+    if (eweToy(context, stance, black, lift, now)) return;
     longShadow(context, x, y + 13, 24);
     context.strokeStyle = black ? colours.chrome : terrain.shade;
     context.lineWidth = 3.5;
@@ -487,7 +512,9 @@ const drawSheep = (context: Paint, { x, y, angle, gone, low }: Stance, black: bo
     if (down >= 0) head();
 };
 
-const drawDog = (context: Paint, { x, y, angle, gone }: Stance, now: number) => {
+const drawDog = (context: Paint, stance: Stance, now: number) => {
+    if (collieToy(context, stance)) return;
+    const { x, y, angle, gone } = stance;
     const [ahead, down] = [Math.cos(angle), Math.sin(angle) * 0.62];
     const at = (forth: number, up: number, side = 0): Spot => [x + ahead * forth - down * side, y + 8 + down * forth + ahead * side * 0.6 - up];
     longShadow(context, x, y + 23, 32);
@@ -582,6 +609,16 @@ const drawPens = (context: Paint, view: SheepdogView, now: number) => {
         const still = Math.min(letters.length, ...hopping.filter((arrival) => arrival.slot === slot).map((arrival) => arrival.place));
         return { slot, letters: letters.slice(0, still), shut: view.shut.includes(slot), look: lookOf(slot) };
     });
+    if (settled.every(({ slot, look }) => penToy(context, view.starts[slot], look.colour, false))) {
+        for (const { slot, letters, shut, look } of settled) {
+            const pen = view.starts[slot];
+            drawShape(context, look.shape, pen.x, pen.y, 36, look.colour, alphas.soft);
+            const home = [...letters].map((letter, place) => ({ ...placeIn(pen, place), place, black: letter === "b" })).sort((one, other) => one.y - other.y);
+            for (const { x, y, place, black } of home) homeToy(context, x, y, black, place + slot, now);
+            if (shut) disc(context, alpha(colours.chrome, alphas.soft), pen.x, pen.y, penRadius);
+        }
+        return;
+    }
     drawLayer(context, "sheepdogPens", JSON.stringify([view.starts, settled]), (layer) => {
         for (const { slot, letters, shut } of settled) paintPen(layer, slot, view.starts[slot], letters, shut);
     });
@@ -640,12 +677,12 @@ export default {
     level: true,
 
     start: (slots, random, goAt) => {
-        const ring = [...slots].sort((one, other) => one - other);
+        const pens = shuffle(random, pensFor(slots.length));
         const game: SheepdogGame = {
             random,
             slots,
             endsAt: goAt + length,
-            starts: Object.fromEntries(ring.map((slot, place) => [slot, outTo(railSpot(place / ring.length), pensAt)])),
+            starts: Object.fromEntries(slots.map((slot, place) => [slot, pens[place]])),
             flock: [],
             flockAt: goAt,
             nextId: 0,
@@ -731,11 +768,15 @@ export default {
 
     draw: (context, view, page) => {
         const { now } = page;
-        drawLayer(context, "sheepdog", "farm", paintFarm);
-        smoke(context, ...chimney, now);
-        for (const [index, [across, down]] of [[-20, -14], [24, 8], [-46, 14]].entries()) {
-            const swim = now / 5200 + index * 2.3;
-            drawDuck(context, pond[0] + across + Math.sin(swim) * 22, pond[1] + down + Math.sin(now / 700 + index) * 1.2, Math.cos(swim) > 0 ? 1 : -1);
+        const isLaid = drawToyLayer(context, "sheepdog", "farm", (toys) => layFarm(toys, posts), dawn);
+        if (isLaid) inWeather(dawn, () => drawFarmLife(context, now, now - view.endsAt + length));
+        else {
+            drawLayer(context, "sheepdog", "farm", paintFarm);
+            smoke(context, ...chimney, now);
+            for (const [index, [across, down]] of [[-20, -14], [24, 8], [-46, 14]].entries()) {
+                const swim = now / 5200 + index * 2.3;
+                drawDuck(context, pond[0] + across + Math.sin(swim) * 22, pond[1] + down + Math.sin(now / 700 + index) * 1.2, Math.cos(swim) > 0 ? 1 : -1);
+            }
         }
         drawPens(context, view, now);
         const standing: { y: number; draw: () => void }[] = [];
@@ -743,7 +784,15 @@ export default {
             const spot = along(path, now - view.flockAt);
             const stance = stanceOf(`sheep ${id}`, spot, Number(id) * 2.4, now, easeFor);
             const lift = 24 * Math.max(0, 1 - ((outBy(stance) - railAt) / (railAt - paddock.reach)) ** 2);
-            standing.push({ y: stance.y, draw: () => drawSheep(context, stance, Number(id) === view.black, lift) });
+            const share = glideOf(`sheep ${id}`, true, now, comesFor, comesFor, 0);
+            standing.push({
+                y: stance.y,
+                draw: () => {
+                    context.globalAlpha = share;
+                    drawSheep(context, stance, Number(id) === view.black, lift, now);
+                    context.globalAlpha = 1;
+                },
+            });
         }
         for (const [id, { slot, place, x, y, at }] of Object.entries(view.arrivals)) {
             const share = clamp((now - at) / hopFor, 0, 1);
@@ -751,7 +800,7 @@ export default {
             const pen = view.starts[slot];
             const spot = placeIn(pen, place);
             const stance = stanceOf(`sheep ${id}`, { x: x + (spot.x - x) * share, y: y + (spot.y - y) * share }, 0, now, easeFor);
-            standing.push({ y: pen.y + penRadius + 1, draw: () => drawSheep(context, stance, view.pens[slot][place] === "b", 30 * Math.sin(share * Math.PI)) });
+            standing.push({ y: pen.y + penRadius + 1, draw: () => drawSheep(context, stance, view.pens[slot][place] === "b", 30 * Math.sin(share * Math.PI), now) });
         }
         for (const [key, spot] of Object.entries(page.positions ?? {})) {
             if (!spot) continue;
@@ -764,17 +813,22 @@ export default {
             standing.push({
                 y: y + penRadius,
                 draw: () => {
-                    drawHurdles(context, { x, y }, true, colour);
-                    block(context, terrain.timber, x - 21, y + penRadius - 26, 42, 32, 6);
-                    block(context, terrain.trunk, x - 18, y + penRadius - 23, 36, 26, 4);
+                    if (!penToy(context, { x, y }, colour, true)) {
+                        drawHurdles(context, { x, y }, true, colour);
+                        block(context, terrain.timber, x - 21, y + penRadius - 26, 42, 32, 6);
+                        block(context, terrain.trunk, x - 18, y + penRadius - 23, 36, 26, 4);
+                    }
                     drawShape(context, mark, x, y + penRadius - 10, 8, colour);
                 },
             });
         }
         for (const { draw } of standing.sort((one, other) => one.y - other.y)) draw();
-        drawMist(context, now);
+        if (!isLaid) drawMist(context, now);
         drawBarks(context, page);
-        for (const { slot, x, y, at, place } of Object.values(view.arrivals)) drawPop(context, `+${kinds[kindOf(view.pens[slot][place])].worth}`, x, y - 34, now - at, lookOf(slot).colour);
+        for (const { slot, at, place } of Object.values(view.arrivals)) {
+            const { x, y } = placeIn(view.starts[slot], place);
+            drawPop(context, `+${kinds[kindOf(view.pens[slot][place])].worth}`, x, y - 34, now - at, lookOf(slot).colour);
+        }
     },
 
     scoreOf: (view, slot) => String(worthOf(view.pens[slot])),

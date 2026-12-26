@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import Statues, { type StatuesGame, caughtFor, finishX, length, playFor, reaction, rewindCap, speed, startX, still, stopFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Statues.ts";
+import { oneRace as Statues, type StatuesGame, caughtFor, finishX, lanes, length, playFor, reaction, rewindCap, speed, startX, still, stopFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Statues.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { type Runner, newRunner, runnerRadius, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { belowCue, boardHeight, boardWidth, gap, hudHeight, tagHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { average, frame, goAt, names, slotsOf } from "../Shared.ts";
 import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
@@ -132,13 +132,13 @@ const startChecks = (check: Check) => {
     check("same seed, same stops, catches and finish; another seed differs", record(7) === record(7) && record(7) !== record(8));
 
     const game = fresh(10, 3);
-    const ys = game.slots.map((slot) => game.starts[slot].y);
-    const spaced = ys.slice(1).every((y, index) => Math.abs(y - ys[index] - (boardHeight - hudHeight * 2) / 10) <= 1);
+    const ys = game.slots.map((slot) => game.starts[slot].y).sort((one, other) => one - other);
+    const spaced = ys.slice(1).every((y, index) => Math.abs(y - ys[index] - lanes.height / 10) <= 1);
     const view = Statues.view(game, goAt);
     const controls = game.slots.map((slot) => Statues.control(view, slot));
     check(
-        "runners start on the left line, spread evenly between the top bar and the score pills",
-        game.slots.every((slot) => game.starts[slot].x === startX) && spaced && ys[0] - runnerRadius > hudHeight && ys[9] + runnerRadius < boardHeight - hudHeight && controls.every((control, slot) => control.mode === "run" && control.at === game.starts[slot] && control.speed === speed && !control.frozen),
+        "runners start on the left line, spread evenly below the cue, with room for the last name above the score pills",
+        game.slots.every((slot) => game.starts[slot].x === startX) && spaced && ys[0] - runnerRadius > belowCue - gap && ys[9] + runnerRadius + tagHeight < boardHeight - hudHeight && controls.every((control, slot) => control.mode === "run" && control.at === game.starts[slot] && control.speed === speed && !control.frozen),
         ys.join(", "),
     );
 };
@@ -218,7 +218,7 @@ const finishChecks = (check: Check) => {
     race.away = new Set([2, 3]);
     const idleGame = fresh(2, 5);
     drive(idleGame, goAt, goAt + length - frame, idle);
-    check("the game ends once everyone present finished, or at 60 s", !notYet && Statues.done(race, restartAt) && !Statues.done(idleGame, goAt + length - frame) && Statues.done(idleGame, goAt + length) && Object.keys(idleGame.finished).length === 0);
+    check("the game ends once everyone present finished, or at 35 s", !notYet && Statues.done(race, restartAt) && !Statues.done(idleGame, goAt + length - frame) && Statues.done(idleGame, goAt + length) && Object.keys(idleGame.finished).length === 0);
 
     const gone = scripted(2);
     gone.away = new Set([1]);
@@ -257,9 +257,9 @@ const botChecks = (check: Check) => {
         }
         const sorted = [...lengths].sort((first, second) => first - second);
         check(
-            `bots with ${count} players: someone finishes, most games end before 60 s, only the sloppy get caught`,
-            finishedOne === 60 && early >= 40 && average(careful) === 0 && average(sloppy) > 0.3,
-            `median ${(sorted[30] / 1000).toFixed(1)} s, ${(sorted[0] / 1000).toFixed(1)} to ${(sorted[59] / 1000).toFixed(1)} s, ${early} of 60 before 60 s, catches per player ${average(careful).toFixed(2)} careful and ${average(sloppy).toFixed(2)} sloppy`,
+            `bots with ${count} players: someone finishes every race, half of them end before 35 s, only the sloppy get caught`,
+            finishedOne === 60 && early >= 25 && average(careful) === 0 && average(sloppy) > 0.3,
+            `median ${(sorted[30] / 1000).toFixed(1)} s, ${(sorted[0] / 1000).toFixed(1)} to ${(sorted[59] / 1000).toFixed(1)} s, ${early} of 60 before 35 s, catches per player ${average(careful).toFixed(2)} careful and ${average(sloppy).toFixed(2)} sloppy`,
         );
     }
 };

@@ -1,6 +1,7 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/GoneFishing.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/GoneFishing.ts"
   - "Tests/Games/GoneFishing.ts"
 ---
 
@@ -13,6 +14,8 @@ paths:
 - `haulsOf` works every drop out afresh by seen time: the earliest meeting takes the fish, a tie goes to the nearer hook. A catch pays once it is up, never before a click 150 ms late could still change it.
 - A click up to 40 ms before the line is up counts. Drops before the end still count, so the game ends once the last line is up (up to about 7 s later).
 - Away players' hauls score nothing; a leaver's fish swims on.
+- The water's name stands below the countdown's disc, which covers y 428 to 652, and is gone 300 ms after Go, because it lies on the 3s.
 - The deep sea's darkness is only drawn: a modified client's limit.
-- Ranked by points; the most boots, 2 at least, feed Boot Collector.
-- The place: a jetty on barrels, piles or stone, or an ice floe, over clear water with light shafts, weeds and something sunken, before peaks at sunrise, palm islands, a wooded bank, snowy pines, a harbour town with a lighthouse, or the open sea at night.
+- Only for the eye: a catch turns onto the hook within 180 ms and hops to its angler within 300 ms, and a rival glides to the new drop from where this page last showed them (`casts`), because their click arrives late. The hook itself is always where the rules have it.
+- Ranked by points; the most boots, 2 at least, feed Boot Collector. A lucky star lies in open water, never on a coral.
+- The place (`Toy/Places/GoneFishing.ts`, land and things in `Toy/LakeLand.ts`, fish, shoes and stingers in `Toy/LakeFolk.ts`): a cut through the water, each made of three fronts of their own (`above`, `below`, `deck`) that meet at the surface, row 300. A drowned village whose church tower carries a heron, a reef with a sunken outrigger, a cypress swamp with a paddle wheel, a night express over the ice and a lost engine under it, a harbour whose octopus plays the piano for each golden catch, and the open sea over a whale's bones. The painter stays for a machine without the stage and shows the same rows: jetty 236, surface 300, floor 944, coral, holes and boats from `grounds.spots`.

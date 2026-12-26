@@ -4,9 +4,12 @@ import { apart, tilesOf } from "../Geometry.ts";
 import { drawMarkers, drawShape, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { answerFor, grace, lead, zeros, allHidden } from "../Rounds.ts";
-import { type Paint, type Spot, block, bush, disc, dust, flood, house, line, luckAt, oak, pool, shade, shadow, shape, vignette } from "../Scenery.ts";
+import { type Paint, type Spot, block, bush, disc, dust, fireball, flood, house, line, luckAt, oak, pool, shade, shadow, shape, vignette } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawPop, drawProgressRing, drawShadows, drawText, ease, fadeFor, fadeOutFor, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 import { bounceIn, drawBurst } from "../Toon.ts";
+import { drawClouds, drawLife, keepField, layPolder, layRaft, plates, showField, soot, turfKey } from "../Toy/Places/MineSweep.ts";
+import { drawPoof } from "../Toy/Smoke.ts";
+import { drawToyLayer, hasLayer, hasToys, inWeather, layAhead } from "../Toy/Toys.ts";
 
 type Opened = [count: number, by: number, at: number];
 
@@ -31,6 +34,7 @@ interface MineSweepView {
     endsAt: number;
     field: number;
     shape: number;
+    next: number;
     crop: number;
     at: number;
     open: { [tile: number]: Opened };
@@ -157,7 +161,6 @@ const boxOf = (tile: number, inset = 3) => {
 };
 
 const crops = [["#659c5a", "#5b9152"], ["#b4984f", "#a68b45"], ["#8577a8", "#796b9c"], ["#5b9487", "#51897c"], ["#a67f86", "#98727a"]];
-const tones = ["", "#4f7896", "#4b8a80", "#a98a3c", "#b8703a", "#b4513f", "#a03c4c", "#8a3560", "#6d2f6c"];
 
 const drawCrop = (context: Paint, crop: number, x: number, y: number, random: Random) => {
     if (crop === 3) {
@@ -182,7 +185,9 @@ const drawCrop = (context: Paint, crop: number, x: number, y: number, random: Ra
 const drawTurf = (context: Paint, tile: number, crop: number) => {
     const { x, y, width, height, radius } = boxOf(tile);
     const middle = centreOf(tile);
-    context.fillStyle = domed(context, crops[crop][((tile % columns) + Math.floor(tile / columns)) % 2], middle.x, middle.y, tileSize * 0.8);
+    const [column, row] = [tile % columns, Math.floor(tile / columns)];
+    if (showField(context, turfKey(crop, column, row), middle.x, middle.y, 7.5)) return;
+    context.fillStyle = domed(context, crops[crop][(column + row) % 2], middle.x, middle.y, tileSize * 0.8);
     context.beginPath();
     context.roundRect(x, y, width, height, radius);
     context.fill();
@@ -198,17 +203,19 @@ const drawBomb = (context: Paint, x: number, y: number) => {
     disc(context, alpha("#ffffff", alphas.soft), x - 8, y - 6, 4.5, 3, -0.7);
 };
 
-const drawOpened = (context: Paint, tile: number, [count, by]: Opened) => {
+const drawOpened = (context: Paint, tile: number, [count, by]: Opened, isToy: boolean) => {
     const { x, y } = centreOf(tile);
-    if (count === mine) drawBomb(context, x, y);
+    if (count === mine) showField(context, `polder mine ${tile % 3}`, x, y, 4) || drawBomb(context, x, y);
     else if (count) {
         const plate = boxOf(tile, 5);
-        context.fillStyle = domed(context, tones[count], x, y, tileSize * 0.7);
-        context.beginPath();
-        context.roundRect(plate.x, plate.y, plate.width, plate.height, plate.radius);
-        context.fill();
+        if (!showField(context, `polder plate ${count}`, x, y, 3)) {
+            context.fillStyle = domed(context, plates[count], x, y, tileSize * 0.7);
+            context.beginPath();
+            context.roundRect(plate.x, plate.y, plate.width, plate.height, plate.radius);
+            context.fill();
+        }
         drawText(context, String(count), x, y, { size: sizes.heading, weight: 700, colour: "#ffffff", align: "center" });
-    } else {
+    } else if (!isToy) {
         const random = luckAt(x, y);
         for (let crumb = 0; crumb < 3; crumb++) disc(context, alpha(terrain.trunk, alphas.soft), x + between(random, -22, 22), y + between(random, -22, 22), between(random, 1.6, 3.4));
     }
@@ -359,7 +366,19 @@ const paintBed = (context: Paint, laid: number) => {
     }
 };
 
-const drawPolder = (context: Paint, shape: number, now: number) => {
+const raftOf = (field: number): string => `mineSweepRaft ${field % 2}`;
+const drawRaft = (context: Paint, shape: number, field: number) =>
+    drawToyLayer(context, raftOf(field), String(shape), (toys) => {
+        const { tiles, near } = layoutOf(shape);
+        layRaft(toys, tiles.map(centreOf), grid.filter((tile) => !near[tile].length && !tiles.includes(tile)).map(centreOf), shape);
+    });
+
+const drawPolder = (context: Paint, { shape, field }: MineSweepView, now: number, isJoined: boolean) => {
+    if (drawToyLayer(context, "mineSweepLand", "", layPolder)) {
+        drawClouds(context, now);
+        if (!isJoined) drawRaft(context, shape, field);
+        return inWeather({}, () => drawLife(context, now), true);
+    }
     drawLayer(context, "mineSweep", "polder", paintPolder);
     drawLayer(context, "mineSweepBed", String(shape), (layer) => paintBed(layer, shape));
     for (const mill of mills) drawBlades(context, mill, now);
@@ -382,13 +401,12 @@ const paintTurf = (context: Paint, crop: number) => {
 
 let pressed = { tile: -1, at: 0 };
 
-const drawField = (context: Paint, view: MineSweepView, now: number) => {
+const drawField = (context: Paint, view: MineSweepView, now: number, isJoined: boolean) => {
     const { tiles } = layoutOf(view.shape);
     const cover = view.field === 1 ? 1 : (now - (view.at - coverFor)) / coverFor;
     const opening = tiles.filter((tile) => view.open[tile] && now < view.open[tile][2] + fadeFor);
-    const covered = tiles.filter((tile) => !view.open[tile]);
     if (cover < 1) {
-        for (const tile of covered) {
+        for (const tile of tiles) {
             const grown = bounceIn((cover * 1.6 - ((tile % columns) / columns) * 0.9) / 0.6);
             if (grown <= 0) continue;
             const { x, y } = centreOf(tile);
@@ -401,8 +419,18 @@ const drawField = (context: Paint, view: MineSweepView, now: number) => {
         }
         return;
     }
-    const lying = covered.filter((tile) => tile !== pressed.tile);
-    if (lying.length) {
+    const lying = tiles.filter((tile) => !view.open[tile] && tile !== pressed.tile);
+    const shown = Object.entries(view.open).filter(([, [, , at]]) => now >= at);
+    const isToy = isJoined || keepField(context);
+    const key = `${view.field} ${shown.map(([tile, [, by]]) => `${tile} ${by}`).join()}`;
+    const drawShown = (layer: Paint) => shown.forEach(([tile, opened]) => drawOpened(layer, Number(tile), opened, isToy));
+    if (isToy)
+        drawLayer(context, "mineSweepField", `${key} ${view.crop} ${pressed.tile} ${isJoined}`, (layer) => {
+            if (isJoined) drawRaft(layer, view.shape, view.field);
+            drawShown(layer);
+            for (const tile of lying) drawTurf(layer, tile, view.crop);
+        }, null);
+    else if (lying.length) {
         context.save();
         context.beginPath();
         for (const tile of lying) context.rect(left + (tile % columns) * tileSize, top + Math.floor(tile / columns) * tileSize, tileSize, tileSize);
@@ -410,8 +438,7 @@ const drawField = (context: Paint, view: MineSweepView, now: number) => {
         drawLayer(context, "mineSweepTurf", String(view.crop), (layer) => paintTurf(layer, view.crop), null);
         context.restore();
     }
-    const shown = Object.entries(view.open).filter(([, [, , at]]) => now >= at);
-    drawLayer(context, "mineSweepOpen", `${view.field} ${shown.map(([tile, [, by]]) => `${tile} ${by}`).join()}`, (layer) => shown.forEach(([tile, opened]) => drawOpened(layer, Number(tile), opened)), null);
+    if (!isToy) drawLayer(context, "mineSweepOpen", key, drawShown, null);
     for (const tile of opening) {
         const { x, y } = centreOf(tile);
         const share = ease((now - view.open[tile][2]) / fadeFor);
@@ -442,9 +469,10 @@ const drawBooms = (context: Paint, view: MineSweepView, now: number) => {
         const share = age / boomFor;
         if (share < 0.35) {
             drawGlow(context, x, y, 130, colours.warning);
-            disc(context, alpha("#fff1c9", 1 - share / 0.35), x, y, 24 + 70 * ease(share / 0.35));
+            fireball(context, x, y, 24 + 70 * ease(share / 0.35), 1 - share / 0.35);
         }
-        for (const [colour, reach, delay] of [["#4a443f", 62, 0], ["#8b837b", 44, 0.12]] as const) dust(context, colour, x, y - share * 16, reach, share - delay);
+        if (hasToys()) drawPoof(context, soot, x, y, 52, share);
+        else for (const [colour, reach, delay] of [["#4a443f", 62, 0], ["#8b837b", 44, 0.12]] as const) dust(context, colour, x, y - share * 16, reach, share - delay);
         drawBurst(context, x, y, 110, colours.danger, share);
         drawPop(context, `-${mineCost}`, x, y - 44, age, colours.danger);
     }
@@ -506,7 +534,7 @@ export default {
         else game.endsAt = Math.round(now);
     },
 
-    view: (game) => ({ endsAt: game.endsAt, field: game.field, shape: shapeOf(game), crop: game.crops[game.field % game.crops.length], at: game.at, open: game.open, points: game.points, stuck: game.stuck }),
+    view: (game) => ({ endsAt: game.endsAt, field: game.field, shape: shapeOf(game), next: game.shapes[game.field % game.shapes.length], crop: game.crops[game.field % game.crops.length], at: game.at, open: game.open, points: game.points, stuck: game.stuck }),
 
     marks: allHidden,
 
@@ -541,8 +569,10 @@ export default {
         const under = spot && now >= view.at && now < view.endsAt && held <= 0 ? tileAt(spot) : -1;
         if (page.clickedAt !== undefined && page.clickedAt !== pressed.at) pressed = { tile: under, at: page.clickedAt };
         if (now - pressed.at > answerFor) pressed.tile = -1;
-        drawPolder(context, view.shape, now);
-        drawField(context, view, now);
+        layAhead(`mineSweep ${view.field + 1} ${view.at}`, () => drawRaft(context, view.next, view.field + 1));
+        const isJoined = (view.field === 1 || now >= view.at) && hasLayer(context, raftOf(view.field), String(view.shape)) && keepField(context);
+        drawPolder(context, view, now, isJoined);
+        drawField(context, view, now, isJoined);
         const hover = ease(shownFor("mineSweepHover", layoutOf(view.shape).tiles.includes(under) && !view.open[under] ? under : null, now) / pressFor);
         if (hover > 0 && under !== pressed.tile) {
             const box = boxOf(under);

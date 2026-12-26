@@ -1,7 +1,14 @@
 import type { Positions, Random } from "./Contract.ts";
 import { traceSoft } from "./Outline.ts";
 import { between, pick, seeded } from "./Random.ts";
-import { alpha, boardHeight, boardWidth, colours, drawGlow, strokes, terrain } from "./Theme.ts";
+import { alpha, boardHeight, boardWidth, colours, drawGlow, drawStill, strokes, swell, terrain, toneOf } from "./Theme.ts";
+import { flicker, lightUp } from "./Toy/Light.ts";
+import * as models from "./Toy/Models.ts";
+import { rgbaOf } from "./Toy/Mould.ts";
+import { moves } from "./Toy/Movers.ts";
+import { darken, glowing, isRecording, movingTone, recorded, stand, toned } from "./Toy/Record.ts";
+import { drawPlume, drawPuff, steam } from "./Toy/Smoke.ts";
+import { drawToyLayer, hasToys } from "./Toy/Toys.ts";
 
 export type Paint = CanvasRenderingContext2D;
 export type Spot = readonly [x: number, y: number];
@@ -21,16 +28,20 @@ export const shade = (context: Paint, x: number, y: number, radiusX: number, rad
     context.restore();
 };
 
+export const aloft = (context: Paint, x: number, y: number, radius: number, up: number, strength = 0.34): void => shade(context, x + up, y + up * 1.4, radius, radius * 0.72, 0, strength / (1 + up / 90));
+
 const castsFrom = 24;
 const cast = (context: Paint, wide: number, paint: () => void) => {
+    if (wide >= castsFrom || !context.shadowBlur) return paint();
     const colour = context.shadowColor;
-    if (wide < castsFrom) context.shadowColor = "transparent";
+    context.shadowColor = "transparent";
     paint();
     context.shadowColor = colour;
 };
 
 export const disc = (context: Paint, colour: string | CanvasGradient, x: number, y: number, radiusX: number, radiusY = radiusX, tilt = 0): void => {
     if (colour === terrain.shadow) return shade(context, x, y, radiusX, radiusY, tilt);
+    if (moves(context, 0, toneOf(colour), [colour, x, y, radiusX, radiusY, tilt])) return;
     context.fillStyle = colour;
     context.beginPath();
     context.ellipse(x, y, radiusX, radiusY, tilt, 0, Math.PI * 2);
@@ -38,6 +49,7 @@ export const disc = (context: Paint, colour: string | CanvasGradient, x: number,
 };
 
 export const ring = (context: Paint, colour: string, width: number, x: number, y: number, radiusX: number, radiusY = radiusX, tilt = 0): void => {
+    if (moves(context, 1, colour, [colour, width, x, y, radiusX, radiusY, tilt])) return;
     context.strokeStyle = colour;
     context.lineWidth = width;
     context.beginPath();
@@ -46,11 +58,13 @@ export const ring = (context: Paint, colour: string, width: number, x: number, y
 };
 
 export const flood = (context: Paint, fill: Paint["fillStyle"]): void => {
+    if (typeof fill === "string" && fill.length === 7 && fill !== colours.surface && !isRecording(context) && drawToyLayer(context, "flood", fill, recorded((wall) => flood(wall, movingTone(fill)), 1))) return;
     context.fillStyle = fill;
     context.fillRect(0, 0, boardWidth, boardHeight);
 };
 
 export const shape = (context: Paint, colour: string, corners: readonly Spot[], reach = 14): void => {
+    if (moves(context, 2, colour, [colour, corners, reach])) return;
     context.fillStyle = colour;
     context.beginPath();
     traceSoft(context, corners, reach);
@@ -59,6 +73,7 @@ export const shape = (context: Paint, colour: string, corners: readonly Spot[], 
 };
 
 export const block = (context: Paint, colour: string, x: number, y: number, width: number, height: number, radius: number | number[] = 2): void => {
+    if (moves(context, 3, colour, [colour, x, y, width, height, radius])) return;
     context.fillStyle = colour;
     context.beginPath();
     context.roundRect(x, y, width, height, typeof radius === "number" ? radius && Math.max(radius, Math.min(Math.abs(width), Math.abs(height), 36) * 0.28) : radius);
@@ -83,12 +98,34 @@ export const traceCurve = (context: Paint, corners: readonly Spot[]): void => {
 };
 
 export const line = (context: Paint, colour: string, width: number, corners: readonly Spot[], cap: CanvasLineCap = "round"): void => {
+    if (corners.length > 1 && moves(context, 4, colour, [colour, width, corners, cap])) return;
     context.strokeStyle = colour;
     context.lineWidth = width;
     context.lineCap = cap;
     context.lineJoin = "round";
     traceCurve(context, corners);
     cast(context, width, () => context.stroke());
+};
+
+const strands = [[5.2, "", 0.05, 0], [3.4, "", 0.08, 0], [2, "", 0.12, 0], [1.4, colours.chrome, 0.4, -0.16], [1, "", 1, 0], [0.32, "#ffffff", 0.5, 0.24]] as const;
+export const thread = (context: Paint, colour: string, width: number, strength: number, [fromX, fromY]: Spot, [toX, toY]: Spot): void => {
+    const long = Math.hypot(toX - fromX, toY - fromY);
+    if (!long) return;
+    const [acrossX, acrossY] = [(fromY - toY) / long, (toX - fromX) / long];
+    const lit = (-0.55 * acrossX - 0.83 * acrossY) * width;
+    const base = context.globalAlpha;
+    context.lineCap = "round";
+    for (const [wide, tone, share, up] of strands) {
+        const [asideX, asideY] = [acrossX * lit * up, acrossY * lit * up];
+        context.globalAlpha = base * strength * share;
+        context.strokeStyle = tone || colour;
+        context.lineWidth = width * wide;
+        context.beginPath();
+        context.moveTo(fromX + asideX, fromY + asideY);
+        context.lineTo(toX + asideX, toY + asideY);
+        context.stroke();
+    }
+    context.globalAlpha = base;
 };
 
 export const pool = (context: Paint, colour: string, corners: readonly Spot[]): void => {
@@ -112,7 +149,14 @@ export const road = (context: Paint, colour: string, width: number, corners: rea
 
 export const luckAt = (x: number, y: number): Random => seeded(Math.round(x) * 7919 + Math.round(y) * 104729);
 
+const leafTones = ["#6fae4c", "#8fbf52", "#4f9a4a", "#a8bf4a", "#5fa562"];
+const pineTones = ["#3f8a5c", "#357a55", "#4f9a62", "#5a9a55"];
+const palmTones = ["#6fbf4c", "#57a94a", "#86c452"];
+
 export const house = (context: Paint, x: number, y: number, size: number, wall: string, roof: string, lit = false): void => {
+    const luck = luckAt(x + 3, y);
+    const variant = Math.floor(luck() * 4);
+    if (stand(context, `house${variant}${lit}`, (isNight) => models.house(variant, lit || isNight), x, y - 14 * size, { size, tint: toned(wall), other: toned(roof), turn: between(luck, -0.42, 0.42) })) return;
     const random = luckAt(x, y);
     const [ridge, high, door, beams, boxes] = [pick(random, [4, 14, 19]), between(random, 42, 52), pick(random, [-11, 0, 0, 11]), random() < 0.4, random() < 0.5];
     const at = (alongX: number, up: number): Spot => [x + alongX * size, y - up * size];
@@ -130,6 +174,7 @@ export const house = (context: Paint, x: number, y: number, size: number, wall: 
 };
 
 export const church = (context: Paint, x: number, y: number, size: number, wall: string, roof: string, lit = false): void => {
+    if (stand(context, `church${lit}`, () => models.church(lit), x - 6 * size, y - 20 * size, { size, tint: toned(wall), other: toned(roof), turn: between(luckAt(x, y), -0.3, 0.3) })) return;
     house(context, x + 18 * size, y, size, wall, roof, lit);
     block(context, wall, x - 24 * size, y - 54 * size, 22 * size, 54 * size);
     shape(context, roof, [
@@ -171,6 +216,9 @@ const bareTree = (context: Paint, random: Random, colour: string, x: number, y: 
 };
 
 export const pine = (context: Paint, x: number, y: number, size: number, snowy = false): void => {
+    const luck = luckAt(x + 5, y);
+    const variant = Math.floor(luck() * 4);
+    if (stand(context, `pine${variant}${snowy}`, () => models.pine(variant, snowy), x, y, { size: size * between(luck, 0.8, 1.15), tint: pick(luck, pineTones), turn: luck() * 6 })) return;
     const random = luckAt(x, y);
     const [high, wide, count, dry] = [between(random, 54, 88) * size, between(random, 18, 27) * size, 2 + Math.floor(random() * 3), random() < 0.06];
     const colour = pick(random, [terrain.pine, terrain.pine, terrain.canopy, terrain.crown, terrain.moss]);
@@ -188,6 +236,9 @@ export const pine = (context: Paint, x: number, y: number, size: number, snowy =
 };
 
 export const bush = (context: Paint, random: Random, x: number, y: number, size: number) => {
+    const luck = luckAt(x + 5, y);
+    const variant = Math.floor(luck() * 4);
+    if (stand(context, `bush${variant}`, () => models.bush(variant), x, y, { size: size * between(luck, 0.8, 1.1), tint: pick(luck, leafTones), turn: luck() * 6 })) return;
     const [wide, flowers] = [between(random, 13, 20) * size, random() < 0.6 ? pick(random, [terrain.bloom, terrain.sail, terrain.gold]) : null];
     shadow(context, x, y, wide);
     for (const [colour, alongX, up, share] of [[terrain.frond, 0.45, 0.42, 0.66], [terrain.frond, -0.35, 0.4, 0.74], [terrain.leaf, -0.2, 0.62, 0.56]] as const) disc(context, colour, x + alongX * wide, y - up * wide, share * wide, share * wide * 0.8);
@@ -195,6 +246,9 @@ export const bush = (context: Paint, random: Random, x: number, y: number, size:
 };
 
 export const palm = (context: Paint, x: number, y: number, size: number, high = 34): void => {
+    const luck = luckAt(x + 5, y);
+    const variant = Math.floor(luck() * 4);
+    if (stand(context, `palm${variant}`, () => models.palm(variant), x, y, { size: size * between(luck, 0.85, 1.1) * (0.7 + 0.3 * Math.min(1, high / 34)), tint: pick(luck, palmTones), turn: luck() * 6 })) return;
     const random = luckAt(x, y);
     const [lean, tall] = [between(random, -10, 10), high * between(random, 0.8, 1.35)];
     shadow(context, x, y, 13 * size);
@@ -225,6 +279,7 @@ export const palm = (context: Paint, x: number, y: number, size: number, high = 
 };
 
 const broadLeaves = (context: Paint, random: Random, x: number, y: number, size: number) => {
+    if (stand(context, "bush1", () => models.bush(1), x, y, { size: size * 1.3, tint: palmTones[1], turn: random() * 6 })) return;
     shadow(context, x, y, 14 * size);
     for (const lean of [-0.95, 0.95, -0.5, 0.5, 0]) {
         const reach = between(random, 24, 36) * size;
@@ -252,6 +307,9 @@ export const jungleTree = (context: Paint, x: number, y: number, size: number): 
 };
 
 export const rocks = (context: Paint, x: number, y: number, size: number, dark: string = terrain.crag, light: string = terrain.rock): void => {
+    const luck = luckAt(x + 5, y);
+    const variant = Math.floor(luck() * 4);
+    if (stand(context, `rock${variant}`, () => models.rock(variant), x, y - 4 * size, { size: size * between(luck, 0.8, 1.15), tint: toned(light), turn: between(luck, -0.8, 0.8) })) return;
     const random = luckAt(x, y);
     shadow(context, x, y, 16 * size);
     for (let rock = Math.floor(random() * 3); rock >= 0; rock--) {
@@ -281,24 +339,32 @@ export const torch = (context: Paint, x: number, y: number): void => {
 };
 
 export const flame = (context: Paint, x: number, y: number, now: number, size = 1): void => {
-    const flicker = 1 + 0.12 * Math.sin(now / 90 + x) + 0.08 * Math.sin(now / 53 + x * 2);
-    drawGlow(context, x, y - 8 * size, 42 * flicker * size, terrain.gold);
+    const flare = 1 + 0.12 * Math.sin(now / 90 + x) + 0.08 * Math.sin(now / 53 + x * 2);
+    drawGlow(context, x, y - 8 * size, 42 * flare * size, terrain.gold);
+    lightUp(context, [x, y - 10 * size, 24 * size], 220 * size, "#ff9a3c", 1.3 * flicker(x));
     shape(context, colours.warning, [
         [x - 6 * size, y],
-        [x, y - 22 * flicker * size],
+        [x, y - 22 * flare * size],
         [x + 6 * size, y],
     ]);
     disc(context, terrain.cap, x, y - 4 * size, 2.5 * size);
 };
 
 export const smoke = (context: Paint, x: number, y: number, now: number, size = 1): void => {
-    for (let puff = 0; puff < 3; puff++) {
-        const rise = (now / 3600 + puff / 3) % 1;
-        disc(context, alpha("#ffffff", 0.2 * Math.sin(rise * Math.PI)), x + Math.sin(rise * 4 + puff) * 6 * size + rise * 12 * size, y - rise * 50 * size, (5 + rise * 10) * size);
+    if (hasToys()) return drawPlume(context, steam, x, y, now, size * 0.44);
+    for (let puff = 0; puff < 4; puff++) {
+        const rise = (now / 3600 + puff / 4) % 1;
+        const [px, py, reach] = [x + (Math.sin(rise * 4 + puff) * 6 + rise * 12) * size, y - rise * 50 * size, (7 + rise * 15) * size];
+        const soft = context.createRadialGradient(px, py, 0, px, py, reach);
+        for (const [share, left] of fades) soft.addColorStop(share, alpha("#ffffff", 0.34 * Math.sin(rise * Math.PI) * left));
+        disc(context, soft, px, py, reach);
     }
 };
 
 export const oak = (context: Paint, x: number, y: number, size: number): void => {
+    const luck = luckAt(x + 5, y);
+    const variant = Math.floor(luck() * 4);
+    if (stand(context, `tree${variant}`, () => models.tree(variant), x, y, { size: size * between(luck, 0.85, 1.1), tint: pick(luck, leafTones), turn: luck() * 6 })) return;
     const random = luckAt(x, y);
     const kind = random();
     const [wide, high] = [between(random, 0.85, 1.15) * size, between(random, 0.9, 1.15) * size];
@@ -321,6 +387,8 @@ export const oak = (context: Paint, x: number, y: number, size: number): void =>
 };
 
 export const lamp = (context: Paint, x: number, y: number, height: number, lit = true): void => {
+    const tall = Math.round(height / 1.6) - 8;
+    if (stand(context, `lamp${lit}${tall}`, () => models.lampPost(lit, tall), x, y, { size: 1.25 })) return lit ? drawGlow(context, x, y - height, height * 0.75, colours.warning) : undefined;
     shadow(context, x, y, 9);
     block(context, colours.chrome, x - 2.5, y - height, 5, height);
     block(context, colours.chrome, x - 8, y - height - 4, 16, 5);
@@ -330,7 +398,8 @@ export const lamp = (context: Paint, x: number, y: number, height: number, lit =
 
 export const stars = (context: Paint, seed: number, left: number, top: number, width: number, height: number, count: number): void => {
     const random = seeded(seed);
-    for (let star = 0; star < count; star++) disc(context, alpha("#ffffff", 0.15 + random() * 0.45), left + random() * width, top + random() ** 1.6 * height, 0.8 + random() * 1.4);
+    const least = darken(context, true) ? 0.45 : 0.15;
+    for (let star = 0; star < count; star++) disc(context, alpha("#ffffff", least + random() * 0.45), left + random() * width, top + random() ** 1.6 * height, 0.8 + random() * 1.4);
 };
 
 const fans = [colours.danger, colours.warning, terrain.macaw, terrain.leaf, terrain.bloom];
@@ -386,7 +455,7 @@ export const fadeDown = (context: Paint, from: number, to: number, ...stops: rea
 export const moon = (context: Paint, x: number, y: number, radius: number): void => {
     drawGlow(context, x, y, radius * 5, terrain.slate);
     drawGlow(context, x, y, radius * 2, terrain.capShade);
-    disc(context, terrain.cap, x, y, radius);
+    glowing(context, "#fff3d6", () => disc(context, terrain.cap, x, y, radius));
     for (const [alongX, alongY, size] of [
         [-0.38, -0.22, 0.26],
         [0.22, 0.34, 0.3],
@@ -396,17 +465,14 @@ export const moon = (context: Paint, x: number, y: number, radius: number): void
     ]) disc(context, alpha(terrain.capShade, 0.7), x + alongX * radius, y + alongY * radius, size * radius, size * radius * 0.88);
 };
 
-const puffs = [
-    [[-44, 26, 26], [-4, 38, 36], [42, 24, 24]],
-    [[-56, 18, 18], [-22, 34, 30], [24, 42, 34], [58, 18, 18]],
-    [[-40, 36, 32], [8, 26, 26], [46, 32, 26]],
-    [[-58, 14, 14], [-30, 24, 22], [6, 30, 28], [40, 20, 20]],
-];
 export const cloud = (context: Paint, colour: string, x: number, y: number, size: number): void => {
+    const variant = Math.round(size * 10) % models.puffs.length;
+    if (isRecording(context) && y - 52 * size < 130 && Math.abs(x - boardWidth / 2) < 100 * size) return;
+    if (isRecording(context) && stand(context, `cloud${variant}`, () => models.cloud(variant), x, y, { size, tint: toned(colour), veil: rgbaOf(colour)[3] })) return;
     context.fillStyle = colour;
     context.beginPath();
     context.roundRect(x - 90 * size, y - 24 * size, 180 * size, 24 * size, 12 * size);
-    for (const [alongX, up, radius] of puffs[Math.round(size * 10) % puffs.length]) {
+    for (const [alongX, up, radius] of models.puffs[variant]) {
         context.moveTo(x + (alongX + radius) * size, y - up * size);
         context.arc(x + alongX * size, y - up * size, radius * size, 0, Math.PI * 2);
     }
@@ -476,18 +542,70 @@ export const glint = (context: Paint, colour: string, x: number, y: number, reac
     context.fill();
 };
 
+export const litFor = 480;
+export const litOnce = (age: number): number => Math.max(0, 1 - ((age * 2) / litFor - 1) ** 2);
+export const shine = (context: Paint, x: number, y: number, radius: number, light: number): void => {
+    if (!light) return;
+    const [atX, atY] = [x - radius * 0.4, y - radius * 0.44];
+    drawGlow(context, atX, atY, radius * 0.7 * light, "#ffffff");
+    glint(context, "#fffaf0", atX, atY, (24 + radius * 0.34) * light);
+};
+
+export const lure = (context: Paint, x: number, y: number, reach: number, now: number, grown = 1): number => {
+    swell(context, x, y, (grown * reach) / 30, () =>
+        drawStill(context, "halo lure", [0, 0, 96, 96], (still) => {
+            const light = still.createRadialGradient(0, 0, 0, 0, 0, 48);
+            for (const [share, strength] of [[0, 0.4], [0.5, 0.24], [0.61, 0.85], [0.68, 0.85], [1, 0]] as const) light.addColorStop(share, alpha(colours.warning, strength));
+            still.fillStyle = light;
+            still.fillRect(-48, -48, 96, 96);
+        }),
+    );
+    return Math.sin(now / 320 + x) * 3 - 3;
+};
+
+export const dots = (context: Paint, colour: string, spots: readonly (readonly [x: number, y: number, reach: number])[]): void => {
+    context.fillStyle = colour;
+    context.beginPath();
+    for (const [x, y, reach] of spots) {
+        context.moveTo(x + reach, y);
+        context.arc(x, y, reach, 0, Math.PI * 2);
+    }
+    context.fill();
+};
+
 export const dust = (context: Paint, colour: string, x: number, y: number, reach: number, share: number): void => {
     if (share < 0 || share >= 1) return;
     const random = seeded(Math.round(reach));
     const gone = 1 - (1 - share) ** 3;
+    const [isToy, base] = [hasToys(), context.globalAlpha];
+    const soft = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [stop, left] of fades) soft.addColorStop(stop, alpha(colour, 0.36 * (1 - share) * left));
     for (let puff = 0; puff < 26; puff++) {
         const angle = (puff * Math.PI) / 13 + random() * 0.4;
         const far = reach * (0.6 + gone * (0.2 + random() * 0.5));
-        disc(context, alpha(colour, 0.26 * (1 - share)), x + Math.cos(angle) * far, y + Math.sin(angle) * far - Math.sin(share * Math.PI) * 14, reach * (0.08 + 0.14 * random() ** 2 + 0.1 * share));
+        const size = reach * (0.12 + 0.19 * random() ** 2 + 0.14 * share);
+        context.save();
+        context.translate(x + Math.cos(angle) * far, y + Math.sin(angle) * far - Math.sin(share * Math.PI) * 14);
+        if (isToy) {
+            context.globalAlpha = base * 0.7 * Math.min(1, share * 12) * (1 - share);
+            drawPuff(context, colour, puff, 0, 0, size * 1.6, angle);
+        } else {
+            context.scale(size, size);
+            disc(context, soft, 0, 0, 1);
+        }
+        context.restore();
     }
 };
 
+export const fireball = (context: Paint, x: number, y: number, reach: number, left: number): void => {
+    const fire = context.createRadialGradient(x, y, 0, x, y, reach);
+    for (const [stop, tone, share] of [[0, "#fff1c9", 1], [0.4, "#fff1c9", 1], [0.7, colours.warning, 0.9], [1, colours.warning, 0]] as const) fire.addColorStop(stop, alpha(tone, share * left));
+    disc(context, fire, x, y, reach);
+    lightUp(context, [x, y, 40 + reach * 0.8], 160 + reach * 4.4, "#ffb060", 7 * left * Math.min(1, (1 - left) * 8));
+};
+
 export const nightfall = (context: Paint, blue: number, dark: number): void => {
+    if (blue > 0.3 && darken(context)) return;
     flood(context, alpha(terrain.water, blue));
     flood(context, alpha(colours.chrome, dark));
 };

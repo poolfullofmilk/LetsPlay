@@ -1,12 +1,15 @@
 import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { lagOf } from "../Lag.ts";
-import { apart } from "../Geometry.ts";
+import { apart, fenceOf } from "../Geometry.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { openFor, runnerRadius } from "../Runner.ts";
 import { block, disc, frame, line, shadow, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, belowCue, boardHeight, boardWidth, colours, drawGlow, drawLayer, drawMusicCue, drawShadows, durationText, ease, edge, fadeFor, hudHeight, strokes, terrain } from "../Theme.ts";
+import { alpha, belowCue, boardHeight, boardWidth, colours, drawGlow, drawLayer, drawMusicCue, drawShadows, durationText, ease, edge, fadeFor, glideOf, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { bounceIn } from "../Toon.ts";
 import { lastStanding, zeros } from "../Rounds.ts";
+import { candlelight, drawSeat, layBallroom, liveBallroom, readySeats } from "../Toy/Places/MusicalChairs.ts";
+import { drawToyLayer } from "../Toy/Toys.ts";
 
 interface Chair extends Point {
     slot: number | null;
@@ -66,10 +69,12 @@ const rewindCap = 150;
 export const outFor = 1500;
 
 export const lastStopRoom = 2000;
+const isLast = (endsAt: number, now: number) => endsAt - lastStopRoom - now < musicFor[0];
 
 export const outOf = (left: number) => Math.ceil(left / 4);
 
 const area = { left: edge + chairRadius, right: boardWidth - edge - chairRadius, top: belowCue + chairRadius, bottom: boardHeight - hudHeight - chairRadius };
+const walls = fenceOf(hudHeight, boardHeight - hudHeight);
 
 const pointsOf = (game: Pick<MusicalChairsView, "points" | "out">, slot: number) => (game.points[slot] ?? 0) + (game.out.includes(slot) ? 0 : game.out.length);
 
@@ -383,16 +388,17 @@ const drawChair = (context: Paint, chair: MusicalChairsView["chairs"][number]) =
 
 const drawChairs = (context: CanvasRenderingContext2D, view: MusicalChairsView, now: number) => {
     if (view.stopAt === null || now < view.stopAt) return;
-    const shown = ease((now - view.stopAt) / fadeFor) * (view.nextAt === null ? 1 : 1 - ease((now - view.nextAt + fadeFor) / fadeFor));
+    const left = view.nextAt === null || isLast(view.endsAt, view.nextAt) ? 1 : 1 - ease((now - view.nextAt + fadeFor) / fadeFor);
+    const shown = ease((now - view.stopAt) / fadeFor) * left;
     if (shown <= 0) return;
     flood(context, alpha("#000000", 0.24 * shown));
-    context.globalAlpha = shown;
-    drawShadows(
-        context,
-        view.chairs.map((chair) => ({ x: chair.x - chairRadius, y: chair.y - chairRadius, width: chairRadius * 2, height: chairRadius * 2, radius: chairRadius })),
-    );
-    for (const chair of view.chairs) drawChair(context, chair);
-    context.globalAlpha = 1;
+    for (const [index, chair] of view.chairs.entries()) {
+        const share = ease(glideOf(`seat ${index}`, chair.slot !== null, now));
+        if (drawSeat(context, chair.x, chair.y, bounceIn(((now - view.stopAt) / popFor) * 2) * left, chair.slot === null ? null : lookOf(chair.slot).colour, share)) continue;
+        context.globalAlpha = shown;
+        drawChair(context, chair);
+        context.globalAlpha = 1;
+    }
 };
 
 const drawStatus = (context: CanvasRenderingContext2D, view: MusicalChairsView, page: DrawPage) => {
@@ -412,6 +418,7 @@ export default {
     blurb: "Don't be the one left standing",
     track: "dance",
     mouse: "run",
+    dust: "#cdb9a0",
     air: "notes",
     twists: "all",
     noticeTop: belowCue,
@@ -433,7 +440,7 @@ export default {
         if (game.nextAt !== null) {
             if (now < game.nextAt) return;
             if (game.roundOver) newRound(game);
-            if (game.endsAt - lastStopRoom - now < musicFor[0]) game.endsAt = now;
+            if (isLast(game.endsAt, now)) game.endsAt = now;
             else Object.assign(game, setOf(game.random, now, game.endsAt));
             return;
         }
@@ -472,6 +479,7 @@ export default {
     control: (view, slot, now) => ({
         mode: "run",
         at: view.starts[slot],
+        walls,
         frozen: view.chairs.some((chair) => chair.slot === slot),
         holds: view.stopAt === null || now < view.stopAt || view.judgedAt !== null || view.out.includes(slot) ? undefined : view.chairs.filter((chair) => chair.slot === null).map(({ x, y }) => ({ x, y, radius: chairRadius })),
     }),
@@ -489,11 +497,17 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "musicalChairs", "ballroom", paintBallroom, 1.8);
+        const isLaid = drawToyLayer(context, "musicalChairs", "ballroom", layBallroom, candlelight);
+        if (!isLaid) drawLayer(context, "musicalChairs", "ballroom", paintBallroom, 1.8);
         const lively = livelyAt(view, page.now);
-        drawLights(context, page.now, lively);
-        drawHorn(context, ...gramophone, page.now, lively);
-        drawNotes(context, page.now, lively);
+        if (isLaid) {
+            liveBallroom(context, page.now, lively);
+            if (!view.chairs.length) readySeats(context, [colours.accent, ...Object.keys(view.starts).map((slot) => lookOf(Number(slot)).colour)]);
+        } else {
+            drawLights(context, page.now, lively);
+            drawHorn(context, ...gramophone, page.now, lively);
+            drawNotes(context, page.now, lively);
+        }
         drawChairs(context, view, page.now);
         drawWinner(context, view, page);
         if (page.now >= view.goAt) drawStatus(context, view, page);

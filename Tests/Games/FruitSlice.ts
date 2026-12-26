@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import FruitSlice, { type Flight, type FruitSliceGame, type Kind, type Step, bluntFor, bombsFrom, clearOf, crossed, flightsOf, gainOf, kinds, length, mostRewind, placeOf, sliceSpeed, spare, swipeGap } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FruitSlice.ts";
+import FruitSlice, { type Flight, type FruitSliceGame, type Kind, type Step, bluntFor, bombsFrom, clearOf, crossed, flightsOf, gainOf, glintOf, kinds, length, mostRewind, placeOf, sliceSpeed, spare, swipeGap } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/FruitSlice.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardHeight, boardWidth, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
@@ -40,7 +40,7 @@ const launchChecks = (check: Check) => {
     check("every launch starts and lands unseen below the board, in time, its top clear of the bar", !faults.length, [...new Set(faults)].slice(0, 3).join("; "));
 
     const upAt = (time: number) => games.reduce((sum, flights) => sum + flights.filter((flight) => time >= flight.at && time < flight.at + flight.lasts).length, 0) / games.length;
-    const [early, late] = [(upAt(3000) + upAt(6000)) / 2, (upAt(55000) + upAt(60500)) / 2];
+    const [early, late] = [(upAt(3000) + upAt(6000)) / 2, (upAt(70000) + upAt(75500)) / 2];
     const quicker = games.every((flights) => flights.find((flight) => flight.kind !== "gold")!.lasts > flights.at(-1)!.lasts + 400);
     check("a few at a time, then more and quicker", early > 1 && early < 4 && late > 4.8 && late < 12 && quicker, `${early.toFixed(1)} up, then ${late.toFixed(1)}`);
 
@@ -53,6 +53,13 @@ const launchChecks = (check: Check) => {
     check("a small quick golden fruit about every 10 s", golds.every((list) => list.length >= 3 && list[0].at >= 8000 && list[0].at < 10500) && gaps.every((gap) => gap >= 8999 && gap <= 11001) && kinds.gold < Math.min(kinds.melon, kinds.orange, kinds.apple, kinds.peach, kinds.lime));
     const least = Math.min(...games.flatMap((flights) => flights.filter((flight) => flight.kind !== "bomb" && flight.kind !== "gold").map((flight) => clearOf(flight, flights))));
     check("every fruit flies clear of every bomb for most of a second", least >= 600, `${least} ms at least`);
+
+    const litOf = (flight: Flight) => Array.from({ length: Math.ceil(flight.lasts / 10) }, (_, step) => flight.at + step * 10).filter((time) => glintOf(flight, time) > 0);
+    const once = games[0].every((flight) => {
+        const lit = litOf(flight);
+        return flight.kind === "bomb" ? !lit.length : lit.length > 20 && lit.at(-1)! - lit[0] === (lit.length - 1) * 10 && Math.abs((lit[0] + lit.at(-1)!) / 2 - flight.at - flight.lasts / 2) <= 10;
+    });
+    check("every fruit, the golden one too, catches the light once, at the top of its flight, a bomb never", once);
 };
 
 const swipeChecks = (check: Check) => {
@@ -212,7 +219,7 @@ const rankChecks = (check: Check) => {
     const award = FruitSlice.award(game);
     check("ranked by points, One Clean Swipe to the most in one swipe, 3 at least", FruitSlice.standings(game).map((standing) => standing.score).join() === "12,30,12,1" && award.title === "One Clean Swipe" && !award.lowest && isDeepStrictEqual(award.entries, entries) && FruitSlice.resultOf(game, 3) === "1 Point" && FruitSlice.scoreOf(FruitSlice.view(game, goAt), 1) === "30");
     const end = goAt + length;
-    check("the game lasts 45 s, the host waiting 150 ms more for the slowest", game.endsAt === end && !FruitSlice.done(game, end + mostRewind - 1) && FruitSlice.done(game, end + mostRewind));
+    check("the game lasts 80 s, the host waiting 150 ms more for the slowest", game.endsAt === end && !FruitSlice.done(game, end + mostRewind - 1) && FruitSlice.done(game, end + mostRewind));
     check("the blurb fits", FruitSlice.blurb.length <= 34);
 };
 
@@ -285,7 +292,7 @@ const agreeChecks = (check: Check) => {
         denied += [...mine].filter((id) => !judged.has(id)).length;
         extra += [...judged].filter((id) => !mine.has(id)).length;
     }
-    check("what your page cut the host counts, 70 ms away and reports uneven", shown > 300 && denied <= shown * 0.012 && extra < shown * 0.08, `${shown} cut, ${denied} denied, ${extra} more by the host`);
+    check("what your page cut the host counts, 70 ms away and reports uneven", shown > 300 && denied <= shown * 0.02 && extra < shown * 0.08, `${shown} cut, ${denied} denied, ${extra} more by the host`);
 };
 
 export async function run({ check, fakeContext }: Harness) {

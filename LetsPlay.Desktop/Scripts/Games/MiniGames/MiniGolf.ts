@@ -1,11 +1,28 @@
 import { type BySlot, type DrawPage, type Effect, type MiniGame, type MiniGameState, type Point, type Random, isClick, pointing } from "../Contract.ts";
-import { apart, clamp, nearestOn } from "../Geometry.ts";
+import { apart, clamp, mix, nearestOn } from "../Geometry.ts";
 import { type Corner, traceSoft } from "../Outline.ts";
 import { drawMarker, drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { type Paint, type Spot, block, bush, disc, flame, flood, line, oak, palm, pine, ring, rocks, shade, shadow, shape, smoke, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardWidth, colours, countText, domed, drawFinds, drawLayer, drawPop, drawProgressRing, drawResultCards, drawRound, drawText, ease, pointerSize, roundTop, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardWidth, colours, countText, domed, drawFinds, drawLayer, drawPop, drawProgressRing, drawResultCards, drawRound, drawText, ease, fadeFor, glideOf, pillHeight, pointerSize, roundTop, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import { candyLand, gingerChimney } from "../Toy/CandyLand.ts";
+import { clockLand, clockLife } from "../Toy/ClockLand.ts";
+import { without } from "../Toy/Focus.ts";
+import { butterfly, gardenLand, millHub, millSails, sailPhases, wingPhases } from "../Toy/GardenLand.ts";
+import { courtLand, flamePhases, pennant, pennantPhases, torchFlame } from "../Toy/CourtLand.ts";
+import { lagoonLand, spout, spoutPhases, whaleSpout } from "../Toy/LagoonLand.ts";
+import { moonLand, moonLife } from "../Toy/MoonLand.ts";
+import { tableLand, tableLife, toasterSpot } from "../Toy/TableLand.ts";
+import { drop, fanHigh, fanPhases, flagPhases, golfArm, golfBall, golfBar, golfCup, golfFan, golfFlag, golfHub, golfKicker, golfWheel, highAt, layGolf, markSpot, railHalf, rampHigh, rampLong, rampWide, wayOf } from "../Toy/GolfCourse.ts";
+import { desertLand, tumbleweed } from "../Toy/DesertLand.ts";
+import { dinoLand, dinoLife } from "../Toy/DinoLand.ts";
+import { drawPlume, steam } from "../Toy/Smoke.ts";
+import { drawSplash, drop as waterDrop } from "../Toy/Splash.ts";
+import { rise } from "../Toy/Stage.ts";
+import { chimneyTop, winterLand } from "../Toy/WinterLand.ts";
+import type { Wanted } from "../Toy/Toys.ts";
+import { drawToy, drawToyLayer, hasToys, inWeather, layAhead } from "../Toy/Toys.ts";
 import { answerFor, grace, lead, zeros, allHidden } from "../Rounds.ts";
 
 type Oval = [x: number, y: number, wide: number, high: number];
@@ -21,6 +38,11 @@ interface Layout {
     bars?: [x: number, y: number, rail: number, half: number, upright: boolean, late?: number][];
     rotors?: [x: number, y: number, reach: number, turn: number][];
     pipes?: { from: Corner; to: Corner; way: Corner }[];
+    kickers?: [x: number, y: number, radius: number][];
+    fans?: [...Oval, blowX: number, blowY: number, late?: number][];
+    ramps?: [x: number, y: number, pushX: number, pushY: number][];
+    funnels?: [x: number, y: number, reach: number][];
+    wheels?: [x: number, y: number, reach: number, seconds: number][];
     tee: Corner;
     way: Corner[];
     mark: [x: number, y: number, size: number];
@@ -49,6 +71,7 @@ export interface MiniGolfGame extends MiniGameState {
     random: Random;
     places: number[];
     hole: Hole;
+    next: Hole | null;
     balls: Balls;
     gains: BySlot | null;
     endedAt: number | null;
@@ -60,21 +83,22 @@ export interface MiniGolfGame extends MiniGameState {
 interface MiniGolfView {
     endsAt: number;
     hole: Hole;
+    next: Hole | null;
     balls: Balls;
     gains: BySlot | null;
     endedAt: number | null;
     points: BySlot;
 }
 
-export const holes = 6;
-export const holeFor = 18000;
+export const holes = 10;
+export const holeFor = (round: number): number => 21000 + round * 1000;
 export const resultFor = 2500;
 export const bestPay = 6;
 
 export const ballRadius = 18;
 export const cupRadius = 28;
-export const edgeHalf = 11;
-export const barRadius = 13;
+const edgeHalf = 11;
+const barRadius = 13;
 export const armRadius = 11;
 export const hubRadius = 24;
 const mouthRadius = 26;
@@ -82,15 +106,29 @@ const mouthRadius = 26;
 export const pull = 2.5;
 export const quickest = 1600;
 export const slowdown = 380;
-export const sandFactor = 3.5;
+const sandFactor = 3.5;
 const iceFactor = 0.36;
 const slopePush = 320;
 export const dropSpeed = 560;
 const ridge = { reach: 30, push: 600 };
 const barTurn = 3600;
 const quarterTurn = 1100;
+const kick = 340;
+const mostKicks = 6;
+const gust = 620;
+export const fanTurn = 4000;
+const fanOff = 60;
 const tubeSteps = 54;
 const tubeSpeeds = [480, 820] as const;
+const climb = 620;
+const flySteps = 50;
+export const flies = [190, 430] as const;
+const straightened = 0.35;
+const landed = 0.85;
+const funnelPull = 400;
+const funnelSwirl = 110;
+const funnelFactor = 0.55;
+const wheelGrip = 1.3;
 export const wetFor = 700;
 const kept = 0.88;
 const softest = 60;
@@ -99,22 +137,25 @@ export const pageAhead = 40;
 
 const stepFor = 1000 / 120;
 const stepSeconds = 1 / 120;
-const mostSteps = 120 * 8;
+const mostSteps = 120 * 12;
 
 const box: Corner[] = [[470, 180], [1770, 180], [1770, 920], [470, 920]];
 const strip: Corner[] = [[150, 440], [1770, 440], [1770, 920], [150, 920]];
 const boxMark: Layout["mark"] = [235, 590, 0.95];
 
+const bend = (x: number, y: number, wide: number, high: number, from: number, to: number, count: number): Corner[] =>
+    Array.from({ length: count + 1 }, (_, step): Corner => {
+        const turn = (from + ((to - from) * step) / count) * Math.PI * 2;
+        return [Math.round(x + Math.cos(turn) * wide), Math.round(y + Math.sin(turn) * high)];
+    });
+const coil = (from: number, to: number, side: 0 | 1): Corner[] =>
+    Array.from({ length: Math.abs(to - from) * 16 + 1 }, (_, step) => {
+        const along = from + Math.sign(to - from) * (step / 16);
+        return bend(1177, 600, 707 - along * 230 - side * 180, 470 - along * 200 - side * 160, along + 0.5, 1, 1)[0];
+    });
+
 export const layouts: Layout[][] = [
     [
-        {
-            greens: [[[150, 610], [1180, 610], [1180, 180], [1640, 180], [1640, 920], [150, 920]]],
-            boards: [[[1400, 920], [1640, 680]]],
-            bumpers: [[820, 698, 34], [1060, 832, 34]],
-            tee: [300, 765],
-            way: [[1500, 768], [1515, 330]],
-            mark: [600, 395, 1],
-        },
         {
             greens: [[[200, 250], [860, 250], [1140, 500], [1720, 500], [1720, 900], [760, 900], [500, 660], [200, 660]]],
             bumpers: [[960, 590, 48], [1290, 800, 36]],
@@ -138,91 +179,31 @@ export const layouts: Layout[][] = [
             way: [[700, 700], [1600, 580]],
             mark: [420, 292, 0.72],
         },
-    ],
-    [
         {
-            greens: [[[150, 230], [820, 230], [820, 430], [1100, 430], [1100, 230], [1770, 230], [1770, 900], [1100, 900], [1100, 690], [820, 690], [820, 900], [150, 900]]],
-            bumpers: [[1350, 525, 38]],
-            sands: [[560, 400, 120, 70], [1480, 690, 130, 80]],
-            bars: [[960, 560, 130, 52, true]],
-            tee: [330, 760],
-            way: [[700, 600], [1230, 500], [1590, 370]],
-            mark: [960, 850, 0.5],
-        },
-        {
-            greens: [[[150, 180], [1120, 180], [1120, 650], [1770, 650], [1770, 920], [880, 920], [880, 450], [150, 450]]],
-            boards: [[[940, 180], [1120, 360]], [[880, 740], [1060, 920]]],
-            bumpers: [[620, 396, 34], [1420, 765, 34]],
-            sands: [[520, 240, 110, 40], [1240, 725, 100, 45]],
-            bars: [[1000, 560, 120, 40, false]],
-            tee: [300, 315],
-            way: [[1020, 320], [1030, 840], [1620, 850]],
-            mark: [480, 760, 1.1],
-        },
-        {
-            greens: [[[150, 250], [1180, 250], [1180, 520], [1770, 520], [1770, 900], [760, 900], [760, 650], [150, 650]]],
-            bumpers: [[1400, 640, 36]],
-            ponds: [[620, 345, 150, 52], [960, 640, 92, 88]],
-            tee: [300, 450],
-            way: [[1110, 440], [1120, 790], [1610, 720]],
-            mark: [1500, 350, 0.9],
-        },
-        {
-            greens: [[[150, 180], [560, 180], [560, 610], [1770, 610], [1770, 920], [150, 920]]],
-            bumpers: [[1000, 700, 36], [1290, 850, 36]],
-            ices: [[355, 760, 178, 128], [1150, 765, 190, 60]],
-            tee: [355, 300],
-            way: [[355, 765], [1620, 765]],
-            mark: [1150, 400, 1],
-        },
-    ],
-    [
-        {
-            greens: [[[150, 420], [820, 420], [820, 920], [150, 920]], [[1100, 180], [1770, 180], [1770, 680], [1100, 680]]],
-            bumpers: [[520, 555, 42], [1440, 440, 38]],
-            sands: [[1400, 590, 120, 50]],
-            pipes: [{ from: [690, 790], to: [1122, 310], way: [1, 0] }],
-            tee: [290, 550],
-            way: [[690, 790], [1330, 310], [1620, 310]],
-            mark: [480, 275, 0.6],
-        },
-        {
-            greens: [[[150, 380], [740, 380], [740, 180], [1180, 180], [1180, 380], [1770, 380], [1770, 720], [1180, 720], [1180, 920], [740, 920], [740, 720], [150, 720]]],
-            rotors: [[960, 550, 138, 1]],
-            sands: [[960, 245, 120, 40]],
-            bumpers: [[520, 470, 34], [1400, 460, 34]],
-            tee: [290, 590],
-            way: [[780, 690], [1140, 690], [1630, 560]],
-            mark: [440, 262, 0.6],
-        },
-        {
-            greens: [box],
-            bumpers: [[1120, 550, 34], [760, 420, 36]],
-            ponds: [[1120, 285, 62, 98], [1120, 815, 62, 98]],
-            sands: [[1420, 720, 120, 64]],
-            tee: [640, 780],
-            way: [[920, 460], [1340, 455], [1600, 330]],
+            greens: [[[470, 550], [1120, 180], [1770, 550], [1120, 920]]],
+            sands: [[1120, 270, 90, 34]],
+            kickers: [[1120, 550, 66]],
+            tee: [620, 550],
+            way: [[1120, 800], [1600, 550]],
             mark: boxMark,
         },
         {
-            greens: [[[150, 180], [1500, 180], [1500, 920], [560, 920], [560, 640], [1180, 640], [1180, 460], [150, 460]]],
-            bumpers: [[760, 250, 32], [1000, 395, 32]],
-            slopes: [[1340, 560, 149, 100, 0, 1], [930, 780, 100, 129, 1, 0]],
-            tee: [290, 320],
-            way: [[1340, 320], [1340, 790], [690, 780]],
-            mark: [300, 760, 0.95],
+            greens: [[[150, 400], [980, 400], [1180, 180], [1770, 180], [1770, 920], [1180, 920], [980, 700], [150, 700]]],
+            bumpers: [[850, 484, 34], [1060, 640, 34]],
+            funnels: [[1450, 550, 210]],
+            tee: [300, 550],
+            way: [[1450, 550]],
+            mark: [420, 278, 0.66],
         },
     ],
     [
         {
-            greens: [box],
-            boards: [[[870, 180], [870, 560]], [[1320, 920], [1320, 560]]],
-            bumpers: [[1095, 635, 36], [1560, 560, 40]],
-            sands: [[680, 330, 120, 80], [1120, 800, 110, 60]],
-            bars: [[1320, 365, 185, 66, true]],
-            tee: [620, 780],
-            way: [[880, 660], [1250, 480], [1580, 330]],
-            mark: boxMark,
+            greens: [[[150, 610], [1180, 610], [1180, 180], [1640, 180], [1640, 920], [150, 920]]],
+            boards: [[[1400, 920], [1640, 680]]],
+            bumpers: [[820, 698, 34], [1060, 832, 34]],
+            tee: [300, 715],
+            way: [[940, 765], [1500, 768], [1515, 330]],
+            mark: [600, 395, 1],
         },
         {
             greens: [[[560, 180], [1500, 180], [1700, 380], [1700, 720], [1500, 920], [560, 920], [360, 720], [360, 380]]],
@@ -234,14 +215,156 @@ export const layouts: Layout[][] = [
             mark: [186, 320, 0.8],
         },
         {
+            greens: [box],
+            bumpers: [[890, 650, 44], [880, 300, 36]],
+            sands: [[1620, 820, 90, 56]],
+            slopes: [[1000, 520, 70, 170, -1, 0], [1500, 520, 70, 170, 1, 0], [1250, 290, 179, 60, 0, -1], [1250, 750, 179, 60, 0, 1]],
+            tee: [620, 800],
+            way: [[700, 500], [1250, 520]],
+            mark: boxMark,
+        },
+        {
+            greens: [box],
+            bumpers: [[1120, 550, 34], [760, 420, 36]],
+            ponds: [[1120, 285, 62, 98], [1120, 815, 62, 98]],
+            sands: [[1420, 720, 120, 64]],
+            tee: [640, 780],
+            way: [[920, 460], [1340, 455], [1600, 330]],
+            mark: boxMark,
+        },
+        {
+            greens: [[[150, 420], [800, 420], [800, 800], [150, 800]], [[900, 180], [1770, 180], [1770, 920], [900, 920]]],
+            bumpers: [[1400, 596, 36]],
+            ponds: [[1440, 790, 130, 62]],
+            ramps: [[705, 610, 1, 0]],
+            tee: [280, 610],
+            way: [[705, 610], [1600, 340]],
+            mark: [420, 280, 0.7],
+        },
+    ],
+    [
+        {
+            greens: [[[150, 180], [1120, 180], [1120, 650], [1770, 650], [1770, 920], [880, 920], [880, 450], [150, 450]]],
+            boards: [[[940, 180], [1120, 360]], [[880, 740], [1060, 920]]],
+            bumpers: [[620, 396, 34], [1420, 765, 34]],
+            sands: [[520, 240, 110, 40], [1240, 725, 100, 45]],
+            bars: [[1000, 560, 120, 40, false]],
+            tee: [300, 315],
+            way: [[1020, 320], [1030, 840], [1620, 850]],
+            mark: [480, 760, 1.1],
+        },
+        {
+            greens: [[[150, 420], [820, 420], [820, 920], [150, 920]], [[1100, 180], [1770, 180], [1770, 680], [1100, 680]]],
+            bumpers: [[520, 555, 42]],
+            sands: [[1400, 590, 120, 50]],
+            kickers: [[1400, 320, 42]],
+            pipes: [{ from: [690, 790], to: [1122, 310], way: [1, 0] }],
+            tee: [290, 550],
+            way: [[690, 790], [1340, 430], [1620, 310]],
+            mark: [480, 275, 0.6],
+        },
+        {
             greens: [[[480, 180], [1770, 180], [1770, 920], [480, 920], [480, 660], [1400, 660], [1400, 440], [480, 440]]],
             boards: [[[1610, 180], [1770, 340]], [[1770, 760], [1610, 920]]],
             bumpers: [[800, 262, 34]],
             ponds: [[1220, 330, 110, 50], [850, 880, 90, 34]],
             pipes: [{ from: [1010, 372], to: [1010, 682], way: [0, 1] }],
+            kickers: [[790, 700, 32]],
             tee: [620, 320],
             way: [[1010, 372], [1010, 800], [620, 780]],
             mark: boxMark,
+        },
+        {
+            greens: [[[150, 560], [1400, 560], [1400, 180], [1770, 180], [1770, 860], [150, 860]]],
+            bumpers: [[1240, 640, 30]],
+            slopes: [[840, 710, 240, 139, -1, 0]],
+            kickers: [[1672, 755, 46]],
+            fans: [[620, 710, 459, 80, 1, 0]],
+            tee: [300, 710],
+            way: [[1540, 690], [1660, 300]],
+            mark: [760, 360, 0.8],
+        },
+        {
+            greens: [strip],
+            ponds: [[850, 620, 108, 158]],
+            sands: [[1290, 850, 120, 40]],
+            ramps: [[640, 620, 1, 0]],
+            tee: [280, 620],
+            way: [[640, 620], [1660, 470]],
+            mark: [420, 292, 0.72],
+        },
+    ],
+    [
+        {
+            greens: [[[150, 250], [1180, 250], [1180, 520], [1770, 520], [1770, 900], [760, 900], [760, 650], [150, 650]]],
+            bumpers: [[1400, 640, 36]],
+            ponds: [[620, 345, 150, 52], [960, 640, 92, 88]],
+            tee: [300, 450],
+            way: [[1110, 440], [1120, 790], [1610, 720]],
+            mark: [1500, 350, 0.9],
+        },
+        {
+            greens: [box],
+            boards: [[[870, 180], [870, 560]], [[1320, 920], [1320, 560]]],
+            bumpers: [[1095, 635, 36]],
+            sands: [[680, 330, 120, 80], [1120, 800, 110, 60]],
+            bars: [[1320, 365, 185, 66, true]],
+            kickers: [[1640, 470, 42]],
+            tee: [620, 780],
+            way: [[880, 660], [1250, 480], [1450, 420], [1600, 790]],
+            mark: boxMark,
+        },
+        {
+            greens: [[[520, 180], [1400, 180], [1700, 400], [1700, 700], [1400, 920], [520, 920], [220, 700], [220, 400]]],
+            boards: [[[1330, 340], [1440, 440]], [[620, 790], [730, 690]]],
+            bumpers: [[680, 400, 44], [1250, 620, 40]],
+            sands: [[1230, 290, 100, 60], [780, 840, 120, 50]],
+            bars: [[1080, 550, 370, 130, true]],
+            kickers: [[960, 550, 52]],
+            tee: [380, 560],
+            way: [[860, 640], [1330, 760], [1560, 560]],
+            mark: [190, 250, 0.55],
+        },
+        {
+            greens: [[[150, 400], [1770, 400], [1770, 700], [150, 700]]],
+            boards: [[[790, 400], [790, 585]], [[1140, 700], [1140, 515]]],
+            ponds: [[965, 434, 90, 24]],
+            sands: [[590, 655, 100, 34], [1340, 655, 100, 34]],
+            fans: [[590, 550, 80, 139, 0, 1], [965, 550, 80, 139, 0, -1, 0.5], [1340, 550, 80, 139, 0, 1]],
+            tee: [280, 480],
+            way: [[700, 640], [880, 640], [1050, 460], [1230, 460], [1640, 520]],
+            mark: [360, 260, 0.6],
+        },
+        {
+            greens: [[[150, 440], [960, 440], [960, 920], [150, 920]], [[1100, 180], [1770, 180], [1770, 760], [1100, 760]]],
+            kickers: [[640, 480, 40], [922, 700, 40], [640, 880, 40]],
+            funnels: [[690, 690, 150]],
+            pipes: [{ from: [690, 690], to: [1122, 330], way: [1, 0] }],
+            sands: [[1660, 300, 70, 60]],
+            ponds: [[1370, 610, 110, 58]],
+            tee: [270, 560],
+            way: [[690, 690], [1330, 330], [1640, 580]],
+            mark: [420, 290, 0.72],
+        },
+    ],
+    [
+        {
+            greens: [bend(1120, 550, 650, 370, 0, 0.95, 19)],
+            bumpers: [[1120, 815, 30], [860, 795, 30]],
+            ponds: [[1110, 550, 385, 165]],
+            kickers: [[1592, 400, 34], [1592, 700, 34]],
+            fans: [[1085, 264, 443, 60, 1, 0]],
+            tee: [590, 550],
+            way: [[760, 310], [1120, 262], [1450, 330], [1520, 470], [1655, 550]],
+            mark: boxMark,
+        },
+        {
+            greens: [[[150, 180], [560, 180], [560, 610], [1770, 610], [1770, 920], [150, 920]]],
+            bumpers: [[1000, 700, 36], [1290, 850, 36]],
+            ices: [[355, 760, 178, 128], [1150, 765, 190, 60]],
+            tee: [355, 300],
+            way: [[355, 765], [1620, 765]],
+            mark: [1150, 400, 1],
         },
         {
             greens: [[[150, 180], [720, 180], [720, 380], [1240, 380], [1240, 580], [1770, 580], [1770, 920], [1060, 920], [1060, 700], [560, 700], [560, 500], [150, 500]]],
@@ -249,21 +372,42 @@ export const layouts: Layout[][] = [
             bumpers: [[640, 535, 40]],
             sands: [[440, 260, 120, 50], [1170, 840, 80, 50]],
             bars: [[900, 540, 160, 72, true]],
+            kickers: [[1500, 834, 36]],
             tee: [290, 360],
             way: [[780, 510], [1180, 630], [1620, 760]],
             mark: [1500, 385, 1],
         },
+        {
+            greens: [[[560, 180], [1480, 180], [1480, 920], [560, 920]]],
+            boards: [[[1370, 440], [1370, 920]], [[571, 760], [840, 850]], [[1370, 760], [1090, 850]], [[1310, 180], [1480, 275]]],
+            ponds: [[965, 890, 90, 20]],
+            kickers: [[870, 292, 42], [1060, 440, 42], [760, 550, 38], [950, 620, 42], [1190, 560, 38]],
+            slopes: [[965, 700, 380, 50, 0, 1]],
+            tee: [1425, 840],
+            way: [[1425, 360], [1250, 300], [950, 400], [680, 330]],
+            mark: boxMark,
+        },
+        {
+            greens: [[[150, 370], [800, 370], [800, 730], [150, 730]], bend(1300, 550, 400, 350, 0, 0.95, 19)],
+            boards: [[[440, 370], [440, 590]]],
+            sands: [[1300, 860, 110, 26]],
+            kickers: [[1570, 440, 36], [1570, 660, 36]],
+            ramps: [[705, 550, 1, 0]],
+            funnels: [[1330, 550, 170]],
+            tee: [270, 460],
+            way: [[470, 664], [705, 550], [1330, 550]],
+            mark: [420, 250, 0.6],
+        },
     ],
     [
         {
-            greens: [[[520, 180], [1400, 180], [1700, 400], [1700, 700], [1400, 920], [520, 920], [220, 700], [220, 400]]],
-            boards: [[[1330, 340], [1440, 440]], [[620, 790], [730, 690]]],
-            bumpers: [[680, 400, 44], [960, 550, 50], [1250, 620, 40]],
-            sands: [[1230, 290, 100, 60], [780, 840, 120, 50]],
-            bars: [[1080, 550, 370, 130, true]],
-            tee: [380, 560],
-            way: [[860, 640], [1330, 760], [1560, 560]],
-            mark: [190, 250, 0.55],
+            greens: [[[150, 380], [740, 380], [740, 180], [1180, 180], [1180, 380], [1770, 380], [1770, 720], [1180, 720], [1180, 920], [740, 920], [740, 720], [150, 720]]],
+            rotors: [[960, 550, 138, 1]],
+            sands: [[960, 245, 120, 40]],
+            bumpers: [[520, 470, 34], [1400, 460, 34]],
+            tee: [290, 590],
+            way: [[780, 690], [1140, 690], [1630, 560]],
+            mark: [440, 262, 0.6],
         },
         {
             greens: [[[150, 180], [620, 180], [620, 560], [150, 560]], [[700, 560], [1250, 560], [1250, 920], [700, 920]], [[1330, 180], [1770, 180], [1770, 620], [1330, 620]]],
@@ -276,24 +420,45 @@ export const layouts: Layout[][] = [
             mark: [975, 380, 0.75],
         },
         {
-            greens: [strip],
-            ponds: [[960, 525, 105, 46], [960, 845, 105, 40]],
-            rotors: [[660, 680, 140, 1], [1260, 680, 140, -1]],
-            tee: [290, 680],
-            way: [[440, 850], [800, 860], [1080, 600], [1450, 490], [1640, 690]],
-            mark: [420, 292, 0.72],
+            greens: [[[150, 230], [820, 230], [820, 430], [1100, 430], [1100, 230], [1770, 230], [1770, 900], [1100, 900], [1100, 690], [820, 690], [820, 900], [150, 900]]],
+            bumpers: [[1350, 525, 38]],
+            sands: [[560, 400, 120, 70], [1480, 690, 130, 80]],
+            bars: [[960, 560, 130, 52, true]],
+            tee: [330, 760],
+            way: [[700, 600], [1230, 500], [1590, 370]],
+            mark: [960, 850, 0.5],
         },
         {
-            greens: [box],
-            bumpers: [[890, 650, 44], [880, 300, 36]],
-            sands: [[1620, 820, 90, 56]],
-            slopes: [[1000, 520, 70, 170, -1, 0], [1500, 520, 70, 170, 1, 0], [1250, 290, 179, 60, 0, -1], [1250, 750, 179, 60, 0, 1]],
-            tee: [620, 800],
-            way: [[700, 500], [1250, 520]],
-            mark: boxMark,
+            greens: [[[150, 180], [600, 180], [600, 420], [1320, 420], [1320, 180], [1770, 180], [1770, 920], [1320, 920], [1320, 720], [600, 720], [600, 860], [150, 860]]],
+            boards: [[[1490, 660], [1770, 660]]],
+            kickers: [[420, 560, 44]],
+            ponds: [[960, 652, 260, 52]],
+            fans: [[960, 570, 95, 139, 0, 1]],
+            pipes: [{ from: [260, 770], to: [1342, 830], way: [1, 0] }],
+            tee: [280, 310],
+            way: [[540, 520], [1400, 510], [1640, 320]],
+            mark: [725, 260, 0.55],
+        },
+        {
+            greens: [[[150, 590], [620, 590], [620, 920], [150, 920]], [[150, 180], [700, 180], [700, 500], [150, 500]], [[800, 180], [1770, 180], [1770, 920], [1330, 920], [1330, 480], [800, 480]]],
+            bumpers: [[1240, 260, 34]],
+            boards: [[[1590, 180], [1770, 360]]],
+            sands: [[1440, 600, 70, 60]],
+            ramps: [[290, 720, 0, -1], [600, 340, 1, 0]],
+            tee: [500, 840],
+            way: [[290, 850], [290, 720], [600, 340], [1500, 340], [1600, 780]],
+            mark: [980, 740, 0.95],
         },
     ],
     [
+        {
+            greens: [[[150, 180], [1500, 180], [1500, 920], [560, 920], [560, 640], [1180, 640], [1180, 460], [150, 460]]],
+            bumpers: [[760, 250, 32], [1000, 395, 32]],
+            slopes: [[1340, 560, 149, 100, 0, 1], [930, 780, 100, 129, 1, 0]],
+            tee: [290, 320],
+            way: [[1340, 320], [1340, 790], [690, 780]],
+            mark: [300, 760, 0.95],
+        },
         {
             greens: [[[150, 180], [1600, 180], [1600, 920], [150, 920], [150, 680], [1060, 680], [1060, 420], [150, 420]]],
             boards: [[[1380, 180], [1600, 400]], [[1600, 700], [1380, 920]]],
@@ -307,6 +472,7 @@ export const layouts: Layout[][] = [
         {
             greens: [[[150, 180], [1770, 180], [1770, 560], [1180, 560], [1180, 920], [150, 920]]],
             bumpers: [[620, 600, 40]],
+            kickers: [[1000, 570, 42]],
             ponds: [[430, 430, 190, 76], [880, 760, 84, 110]],
             rotors: [[1250, 370, 120, 1]],
             ices: [[1560, 370, 150, 130]],
@@ -314,6 +480,75 @@ export const layouts: Layout[][] = [
             way: [[690, 740], [960, 480], [1000, 260], [1480, 250], [1640, 400]],
             mark: [1490, 815, 0.8],
         },
+        {
+            greens: [box],
+            ponds: [[1010, 342, 250, 146], [1010, 758, 250, 146]],
+            kickers: [[1410, 550, 52]],
+            sands: [[1600, 800, 110, 60]],
+            tee: [600, 790],
+            way: [[640, 550], [1310, 550], [1370, 420], [1640, 330]],
+            mark: boxMark,
+        },
+        {
+            greens: [box],
+            boards: [[[1300, 180], [1300, 420]]],
+            bumpers: [[800, 330, 38], [1380, 760, 36]],
+            ponds: [[1010, 590, 58, 58]],
+            funnels: [[1010, 590, 190], [1560, 400, 140]],
+            tee: [600, 800],
+            way: [[640, 500], [980, 300], [1200, 500], [1560, 400]],
+            mark: boxMark,
+        },
+    ],
+    [
+        {
+            greens: [strip],
+            ponds: [[960, 525, 105, 46], [960, 845, 105, 40]],
+            rotors: [[660, 680, 110, 1], [1260, 680, 110, -1]],
+            tee: [290, 680],
+            way: [[440, 850], [800, 860], [1080, 600], [1450, 490], [1640, 690]],
+            mark: [420, 292, 0.72],
+        },
+        {
+            greens: [strip],
+            sands: [[780, 560, 80, 56], [1140, 800, 80, 56]],
+            bars: [[600, 680, 229, 86, true], [960, 680, 229, 86, true, 0.33], [1320, 680, 229, 86, true, 0.66]],
+            kickers: [[780, 680, 38], [1140, 680, 38]],
+            tee: [290, 680],
+            way: [[780, 590], [1140, 772], [1640, 680]],
+            mark: [1500, 292, 0.72],
+        },
+        {
+            greens: [[[560, 180], [1770, 180], [1770, 920], [560, 920], [560, 750], [1590, 750], [1590, 350], [560, 350]], bend(1100, 550, 370, 150, 0, 0.9375, 15)],
+            boards: [[[1610, 180], [1770, 340]], [[1770, 760], [1610, 920]]],
+            pipes: [{ from: [640, 835], to: [775, 560], way: [1, 0] }],
+            kickers: [[1130, 550, 40]],
+            tee: [660, 265],
+            way: [[1640, 265], [1660, 800], [640, 835], [1130, 642], [1340, 550]],
+            mark: boxMark,
+        },
+        {
+            greens: [[[150, 180], [430, 180], [430, 480], [1500, 480], [1500, 180], [1770, 180], [1770, 800], [150, 800]]],
+            bumpers: [[560, 566, 34]],
+            slopes: [[860, 640, 250, 149, 1, 0]],
+            rotors: [[1290, 640, 112, 1]],
+            tee: [290, 300],
+            way: [[300, 660], [1090, 560], [1290, 510], [1620, 640], [1630, 310]],
+            mark: [760, 330, 0.65],
+        },
+        {
+            greens: [[[470, 180], [990, 180], [990, 920], [470, 920]], [[1090, 180], [1770, 180], [1770, 920], [1090, 920]]],
+            bumpers: [[640, 420, 34]],
+            sands: [[1270, 300, 100, 62], [1590, 800, 110, 56]],
+            ponds: [[1230, 550, 78, 84]],
+            boards: [[[1430, 180], [1430, 400]], [[1430, 920], [1430, 700]]],
+            ramps: [[895, 300, 1, 0], [895, 550, 1, 0], [895, 800, 1, 0]],
+            tee: [570, 660],
+            way: [[700, 800], [895, 800], [1370, 640], [1640, 550]],
+            mark: boxMark,
+        },
+    ],
+    [
         {
             greens: [[[150, 180], [880, 180], [880, 460], [430, 460], [430, 920], [150, 920]], [[1040, 180], [1500, 180], [1500, 920], [560, 920], [560, 620], [1040, 620]]],
             boards: [[[1500, 740], [1320, 920]]],
@@ -328,13 +563,92 @@ export const layouts: Layout[][] = [
             mark: [1715, 590, 1],
         },
         {
-            greens: [strip],
-            sands: [[780, 560, 80, 56], [1140, 800, 80, 56]],
-            bars: [[600, 680, 229, 86, true], [960, 680, 229, 86, true, 0.33], [1320, 680, 229, 86, true, 0.66]],
-            bumpers: [[780, 800, 34], [1140, 560, 34]],
-            tee: [290, 680],
-            way: [[780, 680], [1140, 680], [1640, 680]],
-            mark: [1500, 292, 0.72],
+            greens: [[[150, 380], [760, 380], [760, 920], [150, 920]], [[1060, 180], [1770, 180], [1770, 920], [1060, 920]]],
+            boards: [[[1060, 470], [1430, 470]], [[1770, 650], [1400, 650]]],
+            bumpers: [[520, 560, 38]],
+            pipes: [{ from: [650, 490], to: [1082, 320], way: [1, 0] }, { from: [650, 800], to: [1082, 800], way: [1, 0] }, { from: [1690, 560], to: [738, 645], way: [-1, 0] }],
+            kickers: [[1330, 340, 40], [1490, 830, 38]],
+            tee: [290, 780],
+            way: [[650, 800], [1250, 790], [1240, 560], [1560, 550], [1640, 310]],
+            mark: [440, 262, 0.6],
+        },
+        {
+            greens: [[[470, 180], ...bend(1560, 418, 210, 238, -0.25, 0.25, 10), ...bend(680, 681, 24, 24, -0.25, -0.75, 4), [1770, 705], [1770, 920], ...bend(680, 681, 210, 239, 0.25, 0.75, 10), ...bend(1560, 418, 24, 24, 0.25, -0.25, 4), [470, 394]]],
+            bumpers: [[1120, 526, 32]],
+            sands: [[900, 870, 110, 34]],
+            fans: [[840, 288, 359, 66, 1, 0], [1400, 812, 359, 66, -1, 0, 0.5]],
+            tee: [600, 288],
+            way: [[1500, 288], [1680, 420], [1500, 600], [690, 580], [570, 680], [720, 800], [1650, 812]],
+            mark: boxMark,
+        },
+        {
+            greens: [[...coil(0, 1.75, 0), ...coil(0.9375, 0, 1)]],
+            tee: [566, 545],
+            way: [[700, 380], [1050, 262], [1440, 330], [1660, 560], [1500, 780], [1100, 838], [800, 700], [860, 510], [1380, 550]],
+            mark: boxMark,
+        },
+        {
+            greens: [[[470, 180], [1770, 180], [1770, 920], [470, 920], [470, 500], [1590, 500], [1590, 420], [470, 420]]],
+            bumpers: [[1230, 700, 38]],
+            sands: [[1370, 300, 110, 50]],
+            ponds: [[900, 568, 130, 40]],
+            ramps: [[900, 330, 0, 1]],
+            tee: [590, 270],
+            way: [[900, 236], [900, 330], [630, 790]],
+            mark: boxMark,
+        },
+    ],
+    [
+        {
+            greens: [box],
+            boards: [[[800, 920], [800, 520]], [[1420, 180], [1420, 580]]],
+            bumpers: [[1690, 540, 34]],
+            sands: [[1290, 860, 120, 34]],
+            wheels: [[1110, 550, 230, 13]],
+            tee: [620, 800],
+            way: [[640, 330], [1560, 740], [1600, 330]],
+            mark: boxMark,
+        },
+        {
+            greens: [[[150, 410], [820, 410], [1010, 180], [1770, 180], [1770, 920], [1010, 920], [820, 690], [150, 690]]],
+            boards: [[[460, 410], [460, 556]], [[690, 690], [690, 544]]],
+            sands: [[1100, 840, 90, 40]],
+            wheels: [[1390, 550, 270, 15]],
+            tee: [260, 490],
+            way: [[490, 632], [740, 460], [1555, 550]],
+            mark: [420, 280, 0.68],
+        },
+        {
+            greens: [box],
+            boards: [[[470, 550], [1480, 550]]],
+            kickers: [[1745, 550, 40]],
+            sands: [[1330, 246, 100, 34]],
+            wheels: [[1000, 365, 135, 8], [1000, 735, 135, -8]],
+            tee: [610, 365],
+            way: [[1610, 365], [1610, 735], [600, 735]],
+            mark: boxMark,
+        },
+        {
+            greens: [[[150, 420], [780, 420], [780, 700], [150, 700]], [[880, 180], [1770, 180], [1770, 920], [880, 920]]],
+            boards: [[[1560, 180], [1560, 540]]],
+            sands: [[1000, 270, 76, 48]],
+            ponds: [[1450, 854, 110, 34]],
+            ramps: [[685, 560, 1, 0]],
+            wheels: [[1270, 540, 220, -12]],
+            tee: [280, 560],
+            way: [[685, 560], [1650, 710], [1665, 330]],
+            mark: [420, 280, 0.7],
+        },
+        {
+            greens: [[[150, 460], [790, 460], [790, 920], [150, 920]], [[890, 180], [1770, 180], [1770, 920], [890, 920]]],
+            boards: [[[440, 460], [440, 610]], [[1120, 920], [1120, 560]]],
+            bars: [[1120, 370, 165, 80, true]],
+            funnels: [[610, 720, 150]],
+            pipes: [{ from: [610, 720], to: [912, 790], way: [1, 0] }],
+            wheels: [[1440, 550, 250, 14]],
+            tee: [270, 560],
+            way: [[330, 760], [610, 720], [1000, 380], [1440, 550]],
+            mark: [420, 300, 0.72],
         },
     ],
 ];
@@ -364,7 +678,12 @@ export interface Course {
     bars: (Point & { rail: number; half: number; upright: boolean; late: number })[];
     rotors: Rotor[];
     pipes: { from: Point; to: Point; way: Point }[];
-    walls: (Wall & { left: number; right: number; top: number; bottom: number })[];
+    kickers: (Point & { radius: number })[];
+    fans: (Area & { push: Point; late: number; stand: Point })[];
+    ramps: (Point & { push: Point; lands: Point })[];
+    funnels: (Point & { reach: number; turn: number })[];
+    wheels: (Point & { reach: number; seconds: number })[];
+    walls: (Wall & { kicker?: number; left: number; right: number; top: number; bottom: number })[];
     tee: Point;
     cup: Point;
     way: Point[];
@@ -381,12 +700,12 @@ const insideOf = (outline: readonly Corner[], { x, y }: Point) =>
 export const awayFrom = ({ rims, walls }: Pick<Course, "rims" | "walls">, spot: Point, room: number): boolean => !rims.some((rim) => insideOf(rim, spot)) && walls.every(({ from, to }) => apart(nearestOn(from, to, spot), spot) > room);
 
 const spotsOf = (course: Omit<Course, "spots">): Point[] => {
-    const { greens, mark, pipes } = course;
+    const { greens, mark, pipes, fans } = course;
     const random = seeded(greens[0][0][0] * 31 + greens[0][0][1] * 7 + greens.flat().length);
     const spots: Point[] = [];
     for (let tries = 0; tries < 700 && spots.length < 26; tries++) {
         const spot = { x: between(random, 24, boardWidth - 24), y: between(random, 150, 1010) };
-        const clear = awayFrom(course, spot, 96) && apart(spot, { x: mark.x, y: mark.y - 50 * mark.size }) > 60 + 190 * mark.size && (Math.abs(spot.x - boardWidth / 2) > 210 || spot.y > 230) && pipes.every(({ from, to }) => apart(nearestOn(from, to, spot), spot) > 86);
+        const clear = awayFrom(course, spot, 96) && apart(spot, { x: mark.x, y: mark.y - 50 * mark.size }) > 60 + 190 * mark.size && (Math.abs(spot.x - boardWidth / 2) > 210 || spot.y > 230) && pipes.every(({ from, to }) => apart(nearestOn(from, to, spot), spot) > 86) && fans.every(({ stand }) => apart(stand, spot) > 124);
         if (clear && spots.every((other) => apart(other, spot) > 92)) spots.push(spot);
     }
     return spots.sort((one, other) => one.y - other.y);
@@ -396,7 +715,7 @@ const cornerReach = 48;
 const roundedOff = (corners: readonly Corner[]): Corner[] =>
     corners.flatMap(([x, y], index) => {
         const [before, after] = [corners[(index + corners.length - 1) % corners.length], corners[(index + 1) % corners.length]].map(([toX, toY]) => {
-            const share = cornerReach / Math.sqrt((toX - x) * (toX - x) + (toY - y) * (toY - y));
+            const share = Math.min(0.5, cornerReach / Math.sqrt((toX - x) * (toX - x) + (toY - y) * (toY - y)));
             return [x + (toX - x) * share, y + (toY - y) * share];
         });
         return [0, 0.2, 0.4, 0.6, 0.8, 1].map((share): Corner => {
@@ -416,7 +735,7 @@ export const courseOf = ({ round, layout, across, down }: Pick<Hole, "round" | "
     const key = `${round} ${layout} ${across} ${down}`;
     const known = courses.get(key);
     if (known) return known;
-    const { greens, boards = [], bumpers = [], sands = [], ices = [], ponds = [], slopes = [], bars = [], rotors = [], pipes = [], tee, way, mark } = layouts[round - 1][layout];
+    const { greens, boards = [], bumpers = [], sands = [], ices = [], ponds = [], slopes = [], bars = [], rotors = [], pipes = [], kickers = [], fans = [], ramps = [], funnels = [], wheels = [], tee, way, mark } = layouts[round - 1][layout];
     const [sideways, upright] = [across ? -1 : 1, down ? -1 : 1];
     const turned = ([x, y]: Corner): Corner => [across ? boardWidth - x : x, down ? middleY * 2 - y : y];
     const at = (corner: Corner): Point => ({ x: turned(corner)[0], y: turned(corner)[1] });
@@ -434,11 +753,21 @@ export const courseOf = ({ round, layout, across, down }: Pick<Hole, "round" | "
         bars: bars.map(([x, y, rail, half, stands, late = 0]) => ({ ...at([x, y]), rail, half, upright: stands, late })),
         rotors: rotors.map(([x, y, reach, turn]) => ({ ...at([x, y]), reach, turn: turn * sideways * upright })),
         pipes: pipes.map(({ from, to, way: [wayX, wayY] }) => ({ from: at(from), to: at(to), way: { x: wayX * sideways, y: wayY * upright } })),
+        kickers: kickers.map(([x, y, radius]) => ({ ...at([x, y]), radius })),
+        fans: fans.map(([x, y, wide, high, blowX, blowY, late = 0]) => ({ ...areaOf([x, y, wide, high]), push: { x: blowX * sideways, y: blowY * upright }, late, stand: at([x - blowX * (wide + fanOff), y - blowY * (high + fanOff)]) })),
+        ramps: ramps.map(([x, y, pushX, pushY]) => ({ ...at([x, y]), push: { x: pushX * sideways, y: pushY * upright }, lands: at([x + pushX * (rampLong + 300), y + pushY * (rampLong + 300)]) })),
+        funnels: funnels.map(([x, y, reach]) => ({ ...at([x, y]), reach, turn: sideways * upright })),
+        wheels: wheels.map(([x, y, reach, seconds]) => ({ ...at([x, y]), reach, seconds: seconds * sideways * upright })),
         walls: [
             ...rims.flatMap((rim) => rim.map(([x, y], index) => ({ from: { x, y }, to: { x: rim[(index + 1) % rim.length][0], y: rim[(index + 1) % rim.length][1] }, radius: edgeHalf }))),
             ...boards.map(([from, to]) => ({ from: at(from), to: at(to), radius: edgeHalf })),
             ...bumpers.map(([x, y, radius]) => ({ from: at([x, y]), to: at([x, y]), radius })),
             ...rotors.map(([x, y]) => ({ from: at([x, y]), to: at([x, y]), radius: hubRadius })),
+            ...kickers.map(([x, y, radius], kicker) => ({ from: at([x, y]), to: at([x, y]), radius, kicker })),
+            ...ramps.flatMap(([x, y, pushX, pushY]) => {
+                const on = (ahead: number, aside: number): Point => at([x + pushX * ahead - pushY * aside, y + pushY * ahead + pushX * aside]);
+                return [[on(-rampLong, -rampWide), on(rampLong, -rampWide)], [on(rampLong, -rampWide), on(rampLong, rampWide)], [on(rampLong, rampWide), on(-rampLong, rampWide)]].map(([from, to]) => ({ from, to, radius: railHalf }));
+            }),
         ].map((wall) => ({ ...wall, ...roomOf(wall) })),
         tee: at(tee),
         cup: at(way[way.length - 1]),
@@ -466,6 +795,20 @@ export const armsAt = ({ x, y, reach, turn }: Rotor, since: number): Wall[] => {
 };
 export const spinSpeed = 1571 / quarterTurn;
 
+export const blows = ({ late }: Course["fans"][number], since: number): boolean => (Math.max(0, since) / fanTurn + late) % 1 < 0.5;
+
+export const carried = ({ wheels }: Pick<Course, "wheels">, spot: Point, since: number): Point => {
+    const wheel = wheels.find((wheel) => apart(wheel, spot) < wheel.reach);
+    if (!wheel) return spot;
+    const turns = ((((since / (wheel.seconds * 250)) % 4) + 4) % 4);
+    const part = turns % 1;
+    const half = part * (0.7854 + 0.2146 * part * part);
+    let [across, down] = [(1 - half * half) / (1 + half * half), (2 * half) / (1 + half * half)];
+    for (let quarter = 1; quarter <= turns; quarter++) [across, down] = [-down, across];
+    const [offX, offY] = [spot.x - wheel.x, spot.y - wheel.y];
+    return { x: wheel.x + offX * across - offY * down, y: wheel.y + offX * down + offY * across };
+};
+
 const within = ({ x, y, wide, high }: Area, spotX: number, spotY: number): boolean => ((spotX - x) * (spotX - x)) / (wide * wide) + ((spotY - y) * (spotY - y)) / (high * high) < 1;
 
 interface Roll {
@@ -476,13 +819,20 @@ interface Roll {
     wet: number | null;
     under: [from: number, to: number][];
     hits: number[];
+    kicks: [at: number, kicker: number][];
+    jumps: [from: number, to: number][];
+    swirls: number[];
+    rides: number[];
 }
 
 export const rollOf = (hole: Hole, ball: Ball, steps = mostSteps): Roll => {
-    const { walls, sands, ices, ponds, slopes, bars, rotors, pipes, cup } = courseOf(hole);
-    const roll: Roll = { path: [{ x: ball.x, y: ball.y }], rest: { x: ball.x, y: ball.y }, restAt: ball.at, in: null, wet: null, under: [], hits: [] };
+    const course = courseOf(hole);
+    const { walls, sands, ices, ponds, slopes, bars, rotors, pipes, fans, ramps, funnels, wheels, cup } = course;
+    const roll: Roll = { path: [{ x: ball.x, y: ball.y }], rest: { x: ball.x, y: ball.y }, restAt: ball.at, in: null, wet: null, under: [], hits: [], kicks: [], jumps: [], swirls: [], rides: [] };
+    const isRiding = carried(course, cup, 1000) !== cup;
+    let [wasIn, wasOn] = [false, wheels.some((wheel) => apart(wheel, ball) < wheel.reach)];
     let { x, y, speedX, speedY } = ball;
-    const bounce = ({ from, to, radius }: Wall, time: number, slideX = 0, slideY = 0, spin = 0) => {
+    const bounce = ({ from, to, radius, kicker }: Wall & { kicker?: number }, time: number, slideX = 0, slideY = 0, spin = 0) => {
         const reach = radius + ballRadius;
         const [alongX, alongY] = [to.x - from.x, to.y - from.y];
         const span = alongX * alongX + alongY * alongY;
@@ -497,9 +847,15 @@ export const rollOf = (hole: Hole, ball: Ball, steps = mostSteps): Roll => {
         const [pushX, pushY] = [slideX - spin * (onY - (from.y + to.y) / 2), slideY + spin * (onX - (from.x + to.x) / 2)];
         const into = ((speedX - pushX) * offX + (speedY - pushY) * offY) / away;
         if (into >= 0) return;
-        speedX -= (into * (1 + kept) * offX) / away;
-        speedY -= (into * (1 + kept) * offY) / away;
-        if (into < -softest) roll.hits.push(Math.round(time));
+        const back = into * (1 + kept) - (kicker === undefined || roll.kicks.length >= mostKicks ? 0 : kick);
+        speedX -= (back * offX) / away;
+        speedY -= (back * offY) / away;
+        if (kicker !== undefined) {
+            const most = Math.min(1, quickest / Math.sqrt(speedX * speedX + speedY * speedY));
+            speedX *= most;
+            speedY *= most;
+            roll.kicks.push([Math.round(time), kicker]);
+        } else if (into < -softest) roll.hits.push(Math.round(time));
     };
     let moving = speedX !== 0 || speedY !== 0;
     for (let step = 1; moving && step <= steps; step++) {
@@ -525,13 +881,58 @@ export const rollOf = (hole: Hole, ball: Ball, steps = mostSteps): Roll => {
             speedX += slope.push.x * slopePush * stepSeconds;
             speedY += slope.push.y * slopePush * stepSeconds;
         }
-        const speed = Math.sqrt(speedX * speedX + speedY * speedY);
-        const slowing = slowdown * (sands.some((sand) => within(sand, x, y)) ? sandFactor : ices.some((ice) => within(ice, x, y)) ? iceFactor : 1) * stepSeconds;
+        for (const fan of fans) {
+            if (Math.abs(x - fan.x) >= fan.wide || Math.abs(y - fan.y) >= fan.high || !blows(fan, time - hole.at)) continue;
+            speedX += fan.push.x * gust * stepSeconds;
+            speedY += fan.push.y * gust * stepSeconds;
+        }
+        const ramp = ramps.find(({ x: midX, y: midY, push }) => Math.abs((x - midX) * push.x + (y - midY) * push.y) < rampLong && Math.abs((x - midX) * push.y - (y - midY) * push.x) < rampWide);
+        if (ramp) {
+            uphill = true;
+            speedX -= ramp.push.x * climb * stepSeconds;
+            speedY -= ramp.push.y * climb * stepSeconds;
+        }
+        const funnel = funnels.find(({ x: midX, y: midY, reach }) => (x - midX) * (x - midX) + (y - midY) * (y - midY) < reach * reach);
+        if (funnel) {
+            uphill = true;
+            const [offX, offY] = [funnel.x - x, funnel.y - y];
+            const far = Math.sqrt(offX * offX + offY * offY) || 1;
+            const inward = funnelPull * (1.7 - far / funnel.reach);
+            const swirl = (funnelSwirl * funnel.turn) / funnel.reach;
+            speedX += ((offX * inward) / far - offY * swirl) * stepSeconds;
+            speedY += ((offY * inward) / far + offX * swirl) * stepSeconds;
+            if (!wasIn && speedX * speedX + speedY * speedY < 640000) roll.swirls.push(Math.round(time));
+        }
+        const wheel = wheels.find(({ x: midX, y: midY, reach }) => (x - midX) * (x - midX) + (y - midY) * (y - midY) < reach * reach);
+        const spin = wheel ? (Math.PI * 2) / wheel.seconds : 0;
+        const [slideX, slideY] = wheel ? [(wheel.y - y) * spin, (x - wheel.x) * spin] : [0, 0];
+        if (wheel && !wasOn) roll.rides.push(Math.round(time));
+        [wasIn, wasOn] = [!!funnel, !!wheel];
+        const speed = Math.sqrt((speedX - slideX) * (speedX - slideX) + (speedY - slideY) * (speedY - slideY));
+        const slowing = slowdown * (wheel ? wheelGrip : sands.some((sand) => within(sand, x, y)) ? sandFactor : funnel ? funnelFactor : ices.some((ice) => within(ice, x, y)) ? iceFactor : 1) * stepSeconds;
         const left = speed > slowing ? (speed - slowing) / speed : 0;
-        speedX *= left;
-        speedY *= left;
+        speedX = slideX + (speedX - slideX) * left;
+        speedY = slideY + (speedY - slideY) * left;
         x += speedX * stepSeconds;
         y += speedY * stepSeconds;
+        const upSpeed = ramp ? speedX * ramp.push.x + speedY * ramp.push.y : 0;
+        if (ramp && upSpeed > 0 && (x - ramp.x) * ramp.push.x + (y - ramp.y) * ramp.push.y > rampLong - railHalf - ballRadius - 1) {
+            const { push } = ramp;
+            const flight = flySteps * stepSeconds;
+            const aside = (speedX * push.y - speedY * push.x) * straightened;
+            const far = clamp(upSpeed * flight, ...flies);
+            const from = { x, y };
+            const ahead = far + rampLong - ((x - ramp.x) * push.x + (y - ramp.y) * push.y);
+            const to = { x: x + push.x * ahead + push.y * aside * flight, y: y + push.y * ahead - push.x * aside * flight };
+            for (let part = 1; part <= flySteps; part++) roll.path.push({ x: from.x + ((to.x - from.x) * part) / flySteps, y: from.y + ((to.y - from.y) * part) / flySteps });
+            step += flySteps - 1;
+            const down = ball.at + step * stepFor;
+            roll.jumps.push([time - stepFor, down]);
+            roll.restAt = Math.round(down);
+            const on = (far / flight) * landed;
+            [x, y, speedX, speedY, moving] = [to.x, to.y, push.x * on + push.y * aside, push.y * on - push.x * aside, true];
+            continue;
+        }
         for (const wall of walls) if (x > wall.left && x < wall.right && y > wall.top && y < wall.bottom) bounce(wall, time);
         for (const bar of bars) {
             const [was, now] = [barAt(bar, time - stepFor - hole.at), barAt(bar, time - hole.at)];
@@ -541,8 +942,9 @@ export const rollOf = (hole: Hole, ball: Ball, steps = mostSteps): Roll => {
         moving = left > 0 || uphill;
         roll.restAt = Math.round(time);
         roll.path.push({ x, y });
-        const [cupX, cupY] = [x - cup.x, y - cup.y];
-        if (cupX * cupX + cupY * cupY < cupRadius * cupRadius && speedX * speedX + speedY * speedY < dropSpeed * dropSpeed) {
+        const { x: overX, y: overY } = isRiding ? carried(course, cup, time - hole.at) : cup;
+        const [cupX, cupY] = [x - overX, y - overY];
+        if (cupX * cupX + cupY * cupY < cupRadius * cupRadius && (speedX - slideX) * (speedX - slideX) + (speedY - slideY) * (speedY - slideY) < dropSpeed * dropSpeed) {
             roll.in = roll.restAt;
             break;
         }
@@ -573,16 +975,20 @@ const rolled = (hole: Hole, ball: Ball): Roll => {
     return roll;
 };
 
+export const restOf = (hole: Hole, { rest, restAt }: Pick<Roll, "rest" | "restAt">, at: number): Point => carried(courseOf(hole), rest, at - restAt);
+
 export const puttOf = (from: Point, aim: Point, at: number, putts: number): Ball => {
     const [toX, toY] = [aim.x - from.x, aim.y - from.y];
     const held = Math.min(pull, quickest / (Math.hypot(toX, toY) || 1));
     return { x: Math.round(from.x * 10) / 10, y: Math.round(from.y * 10) / 10, speedX: Math.round(toX * held) + 0, speedY: Math.round(toY * held) + 0, at, putts };
 };
 
-export const puttBy = (hole: Hole, last: Ball, aim: Point, at: number): Ball | null => {
-    const { rest, restAt, in: sunk } = rolled(hole, last);
-    if (sunk !== null || at < Math.max(hole.at, restAt - pageAhead) || at >= hole.until || apart(rest, aim) < aimLeast) return null;
-    return puttOf(rest, aim, Math.max(at, restAt), last.putts + 1);
+const puttBy = (hole: Hole, last: Ball, aim: Point, at: number): Ball | null => {
+    const roll = rolled(hole, last);
+    if (roll.in !== null || at < Math.max(hole.at, roll.restAt - pageAhead) || at >= hole.until) return null;
+    const leaves = Math.max(at, roll.restAt);
+    const rest = restOf(hole, roll, leaves);
+    return apart(rest, aim) < aimLeast ? null : puttOf(rest, aim, leaves, last.putts + 1);
 };
 
 const crosses = (one: Point, other: Point, from: Point, to: Point): boolean => {
@@ -598,22 +1004,20 @@ export const clearTo = ({ walls, ponds }: Course, from: Point, to: Point): boole
     return Array.from({ length: count }, (_, step) => (step + 1) / count).every((share) => !ponds.some(({ x, y, wide, high }) => within({ x, y, wide: wide + 12, high: high + 12 }, from.x + (to.x - from.x) * share, from.y + (to.y - from.y) * share)));
 };
 
+export const leapOf = ({ pipes, ramps }: Course, spot: Point): Point | undefined => pipes.find(({ from }) => apart(from, spot) < 1)?.to ?? ramps.find((ramp) => apart(ramp, spot) < 1)?.lands;
+
 export const wayLeft = (course: Course, from: Point): number => {
-    const { way, pipes } = course;
-    const legs = way.map((spot, index) => {
-        const next = way[index + 1];
-        return next ? apart(pipes.find((pipe) => apart(pipe.from, spot) < 1)?.to ?? spot, next) : 0;
-    });
+    const { way } = course;
+    const legs = way.map((spot, index) => (way[index + 1] ? apart(leapOf(course, spot) ?? spot, way[index + 1]) : 0));
     return way.reduce((least, spot, index) => Math.min(least, clearTo(course, from, spot) ? apart(from, spot) + legs.slice(index).reduce((sum, leg) => sum + leg, 0) : Infinity), Infinity);
 };
 
-const holeOf = (random: Random, places: readonly number[], round: number, at: number): Hole => ({ round, layout: Math.floor(random() * layouts[round - 1].length), place: places[round - 1], across: random() < 0.5, down: random() < 0.5, at, until: at + holeFor });
+const holeOf = (random: Random, places: readonly number[], round: number, at: number): Hole => ({ round, layout: Math.floor(random() * layouts[round - 1].length), place: places[round - 1], across: random() < 0.5, down: random() < 0.5, at, until: at + holeFor(round) });
 
 const teedUp = (hole: Hole, slots: readonly number[]): Balls => Object.fromEntries(slots.map((slot) => [slot, { ...courseOf(hole).tee, speedX: 0, speedY: 0, at: hole.at, putts: 0 }]));
 
-const startHole = (game: MiniGolfGame, effects: Effect[]) => {
-    game.hole = holeOf(game.random, game.places, game.hole.round + 1, game.nextAt);
-    Object.assign(game, { balls: teedUp(game.hole, game.slots), gains: null, endedAt: null });
+const startHole = (game: MiniGolfGame, hole: Hole, effects: Effect[]) => {
+    Object.assign(game, { hole, next: null, balls: teedUp(hole, game.slots), gains: null, endedAt: null });
     effects.push({ kind: "note", text: `Started Hole ${game.hole.round} Of ${holes}` });
 };
 
@@ -629,6 +1033,7 @@ const settle = (game: MiniGolfGame, now: number, effects: Effect[]) => {
     game.gains = gainsOf(game.hole, Object.fromEntries(game.slots.map((slot) => [slot, game.balls[slot]])));
     game.endedAt = Math.round(now);
     game.nextAt = game.endedAt + resultFor;
+    game.next = game.hole.round < holes ? holeOf(game.random, game.places, game.hole.round + 1, game.nextAt) : null;
     for (const slot of game.slots) {
         game.points[slot] += game.gains[slot];
         if (game.gains[slot] && game.balls[slot].putts === 1) game.aces[slot] += 1;
@@ -637,27 +1042,38 @@ const settle = (game: MiniGolfGame, now: number, effects: Effect[]) => {
     effects.push({ kind: "note", text: `Finished Hole ${game.hole.round}, ${game.slots.filter((slot) => game.gains?.[slot]).length} In` });
 };
 
-export interface Plan {
+interface Plan {
     angle: number;
     held: number;
 }
 
 const strengths = [0.9, 1.15, 1.5, 2];
 const swings = [0, -0.09, 0.09];
+const wideSwings = [0, -0.08, 0.08, -0.17, 0.17, -0.27, 0.27, -0.4, 0.4];
 const everyWay = Array.from({ length: 16 }, (_, turn) => (turn * Math.PI) / 8);
-export const planOf = (hole: Hole, { rest, restAt }: Pick<Roll, "rest" | "restAt">): Plan => {
+export const planOf = (hole: Hole, last: Pick<Roll, "rest" | "restAt">, at = Math.max(hole.at, last.restAt) + 1000): Plan => {
     const course = courseOf(hole);
+    const rest = restOf(hole, last, at);
     const target = course.way.findLast((spot) => clearTo(course, rest, spot));
-    const far = target ? apart(rest, target) + (target === course.cup || course.pipes.some((pipe) => apart(pipe.from, target) < 1) ? 90 : 0) : 500;
-    const ahead = target ? Math.atan2(target.y - rest.y, target.x - rest.x) : 0;
-    let best = { angle: ahead, held: 200, left: Infinity };
-    for (const strength of strengths)
-        for (const swing of target ? swings : everyWay) {
-            const [angle, held] = [ahead + swing, Math.min(quickest, Math.sqrt(2 * slowdown * far * strength)) / pull];
-            const roll = rollOf(hole, puttOf(rest, { x: rest.x + Math.cos(angle) * held, y: rest.y + Math.sin(angle) * held }, Math.max(hole.at, restAt) + 1000, 1));
-            const left = roll.in !== null ? strength - 10 : roll.wet !== null ? 9000 : wayLeft(course, roll.rest);
+    const beyond = !target ? 0 : course.ramps.some((ramp) => apart(ramp, target) < 1) ? 460 : leapOf(course, target) ? 90 : 0;
+    const isCup = !!target && apart(target, course.cup) < 1;
+    let best = { angle: 0, held: 200, left: Infinity };
+    for (const strength of strengths) {
+        let [goal, speed] = [target, 0];
+        for (let guess = 0; guess < 3; guess++) {
+            const far = goal ? apart(rest, goal) + beyond : 500;
+            speed = Math.min(quickest, Math.sqrt(2 * slowdown * far * strength));
+            if (isCup) goal = carried(course, course.cup, at - hole.at + ((speed - Math.sqrt(Math.max(0, speed * speed - 2 * slowdown * (far - beyond)))) / slowdown) * 1000);
+        }
+        const ahead = goal ? Math.atan2(goal.y - rest.y, goal.x - rest.x) : 0;
+        const held = speed / pull;
+        for (const swing of target ? (course.wheels.length ? wideSwings : swings) : everyWay) {
+            const angle = ahead + swing;
+            const roll = rollOf(hole, puttOf(rest, { x: rest.x + Math.cos(angle) * held, y: rest.y + Math.sin(angle) * held }, at, 1));
+            const left = roll.in !== null ? strength - 10 : roll.wet !== null ? 9000 : wayLeft(course, carried(course, roll.rest, hole.at - roll.restAt));
             if (left < best.left) best = { angle, held, left };
         }
+    }
     return best;
 };
 
@@ -762,7 +1178,7 @@ const drawSails = (context: Paint, { x, y, size }: Course["mark"], now: number) 
 
 export const paintCastle = (context: Paint, { x, y, size }: Course["mark"]) => {
     const at = (across: number, up: number): Spot => [x + across * size, y - up * size];
-    const bar = (colour: string, across: number, up: number, wide: number, high: number, radius = 3) => block(context, colour, ...at(across, up), wide * size, high * size, radius * size);
+    const bar = (colour: string, across: number, up: number, wide: number, high: number, radius: number) => block(context, colour, ...at(across, up), wide * size, high * size, radius * size);
     shade(context, ...at(0, -140), 168 * size, 32 * size);
     for (let tooth = -3; tooth < 3; tooth++) bar(terrain.slab, tooth * 30 + 6, 54, 20, 24, 4);
     bar(terrain.slab, -96, 40, 192, 182, 4);
@@ -916,6 +1332,56 @@ const candyThings = (context: Paint, random: Random, { x, y }: Point, place: num
     context.setLineDash([]);
 };
 
+const tableThings = (context: Paint, random: Random, { x, y }: Point, place: number) => {
+    const kind = place % 7;
+    shadow(context, x, y + 26, 32);
+    if (kind === 0) {
+        disc(context, terrain.sail, x, y + 14, 42, 32);
+        ring(context, terrain.macaw, 4, x, y + 14, 36, 27);
+        ring(context, terrain.sail, 8, x + 27, y - 2, 12, 10);
+        disc(context, domed(context, terrain.sail, x, y, 27), x, y, 27, 25);
+        disc(context, terrain.timber, x, y - 6, 21, 14);
+    } else if (kind === 1) {
+        disc(context, domed(context, "#b98d6b", x, y - 14, 22), x, y - 14, 17, 23);
+        shape(context, terrain.tile, [[x - 20, y - 6], [x + 20, y - 6], [x + 8, y + 16], [x + 17, y + 30], [x - 17, y + 30], [x - 8, y + 16]], 6);
+    } else if (kind === 2) {
+        for (const fold of [-3, 3, -2, 2, -1, 1, 0]) disc(context, domed(context, fold % 2 ? "#8f5f2c" : "#a8763a", x + fold * 12, y + fold * fold * 3, 20), x + fold * 12, y + fold * fold * 3, 12, 22 - Math.abs(fold) * 4, fold * 0.3);
+    } else if (kind === 3) {
+        disc(context, terrain.sail, x, y + 16, 54, 40);
+        for (let cake = 0; cake < 4; cake++) for (const [colour, down] of [["#b99a63", 5], ["#8f5f2c", 0]] as const) disc(context, colour, x + (cake % 2) * 4 - 2, y + 14 - cake * 11 + down, 40, 27);
+        disc(context, "#74401c", x + 2, y - 20, 29, 18);
+        block(context, terrain.gold, x - 9, y - 32, 21, 16, 4);
+    } else if (kind === 4) {
+        disc(context, domed(context, terrain.lava, x, y, 32), x, y, 32, 30);
+        disc(context, "#c9b27c", x, y - 3, 28, 24);
+        for (let part = 0; part < 8; part++) disc(context, "#c98435", x + Math.cos(part * 0.785) * 15, y - 3 + Math.sin(part * 0.785) * 13, 9, 5.4, part * 0.785);
+    } else if (kind === 5) {
+        disc(context, domed(context, terrain.tile, x, y, 29), x, y, 27, 28);
+        disc(context, "#c9b98c", x + 22, y - 1, 12, 16);
+        line(context, terrain.timber, 4, [[x, y - 22], [x + 4, y - 38]]);
+        disc(context, terrain.leaf, x + 15, y - 36, 11, 5, -0.4);
+    } else for (const [across, down, turn] of [[-17, 10, 0], [14, 14, 1], [-2, -10, 2]]) block(context, turn === 1 ? terrain.capShade : terrain.sail, x + across - 13, y + down - 13 + random() * 3, 26, 25, 5);
+};
+
+const paintToaster = (context: Paint, mark: Course["mark"]) => {
+    const { x, y } = toasterSpot(mark, 0, 0, 0);
+    const { size } = mark;
+    const bar = (colour: string, left: number, top: number, wide: number, high: number, radius: number) => block(context, colour, x + left * size, y + top * size, wide * size, high * size, radius * size);
+    shade(context, x + 16 * size, y + 26 * size, 124 * size, 48 * size);
+    bar(terrain.capShade, -103, -60, 206, 107, 42);
+    bar("#8a3930", -102, -114, 204, 150, 46);
+    bar("#a5473b", -94, -108, 188, 92, 40);
+    bar(terrain.drift, -74, -93, 148, 52, 14);
+    for (const slot of [-78.4, -56]) {
+        bar("#2c2320", -59, slot - 7, 118, 14, 5);
+        line(context, terrain.lava, 3 * size, [[x - 52 * size, y + slot * size], [x + 52 * size, y + slot * size]]);
+    }
+    bar(terrain.sail, 102, -46, 20, 14, 5);
+    for (const [row, long] of [30, 44, 58].entries()) line(context, terrain.capShade, 4 * size, [[x - 68 * size, y + (4 + row * 9) * size], [x + (long - 68) * size, y + (4 + row * 9) * size]]);
+    disc(context, terrain.capShade, x + 38 * size, y + 14 * size, 19 * size, 16 * size);
+    disc(context, "#2c2320", x + 38 * size, y + 14 * size, 12 * size, 10 * size);
+};
+
 const paintCabin = (context: Paint, { x, y, size }: Course["mark"]) => {
     const at = (across: number, up: number): Spot => [x + across * size, y - up * size];
     const bar = (colour: string, across: number, up: number, wide: number, high: number, radius = 4) => block(context, colour, ...at(across, up), wide * size, high * size, radius * size);
@@ -961,7 +1427,7 @@ const paintButte = (context: Paint, { x, y, size }: Course["mark"]) => {
 
 const paintGingerbread = (context: Paint, { x, y, size }: Course["mark"]) => {
     const at = (across: number, up: number): Spot => [x + across * size, y - up * size];
-    const bar = (colour: string, across: number, up: number, wide: number, high: number, radius = 4) => block(context, colour, ...at(across, up), wide * size, high * size, radius * size);
+    const bar = (colour: string, across: number, up: number, wide: number, high: number, radius: number) => block(context, colour, ...at(across, up), wide * size, high * size, radius * size);
     shade(context, ...at(0, -134), 150 * size, 30 * size);
     bar(terrain.sail, 54, 206, 34, 90, 8);
     for (const up of [196, 172, 148]) bar(terrain.tile, 54, up, 34, 11, 2);
@@ -984,6 +1450,61 @@ const paintGingerbread = (context: Paint, { x, y, size }: Course["mark"]) => {
     disc(context, terrain.sail, ...at(0, 86), 24 * size);
     disc(context, terrain.tile, ...at(0, 92), 10 * size);
     for (const [across, wide] of [[-84, 64], [80, 70], [0, 50]]) disc(context, terrain.sail, ...at(across, -140), wide * size, 12 * size);
+};
+
+const moonThings = (context: Paint, random: Random, { x, y }: Point, place: number) => {
+    if (Math.hypot(Math.min(x, boardWidth - x) / 300, y / 250) < 1) return;
+    const kind = place % 5;
+    if (kind === 1) return rocks(context, x, y + 20, between(random, 1.7, 2.4), "#5f567c", "#8f85ab");
+    shadow(context, x, y + 26, 30);
+    if (kind === 0) {
+        const colour = pick(random, ["#4fbdb8", "#a56bc4", terrain.gold]);
+        for (const [across, high, lean] of [[-17, 34, -11], [17, 28, 11], [0, 60, 2]]) shape(context, colour, [[x + across - 10, y + 28], [x + across + lean - 10, y + 36 - high], [x + across + lean, y + 22 - high], [x + across + lean + 10, y + 36 - high], [x + across + 10, y + 28]], 3);
+        for (const [across, high, lean] of [[-21, 34, -11], [13, 28, 11], [-4, 60, 2]]) line(context, alpha("#ffffff", 0.5), 3, [[x + across, y + 20], [x + across + lean, y + 38 - high]]);
+    } else if (kind === 2) {
+        line(context, terrain.crag, 7, [[x, y + 26], [x, y - 8]]);
+        for (const side of [-49, 5]) {
+            block(context, terrain.sail, x + side, y - 32, 46, 38, 5);
+            for (const [across, down] of [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]) block(context, "#3a5b9f", x + side + 3 + across * 14, y - 29 + down * 17, 12, 15, 2);
+        }
+    } else if (kind === 3) {
+        const tone = pick(random, [terrain.lava, terrain.macaw, terrain.gold]);
+        for (const side of [-8, 8]) line(context, terrain.capShade, 13, [[x + side, y + 4], [x + side, y + 24]]);
+        line(context, terrain.capShade, 11, [[x - 26, y - 18], [x - 10, y - 4], [x + 10, y - 4], [x + 25, y + 6]]);
+        block(context, terrain.cap, x - 17, y - 14, 34, 30, 12);
+        block(context, tone, x - 8, y - 4, 16, 9, 3);
+        disc(context, domed(context, terrain.capShade, x, y - 28, 21), x, y - 28, 21);
+        for (const [colour, wide, high] of [[tone, 17, 14], [terrain.gold, 14, 11]] as const) disc(context, colour, x, y - 25, wide, high);
+        disc(context, alpha("#ffffff", 0.6), x - 5, y - 29, 4, 2.6);
+    } else {
+        for (const side of [-15, 15]) line(context, terrain.crag, 6, [[x, y - 8], [x + side, y + 27]]);
+        disc(context, terrain.lava, x, y - 18, 34, 29, -0.5);
+        disc(context, domed(context, terrain.capShade, x, y - 18, 30), x, y - 18, 30, 25, -0.5);
+        line(context, terrain.crag, 4, [[x, y - 18], [x + 12, y - 35]]);
+        disc(context, terrain.tile, x + 12, y - 35, 6);
+    }
+};
+
+const paintRocket = (context: Paint, { x, y, size }: Course["mark"]) => {
+    const at = (across: number, up: number): Spot => [x + across * size, y - up * size];
+    const bar = (colour: string, across: number, up: number, wide: number, high: number, radius: number) => block(context, colour, ...at(across, up), wide * size, high * size, radius * size);
+    shade(context, ...at(0, -120), 170 * size, 46 * size);
+    for (const [colour, wide, high] of [["#5f567c", 136, 42], [terrain.sail, 112, 33], ["#756b92", 100, 28]] as const) disc(context, colour, ...at(0, -108), wide * size, high * size);
+    bar(terrain.crag, -28, -92, 56, 26, 8);
+    for (const side of [-1, 1]) shape(context, terrain.tile, [at(side * 40, 0), at(side * 90, -52), at(side * 106, -124), at(side * 78, -120), at(side * 40, -86)], 10);
+    context.save();
+    context.beginPath();
+    context.ellipse(...at(0, 44), 66 * size, 160 * size, 0, 0, Math.PI * 2);
+    context.clip();
+    for (const [colour, up, high] of [[terrain.cap, 210, 330], [terrain.tile, 210, 104], [terrain.gold, 110, 10], [terrain.tile, 4, 12]] as const) bar(colour, -70, up, 140, high, 0);
+    bar(alpha("#000000", 0.16), 28, 210, 50, 330, 0);
+    context.restore();
+    for (const [colour, reach] of [[terrain.gold, 27], ["#4f93b8", 20]] as const) disc(context, colour, ...at(0, 58), reach * size);
+    disc(context, alpha("#ffffff", 0.5), ...at(-7, 65), 6 * size, 4 * size, -0.5);
+    bar(terrain.lava, -28, -16, 56, 80, 28);
+    bar("#f2c879", -20, -24, 40, 70, 20);
+    for (const side of [-10, 10]) line(context, terrain.slab, 4.5 * size, [at(side, -92), at(side, -134)]);
+    for (const up of [-102, -114, -126]) line(context, terrain.slab, 4 * size, [at(-10, up), at(10, up)]);
 };
 
 const bandOf = (context: Paint, colour: string, width: number, { greens, pipes }: Course) => {
@@ -1080,6 +1601,176 @@ const paintCandy = (context: Paint, random: Random, course: Course) => {
     speckle(context, random, course, 1300, sweets, 0.8);
 };
 
+const paintTable = (context: Paint, random: Random, course: Course) => {
+    flood(context, "#837d6e");
+    for (let stripe = 0; stripe < 17; stripe++) for (const [left, top, wide, high] of [[stripe * 116, 0, 58, 1080], [0, stripe * 116 - 20, 1920, 58]]) block(context, alpha("#3f6480", 0.52), left, top, wide, high, 0);
+    for (const [across, down] of [[0, 0], [1, 0], [0, 1], [1, 1]]) shape(context, alpha("#fff0c4", 0.1), [[0, 0], [1, 0], [1, 1], [0, 1]].map(([far, low]): Spot => [470 + (across + far) * 700 + across * 60 - (down + low) * 170, 100 + (down + low) * 430 + down * 46]), 10);
+    for (let crumb = 0; crumb < 150; crumb++) disc(context, pick(random, ["#a8763a", terrain.timber, "#b99a63"]), random() * boardWidth, between(random, 100, 1070), between(random, 1.6, 4.4));
+    bandOf(context, terrain.timber, 116, course);
+    for (const [colour, width, dash] of [["#a06f35", 104, []], ["#6f4a22", 92, [10, 8]], ["#a06f35", 68, []], ["#6f4a22", 58, [10, 8]]] as const) {
+        context.setLineDash([...dash]);
+        context.lineCap = dash.length ? "butt" : "round";
+        bandOf(context, colour, width, course);
+    }
+    context.setLineDash([]);
+    context.lineCap = "round";
+    speckle(context, random, course, 90, [terrain.tile, terrain.macaw, terrain.sail], 1);
+};
+
+const valleyThings = (context: Paint, random: Random, { x, y }: Point, place: number) => {
+    const kind = place % 5;
+    const fan = (colour: string, high: number, reach: number) => around(11, (angle) => line(context, Math.sin(angle * 7) > 0 ? colour : terrain.frond, 9, [[x, y + 16 - high], [x + Math.cos(angle) * reach * 0.6, y + 6 - high + Math.sin(angle) * reach * 0.4], [x + Math.cos(angle) * reach, y + 18 - high + Math.sin(angle) * reach * 0.62]]));
+    shadow(context, x, y + 26, 36);
+    if (kind === 0) fan(terrain.leaf, 0, 46);
+    else if (kind === 1) {
+        line(context, terrain.trunk, 24, [[x, y + 24], [x, y - 8]]);
+        for (const up of [20, 8, -4]) line(context, terrain.timber, 4, [[x - 8, y + up], [x + 8, y + up]]);
+        fan("#557c3a", 28, 42);
+        disc(context, domed(context, terrain.lava, x, y - 24, 10), x, y - 24, 8, 11);
+    } else if (kind === 2)
+        for (const [across, high] of [[-18, 50], [2, 74], [20, 42]]) {
+            line(context, "#58793b", 9, [[x + across, y + 26], [x + across, y + 26 - high]]);
+            for (let up = 10; up < high; up += 12) line(context, terrain.frond, 4, [[x + across - 12 + up * 0.09, y + 17 - up], [x + across, y + 26 - up], [x + across + 12 - up * 0.09, y + 17 - up]]);
+            disc(context, terrain.gold, x + across, y + 23 - high, 5, 8);
+        }
+    else if (kind === 3) {
+        rocks(context, x, y + 24, between(random, 1.8, 2.3), terrain.crag, terrain.trunk);
+        for (const [across, up, reach] of [[-10, 8, 17], [10, 4, 12], [26, -12, 8]]) disc(context, domed(context, terrain.leaf, x + across, y - up, reach), x + across, y - up, reach, reach * 0.6);
+    } else {
+        disc(context, terrain.timber, x, y + 12, 42, 28);
+        ring(context, terrain.thatch, 8, x, y + 12, 38, 24);
+        for (const [across, down, colour] of [[-15, 4, "#84968a"], [14, 2, "#9d8d70"], [-1, 14, "#a17c66"]] as const) {
+            disc(context, domed(context, colour, x + across, y + down, 15), x + across, y + down, 13, 16);
+            for (const spot of [-5, 4]) disc(context, terrain.tile, x + across + spot, y + down + spot * 1.3, 2.8);
+        }
+    }
+};
+const paintGiant = (context: Paint, { x, y, size }: Course["mark"]) => {
+    const at = (across: number, up: number): Spot => [x + (x < 960 ? across : -across) * size, y + (100 - up) * size];
+    const [coat, deep] = ["#58669f", "#434f84"];
+    shade(context, ...at(0, 2), 140 * size, 32 * size);
+    for (const leg of [-34, 46]) line(context, deep, 30 * size, [at(leg, 60), at(leg, 14)]);
+    line(context, coat, 30 * size, [at(-52, 74), at(-104, 58), at(-140, 76)]);
+    line(context, coat, 40 * size, [at(38, 92), at(82, 138), at(92, 204)]);
+    disc(context, domed(context, coat, ...at(0, 82), 76 * size), ...at(0, 82), 76 * size, 44 * size);
+    for (const leg of [-52, 28]) line(context, coat, 32 * size, [at(leg, 58), at(leg, 10)]);
+    for (const [across, up, reach] of [[-42, 92, 11], [-10, 100, 14], [22, 90, 9], [-22, 70, 8], [84, 150, 8]]) disc(context, deep, ...at(across, up), reach * size);
+    disc(context, coat, ...at(124, 206), 24 * size, 15 * size);
+    disc(context, domed(context, coat, ...at(100, 218), 30 * size), ...at(100, 218), 30 * size, 25 * size);
+    disc(context, "#1d2433", ...at(108, 222), 4.6 * size, 5.6 * size);
+    disc(context, terrain.bloom, ...at(96, 206), 7 * size, 4.4 * size);
+    line(context, deep, 3 * size, [at(114, 200), at(130, 196), at(143, 201)]);
+    for (const [across, up, colour] of [[-3, 0, terrain.leaf], [6, -9, terrain.frond], [-5, -16, terrain.leaf]] as const) line(context, colour, 7 * size, [at(132, 196), at(134 + across, 178 + up)]);
+    disc(context, terrain.timber, ...at(118, 12), 44 * size, 24 * size);
+    ring(context, terrain.thatch, 8 * size, ...at(118, 12), 40 * size, 20 * size);
+    for (const [across, up, colour] of [[100, 24, "#84968a"], [130, 26, "#9d8d70"], [116, 14, "#a17c66"]] as const) disc(context, domed(context, colour, ...at(across, up), 16 * size), ...at(across, up), 14 * size, 17 * size);
+};
+const paintValley = (context: Paint, random: Random, course: Course) => {
+    flood(context, "#66683c");
+    patches(context, random, ["#80683f", "#4f6a3a"], 0.42);
+    for (let step = 0; step < 52; step++) {
+        const [x, y, way] = step < 26 ? [step * 76, 1000 + 20 * Math.sin(step) + (step % 2) * 26, 0.1] : [430 + 40 * Math.sin(step) + (step % 2) * 26, (step - 26) * 42, 1.5];
+        for (const toe of [-0.6, 0, 0.6]) line(context, alpha(terrain.timber, 0.6), 7, [[x, y], [x + Math.cos(way + toe) * 17, y + Math.sin(way + toe) * 17]]);
+    }
+    for (const [colour, width] of [[terrain.timber, 112], ["#76573b", 100], ["#8f784f", 86], ["#56703a", 62]] as const) bandOf(context, colour, width, course);
+    speckle(context, random, course, 500, [terrain.leaf, terrain.rock, "#a3946f"], 0.5);
+};
+const drawFlyer = (context: Paint, course: Course, now: number) => {
+    const share = (now / 17000) % 1.6;
+    if (share > 1) return;
+    const [x, y, beat] = [share * (boardWidth + 320) - 160, 330 + Math.sin(share * 5) * 120, Math.sin(now / 240) * 10];
+    context.save();
+    context.globalAlpha = clearAt(course, x, y);
+    shade(context, x + 60, y + 96, 62, 24);
+    for (const way of [-1, 1]) shape(context, way < 0 ? "#8f5b98" : "#7d4c88", [[x + 30, y], [x + 22, y + way * 40], [x - 30, y + way * (92 + beat)], [x - 4, y + way * 38], [x - 26, y + way * 4]], 6);
+    line(context, "#6d3f77", 15, [[x - 24, y], [x + 24, y]]);
+    line(context, terrain.gold, 6, [[x + 30, y], [x + 58, y + 2]]);
+    line(context, terrain.lava, 7, [[x + 24, y - 5], [x, y - 12]]);
+    disc(context, "#1d2433", x + 31, y - 4, 2.4);
+    context.restore();
+};
+
+const paintMoon = (context: Paint, random: Random, course: Course) => {
+    flood(context, "#756b92");
+    patches(context, random, ["#8379a1", "#675d84"], 0.5);
+    for (let hole = 0; hole < 50; hole++) {
+        const [x, y, reach] = [random() * boardWidth, between(random, 110, 1070), 6 + 44 * random() ** 2.4];
+        for (const [colour, off, grown] of [["#9b91b6", 0.06, 1.24], ["#544a72", 0, 1], ["#675d84", 0.14, 0.8]] as const) disc(context, colour, x + reach * off, y + reach * off, reach * grown, reach * grown * 0.8);
+    }
+    for (const [edge, side] of [[0, 1], [boardWidth, -1]]) {
+        for (const [colour, wide, high] of [["#9b91b6", 272, 222], ["#1f2958", 250, 202]] as const) disc(context, colour, edge, 0, wide, high);
+        for (let star = 0; star < 30; star++) {
+            const [turn, far] = [(random() * Math.PI) / 2, Math.sqrt(random()) * 0.94];
+            disc(context, alpha("#ffffff", between(random, 0.4, 1)), edge + side * Math.cos(turn) * far * 250, Math.sin(turn) * far * 202, between(random, 1.2, 3));
+        }
+    }
+    disc(context, domed(context, "#4a8fd0", 84, 118, 46), 84, 118, 46);
+    for (const [x, y, wide, high] of [[70, 102, 18, 12], [97, 127, 14, 19], [66, 138, 9, 7]]) disc(context, terrain.leaf, x, y, wide, high, 0.5);
+    for (const [colour, width] of [["#4a4269", 104], [terrain.sail, 94], ["#56669f", 84]] as const) bandOf(context, colour, width, course);
+    speckle(context, random, course, 130, [terrain.gold, terrain.lava, "#5fd0c8"], 1);
+};
+
+const cogwheel = (context: Paint, colour: string, x: number, y: number, reach: number, turn: number) => {
+    const at = (angle: number, far: number): Spot => [x + Math.cos(angle + turn) * far * reach, y + Math.sin(angle + turn) * far * reach];
+    disc(context, "rgba(7, 12, 30, 0.4)", x + 4, y + 8, reach * 1.04);
+    around(Math.round(reach / 4), (angle) => line(context, colour, reach * 0.11, [at(angle, 0.86), at(angle, 1.05)]));
+    ring(context, colour, reach * 0.22, x, y, reach * 0.84);
+    around(5, (angle) => line(context, colour, reach * 0.13, [at(angle, 0.2), at(angle, 0.8)]));
+    disc(context, colour, x, y, reach * 0.28);
+    disc(context, "#c9284a", x, y, reach * 0.13);
+};
+
+const cogTones = ["#d3a54a", "#8397b3", "#b8744a"];
+const clockThings = (context: Paint, random: Random, { x, y }: Point, place: number) => {
+    const kind = place % 4;
+    if (kind < 2) return cogwheel(context, cogTones[place % 3], x, y + 8, between(random, 30, 44), random());
+    shadow(context, x, y + 28, 28);
+    if (kind === 2) {
+        for (const side of [-1, 1]) disc(context, "#d3a54a", x + side * 16, y - 26, 12, 9, side * 0.5);
+        disc(context, pick(random, [terrain.lava, terrain.macaw]), x, y, 32);
+        disc(context, "#f6ecd2", x, y, 24);
+        line(context, "#2a1d20", 4, [[x, y - 16], [x, y], [x, y], [x + 11, y + 4]]);
+    } else {
+        line(context, "#d3a54a", 10, [[x, y + 26], [x, y - 8]]);
+        for (const side of [-1, 1]) ring(context, "#d3a54a", 7, x + side * 12, y - 18, 11);
+    }
+};
+
+const paintGreatClock = (context: Paint, { x, y, size }: Course["mark"]) => {
+    context.save();
+    context.translate(x, y);
+    context.scale(size, size);
+    shade(context, 0, 124, 122, 24);
+    block(context, "#5c2d1b", -106, 90, 212, 36, 6);
+    block(context, "#8a4a2c", -94, 58, 188, 38, 5);
+    block(context, "#8a4a2c", -76, -56, 152, 116, 5);
+    block(context, "#1c1420", -46, -52, 92, 110, 3);
+    line(context, "#d3a54a", 4, [[0, -50], [8, 26]]);
+    disc(context, "#d3a54a", 8, 28, 17);
+    block(context, "#8a4a2c", -84, -166, 168, 112, 6);
+    for (const down of [54, -60, -172]) block(context, "#d3a54a", -92, down, 184, 6, 3);
+    disc(context, "#d3a54a", 0, -110, 54);
+    disc(context, "#f6ecd2", 0, -110, 46);
+    around(12, (angle) => line(context, "#2a1d20", 4, [[Math.cos(angle) * 34, -110 + Math.sin(angle) * 34], [Math.cos(angle) * 40, -110 + Math.sin(angle) * 40]]));
+    line(context, "#3f66b8", 6, [[-7, -145], [0, -110], [0, -110], [-2, -134]]);
+    context.beginPath();
+    context.arc(0, -170, 66, Math.PI, 0);
+    context.fillStyle = "#20386f";
+    context.fill();
+    context.strokeStyle = "#8a4a2c";
+    context.lineWidth = 12;
+    context.stroke();
+    disc(context, "#ffd56b", -10, -194, 17);
+    context.restore();
+};
+
+const paintClock = (context: Paint, random: Random, course: Course) => {
+    flood(context, "#26386b");
+    for (let stripe = 0; stripe < 26; stripe++) line(context, alpha(stripe % 2 ? "#3a5594" : "#1c2b57", 0.5), 40, [[stripe * 112 - 760, 1080], [stripe * 112, 0]], "butt");
+    for (let light = 0; light < 150; light++) disc(context, alpha("#ffe7a6", between(random, 0.3, 0.8)), random() * boardWidth, between(random, 100, 1070), between(random, 1.2, 3.4));
+    for (const [colour, width] of [["#4a2416", 106], ["#8a4a2c", 94], ["#d3a54a", 60]] as const) bandOf(context, colour, width, course);
+};
+
 const edged = (dark: string, light: string, dots?: string, dash: [number, number] = [46, 46]) => ({ dark, light, dots, dash });
 const places = [
     { ground: paintGarden, things: gardenThings, landmark: paintWindmill, edge: edged(terrain.wall, terrain.timber), turf: terrain.crown, bumper: terrain.tile },
@@ -1088,6 +1779,10 @@ const places = [
     { ground: paintWinter, things: winterThings, landmark: paintCabin, edge: edged(terrain.timber, terrain.trunk, terrain.cap, [64, 22]), turf: "#33635c", bumper: terrain.slate },
     { ground: paintDesert, things: desertThings, landmark: paintButte, edge: edged(terrain.timber, terrain.plank), turf: "#426038", bumper: terrain.trunk },
     { ground: paintCandy, things: candyThings, landmark: paintGingerbread, edge: edged(terrain.timber, terrain.trunk, terrain.sail, [1, 30]), turf: "#38705e", bumper: "#a34a73" },
+    { ground: paintTable, things: tableThings, landmark: paintToaster, edge: edged("#44708f", terrain.sail, terrain.macaw, [6, 22]), turf: "#386b4c", bumper: "#a87d38" },
+    { ground: paintValley, things: valleyThings, landmark: paintGiant, edge: edged("#4f3a2b", "#a89a78", "#4f3a2b", [6, 80]), turf: "#386b4c", bumper: "#a0623c" },
+    { ground: paintMoon, things: moonThings, landmark: paintRocket, edge: edged(terrain.slab, terrain.sail, terrain.lava, [12, 84]), turf: "#356b5c", bumper: terrain.capShade },
+    { ground: paintClock, things: clockThings, landmark: paintGreatClock, edge: edged("#4a2416", "#8a4a2c", "#d3a54a", [1, 48]), turf: "#2f6b5e", bumper: "#d3a54a" },
 ];
 
 const paintEdge = (context: Paint, place: number, trace: () => void) => {
@@ -1142,13 +1837,29 @@ const paintBumper = (context: Paint, place: number, x: number, y: number, radius
         around(8, (angle) => line(context, terrain.plank, radius * 0.13, [[x, y], at(angle, 0.78)]));
         ring(context, terrain.plank, radius * 0.16, x, y, radius * 0.86);
         disc(context, terrain.tile, x, y, radius * 0.24);
-    } else {
+    } else if (place === 7) {
+        for (const far of [0.66, 0.36]) ring(context, "#643823", radius * 0.07, x, y, radius * far);
+        around(16, (angle) => line(context, terrain.sail, radius * 0.07, [at(angle, 0.74), at(angle + 0.1, 0.9)]));
+        around(10, (angle) => line(context, terrain.sail, radius * 0.06, [at(angle, 0.44), at(angle + 0.16, 0.57)]));
+        disc(context, terrain.sail, x, y, radius * 0.16);
+    } else if (place === 6) {
+        around(12, (angle) => line(context, "#8a6229", radius * 0.07, [at(angle, 0.7), at(angle, 0.92)]));
+        disc(context, domed(context, "#5f3318", x, y, radius * 0.7), x, y, radius * 0.7);
+        around(6, (angle) => line(context, "#5f3318", radius * 0.13, [at(angle, 0.6), at(angle, 0.8)]));
+        disc(context, terrain.sail, x, y, radius * 0.3);
+        disc(context, terrain.tile, x, y, radius * 0.15);
+    } else if (place === 8) {
+        for (const [colour, wide, high] of [[terrain.lava, 0.76, 0.54], [terrain.gold, 0.66, 0.44]] as const) disc(context, colour, ...at(Math.PI / 2, 0.28), wide * radius, high * radius);
+        disc(context, alpha("#ffffff", 0.65), ...at(2.7, 0.36), radius * 0.16, radius * 0.1, -0.3);
+        line(context, terrain.lava, radius * 0.15, [at(-Math.PI / 2, 0.5), at(-Math.PI / 2, 0.88)]);
+    } else if (place === 9) disc(context, domed(context, "#c9284a", x, y, radius * 0.72), x, y, radius * 0.72);
+    else {
         around(5, (angle) => line(context, terrain.sail, radius * 0.17, [[x, y], at(angle + 0.5, 0.45), at(angle + 1.1, 0.84)]));
         disc(context, terrain.sail, x, y, radius * 0.16);
     }
 };
 
-const tubeTones = [[terrain.macaw, "#2f5687"], [terrain.gold, "#73602a"]] as const;
+const tubeTones = [[terrain.macaw, "#2f5687"], [terrain.gold, "#73602a"], [terrain.lava, "#7a3524"]] as const;
 const paintTubes = (context: Paint, { pipes }: Course) => {
     for (const [index, { from, to }] of pipes.entries()) for (const [colour, width] of [[tubeTones[index][1], 66], [tubeTones[index][0], 54], [alpha("#ffffff", 0.28), 10]] as const) line(context, colour, width, [[from.x, from.y], [to.x, to.y]]);
 };
@@ -1198,6 +1909,16 @@ const paintSlope = (context: Paint, { x, y, wide, high, push }: Course["slopes"]
         }
 };
 
+const paintStrip = (context: Paint, { x, y, wide, high, push }: Course["fans"][number]) => {
+    context.fillStyle = alpha("#dcf1fb", 0.16);
+    context.beginPath();
+    context.roundRect(x - wide, y - high, wide * 2, high * 2, 14);
+    context.fill();
+    context.setLineDash([18, 20]);
+    for (const side of [-1, 1]) line(context, alpha("#e4f3f8", 0.75), 5, push.x ? [[x - wide + 16, y + side * (high - 7)], [x + wide - 16, y + side * (high - 7)]] : [[x + side * (wide - 7), y - high + 16], [x + side * (wide - 7), y + high - 16]]);
+    context.setLineDash([]);
+};
+
 const paintPond = (context: Paint, random: Random, { x, y, wide, high }: Area) => {
     disc(context, terrain.crag, x, y, wide + 13, high + 13);
     around(Math.round((wide + high) / 9), (angle) => disc(context, pick(random, [terrain.rock, terrain.slab, terrain.drift]), x + Math.cos(angle) * (wide + 5), y + Math.sin(angle) * (high + 5), between(random, 9, 13), between(random, 7, 10)));
@@ -1210,8 +1931,13 @@ const paintPond = (context: Paint, random: Random, { x, y, wide, high }: Area) =
     }
 };
 
+const paintCup = (context: Paint, { x, y }: Point) => {
+    disc(context, terrain.cap, x, y, cupRadius + 4);
+    disc(context, colours.chrome, x, y, cupRadius);
+};
+
 const paintGreen = (context: Paint, random: Random, place: number, course: Course) => {
-    const { rims, boards, bumpers, sands, ices, ponds, slopes, bars, rotors, tee, cup } = course;
+    const { rims, boards, bumpers, sands, ices, ponds, slopes, bars, rotors, fans, ramps, funnels, wheels, tee, cup } = course;
     const traceRims = () => {
         for (const rim of rims) {
             context.moveTo(...rim[0]);
@@ -1238,7 +1964,10 @@ const paintGreen = (context: Paint, random: Random, place: number, course: Cours
         for (const reach of [0.78, 0.56, 0.34]) ring(context, alpha(terrain.trunk, 0.35), 3, sand.x, sand.y + 2, sand.wide * reach, sand.high * reach);
         scattered(random, sand, 70, (x, y) => disc(context, alpha(terrain.sail, 0.5), x, y, 1.8));
     }
+    for (const funnel of funnels) paintFunnel(context, funnel);
     for (const pond of ponds) paintPond(context, random, pond);
+    for (const fan of fans) paintStrip(context, fan);
+    for (const { x, y, reach } of wheels) disc(context, "#5c4520", x, y, reach + 13);
     for (const bar of bars) {
         const [wide, high] = bar.upright ? [ridge.reach, bar.rail] : [bar.rail, ridge.reach];
         block(context, alpha(terrain.cap, 0.16), bar.x - wide, bar.y - high, wide * 2, high * 2, 0);
@@ -1255,8 +1984,8 @@ const paintGreen = (context: Paint, random: Random, place: number, course: Cours
     context.restore();
     block(context, alpha(colours.chrome, 0.28), tee.x - 38, tee.y - 38, 76, 76, 18);
     ring(context, alpha(terrain.cap, 0.5), strokes.thin, tee.x, tee.y, 27);
-    disc(context, terrain.cap, cup.x, cup.y, cupRadius + 4);
-    disc(context, colours.chrome, cup.x, cup.y, cupRadius);
+    if (!wheels.some((wheel) => apart(wheel, cup) < wheel.reach)) paintCup(context, cup);
+    for (const ramp of ramps) paintRamp(context, ramp);
     paintEdge(context, place, traceRims);
     for (const [from, to] of boards)
         paintEdge(context, place, () => {
@@ -1265,6 +1994,29 @@ const paintGreen = (context: Paint, random: Random, place: number, course: Cours
         });
     for (const { x, y, radius } of bumpers) paintBumper(context, place, x, y, radius);
     paintPipes(context, course);
+};
+
+const paintRamp = (context: Paint, { x, y, push }: Course["ramps"][number]) => {
+    context.save();
+    context.translate(x, y);
+    context.rotate(Math.atan2(push.y, push.x));
+    block(context, alpha(colours.chrome, 0.3), -rampLong + 10, -rampWide - 4, rampLong * 2 + 6, rampWide * 2 + 20, 8);
+    block(context, "#c9452f", -rampLong, -rampWide, rampLong * 2, rampWide * 2, 6);
+    for (const on of [-34, -4, 26]) line(context, "#fff6e4", 9, [[on - 14, -36], [on + 12, 0], [on + 12, 0], [on - 14, 36]]);
+    block(context, terrain.gold, rampLong - 12, -rampWide, 12, rampWide * 2, 4);
+    for (const side of [-1, 1]) line(context, "#fff6e4", railHalf * 2, [[-rampLong, side * rampWide], [rampLong, side * rampWide]]);
+    context.restore();
+};
+
+const paintFunnel = (context: Paint, { x, y, reach, turn }: Course["funnels"][number]) => {
+    const deep = context.createRadialGradient(x, y, 20, x, y, reach);
+    for (const [share, strength] of [[0, 0.62], [0.45, 0.3], [0.9, 0.08], [1, 0]] as const) deep.addColorStop(share, `rgba(0, 0, 0, ${strength})`);
+    disc(context, deep, x, y, reach);
+    ring(context, alpha("#ffffff", 0.5), 4, x, y, reach);
+    around(5, (angle) => line(context, alpha("#ffffff", 0.32), 4, Array.from({ length: 16 }, (_, step): Spot => {
+        const share = 0.93 - step * 0.046;
+        return [x + Math.cos(angle + turn * share * 2.3) * share * reach, y + Math.sin(angle + turn * share * 2.3) * share * reach];
+    })));
 };
 
 export const paintSign = (context: Paint) => {
@@ -1345,11 +2097,104 @@ const drawLollipops = (context: Paint, { spots }: Course, now: number) => {
     }
 };
 
+const wings = ["#f0b93f", "#e9e1d3", "#e07a9c"];
+const clearAt = (course: Course, x: number, y: number) => [64, 72, 80, 88, 96, 104, 112, 120].filter((far) => awayFrom(course, { x, y }, far) && (y > roundTop + far || Math.abs(x - boardWidth / 2) > far + 140)).length / 8;
+const drawSatellite = (context: Paint, course: Course, now: number) => {
+    const share = (now / 26000 + 0.3) % 1;
+    context.save();
+    const [x, y] = [share * 2160 - 120, 236 - 128 * Math.sin(share * Math.PI) ** 0.7];
+    context.globalAlpha = clearAt(course, x, y + 24);
+    context.translate(x, y);
+    context.rotate(-0.24 + 0.16 * Math.sin(now / 2300));
+    line(context, terrain.crag, 5, [[-26, 0], [26, 0]]);
+    for (const side of [-62, 20]) for (const cell of [0, 1, 2]) block(context, "#3a5b9f", side + cell * 14.6, -13, 12.6, 26, 3);
+    block(context, terrain.gold, -13, -16, 26, 32, 6);
+    disc(context, terrain.cap, 0, 6, 8);
+    context.restore();
+};
+const drawLife = (context: Paint, hole: Hole, now: number) => {
+    const { mark, spots } = courseOf(hole);
+    if (hole.place === 0) {
+        const { x, y } = millHub(mark);
+        const share = ((now / 2600) % (Math.PI / 2)) / (Math.PI / 2);
+        const phase = Math.floor(share * sailPhases);
+        const wanted = (place: number): Wanted => ({ key: `mill sails ${place}`, box: [236, 236], build: millSails(place), floats: true });
+        context.save();
+        context.translate(x, y);
+        context.scale(mark.size * 1.14, mark.size * 1.14);
+        context.rotate(((share * sailPhases - phase) / sailPhases) * (Math.PI / 2));
+        drawToy(context, wanted(phase).key, 0, 0, [236, 236], wanted(phase).build, { floats: true, others: () => Array.from({ length: sailPhases }, (_, place) => wanted(place)) });
+        context.restore();
+        for (let wing = 0; wing < Math.min(5, spots.length); wing++) {
+            const home = spots[(wing * 5) % spots.length];
+            const beat = Math.abs(((now / 260 + wing * 0.37) % 2) - 1);
+            const fold = (tone: number, place: number): Wanted => ({ key: `butterfly ${tone} ${place}`, box: [44, 40], build: butterfly(wings[tone], place), floats: true });
+            const { key, box, build } = fold(wing % 3, Math.min(wingPhases - 1, Math.floor(beat * wingPhases)));
+            context.save();
+            context.translate(home.x + Math.sin(now / 1700 + wing * 2) * 44, home.y - 40 + Math.sin(now / 1100 + wing) * 24);
+            context.rotate(Math.sin(now / 1300 + wing * 3) * 0.6);
+            drawToy(context, key, 0, 0, box, build, { floats: true, others: () => wings.flatMap((_, tone) => Array.from({ length: wingPhases }, (_, place) => fold(tone, place))) });
+            context.restore();
+        }
+    } else if (hole.place === 1) {
+        const flag = (phase: number): Wanted => ({ key: `castle pennant ${phase}`, box: [128, 90, 14, 22], build: pennant(phase), floats: true });
+        const fire = (phase: number): Wanted => ({ key: `castle flame ${phase}`, box: [44, 54, 10], build: torchFlame(phase), floats: true });
+        for (const [side, spot, wanted, count, beat] of [[-1, [-108, 46, 140], flag, pennantPhases, 1500], [1, [108, 46, 132], flag, pennantPhases, 1700], [-1, [-58, 82, 26], fire, flamePhases, 620], [1, [58, 82, 26], fire, flamePhases, 560]] as const) {
+            const { x, y } = markSpot(mark, 62, 1.12, spot, 1 - drop);
+            const { key, box, build } = wanted(Math.floor(((now + side * 210) / beat) * count + count * 4) % count);
+            context.save();
+            context.translate(x, y);
+            context.scale(mark.size, mark.size);
+            drawToy(context, key, 0, 0, box, build, { floats: true, others: () => Array.from({ length: count }, (_, phase) => wanted(phase)) });
+            context.restore();
+        }
+    } else if (hole.place === 2) {
+        const blow = (now / 5200) % 1;
+        const high = blow < 0.6 ? Math.sin((blow / 0.6) * Math.PI) ** 0.6 : 0;
+        const wanted = (phase: number): Wanted => ({ key: `whale spout ${phase}`, box: [190, 170, 62], build: spout(phase), floats: true });
+        const { key, box, build } = wanted(Math.floor(now / 62) % spoutPhases);
+        const { x, y } = whaleSpout(mark);
+        context.save();
+        context.translate(x, y);
+        context.scale(mark.size * (0.7 + 0.55 * high), mark.size * 1.25 * high);
+        if (high > 0.02) drawToy(context, key, 0, 0, box, build, { floats: true, steady: true, others: () => Array.from({ length: spoutPhases }, (_, phase) => wanted(phase)) });
+        context.restore();
+    } else if (hole.place === 3 || hole.place === 5) {
+        const { x, y } = (hole.place === 3 ? chimneyTop : gingerChimney)(mark);
+        drawPlume(context, steam, x, y, now, mark.size, { strong: 0.9 });
+        if (hole.place === 3) drawSnow(context, now);
+    } else if (hole.place === 4)
+        for (const [weed, y] of [226, 1000].entries()) {
+            const along = (now / (17000 + weed * 5200) + weed * 0.53) % 1;
+            const hop = Math.abs(Math.sin(now / 310 + weed * 2));
+            const x = (weed ? 1 - along : along) * (boardWidth + 260) - 130;
+            const clear = clearAt(courseOf(hole), x, y);
+            if (!clear) continue;
+            context.save();
+            context.globalAlpha = clear;
+            shade(context, x + 5, y + 25, 25 - hop * 5, 8 - hop * 2);
+            context.translate(x, y - hop * 21);
+            context.rotate((weed ? -1 : 1) * (now / 420));
+            drawToy(context, "tumbleweed", 0, 0, [62, 62], tumbleweed, { floats: true, steady: true });
+            context.restore();
+        }
+    else if (hole.place === 6) tableLife(context, courseOf(hole), now);
+    else if (hole.place === 7) dinoLife(context, courseOf(hole), now);
+    else if (hole.place === 8) moonLife(context, courseOf(hole), now, (x, y) => clearAt(courseOf(hole), x, y));
+    else if (hole.place === 9) clockLife(context, courseOf(hole), now);
+};
+const parkMood = { pool: [960, 520, 1500, 0.14] } as const;
 const drawPark = (context: Paint, hole: Hole, now: number) => {
     const { place, round, layout, across, down } = hole;
+    if (place === 3 || place === 4) without("rain");
+    if (place === 1 || place === 4) without("fog");
+    if (place === 6 || place > 7) without("night", "rain", "fog");
     const course = courseOf(hole);
     const { mark, spots } = course;
-    drawLayer(context, "miniGolf", `${round} ${layout} ${place} ${across} ${down}`, (layer) => paintPark(layer, hole));
+    const key = `${round} ${layout} ${place} ${across} ${down}`;
+    const land = [gardenLand, courtLand, lagoonLand, winterLand, desertLand, candyLand, tableLand, dinoLand, moonLand, clockLand][place];
+    if (land && drawToyLayer(context, `miniGolf ${round % 2}`, key, (toys) => layGolf(toys, { course, sign: roundTop, random: seeded(round * 97 + layout * 13 + place) }, land), parkMood)) return inWeather(parkMood, () => drawLife(context, hole, now), true);
+    drawLayer(context, "miniGolf", key, (layer) => paintPark(layer, hole));
     if (place === 0) {
         drawSails(context, mark, now);
         drawButterflies(context, course, now);
@@ -1363,11 +2208,32 @@ const drawPark = (context: Paint, hole: Hole, now: number) => {
         smoke(context, mark.x + 82 * mark.size, mark.y - 222 * mark.size, now, 1.5 * mark.size);
         drawSnow(context, now);
     } else if (place === 4) drawTumbleweeds(context, course, now);
-    else drawLollipops(context, course, now);
+    else if (place === 6) tableLife(context, course, now);
+    else if (place === 7) drawFlyer(context, course, now);
+    else if (place === 8) drawSatellite(context, course, now);
+    else if (place === 5) drawLollipops(context, course, now);
+};
+
+const armTurns = 20;
+const drawToyRotor = (context: Paint, { x, y }: Rotor, arms: readonly Wall[]) => {
+    for (const { from, to } of arms) {
+        const half = Math.round(apart(from, to) / 2);
+        const turn = Math.atan2(to.y - from.y, to.x - from.x);
+        const step = Math.round((turn / Math.PI) * armTurns);
+        const wanted = (place: number): Wanted => ({ key: `golf arm ${half} ${place}`, box: [half * 2 + 64, half * 2 + 64], build: golfArm(half, (place / armTurns) * Math.PI, armRadius) });
+        const { key, box, build } = wanted((step + armTurns * 2) % armTurns);
+        context.save();
+        context.translate((from.x + to.x) / 2, (from.y + to.y) / 2);
+        context.rotate(turn - (step / armTurns) * Math.PI);
+        drawToy(context, key, 0, 0, box, build, { steady: true, others: () => Array.from({ length: armTurns }, (_, place) => wanted(place)) });
+        context.restore();
+    }
+    drawToy(context, "golf hub", x, y, [hubRadius * 2 + 50, hubRadius * 2 + 50, 6], golfHub(hubRadius));
 };
 
 export const drawRotor = (context: Paint, rotor: Rotor, since: number) => {
     const { x, y } = rotor;
+    if (hasToys()) return drawToyRotor(context, rotor, armsAt(rotor, since));
     for (const { from, to } of armsAt(rotor, since)) {
         const at = (share: number): Spot => [from.x + (to.x - from.x) * share, from.y + (to.y - from.y) * share];
         line(context, alpha(colours.chrome, 0.25), armRadius * 2 + 10, [at(0), at(1)]);
@@ -1379,6 +2245,8 @@ export const drawRotor = (context: Paint, rotor: Rotor, since: number) => {
 };
 
 const drawBar = (context: Paint, { from, to }: Wall) => {
+    const [half, upright] = [Math.round(apart(from, to) / 2), Math.abs(to.y - from.y) > Math.abs(to.x - from.x)];
+    if (drawToy(context, `golf bar ${half} ${upright}`, (from.x + to.x) / 2, (from.y + to.y) / 2, upright ? [80, half * 2 + 80] : [half * 2 + 80, 80], golfBar(half, upright, barRadius))) return;
     const stripes = 5;
     line(context, alpha(colours.chrome, 0.28), barRadius * 2 + 10, [[from.x, from.y], [to.x, to.y]]);
     line(context, "#fff6e4", barRadius * 2, [[from.x, from.y], [to.x, to.y]]);
@@ -1389,21 +2257,109 @@ const drawBar = (context: Paint, { from, to }: Wall) => {
     line(context, alpha("#ffffff", 0.5), 5, [[from.x - 4, from.y - 4], [to.x - 4, to.y - 4]]);
 };
 
+const kickFor = 340;
+const kickerOf = (radius: number, lit: boolean): Wanted => ({ key: `golf kicker ${radius} ${lit}`, box: [radius * 2 + 50, radius * 2 + 60, 12], build: golfKicker(radius, lit) });
+const drawKicker = (context: Paint, { x, y, radius }: Course["kickers"][number], since: number) => {
+    const glow = since >= 0 && since < kickFor ? 1 - since / kickFor : 0;
+    const size = 1 + 0.2 * glow * Math.abs(Math.cos((since / kickFor) * Math.PI * 1.5));
+    if (glow) ring(context, alpha("#ffe9a0", 0.8 * glow), 7, x, y, radius + 6 + (1 - glow) * 34);
+    const { key, box, build } = kickerOf(radius, glow > 0.3);
+    if (drawToy(context, key, x, y, box, build, { size, steady: true, others: () => [false, true].map((lit) => kickerOf(radius, lit)) })) return;
+    shade(context, x, y, radius * 1.15);
+    disc(context, domed(context, terrain.lava, x, y, radius * size), x, y, radius * size);
+    disc(context, "#fff6e4", x, y, radius * 0.78 * size);
+    around(8, (angle) => shape(context, glow ? "#fff3b0" : "#e8a13c", [[0, 0.74], [-0.22, 0.53], [0.22, 0.53]].map(([aside, far]): Spot => [x + Math.cos(angle + aside) * far * radius * size, y + Math.sin(angle + aside) * far * radius * size]), 2));
+    disc(context, domed(context, glow ? "#fff3b0" : terrain.lava, x, y, radius * 0.46), x, y, radius * 0.46 * size);
+};
+
+const fanOf = (way: number, phase: number): Wanted => ({ key: `golf fan ${way} ${phase}`, box: [116, 116], build: golfFan(way, phase), floats: true });
+const drawFan = (context: Paint, { x, y, wide, high, push, late, stand }: Course["fans"][number], since: number) => {
+    const at = ((Math.max(0, since) / fanTurn + late) % 1) * fanTurn;
+    const spun = (at < 2000 ? at : at < 2700 ? 2350 - 350 * (1 - (at - 2000) / 700) ** 2 : 2350 + 200 * (Math.max(0, at - 3600) / 400) ** 2) / 510;
+    const way = wayOf(push);
+    const top = stand.y - fanHigh * 0.75;
+    const { key, box, build } = fanOf(way, Math.floor((spun * 3 * fanPhases) % fanPhases));
+    if (!drawToy(context, key, stand.x, top, box, build, { floats: true, others: () => Array.from({ length: fanPhases }, (_, phase) => fanOf(way, phase)) })) {
+        shade(context, stand.x, stand.y, 34, 22);
+        block(context, "#e7dcc3", stand.x - 26, stand.y - 14, 52, 26, 12);
+        line(context, "#b98a4e", 9, [[stand.x, stand.y - 6], [stand.x, top]]);
+        disc(context, "#2f8f88", stand.x, top, 40);
+        disc(context, "#1f4a4c", stand.x, top, 34);
+        for (let blade = 0; blade < 3; blade++) line(context, "#f7dc8a", 15, [[stand.x, top], [stand.x + Math.cos((spun + blade / 3) * Math.PI * 2) * 23, top + Math.sin((spun + blade / 3) * Math.PI * 2) * 23]]);
+        disc(context, "#d9b25a", stand.x, top, 8);
+    }
+    if (since < 0 || at >= fanTurn / 2) return;
+    const strength = Math.min(1, at / 200, (fanTurn / 2 - at) / 200);
+    const [long, aside] = push.x ? [wide, high] : [high, wide];
+    const count = Math.round((long * aside) / 2400) + 5;
+    for (let streak = 0; streak < count; streak++) {
+        const life = (since / (long * 2.4) + streak * 0.755) % 1;
+        const off = (((streak * 0.57 + 0.09) % 1) * 2 - 1) * (aside - 22);
+        const spots = [0, 1, 2, 3, 4].map((part): Spot => {
+            const on = (life * 2 - 1) * (long - 44) + (part - 2) * 17;
+            const swung = off + Math.sin(part * 1.5 + streak * 2 + since / 260) * 4;
+            return push.x ? [x + push.x * on, y + swung] : [x + swung, y + push.y * on];
+        });
+        line(context, alpha("#ffffff", 0.72 * strength * Math.sin(life * Math.PI)), 4.5, spots);
+    }
+};
+
+const wheelOf = (reach: number): Wanted => ({ key: `golf wheel ${reach}`, box: [reach * 2 + 16, reach * 2 + 16], build: golfWheel(reach), floats: true });
+const drawWheel = (context: Paint, { x, y, reach, seconds }: Course["wheels"][number], since: number) => {
+    const { key, box, build } = wheelOf(reach);
+    context.save();
+    context.translate(x, y);
+    context.rotate((since / (seconds * 1000)) * Math.PI * 2);
+    if (!drawToy(context, key, 0, 0, box, build, { floats: true, steady: true })) {
+        disc(context, "#c79b52", 0, 0, reach);
+        around(12, (angle) => line(context, "#7b4d2f", reach * 0.12, [[Math.cos(angle) * reach * 0.4, Math.sin(angle) * reach * 0.4], [Math.cos(angle) * reach * 0.86, Math.sin(angle) * reach * 0.86]]));
+        disc(context, "#e2bb62", 0, 0, reach * 0.3);
+    }
+    context.restore();
+};
+
+const cupAt = (course: Course, since: number): Point => {
+    const { x, y } = carried(course, course.cup, since);
+    return { x, y: y - highAt(course, course.cup) * rise };
+};
+
+const flagOf = (phase: number): Wanted => ({ key: `golf flag ${phase}`, box: [190, 180, 38, 48], build: golfFlag(phase) });
 const drawFlag = (context: Paint, round: number, { x, y }: Point, now: number) => {
+    const { key, box, build } = flagOf(Math.floor((now / 1500) * flagPhases) % flagPhases);
+    if (drawToy(context, key, x, y, box, build, { others: () => Array.from({ length: flagPhases }, (_, phase) => flagOf(phase)) })) return drawText(context, String(round), x + 29, y - 82 + Math.sin(now / 239 - 1.6) * 2.4, { weight: 700, align: "center" });
     line(context, "#f5efe0", 6, [[x, y], [x, y - 108]]);
     shape(context, terrain.lava, waving(x + 2, y - 108, 62, 42, now), 5);
     drawText(context, String(round), x + 26, y - 82 + Math.sin(now / 240 - 1.6) * 3, { weight: 700, align: "center" });
     disc(context, colours.warning, x, y - 110, 5);
 };
 
-const drawBall = (context: Paint, slot: number, { x, y }: Point, size: number, strength: number) => {
+const ballOf = (floats: boolean): Wanted => ({ key: floats ? "golf ball up" : "golf ball", box: [66, 66], build: golfBall, floats });
+const drawBall = (context: Paint, slot: number, { x, y }: Point, size: number, strength: number, isUp = false) => {
+    const { key, box, build } = ballOf(isUp);
     const base = context.globalAlpha;
     context.globalAlpha = base * strength;
-    shade(context, x, y, ballRadius * size * 1.15);
-    disc(context, domed(context, "#f4f4f4", x, y, ballRadius * size), x, y, ballRadius * size);
-    disc(context, colours.page, x, y, 14 * size);
+    if (!drawToy(context, key, x, y, box, build, { size, floats: isUp, others: () => [...[false, true].map(ballOf), waterDrop] })) {
+        if (!isUp) shade(context, x, y, ballRadius * size * 1.15);
+        disc(context, domed(context, "#f4f4f4", x, y, ballRadius * size), x, y, ballRadius * size);
+        disc(context, colours.page, x, y, 14 * size);
+    }
     drawMarker(context, slot, x, y, 10 * size);
     context.globalAlpha = base;
+};
+
+const drawHole = (context: Paint, hole: Hole, balls: Balls, now: number) => {
+    const course = courseOf(hole);
+    const { bars, rotors, fans, kickers, wheels } = course;
+    drawPark(context, hole, now);
+    for (const wheel of wheels) drawWheel(context, wheel, now - hole.at);
+    if (carried(course, course.cup, 1000) !== course.cup) {
+        const cup = cupAt(course, now - hole.at);
+        if (!drawToy(context, "golf cup", cup.x, cup.y, [84, 84], golfCup)) paintCup(context, cup);
+    }
+    for (const bar of bars) drawBar(context, barAt(bar, now - hole.at));
+    for (const rotor of rotors) drawRotor(context, rotor, now - hole.at);
+    for (const fan of fans) drawFan(context, fan, now - hole.at);
+    for (const [place, kicker] of kickers.entries()) drawKicker(context, kicker, now - Math.max(...Object.values(balls).flatMap((ball) => rolled(hole, ball).kicks.map(([at, kicked]) => (kicked === place && at <= now ? at : 0))), 0));
 };
 
 let struck: { clickedAt: number; ball: Ball | null } | null = null;
@@ -1423,23 +2379,47 @@ const placeOn = ({ path }: Roll, steps: number): Point => {
     return { x: before.x + (after.x - before.x) * (at % 1), y: before.y + (after.y - before.y) * (at % 1) };
 };
 
-const drawSplash = (context: Paint, { x, y }: Point, share: number, strength: number) => {
-    for (const late of [0, 0.22]) if (share > late) ring(context, alpha("#e9fbff", (1 - share) * strength), 5, x, y, 12 + (share - late) * 64, 6 + (share - late) * 34);
-    for (let drop = 0; drop < 9 && share < 0.8; drop++) {
+const drawDip = (context: Paint, pond: Area, { x, y }: Point, share: number, strength: number) => {
+    const base = context.globalAlpha;
+    context.save();
+    context.beginPath();
+    context.ellipse(pond.x, pond.y, pond.wide, pond.high, 0, 0, Math.PI * 2);
+    context.clip();
+    for (const late of [0, 0.22]) if (share > late) ring(context, alpha("#e9fbff", (1 - share) * strength), 5, x, y, 12 + (share - late) * 64, 10 + (share - late) * 51);
+    context.restore();
+    context.globalAlpha = base * strength;
+    const isToy = drawSplash(context, x, y, 36, share * wetFor, 0.9);
+    context.globalAlpha = base;
+    for (let drop = 0; drop < 9 && share < 0.8 && !isToy; drop++) {
         const [turn, high] = [drop * 0.7 + 0.3, 40 + ((drop * 37) % 46)];
         disc(context, alpha("#e9fbff", (0.9 - share) * strength), x + Math.cos(turn) * share * 58, y + Math.sin(turn) * share * 22 - Math.sin((share / 0.8) * Math.PI) * high, 6.5 - share * 4);
     }
 };
 
 const sinkFor = 260;
+const flyHigh = 74;
 const drawRolling = (context: Paint, hole: Hole, slot: number, ball: Ball, now: number, strength: number) => {
+    const course = courseOf(hole);
     const roll = rolled(hole, ball);
-    const spot = placeOn(roll, (now - ball.at) / stepFor);
+    const ground = now > roll.restAt && roll.in === null && roll.wet === null ? restOf(hole, roll, now) : placeOn(roll, (now - ball.at) / stepFor);
+    const jump = roll.jumps.find(([from, to]) => now >= from && now < to);
+    if (jump) {
+        const share = (now - jump[0]) / (jump[1] - jump[0]);
+        const high = rampHigh * (1 - share) + flyHigh * 4 * share * (1 - share);
+        shade(context, ground.x + high * 0.3, ground.y + high * 0.16, ballRadius * (1.1 + high / 300), ballRadius * 0.86);
+        drawBall(context, slot, { x: ground.x, y: ground.y - high * rise }, 1 + high / 330, strength, true);
+        return ground;
+    }
+    const spot = { x: ground.x, y: ground.y - highAt(course, ground) * rise };
     if (roll.wet !== null && now >= roll.wet) {
         const share = (now - roll.wet) / wetFor;
         const left = 1 - share * 3;
-        if (share < 1) drawSplash(context, spot, share, strength);
-        if (left > 0) drawBall(context, slot, spot, left, strength * left);
+        const last = roll.path.at(-1)!;
+        const pond = course.ponds.find((area) => within(area, last.x, last.y))!;
+        const [middle, pull] = [{ x: pond.x, y: pond.y + spot.y - ground.y }, ease(share * 3) * Math.min(1, 30 / (apart(ground, pond) || 1))];
+        const dip = { x: mix(spot.x, middle.x, pull), y: mix(spot.y, middle.y, pull) };
+        if (share < 1) drawDip(context, { ...pond, ...middle }, dip, share, strength);
+        if (left > 0) drawBall(context, slot, dip, left, strength * left);
         else if (share > 0.5) drawBall(context, slot, roll.rest, ease((share - 0.5) * 2) || 0.01, strength);
         return roll.rest;
     }
@@ -1450,7 +2430,7 @@ const drawRolling = (context: Paint, hole: Hole, slot: number, ball: Ball, now: 
     }
     const sunk = roll.in === null ? 0 : clamp((now - roll.in) / sinkFor, 0, 1);
     if (sunk >= 1) return spot;
-    const { cup } = courseOf(hole);
+    const cup = cupAt(course, now - hole.at);
     drawBall(context, slot, { x: spot.x + (cup.x - spot.x) * ease(sunk * 2), y: spot.y + (cup.y - spot.y) * ease(sunk * 2) }, 1 - sunk * 0.6, strength * (1 - sunk ** 3));
     return spot;
 };
@@ -1462,8 +2442,11 @@ const drawAim = (context: Paint, hole: Hole, from: Point, aim: Point, now: numbe
     const putt = puttOf(from, aim, Math.max(now, hole.at), 1);
     const { path } = rollOf(hole, putt, dotEvery * dotsShown);
     for (let dot = 1; dot <= dotsShown; dot++) {
-        const spot = path[dot * dotEvery];
-        if (spot && apart(spot, from) > ballRadius + 6) disc(context, alpha("#ffffff", 0.9 - dot * 0.08), spot.x, spot.y, 7 - dot * 0.45);
+        const ground = path[dot * dotEvery];
+        if (!ground || apart(ground, from) <= ballRadius + 6) continue;
+        const spot = { x: ground.x, y: ground.y - highAt(courseOf(hole), ground) * rise };
+        disc(context, alpha(colours.chrome, 0.4 - dot * 0.03), spot.x, spot.y, 10 - dot * 0.45);
+        disc(context, alpha("#ffffff", 1 - dot * 0.06), spot.x, spot.y, 7 - dot * 0.45);
     }
     drawProgressRing(context, from.x, from.y, ballRadius, Math.sqrt(putt.speedX ** 2 + putt.speedY ** 2) / quickest, colours.warning);
 };
@@ -1482,17 +2465,17 @@ export default {
     track: "puzzle",
     mouse: "point",
     air: "petals",
-    noticeTop: belowRound,
+    noticeTop: belowRound + pillHeight,
 
     start: (slots, random, goAt) => {
-        const places = shuffle(random, [...Array(holes).keys()]);
-        const hole = holeOf(random, places, 1, Math.round(goAt));
-        return { slots, random, places, hole, balls: teedUp(hole, slots), gains: null, endedAt: null, nextAt: 0, points: zeros(slots), aces: zeros(slots) };
+        const order = [...shuffle(random, [...places.keys()].slice(0, -1)), places.length - 1];
+        const hole = holeOf(random, order, 1, Math.round(goAt));
+        return { slots, random, places: order, hole, next: null, balls: teedUp(hole, slots), gains: null, endedAt: null, nextAt: 0, points: zeros(slots), aces: zeros(slots) };
     },
 
     tick: (game, now, _positions, _lags, effects) => {
         if (game.endedAt !== null) {
-            if (game.hole.round < holes && now >= game.nextAt - lead) startHole(game, effects);
+            if (game.next && now >= game.nextAt - lead) startHole(game, game.next, effects);
             return;
         }
         if (now < game.hole.at) return;
@@ -1509,6 +2492,10 @@ export default {
         const roll = rolled(game.hole, ball);
         effects.push({ kind: "sound", name: "stack", slot, at: ball.at });
         for (const at of roll.hits) effects.push({ kind: "sound", name: "tick", slot, at });
+        for (const [at] of roll.kicks) effects.push({ kind: "sound", name: "bounce", slot, at });
+        for (const [from, to] of roll.jumps) effects.push({ kind: "sound", name: "sling", slot, at: Math.round(from) }, { kind: "sound", name: "land", slot, at: Math.round(to) });
+        for (const at of roll.swirls) effects.push({ kind: "sound", name: "whirl", slot, at });
+        for (const at of roll.rides) effects.push({ kind: "sound", name: "cogs", slot, at });
         for (const [from, to] of roll.under) effects.push({ kind: "sound", name: "swish", slot, at: Math.round(from) }, { kind: "sound", name: "spawn", slot, at: Math.round(to) });
         if (roll.wet !== null) effects.push({ kind: "sound", name: "splash", slot, at: roll.wet });
         if (roll.in !== null) effects.push({ kind: "sound", name: ball.putts === 1 ? "perfect" : "gem", slot, at: roll.in });
@@ -1517,6 +2504,7 @@ export default {
     view: (game) => ({
         endsAt: game.endedAt === null ? game.hole.until : game.nextAt,
         hole: game.hole,
+        next: game.next,
         balls: Object.fromEntries(game.slots.map((slot) => [slot, game.balls[slot]])),
         gains: game.gains,
         endedAt: game.endedAt,
@@ -1532,40 +2520,48 @@ export default {
         if (!ball || endedAt !== null) return null;
         const roll = rolled(hole, ball);
         if (roll.in !== null) return null;
-        const plan = plans.get(roll) ?? planOf(hole, roll);
-        plans.set(roll, plan);
         const key = `${hole.round} ${ball.putts}`;
+        const at = Math.max(hole.at, roll.restAt) + 600 + 1300 * luck(`think ${key}`);
+        const plan = plans.get(roll) ?? planOf(hole, roll, at);
+        plans.set(roll, plan);
+        const from = restOf(hole, roll, Math.max(now, at));
         const held = plan.held * (1 + (luck(`hard ${key}`) - 0.5) * 0.34);
         const angle = plan.angle + (luck(`aside ${key}`) - 0.5) * (luck(`slip ${key}`) < 0.25 ? 0.5 : 0.16);
-        return { x: roll.rest.x + Math.cos(angle) * held, y: roll.rest.y + Math.sin(angle) * held, click: now >= Math.max(hole.at, roll.restAt) + 600 + 1300 * luck(`think ${key}`) };
+        return { x: from.x + Math.cos(angle) * held, y: from.y + Math.sin(angle) * held, click: now >= at };
     },
 
     draw: (context, view, page) => {
         const { now, you } = page;
-        const { hole, balls, gains, endedAt } = view;
+        const { hole, next, balls, gains, endedAt } = view;
         const course = courseOf(hole);
-        drawPark(context, hole, now);
-        drawRound(context, hole.round, holes);
-        for (const bar of course.bars) drawBar(context, barAt(bar, now - hole.at));
-        for (const rotor of course.rotors) drawRotor(context, rotor, now - hole.at);
-        drawFlag(context, hole.round, course.cup, now);
+        if (next) layAhead(`miniGolf ${next.at}`, () => drawHole(context, next, {}, now));
+        drawHole(context, hole, balls, now);
+        drawRound(context, hole.round, holes, true);
+        const cup = cupAt(course, now - hole.at);
+        drawFlag(context, hole.round, cup, now);
         const yours = yourBall(view, page);
         const slots = Object.keys(balls).map(Number);
-        for (const slot of slots) if (slot !== you) drawRolling(context, hole, slot, balls[slot], now, yours ? 0.5 : alphas.others);
+        const isPutting = yours && now < (rolled(hole, yours.ball).in ?? Infinity);
+        const clear = mix(alphas.others, alphas.ghost, glideOf("golf rivals", Boolean(isPutting), now));
+        for (const slot of slots) if (slot !== you) drawRolling(context, hole, slot, balls[slot], now, clear);
         const pointer = yours && (page.pointer ?? page.positions?.[you ?? -1]);
         if (yours && you !== undefined) {
             const { ball, early } = yours;
             const roll = rolled(hole, ball);
             const spot = drawRolling(context, hole, you, ball, now + early, 1);
-            if (roll.in === null && now >= roll.restAt && now < hole.until && endedAt === null && pointer) drawAim(context, hole, spot, pointer, now);
+            if (roll.in === null && now >= roll.restAt && now < hole.until && endedAt === null && pointer) {
+                context.globalAlpha = ease((now - Math.max(roll.restAt, hole.at)) / fadeFor);
+                drawAim(context, hole, spot, pointer, now);
+                context.globalAlpha = 1;
+            }
             if (roll.in !== null) {
-                drawBurst(context, course.cup.x, course.cup.y, ball.putts === 1 ? 190 : 120, colours.warning, (now - roll.in) / 900, ball.putts === 1 ? 24 : 12);
-                drawPop(context, puttText(ball.putts), course.cup.x, course.cup.y - 130, (now - roll.in) / 3, colours.warning);
+                drawBurst(context, cup.x, cup.y, ball.putts === 1 ? 190 : 120, colours.warning, (now - roll.in) / 900, ball.putts === 1 ? 24 : 12);
+                drawPop(context, puttText(ball.putts), cup.x, cup.y - 130, (now - roll.in) / 3, colours.warning);
             }
         }
         const sunk = slots.map((slot) => ({ slot, putts: balls[slot].putts, at: rolled(hole, balls[slot]).in ?? Infinity })).filter(({ at }) => now >= at).sort((one, other) => one.at - other.at);
-        if (endedAt === null) drawFinds(context, sunk.map(({ slot, putts }) => ({ slot, text: String(putts) })), boardWidth / 2, belowRound);
-        else if (gains) {
+        drawFinds(context, sunk.map(({ slot, putts }) => ({ slot, text: String(putts) })), boardWidth / 2, belowRound);
+        if (endedAt !== null && gains) {
             const ranked = slots.sort((one, other) => (gains[other] ?? 0) - (gains[one] ?? 0) || one - other);
             drawResultCards(context, ranked.map((slot, place) => ({ slot, value: gains[slot] ? `${countText(balls[slot].putts, "Putt")} +${gains[slot]}` : "Not In", scored: gains[slot] > 0, since: endedAt + place * 60 })), page);
         }

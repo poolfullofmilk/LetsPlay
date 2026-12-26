@@ -5,9 +5,13 @@ import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
 import { seeded, shuffle, whole } from "../Random.ts";
 import { answerFor, firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
 import { type Paint, beam, block, disc, fadeDown, flood, line, pool, ring, shade, shadow, shape, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, domed, drawBoxes, drawCross, drawGlow, drawLayer, drawPop, drawRound, drawShadowOf, drawText, depths, ease, fadeFor, fitText, pointerSize, popFor, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, domed, drawBoxes, drawCross, drawGlow, drawLayer, drawNotice, drawPop, drawRound, drawShadowOf, drawText, depths, ease, fadeFor, pointerSize, popFor, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 import { bounceIn, drawBurst } from "../Toon.ts";
 import { drawPicture, drawSign } from "./Pictures.ts";
+import { showToy } from "../Toy/Front.ts";
+import { drawAuction, drawSeats, stirAuction } from "../Toy/Places/BlindAuction.ts";
+import { footOf, puffedToy } from "../Toy/Puffed.ts";
+import { keepToys } from "../Toy/Toys.ts";
 
 export type Kind = "plain" | "mystery" | "lowest" | "second" | "everyone" | "twins" | "chest" | "half";
 
@@ -20,7 +24,7 @@ interface Lot {
     until: number;
 }
 
-export interface Bid {
+interface Bid {
     coins: number;
     locked: boolean;
 }
@@ -206,15 +210,17 @@ const settle = (game: BlindAuctionGame, { kind }: Lot, now: number, effects: Eff
 const isBid = (value: unknown): value is Bid => typeof value === "object" && value !== null && "coins" in value && typeof value.coins === "number" && "locked" in value && typeof value.locked === "boolean";
 
 let tapped: { clickedAt: number; round: number; bid: Bid | null } | null = null;
+let told: Bid | null = null;
 
 export const yourBid = (view: Pick<BlindAuctionView, "lot" | "coins">, { you, now, clickedAt, pointer, secret }: Pick<DrawPage, "you" | "now" | "clickedAt" | "pointer" | "secret">): Bid | null => {
     const { lot } = view;
-    const said = isBid(secret) ? secret : null;
+    const [before, said] = [told, isBid(secret) ? secret : null];
+    told = said;
     if (!lot || you === undefined) return said;
     const waiting = tapped?.bid && tapped.round === lot.round && now < tapped.clickedAt + answerFor && (said?.coins !== tapped.bid.coins || said.locked !== tapped.bid.locked) ? tapped.bid : null;
     if (pointer && clickedAt !== undefined && clickedAt !== tapped?.clickedAt) {
         const stop = clickedAt >= lot.at && clickedAt < lot.until ? stopAt(pointer, view.coins[you] ?? 0) : null;
-        tapped = { clickedAt, round: lot.round, bid: stop === null ? waiting : pressed(waiting ?? said, stop) };
+        tapped = { clickedAt, round: lot.round, bid: stop === null ? waiting : pressed(waiting ?? before, stop) };
         return tapped.bid ?? said;
     }
     return waiting ?? said;
@@ -237,7 +243,8 @@ const boardAt = { x: 1128, y: 190, width: 388, height: 240 };
 const seller = { x: 610, y: 400 };
 const clockAt = { x: 1700, y: 128 };
 
-const paintGold = (context: Paint, x: number, y: number, width: number, height: number) => {
+const paintGold = (context: Paint, x: number, width: number, height: number) => {
+    const y = 170;
     block(context, terrain.gold, x - 16, y - 16, width + 32, height + 32, 14);
     block(context, terrain.thatch, x - 8, y - 8, width + 16, height + 16, 8);
     for (const [cornerX, cornerY] of [[x - 10, y - 10], [x + width + 10, y - 10], [x - 10, y + height + 10], [x + width + 10, y + height + 10]]) disc(context, terrain.gold, cornerX, cornerY, 13);
@@ -277,7 +284,7 @@ const paintRoom = (context: Paint, room: Room) => {
         block(context, terrain.trunk, panel * 152 + 8, 462, 134, 92, 10);
         block(context, terrain.timber, panel * 152 + 20, 474, 110, 68, 8);
     }
-    paintGold(context, 108, 170, 236, 168);
+    paintGold(context, 108, 236, 168);
     context.fillStyle = fadeDown(context, 170, 338, terrain.bloom, terrain.lava, terrain.water);
     context.fillRect(100, 160, 260, 190);
     disc(context, terrain.cap, 270, 262, 24);
@@ -287,7 +294,7 @@ const paintRoom = (context: Paint, room: Room) => {
     shape(context, terrain.sail, [[186, 206], [226, 278], [186, 278]], 6);
     shape(context, terrain.capShade, [[180, 222], [180, 278], [152, 278]], 6);
     context.restore();
-    paintGold(context, 400, 170, 96, 118);
+    paintGold(context, 400, 96, 118);
     flood(context, terrain.shade);
     disc(context, terrain.thatch, 448, 226, 25, 29);
     shape(context, terrain.tile, [[402, 296], [420, 258], [476, 258], [494, 296]], 14);
@@ -463,10 +470,12 @@ const drawCrate = (context: Paint, now: number) => {
     drawText(context, "?", 0, -62 + Math.sin(now / 420) * 4, { size: sizes.huge, weight: 700, align: "center" });
 };
 
+const thingOf = ({ thing }: Lot): string => things[thing] ?? "Treasure Chest";
+const sizeOf = ({ kind }: Lot): number => (kind === "twins" ? 128 : 176);
 const drawLot = (context: CanvasRenderingContext2D, view: BlindAuctionView, lot: Lot, now: number) => {
     const gone = view.endedAt === null ? -1 : now - view.endedAt;
     const opened = lot.worth !== null ? 1 : gone >= gavelAfter ? bounceIn((gone - gavelAfter) / 340) : 0;
-    const fade = gone < 0 ? ease((now - lot.at) / fadeFor) : ease((showFor - lead - gone) / fadeFor);
+    const fade = gone < 0 ? ease((now - lot.at) / fadeFor) : view.round === rounds ? 1 : ease((showFor - lead - gone) / fadeFor);
     const hop = gone >= gavelAfter && view.sale?.winners.length ? Math.abs(Math.sin((gone - gavelAfter) / 190)) * 20 * Math.max(0, 1 - (gone - gavelAfter) / 1200) : 0;
     context.save();
     context.globalAlpha = fade;
@@ -476,8 +485,11 @@ const drawLot = (context: CanvasRenderingContext2D, view: BlindAuctionView, lot:
     if (opened > 0) {
         context.save();
         context.scale(Math.max(0.01, opened), Math.max(0.01, opened));
-        if (lot.kind === "twins") for (const side of [-1, 1]) drawPicture(context, things[lot.thing], side * 66, -70 + side * 6, 128);
-        else drawPicture(context, things[lot.thing] ?? "Treasure Chest", 0, -84, 176);
+        const [thing, size] = [thingOf(lot), sizeOf(lot)];
+        const lay = (x: number, y: number) => showToy(context, puffedToy(thing, size), x, y + ((98 - footOf(thing)) / 100) * size) || drawPicture(context, thing, x, y, size);
+        shade(context, 0, 4, lot.kind === "twins" ? 108 : 74, 11, 0, 0.4);
+        if (lot.kind === "twins") for (const side of [-1, 1]) lay(side * 66, -70 + side * 6);
+        else lay(0, -84);
         context.restore();
     } else drawCrate(context, now);
     context.restore();
@@ -505,15 +517,15 @@ const drawCoin = (context: Paint, x: number, y: number, reach: number) => {
 const drawRail = (context: CanvasRenderingContext2D, view: BlindAuctionView, lot: Lot, page: DrawPage) => {
     const { now, you, pointer } = page;
     if (you === undefined || view.coins[you] === undefined) return;
-    const coins = view.coins[you] ?? 0;
+    const coins = coinsAt(view, you, now);
     const bid = yourBid(view, page);
     const hovered = pointer && now < lot.until ? stopAt(pointer, coins) : null;
-    const shown = ease((now - lot.at) / fadeFor);
+    const shown = ease((now - lot.at) / fadeFor) * (view.endedAt === null ? 1 : ease(1 - (now - view.endedAt) / fadeFor));
     const edged = strokes.bold + 4;
     context.globalAlpha = shown;
     drawBoxes(context, [{ x: rail.left - 76, y: rail.y - 76, width: railX(purse) - rail.left + 152, height: 188, radius: radii.panel }], { fill: colours.popover });
     line(context, colours.chrome, 26, [[rail.left, rail.y], [railX(purse), rail.y]]);
-    if (coins > 0) line(context, colours.lifted, 18, [[rail.left, rail.y], [railX(coins), rail.y]]);
+    if (coins > 0) line(context, colours.lifted, 18, [[rail.left, rail.y], [railX(Math.min(coins, purse)), rail.y]]);
     if (bid && bid.coins > 0) line(context, colours.warning, 18, [[rail.left, rail.y], [railX(bid.coins), rail.y]]);
     for (let stop = 0; stop <= purse; stop += step) {
         const open = stop <= coins;
@@ -529,7 +541,7 @@ const drawRail = (context: CanvasRenderingContext2D, view: BlindAuctionView, lot
     if (bid) {
         const x = railX(bid.coins);
         const fresh = bounceIn(shownFor("blindAuctionBid", `${lot.round} ${bid.coins}`, now) / 260);
-        drawText(context, bid.coins ? String(bid.coins) : "Pass", x, rail.y - 48, { size: sizes.heading, weight: 700, align: "center" });
+        drawText(context, bid.coins ? String(bid.coins) : "Pass", x, rail.y - 53, { size: sizes.heading, weight: 700, align: "center" });
         drawMarkers(context, [{ slot: you, x, y: rail.y, size: 20 * Math.max(0.3, fresh) }]);
         if (bid.locked) ring(context, colours.good, edged, x, rail.y, 33);
     }
@@ -539,7 +551,7 @@ const drawRail = (context: CanvasRenderingContext2D, view: BlindAuctionView, lot
     context.globalAlpha = 1;
 };
 
-const paddleY = 690;
+const [paddleY, tuckedY] = [690, seatY + 110];
 
 const drawPaddle = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, text: string, lean: number, edging: string, size = 1) => {
     context.save();
@@ -559,44 +571,46 @@ const drawHall = (context: CanvasRenderingContext2D, view: BlindAuctionView, pag
     const { now } = page;
     const slots = Object.keys(view.points).map(Number);
     const gone = view.endedAt === null ? -1 : now - view.endedAt;
-    const sale = gone >= 0 && gone < showFor - lead ? view.sale : null;
-    const fade = ease((showFor - lead - gone) / fadeFor);
+    const left = view.round === rounds ? Infinity : showFor - lead - gone;
+    const sale = gone >= 0 && left > 0 ? view.sale : null;
+    const fade = ease(left / fadeFor);
+    const sinking = 1 - clamp(left / 300, 0, 1);
+    const held = gone < 0 ? 1 : ease(1 - gone / fadeFor);
     const order = sale ? Object.keys(sale.bids).map(Number).sort((one, other) => sale.bids[one] - sale.bids[other]) : [];
     slots.forEach((slot, place) => {
         const x = seatX(slots.length, place);
-        const bidding = gone < 0 && view.bidders.includes(slot);
         const locked = view.locked.includes(slot);
         const won = sale?.winners.includes(slot) && gone >= gavelAfter;
-        if (bidding) {
-            const up = bounceIn(shownFor(`blindAuctionPaddle ${slot}`, view.round, now) / 300);
-            if (slot !== page.you) drawPaddle(context, slot, x + 50, seatY + 24 - up * 34, "", 0.25, locked ? colours.good : colours.lifted, 0.72);
+        if (held && view.bidders.includes(slot)) {
+            const up = bounceIn(shownFor(`blindAuctionPaddle ${slot}`, view.round, now) / 300) * held;
+            if (slot !== page.you) drawPaddle(context, slot, x + 14 + up * 36, tuckedY - up * 120, "", 0.25 * up, locked ? colours.good : colours.lifted, 0.72);
         } else shownFor(`blindAuctionPaddle ${slot}`, null, now);
         if (sale && order.includes(slot)) {
             const bid = sale.bids[slot];
-            const raised = bounceIn((gone - raiseAfter - order.indexOf(slot) * raiseEvery) / 300);
+            const raised = (1 - sinking ** 2) * bounceIn((gone - raiseAfter - order.indexOf(slot) * raiseEvery) / 300);
+            const y = tuckedY - (tuckedY - paddleY) * raised - (won ? Math.abs(Math.sin(gone / 150)) * 12 : 0);
             const same = bid > 0 && order.some((other) => other !== slot && sale.bids[other] === bid);
-            context.globalAlpha = fade * clamp(raised * 2, 0, 1) * (gone >= gavelAfter && !won ? alphas.soft : 1);
+            context.globalAlpha = fade;
             if (won) drawGlow(context, x, paddleY, 130, colours.warning);
-            drawPaddle(context, slot, x, seatY - (seatY - paddleY) * raised - (won ? Math.abs(Math.sin(gone / 150)) * 12 : 0), bid ? String(bid) : "Pass", won ? Math.sin(gone / 150) * 0.08 : 0, won ? colours.warning : lookOf(slot).colour);
+            context.globalAlpha = 1;
+            drawPaddle(context, slot, x, y, bid ? String(bid) : "Pass", won ? Math.sin(gone / 150) * 0.08 : 0, won ? colours.warning : lookOf(slot).colour);
+            if (!won) disc(context, alpha(colours.chrome, 0.5 * ease((gone - gavelAfter) / 160)), x, y, 52);
             const crossed = ease((gone - crossAfter) / 160);
-            if (same && crossed > 0) {
-                context.globalAlpha = fade * crossed;
-                drawCross(context, x + 36, paddleY - 36, 20 + 16 * (1 - crossed));
-            }
+            context.globalAlpha = crossed;
+            if (same && crossed > 0) drawCross(context, x + 36, y - 36, 20 + 16 * (1 - crossed));
             context.globalAlpha = 1;
         }
         const hop = won ? Math.abs(Math.sin((gone - gavelAfter) / 170)) * 22 : 2 * Math.sin(now / 600 + slot * 2);
-        drawMarkers(context, [{ slot, x, y: seatY - hop, size: 30 }]);
+        drawMarkers(context, [{ slot, x, y: seatY - hop, size: 30, mood: won ? "win" : undefined }]);
     });
-    drawLayer(context, "blindAuctionSeats", String(slots.length), (layer) => paintSeats(layer, slots.length), 1.6);
+    if (!drawSeats(context, slots.map((_, place) => seatX(slots.length, place)))) drawLayer(context, "blindAuctionSeats", String(slots.length), (layer) => paintSeats(layer, slots.length), 1.6);
     slots.forEach((slot, place) => {
         const x = seatX(slots.length, place);
-        drawCoin(context, x - 28, 924, 13);
-        drawText(context, String(coinsAt(view, slot, now)), x + 12, 925, { size: sizes.body, weight: 700, align: "center" });
-        if (view.lot && view.round > 1 && view.endedAt === null) drawPop(context, `+${allowance}`, x + 30, 892, ((now - view.lot.at) * popFor) / 1300, colours.warning);
+        drawCoin(context, x - 32, 924, 13);
+        drawText(context, String(coinsAt(view, slot, now)), x + 13, 925, { size: sizes.body, weight: 700, align: "center" });
+        if (view.lot && view.round > 1 && view.endedAt === null) drawPop(context, `+${allowance}`, x, 1014, ((now - view.lot.at) * popFor) / 1300, colours.warning);
         if (gone < gavelAfter || !sale) return;
-        const gain = wonBy(view, slot) + bonusOf(view.round, view.coins[slot] ?? 0);
-        if (gain) drawPop(context, `+${gain}`, x, seatY - 70, ((gone - gavelAfter) * popFor) / 1300, colours.warning);
+        for (const [gain, y] of [[wonBy(view, slot), paddleY - 84], [bonusOf(view.round, view.coins[slot] ?? 0), 1014]]) if (gain) drawPop(context, `+${gain}`, x, y, ((gone - gavelAfter) * popFor) / 1300, colours.warning);
     });
 };
 
@@ -609,7 +623,7 @@ export default {
     mouse: "point",
     air: "glitter",
     noticeTop: belowRound,
-    luckySpots: () => [[226, 400], [448, 250], [1700, 430], [140, 640], [1780, 640]].map(([x, y]) => ({ x, y })),
+    luckySpots: () => [[226, 400], [448, 250], [1700, 430], [140, 570], [1780, 570]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random: Random, goAt) => ({
         slots,
@@ -688,15 +702,25 @@ export default {
     draw: (context, view, page) => {
         const { now, you } = page;
         const lot = view.lot;
-        drawLayer(context, "blindAuction", String(view.room), (layer) => paintHall(layer, rooms[view.room]), 1.6);
-        drawLamp(context, now);
+        const gone = view.endedAt === null ? -1 : now - view.endedAt;
+        const isBuilt = drawAuction(context, view.room);
+        if (!isBuilt) {
+            drawLayer(context, "blindAuction", String(view.room), (layer) => paintHall(layer, rooms[view.room]), 1.6);
+            drawLamp(context, now);
+        }
         drawPendulum(context, now);
-        drawWalrus(context, view.endedAt === null ? -1 : now - view.endedAt, now);
+        if (isBuilt) stirAuction(context, now, gone, gavelAfter);
+        else drawWalrus(context, gone, now);
         drawRound(context, Math.max(view.round, 1), rounds);
+        if (lot) keepToys(context, [puffedToy(thingOf(lot), sizeOf(lot))], 1, true);
         if (lot && now >= lot.at) drawLot(context, view, lot, now);
         drawHall(context, view, page);
-        if (lot && now >= lot.at && view.endedAt === null) drawRail(context, view, lot, page);
-        if (view.round === rounds && view.endedAt !== null && isSold(view, now)) drawText(context, fitText(context, `Every ${coinsAPoint} coins left pay 1 point`, 900, sizes.title, 700), boardWidth / 2, 606, { size: sizes.title, weight: 700, align: "center" });
+        if (lot && now >= lot.at && gone < fadeFor) drawRail(context, view, lot, page);
+        if (view.round === rounds && gone >= gavelAfter) {
+            context.globalAlpha = ease((gone - gavelAfter) / fadeFor);
+            drawNotice(context, { text: `Every ${coinsAPoint} coins left pay 1 point`, top: belowRound });
+            context.globalAlpha = 1;
+        }
         const spot = you === undefined ? undefined : page.positions?.[you];
         if (you !== undefined && spot) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
     },

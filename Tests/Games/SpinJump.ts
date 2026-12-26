@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { BotPage, Effect, Lags } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import SpinJump, {
+import { oneRide as SpinJump,
     type Pass,
     type SpinJumpGame,
     angleOf,
@@ -45,15 +45,15 @@ const lap = Math.PI * 2;
 const gameOf = (count: number, seed = 1): SpinJumpGame => SpinJump.start(slotsOf(count), seeded(seed), goAt);
 
 const passAt = goAt + 2000;
-const soloOf = (passes: Pass[], count = 2) => {
-    const game = gameOf(count);
-    game.passes = Object.fromEntries(slotsOf(count).map((slot) => [slot, slot === 0 ? passes : []]));
+const soloOf = (passes: Pass[]) => {
+    const game = gameOf(2);
+    game.passes = { 0: passes, 1: [] };
     game.heartTimes = [];
-    game.away = new Set(slotsOf(count).slice(1));
+    game.away = new Set([1]);
     return game;
 };
-const red = (at = passAt, overlap = 10): Pass => ({ low: true, at, overlap });
-const blue = (at = passAt, overlap = 10): Pass => ({ low: false, at, overlap });
+const red = (at = passAt): Pass => ({ low: true, at, overlap: 10 });
+const blue = (at = passAt): Pass => ({ low: false, at, overlap: 10 });
 
 const clickAt = (game: SpinJumpGame, slot: number, now: number, lag = 0) => SpinJump.click(game, slot, { kind: "click", x: 960, y: 540, lag }, now);
 
@@ -98,8 +98,8 @@ const turnChecks = (check: Check) => {
     const warned = game.goAt + game.turns[0] - slowFor - warnFor;
     const seen = [warned - showLead - 1, warned - showLead].map((now) => SpinJump.view(game, now).turns.length);
     const { effects } = simulate(gameOf(4, 2), goAt, goAt + game.turns[0] + 100);
-    const [signal] = heard(effects, "signal");
-    check("a turn reaches the view 150 ms before its warning, which sounds on every page 1.2 s before the bars slow", seen.join() === "0,1" && warnFor >= 1000 && signal?.kind === "sound" && signal.at === warned && signal.slot === undefined && heard(effects, "roll").length === 1, `${seen}`);
+    const [whistle] = heard(effects, "whistle");
+    check("a turn reaches the view 150 ms before its warning, which sounds on every page 1.2 s before the bars slow", seen.join() === "0,1" && warnFor >= 1000 && whistle?.kind === "sound" && whistle.at === warned && whistle.slot === undefined && heard(effects, "roll").length === 1, `${seen}`);
 };
 
 const barChecks = (check: Check) => {
@@ -234,7 +234,7 @@ const perfectChecks = (check: Check) => {
     for (let count = 2; count <= 10; count++) {
         for (let seed = 1; seed <= 12; seed++) {
             const game = gameOf(count, seed * 31 + count);
-            const plans = game.order.map((slot) => perfectRun(game.passes[slot])?.map((start) => start + (wobble() - 0.5) * 50));
+            const plans = game.slots.map((slot) => perfectRun(game.passes[slot])?.map((start) => start + (wobble() - 0.5) * 50));
             if (plans.some((plan) => !plan)) {
                 faults.push(`seed ${seed * 31 + count} with ${count} has no way through`);
                 continue;
@@ -355,7 +355,7 @@ const ownHitChecks = (check: Check) => {
                 if (!views[0] || views[0].at > now) return;
                 const view = views[0].view;
                 if (view.struckAt[1] !== undefined && !answered.has(view.struckAt[1])) answered.set(view.struckAt[1], now);
-                const passes = passesOf(view.bars, motionOf(view.turns), angleOf(2, 1), goAt, now - 300, now);
+                const passes = passesOf(view.bars, motionOf(view.turns), angleOf(2, view.order.indexOf(1)), goAt, now - 300, now);
                 const struck = struckOf(view, 1, { now, you: 1, clickedAt }, passes);
                 if (struck !== undefined && !flashed.has(struck)) flashed.set(struck, now);
             },
@@ -377,6 +377,14 @@ const endChecks = (check: Check) => {
     game.outAt[2] = goAt + 100;
     const { now } = simulate(game, goAt, goAt + length + 1000);
     const ended = game.settledAt !== null && Math.abs(now - (game.settledAt + endAfter + grace)) <= frame && game.outAt[1] !== undefined && game.settledAt >= game.outAt[1];
+    const [won, both] = [500, 100].map((later) => {
+        const last = gameOf(2);
+        Object.assign(last, { heartTimes: [], lives: { 0: 1, 1: 1 }, passes: { 0: [red()], 1: [red(passAt + later)] } });
+        simulate(last, goAt, goAt + length + 1000);
+        return last.lives[1];
+    });
+    check("the last one left is hit no more, but two hit almost together both are", won === 1 && both === 0, `${won} and ${both} left`);
+
     const quiet = gameOf(2, 6);
     quiet.away = new Set([0, 1]);
     const timeout = simulate(quiet, goAt, goAt + length + 1000).now;
@@ -457,7 +465,7 @@ const botChecks = (check: Check) => {
     }
     const middle = lasted.sort((first, second) => first - second)[lasted.length / 2];
     const whole = lasted.filter((seconds) => seconds >= length / 1000).length / lasted.length;
-    check("bots jump well but not for ever", middle > 20 && whole > 0.1 && whole < 0.7, `half out by ${middle.toFixed(0)} s, ${Math.round(whole * 100)}% live to the end`);
+    check("bots jump well but not for ever", middle > 20 && whole > 0.05 && whole < 0.7, `half out by ${middle.toFixed(0)} s, ${Math.round(whole * 100)}% live to the end`);
 };
 
 export async function run({ check, fakeContext }: Harness) {

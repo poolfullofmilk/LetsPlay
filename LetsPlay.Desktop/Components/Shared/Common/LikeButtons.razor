@@ -1,0 +1,23 @@
+@if (Game is { Mini: true, Id: not "bossBattle" })
+{
+    <MudStack Row
+              AlignItems="AlignItems.Center"
+              Spacing="1">
+        @foreach (var (liked, text, icon) in s_thumbs)
+        {
+            <IconButton Icon="@icon"
+                        Text="@text"
+                        Label="@($"{text} {Game.Title}")"
+                        Pressed="Mine == liked"
+                        Color="@(Mine == liked ? Color.Info : Color.Default)"
+                        OnClick="() => Party.Likes.Press(Game.Id, liked)" />
+            @if (ShowsTotals)
+            {
+                <MudText Typo="Typo.body2"
+                         Class="tabular mr-2">
+                    @Totals[liked ? 0 : 1]
+                </MudText>
+            }
+        }
+    </MudStack>
+}

@@ -1,13 +1,17 @@
 import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
-import type { Shape } from "../Players.ts";
-import { drawMarkers, drawShape, playerShapes, trace } from "../Players.ts";
+import { drawMarkers, drawShape } from "../Players.ts";
 import { pick, seeded, shuffle } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
-import { block, disc, frame, line, pool, shape as fillShape, smoke, vignette, flood } from "../Scenery.ts";
+import { block, disc, frame, line, pool, shade, shape as fillShape, smoke, vignette, flood } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
 import { alpha, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawShadows, ease, fadeFor, gap, markers, pressFor, radii, shownFor, strokes, terrain } from "../Theme.ts";
 import { lead, zeros } from "../Rounds.ts";
+import { showToy } from "../Toy/Front.ts";
+import { drawCard, layCar, saloon, stirCar, tableOf } from "../Toy/Places/PairUp.ts";
+import { puffedToy } from "../Toy/Puffed.ts";
+import { drawToyLayer, keepToys } from "../Toy/Toys.ts";
+import { drawPicture, pictureWords } from "./Pictures.ts";
 
 interface UpCard {
     face: number;
@@ -38,6 +42,7 @@ export interface PairUpView {
     columns: number;
     deal: number;
     dealtAt: number;
+    faces: number[];
     up: { [card: number]: UpCard };
     gone: number[];
     points: BySlot;
@@ -58,7 +63,8 @@ const aloneFor = 3000;
 export const dealAfter = 1000;
 export const dealLeft = 5000;
 
-const faceSize = 40;
+const faceSize = 104;
+const faceDrop = 14;
 const cornerInset = 24;
 const cardDepth = { ...depths.slight, alpha: 0.34 };
 
@@ -83,13 +89,12 @@ const cardIndexAt = (columns: number, spot: Point): number => {
     return spot.x <= box.x + box.width && spot.y <= box.y + box.height ? row * columns + column : -1;
 };
 
-const faceOf = (face: number): { shape: Shape; solid: boolean } => ({ shape: playerShapes[Math.floor(face / 2)], solid: face % 2 === 0 });
+const toyOf = (face: number) => puffedToy(pictureWords[face], faceSize);
 
-const dealOf = (random: Random, columns: number): number[] =>
-    shuffle(
-        random,
-        [...Array(columns * 2).keys()].flatMap((face) => [face, face]),
-    );
+const dealOf = (random: Random, columns: number): number[] => {
+    const faces = shuffle(random, [...pictureWords.keys()]).slice(0, columns * 2);
+    return shuffle(random, [...faces, ...faces]);
+};
 
 const deal = (game: PairUpGame, at: number) => {
     game.deal += 1;
@@ -138,20 +143,13 @@ const drawBack = (context: Paint, box: Box) => {
 
 const drawFace = (context: Paint, box: Box, up: UpCard) => {
     const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    block(context, up.pair ? colours.good : terrain.plaster, box.x, box.y, box.width, box.height, box.radius);
-    block(context, terrain.sail, box.x + 5, box.y + 5, box.width - 10, box.height - 10, 7);
-    if (up.pair) block(context, colours.goodTonal, box.x + 5, box.y + 5, box.width - 10, box.height - 10, 7);
-    const { shape, solid } = faceOf(up.face);
-    if (solid) drawShape(context, shape, middle.x, middle.y, faceSize, colours.surface);
-    else {
-        context.beginPath();
-        trace(context, shape, middle.x, middle.y, faceSize);
-        context.lineJoin = "round";
-        context.lineWidth = strokes.bold;
-        context.strokeStyle = colours.surface;
-        context.stroke();
+    if (!drawCard(context, up.pair ? "pair" : "front", middle.x, middle.y)) {
+        block(context, up.pair ? colours.good : terrain.plaster, box.x, box.y, box.width, box.height, box.radius);
+        block(context, terrain.sail, box.x + 5, box.y + 5, box.width - 10, box.height - 10, 7);
+        if (up.pair) block(context, colours.goodTonal, box.x + 5, box.y + 5, box.width - 10, box.height - 10, 7);
+        disc(context, colours.surface, box.x + cornerInset, box.y + cornerInset, 18);
     }
-    disc(context, colours.surface, box.x + cornerInset, box.y + cornerInset, 18);
+    if (!showToy(context, toyOf(up.face), middle.x, middle.y + faceDrop)) drawPicture(context, pictureWords[up.face], middle.x, middle.y + faceDrop, faceSize);
     drawMarkers(context, [{ slot: up.by, x: box.x + cornerInset, y: box.y + cornerInset, size: markers.small }]);
 };
 
@@ -159,6 +157,7 @@ const drawTurned = (context: Paint, box: Box, share: number, draw: () => void) =
     const open = Math.max(0.03, Math.abs(share));
     const lift = 1 - open;
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    if (lift > 0) shade(context, x + lift * 26, y + lift * 18, box.width * (0.22 + 0.42 * open), box.height * 0.56, 0, 0.5 * Math.min(1, lift * 3));
     context.save();
     context.translate(x, y - lift * 16);
     context.scale(open, 1 + lift * 0.1);
@@ -168,7 +167,16 @@ const drawTurned = (context: Paint, box: Box, share: number, draw: () => void) =
     context.restore();
 };
 
-const table = { x: 50, y: 92, width: boardWidth - 100, height: 906 };
+const drawTaken = (context: Paint, boxes: readonly Box[], share: number) => {
+    context.globalAlpha = share;
+    context.beginPath();
+    for (const box of boxes) context.roundRect(box.x + 3, box.y + 3, box.width - 6, box.height - 6, box.radius);
+    context.fillStyle = alpha(colours.chrome, 0.2);
+    context.fill();
+    context.lineWidth = strokes.hair;
+    context.strokeStyle = colours.lineStrong;
+    context.stroke();
+};
 
 const armchair = (context: Paint, colour: string, x: number, y: number, turn: number) => {
     context.save();
@@ -180,25 +188,11 @@ const armchair = (context: Paint, colour: string, x: number, y: number, turn: nu
     context.restore();
 };
 
-const chips = (context: Paint, colour: string, x: number, y: number, count: number) => {
-    disc(context, terrain.shadow, x + 6, y + 7, 25, 17);
-    for (let chip = 0; chip <= count; chip++) {
-        disc(context, chip === count ? colour : terrain.plaster, x, y - chip * 6, 23, 15);
-        if (chip < count) disc(context, colour, x, y - chip * 6 - 3, 23, 15);
-    }
-    context.strokeStyle = terrain.plaster;
-    context.lineWidth = strokes.thin;
-    context.setLineDash([7, 8]);
-    context.beginPath();
-    context.ellipse(x, y - count * 6, 19, 12, 0, 0, Math.PI * 2);
-    context.stroke();
-    context.setLineDash([]);
-};
-
 const cup = { x: 52, y: 92 };
 
 const paintRoom = (context: Paint, columns: number) => {
     const random = seeded(53);
+    const table = tableOf(gridLeft(columns));
     flood(context, terrain.timber);
     for (let x = 0; x < boardWidth; x += 46) {
         block(context, alpha(terrain.trunk, 0.06 + random() * 0.2), x, 0, 44, boardHeight, 0);
@@ -217,14 +211,14 @@ const paintRoom = (context: Paint, columns: number) => {
         [terrain.moss, 1530, 66, 0],
         [terrain.slate, 560, 1030, Math.PI],
         [terrain.moss, 1360, 1030, Math.PI],
-        [terrain.lane, 36, 540, -Math.PI / 2],
-        [terrain.lane, boardWidth - 36, 540, Math.PI / 2],
+        [terrain.lane, table.x - 14, 540, -Math.PI / 2],
+        [terrain.lane, boardWidth - table.x + 14, 540, Math.PI / 2],
     ] as const) armchair(context, colour, x, y, turn);
 
-    block(context, terrain.trunk, table.x, table.y, table.width, table.height, 150);
-    block(context, terrain.plank, table.x + 5, table.y + 4, table.width - 10, table.height - 14, 146);
-    block(context, terrain.timber, table.x + 24, table.y + 22, table.width - 48, table.height - 48, 128);
-    block(context, terrain.pine, table.x + 30, table.y + 30, table.width - 60, table.height - 58, 122);
+    block(context, terrain.trunk, table.x, table.y, table.width, table.height, 58);
+    block(context, terrain.plank, table.x + 5, table.y + 4, table.width - 10, table.height - 14, 54);
+    block(context, terrain.timber, table.x + 52, table.y + 14, table.width - 104, table.height - 44, 46);
+    block(context, terrain.pine, table.x + 58, table.y + 20, table.width - 116, table.height - 56, 40);
     context.save();
     context.clip();
     block(context, alpha(colours.chrome, 0.26), table.x, table.y, table.width, table.height, 0);
@@ -239,30 +233,8 @@ const paintRoom = (context: Paint, columns: number) => {
     context.strokeStyle = alpha(terrain.gold, 0.45);
     context.lineWidth = strokes.hair;
     context.beginPath();
-    context.roundRect(table.x + 42, table.y + 42, table.width - 84, table.height - 82, 110);
+    context.roundRect(table.x + 67, table.y + 27, table.width - 134, table.height - 70, 32);
     context.stroke();
-
-    const left = gridLeft(columns);
-    if (left > 260) {
-        for (const [colour, x, y, count] of [
-            [terrain.tile, left - 92, 396, 5],
-            [terrain.slate, left - 146, 428, 3],
-            [terrain.gold, left - 88, 452, 2],
-            [terrain.slate, boardWidth - left + 96, 668, 4],
-            [terrain.tile, boardWidth - left + 148, 700, 6],
-        ] as const) chips(context, colour, x, y, count);
-        const [x, y] = [boardWidth - left + 112, 380];
-        disc(context, terrain.shadow, x + 6, y + 8, 46);
-        disc(context, terrain.plank, x, y, 44);
-        disc(context, terrain.plaster, x, y, 30);
-        line(context, terrain.plaster, 8, [
-            [x + 24, y - 10],
-            [x + 48, y],
-            [x + 24, y + 12],
-        ]);
-        disc(context, terrain.timber, x, y, 24);
-        disc(context, terrain.wave, x - 7, y - 8, 9, 5, -0.6);
-    }
 
     disc(context, terrain.shadow, cup.x + 6, cup.y + 10, 50);
     disc(context, terrain.plank, cup.x, cup.y, 48);
@@ -386,6 +358,7 @@ export default {
         columns: game.columns,
         deal: game.deal,
         dealtAt: game.dealtAt,
+        faces: [...new Set(game.deck)].sort((one, other) => one - other),
         up: game.up,
         gone: game.gone,
         points: game.points,
@@ -400,7 +373,7 @@ export default {
         const mine = Object.values(view.up).filter((up) => up.by === page.slot);
         if (page.now < view.dealtAt + 600 || mine.length >= 2) return null;
         const free = [...Array(view.columns * rows).keys()].filter((card) => !view.gone.includes(card) && !view.up[card]);
-        if (!free.length) return null;
+        if (free.length + mine.length < 2) return null;
         const known = mine.length ? free.find((card) => faceOf(card) === mine[0].face) : free.find((card) => faceOf(card) !== undefined && free.some((other) => other !== card && faceOf(other) === faceOf(card)));
         const unseen = free.filter((card) => faceOf(card) === undefined);
         const card = known ?? pick(() => page.luck(`card ${view.deal} ${Math.floor(page.now / 900)} ${mine.length}`), unseen.length ? unseen : free);
@@ -410,35 +383,39 @@ export default {
 
     draw: (context, view, page) => {
         const now = page.now;
-        drawLayer(context, "pairUp", String(view.columns), (layer) => paintRoom(layer, view.columns));
-        drawGlow(context, boardWidth, boardHeight, 520 + 26 * Math.sin(now / 190) + 16 * Math.sin(now / 83), terrain.lava);
-        smoke(context, cup.x, cup.y - 10, now, 0.7);
-        const fade = ease((now - view.dealtAt) / fadeFor);
-        if (fade <= 0) return;
+        const edge = tableOf(gridLeft(view.columns)).x;
+        drawCard(context, "back", 0, 0);
+        keepToys(context, view.faces.map(toyOf), 1, true);
+        if (drawToyLayer(context, "pairUp", `car ${view.columns}`, (toys) => layCar(toys, edge), saloon)) stirCar(context, now, edge);
+        else {
+            drawLayer(context, "pairUp", String(view.columns), (layer) => paintRoom(layer, view.columns));
+            drawGlow(context, boardWidth, boardHeight, 520 + 26 * Math.sin(now / 190) + 16 * Math.sin(now / 83), terrain.lava);
+            smoke(context, cup.x, cup.y - 10, now, 0.7);
+        }
         const boxes = [...Array(view.columns * rows).keys()].map((index) => cardAt(view.columns, index));
+        if (view.deal > 1) drawTaken(context, boxes, ease((view.dealtAt - now) / lead));
+        const fade = ease((now - view.dealtAt) / fadeFor);
+        context.globalAlpha = 1;
+        if (fade <= 0) return;
         const gone = new Set(view.gone);
-        context.globalAlpha = fade;
-        context.beginPath();
-        for (const card of gone) context.roundRect(boxes[card].x + 3, boxes[card].y + 3, cardWidth - 6, cardHeight - 6, radii.inner);
-        context.fillStyle = alpha(colours.chrome, 0.2);
-        context.fill();
-        context.lineWidth = strokes.hair;
-        context.strokeStyle = colours.lineStrong;
-        context.stroke();
+        const takenFrom = (up: UpCard | undefined) => (up?.pair && up.downAt !== null ? 1 - ease((up.downAt - now) / fadeFor) : 0);
+        for (const [card, box] of boxes.entries()) if (takenFrom(view.up[card]) > 0) drawTaken(context, [box], takenFrom(view.up[card]));
+        drawTaken(context, boxes.filter((_, card) => gone.has(card)), fade);
         const you = page.you;
         const spot = you === undefined ? undefined : page.positions?.[you];
         const holding = you === undefined ? 2 : Object.values(view.up).filter((up) => up.by === you).length;
         const open = now >= view.dealtAt && now < view.endsAt && holding < 2;
         const under = open && spot ? cardIndexAt(view.columns, spot) : -1;
         const hovered = under >= 0 && !gone.has(under) && !view.up[under] ? under : -1;
-        context.save();
-        context.beginPath();
-        boxes.forEach((box, index) => {
-            if (!gone.has(index) && !view.up[index]) context.rect(box.x - gap / 2, box.y - gap / 2, cardWidth + gap, cardHeight + gap);
-        });
-        context.clip();
-        drawLayer(context, "pairUpBacks", String(view.columns), (layer) => paintBacks(layer, boxes));
-        context.restore();
+        const closed = boxes.filter((_, index) => !gone.has(index) && !view.up[index]);
+        if (!closed.every((box) => drawCard(context, "back", box.x + cardWidth / 2, box.y + cardHeight / 2))) {
+            context.save();
+            context.beginPath();
+            for (const box of closed) context.rect(box.x - gap / 2, box.y - gap / 2, cardWidth + gap, cardHeight + gap);
+            context.clip();
+            drawLayer(context, "pairUpBacks", String(view.columns), (layer) => paintBacks(layer, boxes));
+            context.restore();
+        }
         const hover = ease(shownFor("pairUpHover", hovered >= 0 ? `${view.deal} ${hovered}` : null, now) / pressFor);
         if (hovered >= 0 && hover > 0) {
             const box = boxes[hovered];
@@ -458,7 +435,7 @@ export default {
             context.globalAlpha = fade * fading;
             const open = Math.abs(share) * box.width;
             drawShadows(context, [{ ...box, x: box.x + (box.width - open) / 2, width: open }], { ...cardDepth, blur: cardDepth.blur + 22 * (1 - Math.abs(share)) });
-            drawTurned(context, box, share, () => (share > 0 ? drawFace(context, box, up) : drawBack(context, box)));
+            drawTurned(context, box, share, () => (share > 0 ? drawFace(context, box, up) : drawCard(context, "back", box.x + cardWidth / 2, box.y + cardHeight / 2) || drawBack(context, box)));
         }
         context.globalAlpha = 1;
     },

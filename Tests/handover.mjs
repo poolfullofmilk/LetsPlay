@@ -34,7 +34,7 @@ for (const page of [sam, ...friends]) await page.clickText("button", "Ready");
 await sam.until(`window.letsPlay.peek()?.board?.phase === "play"`, 60).catch(() => false);
 const seats = await Promise.all(friends.map(async (friend) => (await friend.peek())?.you));
 
-await sam.leave("Leave", () => shot(sam, "Leave As Host"));
+await sam.leave("Leave Party", () => shot(sam, "Leave As Host"));
 const left = await goesOn(friends, 30);
 check("The Host Leaves And The Party Plays On", left !== null, left ? `${left.seconds.toFixed(1)} s` : JSON.stringify(await Promise.all(friends.map((friend) => friend.peek()))));
 const kept = await Promise.all(friends.map(async (friend) => (await friend.peek())?.you));
@@ -56,7 +56,7 @@ check("The New Host's App Is Killed And The Party Plays On", crashed !== null, c
 
 const last = others.find((page) => page !== crashed?.host);
 const seat = (await last.peek())?.you;
-await last.leave("Leave");
+await last.leave("Leave Party");
 await last.until(`[...document.querySelectorAll("button")].some((each) => each.textContent.trim() === "Rejoin")`, 15).catch(() => false);
 await last.clickText("button", "Rejoin");
 await last.until(`window.letsPlay.peek()?.board?.phase != null`, 30).catch(() => false);

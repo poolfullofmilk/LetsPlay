@@ -74,6 +74,8 @@ interface NoteEffect {
 
 export type Tally = { [game: string]: number | undefined };
 
+export type Likes = { [game: string]: [likes: number, dislikes: number] | undefined };
+
 interface TallyEffect {
     kind: "tally";
     tally: Tally;
@@ -84,6 +86,7 @@ export type Effect = SnapEffect | PushEffect | StunEffect | SoundEffect | NoteEf
 
 export interface Control {
     mode: "none" | "point" | "run";
+    faceless?: boolean;
     walls?: Wall[];
     speed?: number;
     at?: Point;
@@ -94,6 +97,8 @@ export interface Control {
     dash?: { factor: number; cooldown: number };
     reversed?: boolean;
     slippery?: boolean;
+    click?: string;
+    drag?: number;
 }
 
 export interface Mark {
@@ -146,6 +151,7 @@ export interface Panel {
     action?: { label: string; message: GameMessage } | null;
     endsAt?: number | null;
     columns?: string[];
+    likes?: string;
 }
 
 export interface DrawPage {
@@ -156,6 +162,7 @@ export interface DrawPage {
     players?: Seat[];
     secret?: unknown;
     clickedAt?: number;
+    clickedOn?: Point;
     pointer?: Point;
     scores?: Point | null;
     pictureOf?: (name: string) => CanvasImageSource | null;
@@ -197,6 +204,7 @@ export interface Choice {
     id: string;
     title: string;
     about: string;
+    most?: number;
 }
 
 interface StartOptions {
@@ -208,6 +216,7 @@ interface StartOptions {
     only?: string;
     surprises?: boolean;
     tally?: Tally;
+    likes?: Likes;
     kept?: unknown;
 }
 
@@ -218,6 +227,7 @@ export interface GameModule<State extends { effects: Effect[] }, View, Secret> {
     most: number;
     lengths?: Choice[];
     maps?: Choice[];
+    mapFor?(players: number, picked: string | null): string;
     lastsFor?(length: string, players: number): string;
     start(players: Seat[], options: StartOptions): State;
     input(state: State, slot: number, message: GameMessage, now: number): State;
@@ -274,6 +284,7 @@ export interface MiniGame<Game extends MiniGameState, View extends { endsAt: num
     golden?: "points" | "held";
     teamed?: boolean;
     snowless?: boolean;
+    dust?: string;
     noticeTop?: number;
     level?: boolean;
     start(slots: number[], random: Random, goAt: number, spots: { [slot: number]: Point }, away?: Set<number>): Game;

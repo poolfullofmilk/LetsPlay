@@ -4,9 +4,10 @@ import { lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
-import { block, disc, line, shape, tuft, underfoot, vignette, flood } from "../Scenery.ts";
+import { disc, litOnce, shine, tuft, underfoot, vignette, flood } from "../Scenery.ts";
 import { type Box, alpha, boardHeight, boardWidth, colours, countText, drawLayer, drawPop, drawProgressRing, drawText, ease, edge, fadeFor, fadeOutFor, hudHeight, popFor, radii, sizes, strokes, terrain, tileGap, drawGem, drawGlow } from "../Theme.ts";
 import { knockedMarks, zeros } from "../Rounds.ts";
+import { drawClods, drawDig, drawHeap, drawHole, drawLife, drawScrape } from "../Toy/Places/TreasureDig.ts";
 
 interface Dig {
     tile: number;
@@ -106,33 +107,7 @@ const traceBoxes = (context: Paint, boxes: readonly Box[]) => {
     for (const box of boxes) context.roundRect(box.x, box.y, box.width, box.height, box.radius);
 };
 
-const starfish = (context: Paint, x: number, y: number, size: number, turn: number) => {
-    context.strokeStyle = terrain.tile;
-    context.lineWidth = 7 * size;
-    context.lineCap = "round";
-    context.beginPath();
-    for (let arm = 0; arm < 5; arm++) {
-        context.moveTo(x, y);
-        context.lineTo(x + Math.cos(turn + arm * 1.257) * 12 * size, y + Math.sin(turn + arm * 1.257) * 12 * size);
-    }
-    context.stroke();
-};
-
-const shell = (context: Paint, x: number, y: number, size: number) => {
-    disc(context, terrain.shadow, x + 2, y + 4, 10 * size, 6 * size);
-    context.fillStyle = terrain.plaster;
-    context.beginPath();
-    context.moveTo(x, y + 6 * size);
-    context.arc(x, y, 10 * size, Math.PI * 0.95, Math.PI * 2.05);
-    context.fill();
-    for (const lean of [-6, 0, 6])
-        line(context, terrain.shadow, 1.5, [
-            [x, y + 5 * size],
-            [x + lean * size, y - 7 * size],
-        ]);
-};
-
-const paintBeach = (context: Paint) => {
+const paintDig = (context: Paint) => {
     const random = seeded(19);
     flood(context, terrain.sand);
     flood(context, alpha(colours.chrome, 0.16));
@@ -171,108 +146,42 @@ const paintBeach = (context: Paint) => {
     context.beginPath();
     for (const box of sand) context.roundRect(box.x + 8, box.y + 1, box.width - 16, strokes.hair, 1);
     context.fill();
-    vignette(context, 0.34);
-};
-
-const paintShore = (context: Paint) => {
-    const random = seeded(33);
-    for (const x of [1466, 1534]) for (const y of [8, 46]) block(context, terrain.timber, x, y, 10, 30);
-    for (let y = -6; y < 78; y += 13) {
-        block(context, y % 2 ? terrain.plank : terrain.lane, 1456, y, 98, 11);
-    }
-    disc(context, terrain.shadow, 1640, 62, 64, 14);
-    shape(context, terrain.trunk, [
-        [1578, 34],
-        [1702, 34],
-        [1682, 64],
-        [1598, 64],
-    ]);
-    block(context, terrain.plank, 1574, 28, 132, 9, 4);
-    for (const x of [1612, 1656]) block(context, terrain.plank, x, 34, 14, 5, 1);
-
     for (const x of [0, boardWidth - 46])
         for (let y = 120; y < gridBottom; y += 74) {
             const spot = { x: x + between(random, 8, 38), y: y + between(random, -18, 18) };
-            const roll = random();
-            if (roll < 0.45) tuft(context, terrain.tuft, spot.x, spot.y, 1.3);
-            else if (roll < 0.7) shell(context, spot.x, spot.y, 1);
-            else if (roll < 0.82) starfish(context, spot.x, spot.y, 1, random() * 3);
+            if (random() < 0.4) tuft(context, terrain.tuft, spot.x, spot.y, 1.3);
             else disc(context, terrain.rock, spot.x, spot.y, 8, 6);
         }
-    line(context, terrain.plank, 6, [
-        [1896, 690],
-        [1898, 632],
-    ]);
-    line(context, terrain.plank, 6, [
-        [1886, 630],
-        [1910, 630],
-    ]);
-    disc(context, terrain.sand, 1896, 694, 20, 10);
-    for (let x = 14; x < boardWidth; x += between(random, 18, 46)) tuft(context, random() < 0.5 ? terrain.tuft : terrain.frond, x, between(random, 1012, 1084), between(random, 1, 1.7));
+    vignette(context, 0.34);
 };
 
-const drawSea = (context: Paint, now: number) => {
-    const lipAt = (x: number, late: number) => 58 + Math.sin(now / 1500 - late) * 8 + Math.sin(x / 130 + now / 2600 + late) * 6 + Math.sin(x / 47 - now / 1900) * 2.5;
-    for (const [late, lower, colour] of [
-        [0.9, 10, alpha(colours.chrome, 0.24)],
-        [0, 3, terrain.sail],
-        [0, 0, terrain.glaze],
-        [0.3, -13, terrain.ice],
-        [0.6, -32, terrain.water],
-    ] as const) {
-        context.fillStyle = colour;
-        context.beginPath();
-        context.moveTo(0, 0);
-        for (let x = 0; x <= boardWidth; x += 24) context.lineTo(x, lipAt(x, late) + lower);
-        context.lineTo(boardWidth, 0);
-        context.fill();
-    }
-};
-
-const drawPalmShade = (context: Paint, now: number) => {
-    context.strokeStyle = alpha(colours.chrome, 0.13);
-    context.lineCap = "round";
-    context.lineWidth = 30;
+const drawGrains = (context: Paint, spot: Point, seed: number, share: number, count: number, reach: number) => {
+    const grains = Array.from({ length: count }, (_, grain) => {
+        const angle = grain * 2.4 + seed;
+        return [spot.x + Math.cos(angle) * reach * (0.5 + (grain % 3) * 0.25) * ease(share), spot.y + Math.sin(angle) * reach * 0.6 * ease(share) - Math.sin(share * Math.PI) * (16 + (grain % 4) * 9), (0.55 + (grain % 4) * 0.15) * (1 - share)] as const;
+    });
+    if (drawClods(context, grains)) return;
+    context.fillStyle = "#e6bf90";
     context.beginPath();
-    for (const [x, y, size, from] of [
-        [130, 900, 1, 0],
-        [1800, 250, 1.1, 2],
-    ])
-        for (let frond = 0; frond < 8; frond++) {
-            const turn = frond * 0.785 + from + Math.sin(now / 1700 + frond) * 0.05;
-            const reach = (170 + (frond % 3) * 26) * size;
-            context.moveTo(x + Math.cos(turn) * 24, y + Math.sin(turn) * 24);
-            context.quadraticCurveTo(x + Math.cos(turn) * reach * 0.6, y + Math.sin(turn) * reach * 0.6, x + Math.cos(turn + 0.3) * reach, y + Math.sin(turn + 0.3) * reach);
-        }
-    context.stroke();
-};
-
-const drawGulls = (context: Paint, now: number) => {
-    context.strokeStyle = alpha(colours.chrome, 0.16);
-    context.lineWidth = 9;
-    context.lineCap = "round";
-    context.beginPath();
-    for (let gull = 0; gull < 3; gull++) {
-        const x = ((now / 9 + gull * 190) % (boardWidth + 1600)) - 300;
-        const y = 300 + gull * 74 + x * 0.22;
-        const wing = 14 + Math.sin(now / 380 + gull * 2) * 5;
-        context.moveTo(x - 38, y - wing);
-        context.quadraticCurveTo(x - 14, y - wing, x, y);
-        context.quadraticCurveTo(x + 14, y - wing, x + 38, y - wing);
-    }
-    context.stroke();
-};
-
-const drawGrains = (context: Paint, spot: Point, share: number, count: number, reach: number) => {
-    context.fillStyle = terrain.plaster;
-    context.beginPath();
-    for (let grain = 0; grain < count; grain++) {
-        const angle = grain * 2.4 + spot.x;
-        const [x, y] = [spot.x + Math.cos(angle) * reach * (0.5 + (grain % 3) * 0.25) * ease(share), spot.y + Math.sin(angle) * reach * 0.6 * ease(share) - Math.sin(share * Math.PI) * (16 + (grain % 4) * 9)];
-        context.moveTo(x + 4, y);
-        context.arc(x, y, 4 * (1 - share), 0, Math.PI * 2);
+    for (const [x, y, size] of grains) {
+        context.moveTo(x + 6 * size, y);
+        context.arc(x, y, 6 * size, 0, Math.PI * 2);
     }
     context.fill();
+};
+
+const drawPit = (context: Paint, spot: Point, size: number) => {
+    if (!drawScrape(context, spot, size)) disc(context, alpha(colours.chrome, 0.45), spot.x, spot.y, 46 * size, 40 * size);
+};
+
+const turnFor = 300;
+const clues = new Map<number, { at: number; near: number; was: number; since: number }>();
+const clueOf = (tile: number, at: number, near: number, now: number) => {
+    const last = clues.get(tile);
+    if (last?.at === at && last.near === near) return last;
+    const clue = { at, near, was: last?.at === at ? last.near : near, since: now };
+    clues.set(tile, clue);
+    return clue;
 };
 
 const digsIn = (tile: number) => {
@@ -280,7 +189,7 @@ const digsIn = (tile: number) => {
     return { box, centre: centreOf(tile), right: box.x + box.width, foot: box.y + box.height };
 };
 
-const drawHoles = (context: Paint, tiles: readonly number[]) => {
+const paintHoles = (context: Paint, tiles: readonly number[]) => {
     const holes = tiles.map(digsIn);
     traceBoxes(
         context,
@@ -313,15 +222,7 @@ const drawFound = (context: Paint, spot: Point, colour: string, age: number, now
     const size = 20 + 9 * (1 - ease(age / popFor));
     drawGlow(context, spot.x, spot.y, 62 + 4 * Math.sin(now / 500 + spot.y), colour);
     drawGem(context, spot.x, spot.y, size, colour);
-    const glint = Math.max(0, Math.sin(now / 340 + spot.x)) * 9;
-    context.strokeStyle = "#ffffff";
-    context.lineWidth = strokes.thin;
-    context.beginPath();
-    context.moveTo(spot.x + 13 - glint, spot.y - 15);
-    context.lineTo(spot.x + 13 + glint, spot.y - 15);
-    context.moveTo(spot.x + 13, spot.y - 15 - glint);
-    context.lineTo(spot.x + 13, spot.y - 15 + glint);
-    context.stroke();
+    shine(context, spot.x, spot.y, size, litOnce(age));
 };
 
 export default {
@@ -333,6 +234,7 @@ export default {
     mouse: "run",
     twists: "all",
     level: true,
+    luckySpots: ({ dug }) => everyTile.filter((tile) => !dug[tile]).map(centreOf),
 
     start: (slots, random, goAt, spots) => {
         const game: TreasureDigGame = {
@@ -413,25 +315,32 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "treasureDig", "beach", paintBeach);
-        drawSea(context, page.now);
-        drawLayer(context, "treasureDigShore", "shore", paintShore);
-        drawPalmShade(context, page.now);
-        drawGulls(context, page.now);
+        if (drawDig(context)) drawLife(context, page.now);
+        else drawLayer(context, "treasureDig", "painted", paintDig);
+        for (const slot of Object.keys(view.found)) drawGem(context, -99, -99, 20, lookOf(Number(slot)).colour);
 
         const holes = Object.entries(view.dug).map(([key, hole]) => {
             const age = page.now - hole.at;
             return { ...hole, tile: Number(key), age, shown: ease(age / fadeFor) * (1 - ease((age - refillAfter + fadeOutFor) / fadeOutFor)) };
         });
+        for (const { tile, age } of holes) if (age < fadeFor) drawPit(context, centreOf(tile), 1);
         for (const [shown, alike] of Map.groupBy(holes, (hole) => hole.shown)) {
             context.globalAlpha = shown;
-            drawHoles(
-                context,
-                alike.map((hole) => hole.tile),
-            );
-            for (const [near, level] of Map.groupBy(alike, (hole) => (hole.finder === undefined ? (hole.near ?? columns) : 0))) {
-                if (!near) continue;
+            if (!alike.every(({ tile }) => drawHole(context, centreOf(tile), tile)))
+                paintHoles(
+                    context,
+                    alike.map((hole) => hole.tile),
+                );
+            const told = alike.flatMap(({ tile, at, near = columns, finder }) => {
+                if (finder !== undefined) return [];
+                const { was, since } = clueOf(tile, at, near, page.now);
+                const share = was === near ? 1 : ease((page.now - since) / turnFor);
+                return share < 1 ? [{ tile, near: was, share: 1 - share }, { tile, near, share }] : [{ tile, near, share }];
+            });
+            for (const level of Map.groupBy(told, ({ near, share }) => `${near} ${share}`).values()) {
+                const [{ near, share }] = level;
                 const { tint, ink, edged } = warmthOf(near);
+                context.globalAlpha = shown * share;
                 traceBoxes(
                     context,
                     level.map((hole) => sand[hole.tile]),
@@ -450,22 +359,20 @@ export default {
                     drawText(context, String(near), centre.x, centre.y, { size: sizes.heading, weight: 700, colour: ink, align: "center" });
                 }
             }
+            context.globalAlpha = shown;
+            for (const { tile, finder } of alike) drawHeap(context, centreOf(tile), tile, finder === undefined);
         }
         for (const { tile, finder, age, shown } of holes) {
             const centre = centreOf(tile);
             context.globalAlpha = shown;
-            if (finder !== undefined) {
-                const { colour } = lookOf(finder);
-                drawFound(context, centre, colour, age, page.now);
-                drawPop(context, "+1", centre.x, centre.y - 40, age, colour);
-            }
-            if (age < sprayFor) drawGrains(context, centre, Math.max(0, age) / sprayFor, 16, 74);
+            if (finder !== undefined) drawFound(context, centre, lookOf(finder).colour, age, page.now);
+            if (age < sprayFor) drawGrains(context, centre, tile, Math.max(0, age) / sprayFor, 16, 74);
+            if (finder !== undefined) drawPop(context, "+1", centre.x, centre.y - 40, age, lookOf(finder).colour);
         }
         context.globalAlpha = 1;
         for (const dig of Object.values(view.digs)) {
             const share = (page.now - dig.since - ringAfter) / (digFor - ringAfter);
-            const { x, y } = centreOf(dig.tile);
-            if (share > 0) disc(context, alpha(colours.chrome, 0.45), x, y, 46 * Math.min(1, share), 40 * Math.min(1, share));
+            if (share > 0) drawPit(context, centreOf(dig.tile), Math.min(1, share));
         }
         underfoot(context, page.positions);
 
@@ -483,7 +390,7 @@ export default {
             const held = page.now - dig.since;
             if (!at || held < ringAfter) continue;
             context.globalAlpha = ease((held - ringAfter) / fadeFor);
-            drawGrains(context, { x: at.x, y: at.y + 10 }, (page.now / 260) % 1, 7, 46);
+            drawGrains(context, { x: at.x, y: at.y + 10 }, Number(key) + Math.floor(page.now / 260), (page.now / 260) % 1, 7, 46);
             drawProgressRing(context, at.x, at.y, runnerRadius, held / digFor, lookOf(Number(key)).colour);
         }
         context.globalAlpha = 1;
@@ -499,7 +406,7 @@ export default {
 
     award: (game) => ({
         title: "Prospector",
-        lines: ["Dug up half the beach", "No tile left unturned"],
+        lines: ["Dug up half the desert", "No tile left unturned"],
         lowest: false,
         entries: game.slots.filter((slot) => game.tilesDug[slot] > 0).map((slot) => ({ slot, value: game.tilesDug[slot], text: countText(game.tilesDug[slot], "Tile") })),
     }),

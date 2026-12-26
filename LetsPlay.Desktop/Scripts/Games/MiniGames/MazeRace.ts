@@ -1,9 +1,10 @@
 import type { MiniGame, MiniGameState, Point, Random, Rectangle } from "../Contract.ts";
-import { apart, clamp, tilesOf } from "../Geometry.ts";
+import { apart, clamp, smooth, tilesOf } from "../Geometry.ts";
 import { between, seeded, shuffle, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
-import { type Paint, type Spot, block, finishLine as chequers, disc, flame, line, nightfall, pillar, shadow, shape, torch, tuft, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, drawGlow, drawLayer, durationText, hudHeight, radii, strokes, terrain, strokeGlow } from "../Theme.ts";
+import { type Paint, type Spot, block, finishLine as chequers, disc, dots, flame, line, nightfall, pillar, shadow, shape, torch, tuft, vignette, flood } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, drawGlow, drawLayer, drawSoon, durationText, ease, glideOf, hudHeight, radii, strokes, terrain, strokeGlow, toldAhead } from "../Theme.ts";
+import { drawCrete, drawCreteLife, drawFireball, drawHall, drawRod, drawThreshold } from "../Toy/Places/MazeRace.ts";
 
 interface Bar extends Point {
     length: number;
@@ -60,7 +61,6 @@ export interface MazeRaceGame extends MiniGameState, Maze {
 interface MazeRaceView {
     endsAt: number;
     walls: Rectangle[];
-    doors: Rectangle[];
     bars: Bar[];
     orbs: Orb[];
     checkpoints: Checkpoint[];
@@ -69,7 +69,7 @@ interface MazeRaceView {
     finished: { [slot: number]: number | undefined };
 }
 
-export const length = 90000;
+const length = 90000;
 export const cell = 78;
 export const columns = 21;
 export const rows = 12;
@@ -155,8 +155,10 @@ const cellPath = (open: Set<string>, from: number, to: number) => {
     return path;
 };
 
+const offsetOf = (bar: Bar, time: number) => bar.length * 1.25 * Math.sin(((time - bar.phase) / bar.period) * Math.PI * 2);
+
 export const barRect = (bar: Bar, time: number): Rectangle | null => {
-    const offset = bar.length * 1.25 * Math.sin(((time - bar.phase) / bar.period) * Math.PI * 2);
+    const offset = offsetOf(bar, time);
     const from = Math.max(0, offset);
     const to = Math.min(bar.length, bar.length + offset);
     if (to <= from) return null;
@@ -457,13 +459,14 @@ const torchesOf = (view: MazeRaceView): Spot[] => {
 };
 
 const drawSparks = (context: Paint, walls: readonly Rectangle[], now: number) => {
-    for (let spark = 0; spark < 60; spark++) {
+    for (const [first, colour] of [colours.warning, terrain.lava, terrain.lava].entries()) dots(context, alpha(colour, 0.7), Array.from({ length: 20 }, (_, third) => {
+        const spark = first + third * 3;
         const turn = now / 1600 + spark * 0.618;
         const rise = turn % 1;
         const each = walls[(Math.floor(turn) * 31 + spark * 17) % walls.length];
         const share = (spark * 0.271 + Math.floor(turn) * 0.37) % 1;
-        disc(context, alpha(spark % 3 ? terrain.lava : colours.warning, Math.sin(rise * Math.PI) * 0.8), each.x + each.width * share + Math.sin(rise * 5 + spark) * 4, each.y + each.height * share - rise * 22, 2.4 - rise);
-    }
+        return [each.x + each.width * share + Math.sin(rise * 5 + spark) * 4, each.y + each.height * share - rise * 22, (2.4 - rise) * Math.sqrt(Math.sin(rise * Math.PI))] as const;
+    }));
 };
 
 const drawBars = (context: Paint, bars: readonly Bar[], now: number) => {
@@ -478,13 +481,30 @@ const drawBars = (context: Paint, bars: readonly Bar[], now: number) => {
     context.fill();
 };
 
-const drawOrb = (context: Paint, orb: Orb, now: number) => {
+const openFor = 260;
+let sights: (Point & { since: number; until: number })[] = [];
+const sightsOf = (own: Point | null, now: number, reach: number) => {
+    const last = sights.at(-1);
+    if (last && last.since > now) sights = [];
+    if (own && last?.until === Infinity && last.since <= now && apart(last, own) < sight * 0.7) Object.assign(last, { x: own.x, y: own.y });
+    else {
+        if (last) last.until = Math.min(last.until, now);
+        if (own) sights.push({ x: own.x, y: own.y, since: now, until: Infinity });
+    }
+    sights = sights.filter(({ until }) => now < until + openFor);
+    return sights.map(({ x, y, since, until }) => ({ x, y, reach: reach * Math.min(ease((now - since) / openFor), 1 - ease((now - until) / openFor)) }));
+};
+
+const drawOrb = (context: Paint, orb: Orb, now: number, isToys: boolean) => {
     const { x, y } = orbAt(orb, now);
     drawGlow(context, x, y, orbRadius * 3.6, colours.danger);
     for (let step = 5; step > 0; step--) {
         const behind = orbAt(orb, now - step * 34);
-        disc(context, alpha(step > 2 ? colours.danger : terrain.lava, 0.5 - step * 0.08), behind.x + Math.sin(now / 60 + step * 2) * 2, behind.y + Math.cos(now / 70 + step) * 2, orbRadius * (1 - step * 0.14));
+        context.globalAlpha = 0.8 - step * 0.13;
+        drawGlow(context, behind.x + Math.sin(now / 60 + step * 2) * 2, behind.y + Math.cos(now / 70 + step) * 2, orbRadius * (1.9 - step * 0.2), step > 2 ? colours.danger : terrain.lava);
     }
+    context.globalAlpha = 1;
+    if (isToys && drawFireball(context, x, y, now)) return;
     disc(context, colours.danger, x, y, orbRadius);
     disc(context, terrain.lava, x, y + 1, orbRadius * 0.72);
     disc(context, colours.warning, x + Math.sin(now / 110) * 2, y + 1 + Math.cos(now / 130) * 2, orbRadius * 0.42);
@@ -510,7 +530,7 @@ export default {
             goAt,
             endsAt: goAt + length,
             ...maze,
-            starts: Object.fromEntries(slots.map((slot, place) => [slot, { x: spot.x, y: Math.round(centre + (place - (slots.length - 1) / 2) * startGap) }])),
+            starts: Object.fromEntries(shuffle(random, slots).map((slot, place) => [slot, { x: spot.x, y: Math.round(centre + (place - (slots.length - 1) / 2) * startGap) }])),
             runners: Object.fromEntries(slots.map((slot) => [slot, { checkpoint: 0, finished: null, returnAt: null, stunnedUntil: 0, safeUntil: goAt + returnGrace, last: spot }])),
         };
     },
@@ -559,7 +579,6 @@ export default {
     view: (game) => ({
         endsAt: game.endsAt,
         walls: game.walls,
-        doors: game.doors,
         bars: game.bars,
         orbs: game.orbs,
         checkpoints: game.checkpoints,
@@ -579,43 +598,56 @@ export default {
 
     draw: (context, view, page) => {
         const maze = `${view.walls.length} ${view.bars[0].phase} ${view.orbs[0].phase}`;
-        drawLayer(context, "mazeRace", maze, (layer) => paintMaze(layer, view), 2.0);
-        context.globalAlpha = 0.6 + 0.3 * Math.sin(page.now / 700);
-        drawLayer(context, "mazeRaceEmbers", maze, (layer) => paintEmbers(layer, view.walls));
-        context.globalAlpha = 1;
-        drawSparks(context, view.walls, page.now);
-        drawBars(context, view.bars, page.now);
-        context.lineCap = "round";
-        context.beginPath();
-        for (const checkpoint of view.checkpoints.slice(1)) {
-            context.moveTo(checkpoint.line, checkpoint.y - cell / 2 + wall / 2 + 3);
-            context.lineTo(checkpoint.line, checkpoint.y + cell / 2 - wall / 2 - 3);
+        const plan = { key: maze, walls: view.walls, entry: rowMiddle(openRowAt(view.walls, mazeLeft)), exit: rowMiddle(openRowAt(view.walls, finishLine - wall / 2)) };
+        const isToys = drawCrete(context, plan, page.now);
+        if (!isToys) {
+            drawLayer(context, "mazeRace", maze, (layer) => paintMaze(layer, view), 2.0);
+            context.globalAlpha = 0.6 + 0.3 * Math.sin(page.now / 700);
+            drawLayer(context, "mazeRaceEmbers", maze, (layer) => paintEmbers(layer, view.walls));
+            context.globalAlpha = 1;
         }
-        strokeGlow(context, colours.accent, [[24, 0.1], [14, 0.2], [strokes.bold, 1]]);
+        drawSparks(context, view.walls, page.now);
+        if (!isToys || !view.bars.every((bar) => drawRod(context, bar, offsetOf(bar, page.now)))) drawBars(context, view.bars, page.now);
         const you = page.you ?? page.slot ?? -1;
         const own = view.starts[you] && view.finished[you] === undefined ? (page.positions?.[you] ?? view.starts[you]) : null;
-        if (own) {
-            const flicker = sight + Math.sin(page.now / 170) * 3 + Math.sin(page.now / 97) * 2;
-            const night = context.createRadialGradient(own.x, own.y, flicker * 0.55, own.x, own.y, flicker);
+        const flicker = sight + Math.sin(page.now / 170) * 3 + Math.sin(page.now / 97) * 2;
+        const holes = sightsOf(own, page.now, flicker);
+        const dark = smooth(glideOf("maze roof", own !== null, page.now, openFor));
+        if (dark && isToys) drawHall(context, holes, dark);
+        else if (dark && holes.length) {
+            const { x, y } = holes[holes.length - 1];
+            const night = context.createRadialGradient(x, y, flicker * 0.55, x, y, flicker);
             night.addColorStop(0, alpha(colours.chrome, 0));
             night.addColorStop(1, colours.chrome);
             context.save();
             context.beginPath();
             context.roundRect(mazeLeft + thirdColumns * cell + wall / 2, hudHeight, thirdColumns * cell - wall, rows * cell + wall / 2, radii.panel);
             context.clip();
-            context.globalAlpha = alphas.faded;
-            drawGlow(context, own.x, own.y, flicker, colours.warning);
-            context.globalAlpha = 1;
+            context.globalAlpha = alphas.faded * dark;
+            drawGlow(context, x, y, flicker, colours.warning);
+            context.globalAlpha = dark;
             context.fillStyle = night;
             context.fillRect(mazeLeft, hudHeight, boardWidth, boardHeight);
-            for (let ash = 0; ash < 18; ash++) {
+            dots(context, alpha(terrain.lava, 0.24), Array.from({ length: 18 }, (_, ash) => {
                 const rise = (page.now / (9000 + ash * 400) + ash * 0.618) % 1;
-                disc(context, alpha(terrain.lava, 0.3 * Math.sin(rise * Math.PI)), mazeLeft + thirdColumns * cell + 30 + ((ash * 149) % 490) + Math.sin(page.now / 1500 + ash) * 18, boardHeight - 60 - rise * 940, 1.8);
-            }
+                return [mazeLeft + thirdColumns * cell + 30 + ((ash * 149) % 490) + Math.sin(page.now / 1500 + ash) * 18, boardHeight - 60 - rise * 940, 2 * Math.sqrt(Math.sin(rise * Math.PI))] as const;
+            }));
             context.restore();
         }
-        for (const orb of view.orbs) drawOrb(context, orb, page.now);
-        for (const [x, y] of torchesOf(view)) flame(context, x, y - 30, page.now);
+        const thresholds = view.checkpoints.slice(1);
+        if (!isToys || !thresholds.every(({ line, y }) => drawThreshold(context, line, y))) {
+            context.lineCap = "round";
+            context.beginPath();
+            for (const checkpoint of thresholds) {
+                context.moveTo(checkpoint.line, checkpoint.y - cell / 2 + wall / 2 + 3);
+                context.lineTo(checkpoint.line, checkpoint.y + cell / 2 - wall / 2 - 3);
+            }
+            strokeGlow(context, colours.accent, [[24, 0.1], [14, 0.2], [strokes.bold, 1]]);
+        }
+        for (const orb of view.orbs) drawOrb(context, orb, page.now, isToys);
+        if (isToys) drawCreteLife(context, plan, page.now);
+        else for (const [x, y] of torchesOf(view)) flame(context, x, y - 30, page.now);
+        if (Object.keys(view.finished).length) drawSoon(context, "20s Left", view.endsAt - firstFinishLeft + toldAhead - page.now);
     },
 
     bot: (view, { now, at, luck }) => {

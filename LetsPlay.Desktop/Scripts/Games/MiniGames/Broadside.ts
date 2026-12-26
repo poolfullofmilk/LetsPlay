@@ -1,13 +1,17 @@
 import type { BotMove, BotPage, BySlot, Control, DrawPage, Effect, Lags, MiniGame, MiniGameState, Pillar, Point, Position, Positions, Random, SomeSlots, Wall } from "../Contract.ts";
 import { angleBetween, apart, clamp, fenceOf, nearestOn, roomiest } from "../Geometry.ts";
 import { behindHost } from "../Lag.ts";
-import { lookOf } from "../Players.ts";
+import { drawMarker, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { lead, zeros } from "../Rounds.ts";
-import { touchesAny } from "../Runner.ts";
-import { block, bush, disc, flood, glint, house, jungleTree, line, oak, type Paint, palm, pine, pool, ring, rocks, shade, shadow, shape, smoke, type Spot, tuft, vignette } from "../Scenery.ts";
-import { alpha, belowCue, boardHeight, boardWidth, colours, countText, cueTop, domed, drawGlow, drawLayer, drawNotice, drawPop, drawShield, drawZone, ease, fadeFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { runnerDrawn, runnerRadius, touchesAny } from "../Runner.ts";
+import { aloft, block, bush, disc, flood, glint, house, jungleTree, line, oak, type Paint, palm, pine, pool, ring, rocks, shade, shadow, shape, smoke, type Spot, tuft, vignette } from "../Scenery.ts";
+import { alpha, belowCue, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawPop, drawShield, drawSoon, drawZone, ease, fadeFor, glideOf, hudHeight, popFor, strokes, terrain, toldAhead } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import { hasToys } from "../Toy/Toys.ts";
+import { drawBang, drawCoast, drawEddy, drawFogBank, drawHull, drawIronBall, drawMuzzle, drawSeaGull, drawShipSmoke, drawSurf, drawTentacle, planked } from "../Toy/Places/Broadside.ts";
+import { drawSplash } from "../Toy/Splash.ts";
+import { drawProp } from "../TreasureTrail/Props.ts";
 
 interface Volley extends Point {
     slot: number;
@@ -21,8 +25,12 @@ interface Fired extends Volley {
     hit: number[];
 }
 
-interface Crate extends Point {
+interface Afloat extends Point {
     born: number;
+}
+
+interface Crate extends Afloat {
+    mends: boolean;
 }
 
 interface Hit extends Point {
@@ -68,11 +76,12 @@ export interface BroadsideGame extends MiniGameState {
     headings: BySlot;
     coast: string;
     perils: { kind: Peril; from: number }[];
+    told: number;
     whirl: Point;
     isles: Pillar[];
     open: Point[];
     banks: Bank[];
-    barrels: { [id: string]: Crate };
+    barrels: { [id: string]: Afloat };
     barrelAt: number;
     blasts: Aimed[];
     blastAt: number;
@@ -117,10 +126,11 @@ export const crateFirst = 5000;
 export const crateEvery = 6000;
 export const cratePoints = 2;
 const crateReach = 50;
+const mendShare = 0.4;
 const cratesMost = 3;
 
 export const judgeWindow = 100;
-const splashFor = 400;
+const splashFor = 450;
 const flightFor = (flight.most / flight.speed) * 1000;
 const bumpReach = 58;
 const bumpSpeed = 420;
@@ -132,7 +142,6 @@ export const room = { isles: 150, edges: 150, starts: 60, reef: 110 };
 export const bay = { left: 44, right: boardWidth - 44, top: hudHeight + 40, bottom: boardHeight - hudHeight - 36 };
 
 export const perils: { [kind in Peril]: string } = { whirl: "Whirlpool", fort: "The Fort Fires", fog: "Fog", reef: "A Long Reef", barrels: "Powder Barrels", kraken: "Kraken" };
-const toldFor = 2600;
 
 export const eddy = { radius: 215, pull: 190, spin: 150, every: 100 };
 export const powder = { radius: 22, reach: 118, count: 7, every: 1500 };
@@ -356,7 +365,7 @@ const fetchCrates = (game: BroadsideGame, fleet: readonly Ship[], lags: Lags, no
         game.crateAt += crateEvery;
         if (Object.keys(game.crates).length < cratesMost && now + lead < game.endsAt) {
             const deep = activeAt(game, "whirl", now) && Object.values(game.crates).every((other) => apart(other, game.whirl) > crateReach);
-            const crate = { ...(deep ? game.whirl : roomiest(spotTries, [...fleet, ...Object.values(game.crates), ...Object.values(game.barrels)], () => pick(game.random, game.open))), born: Math.round(now) + lead };
+            const crate = { ...(deep ? game.whirl : roomiest(spotTries, [...fleet, ...Object.values(game.crates), ...Object.values(game.barrels)], () => pick(game.random, game.open))), born: Math.round(now) + lead, mends: fleet.some(({ slot }) => game.planks[slot] < planksFull) && game.random() < mendShare };
             game.crates[game.nextId++] = crate;
             effects.push({ kind: "sound", name: "signal", at: crate.born });
         }
@@ -370,7 +379,8 @@ const fetchCrates = (game: BroadsideGame, fleet: readonly Ship[], lags: Lags, no
         if (!first || now < first.at + judgeWindow) continue;
         game.points[first.slot] = (game.points[first.slot] ?? 0) + cratePoints;
         game.hits.push({ by: first.slot, x: crate.x, y: crate.y, at: Math.round(now), points: cratePoints });
-        effects.push({ kind: "sound", name: "gem", slot: first.slot });
+        effects.push({ kind: "sound", name: crate.mends ? "heal" : "gem", slot: first.slot });
+        if (crate.mends) game.planks[first.slot] = planksFull;
         delete game.crates[id];
         delete game.touched[id];
     }
@@ -510,16 +520,18 @@ const paintIsle = (context: Paint, isle: Pillar, kind: number, coast: Coast) => 
 
 const shoreAt = (along: number, wave: number) => Math.sin(along / 130 + wave) * 11 + Math.sin(along / 57 + wave * 2) * 5;
 
+const rim = (deep: number): Spot[] => {
+    const spots: Spot[] = [];
+    for (let x = 100; x <= boardWidth - 100; x += 46) spots.push([x, hudHeight + deep + shoreAt(x, 1)]);
+    for (let y = 190; y <= 900; y += 46) spots.push([boardWidth - 8 - deep + shoreAt(y, 2) * 0.6, y]);
+    for (let x = boardWidth - 100; x >= 100; x -= 46) spots.push([x, boardHeight - hudHeight - deep + 8 + shoreAt(x, 3)]);
+    for (let y = 900; y >= 190; y -= 46) spots.push([8 + deep + shoreAt(y, 4) * 0.6, y]);
+    return spots;
+};
+const shoreline = rim(4);
+
 const paintShore = (context: Paint, coast: Coast) => {
     const random = seeded(23);
-    const rim = (deep: number): Spot[] => {
-        const spots: Spot[] = [];
-        for (let x = 100; x <= boardWidth - 100; x += 46) spots.push([x, hudHeight + deep + shoreAt(x, 1)]);
-        for (let y = 190; y <= 900; y += 46) spots.push([boardWidth - 8 - deep + shoreAt(y, 2) * 0.6, y]);
-        for (let x = boardWidth - 100; x >= 100; x -= 46) spots.push([x, boardHeight - hudHeight - deep + 8 + shoreAt(x, 3)]);
-        for (let y = 900; y >= 190; y -= 46) spots.push([8 + deep + shoreAt(y, 4) * 0.6, y]);
-        return spots;
-    };
     const around = (tone: string, deep: number) => {
         context.fillStyle = tone;
         context.beginPath();
@@ -583,6 +595,7 @@ const glitters = Array.from({ length: 46 }, (_, index) => {
 });
 
 const drawWater = (context: Paint, { isles, coast }: BroadsideView, now: number) => {
+    if (drawCoast(context, coast, isles, shoreline, now)) return;
     drawLayer(context, "broadside", `${coast} ${JSON.stringify(isles)}`, (layer) => paintWaters(layer, isles, coasts[coast]));
     for (const { x, y, radius } of isles.filter((isle) => !isRock(isle))) {
         for (const late of [0, 0.5]) {
@@ -613,7 +626,9 @@ const gulls = [[420, 330], [980, 240], [1500, 420], [1120, 800]];
 const drawGulls = (context: Paint, now: number) => {
     for (const [gull, [x, y]] of gulls.entries()) {
         const glide = now / (4600 + gull * 700) + gull * 2.1;
-        drawGull(context, x + Math.cos(glide) * 190, y + Math.sin(glide) * 90, glide + Math.PI / 2, now / 170 + gull * 2);
+        const flight = [x + Math.cos(glide) * 190, y + Math.sin(glide) * 90, glide + Math.PI / 2, now / 170 + gull * 2] as const;
+        shade(context, flight[0] + 30, flight[1] + 42, 17, 9, 0, 0.22);
+        if (!drawSeaGull(context, ...flight)) drawGull(context, ...flight);
     }
 };
 
@@ -626,26 +641,22 @@ interface Sight extends Course {
 
 const sights = new Map<number, Sight>();
 let sightsOf = 0;
+let lastAim: { slot: number; spot: Point; sight: Sight } | undefined;
 const sightOf = (slot: number, spot: Position, view: BroadsideView, now: number): Sight => {
     if (sightsOf !== view.endsAt) sights.clear();
     sightsOf = view.endsAt;
     const last = sights.get(slot);
     const fresh = !last || apart(last, spot) > 150;
     const course = fresh ? { x: spot.x, y: spot.y, way: view.headings[slot] ?? 0 } : courseAfter(last, spot);
-    const shown = fresh ? course.way : last.shown + angleBetween(last.shown, course.way) * (1 - Math.exp((last.at - now) / 60));
+    const shown = fresh ? course.way : last.shown + angleBetween(last.shown, course.way) * (1 - Math.exp((last.at - now) / 110));
     const fires = spot.dashing && isBack(view.backAt[slot], now) && !(last && Math.abs(now - last.thrown) < fireEvery * 0.7);
     const sight = { ...course, shown, at: now, thrown: fires ? now : (last?.thrown ?? -Infinity), volley: fires ? volleyFrom(slot, spot, course.way, view.isles, now) : last?.volley };
     sights.set(slot, sight);
     return sight;
 };
 
-const planked: Spot[] = [[64, 0], [36, -18], [0, -23], [-34, -22], [-49, -14], [-49, 14], [-34, 22], [0, 23], [36, 18]];
-
-const drawShip = (context: Paint, slot: number, { x, y }: Point, way: number, planks: number, now: number, recoil = 0) => {
+const paintShip = (context: Paint, slot: number, planks: number, now: number, recoil: number) => {
     const { colour } = lookOf(slot);
-    context.save();
-    context.translate(x, y);
-    context.rotate(way + Math.sin(now / 620 + slot) * 0.025);
     for (const side of [-1, 1]) line(context, alpha("#ffffff", 0.4), strokes.ring, [[52, side * 9], [22, side * 31], [-22, side * (38 + Math.sin(now / 160) * 2)]]);
     for (const along of [-56, -66]) disc(context, alpha("#ffffff", 0.24), along, Math.sin(now / 130 + along) * 4, 9, 12);
     shade(context, 0, 0, 62, 32);
@@ -673,9 +684,24 @@ const drawShip = (context: Paint, slot: number, { x, y }: Point, way: number, pl
     };
     sail(21, 31, 12);
     sail(-42, 25, 11);
+};
+const drawShip = (context: Paint, slot: number, { x, y }: Point, way: number, planks: number, now: number, recoil = 0) => {
+    shade(context, x + 10, y + 14, 66, 28, way, 0.4);
+    context.save();
+    context.translate(x, y);
+    context.rotate(way + Math.sin(now / 620 + slot) * 0.025);
+    if (!drawHull(context, slot, lookOf(slot).colour, planks, now, recoil)) paintShip(context, slot, planks, now, recoil);
     context.restore();
-    if (planks < planksFull) smoke(context, x - Math.cos(way) * 30, y - Math.sin(way) * 30, now + slot * 900, planks === 1 ? 2 : 1.2);
-    if (planks === 1) smoke(context, x + Math.cos(way) * 26, y + Math.sin(way) * 26, now + slot * 1300 + 700, 1.8);
+    const smoked = (along: number, late: number, size: number) => {
+        const fire = [x + Math.cos(way) * along, y + Math.sin(way) * along, now + slot * late, size] as const;
+        if (!drawShipSmoke(context, ...fire)) smoke(context, ...fire);
+    };
+    if (planks < planksFull) smoked(-30, 900, planks === 1 ? 2 : 1.2);
+    if (planks === 1) smoked(26, 1300, 1.8);
+};
+
+const ripple = (context: Paint, strength: number, x: number, y: number, reach: number) => {
+    if (!drawSurf(context, strength, x, y, reach)) ring(context, alpha("#ffffff", strength), strokes.ring, x, y, reach);
 };
 
 const drawWreck = (context: Paint, { slot, x, y, way, at }: Wreck, now: number) => {
@@ -683,7 +709,7 @@ const drawWreck = (context: Paint, { slot, x, y, way, at }: Wreck, now: number) 
     if (share >= 1) return;
     for (const late of [0, 0.2, 0.4]) {
         const grown = clamp((share - late) / 0.6, 0, 1);
-        ring(context, alpha("#ffffff", 0.5 * Math.sin(grown * Math.PI)), strokes.ring, x, y, 24 + grown * 70);
+        ripple(context, 0.5 * Math.sin(grown * Math.PI), x, y, 24 + grown * 70);
     }
     context.save();
     context.globalAlpha = 1 - ease(clamp((share - 0.35) / 0.6, 0, 1));
@@ -703,12 +729,12 @@ const drawWreck = (context: Paint, { slot, x, y, way, at }: Wreck, now: number) 
     }
 };
 
-const drawCrate = (context: Paint, { x, y, born }: Crate, now: number) => {
+const drawCrate = (context: Paint, { x, y, born, mends }: Crate, now: number) => {
     if (now < born) return;
     const grown = ease((now - born) / fadeFor);
     const bob = Math.sin(now / 420 + x) * 3;
     context.globalAlpha = grown;
-    drawGlow(context, x, y, 74 + Math.sin(now / 260) * 6, colours.warning);
+    drawGlow(context, x, y, 74 + Math.sin(now / 260) * 6, mends ? colours.danger : colours.warning);
     const spread = (now / 1500 + x) % 1;
     ring(context, alpha("#ffffff", 0.4 * (1 - spread)), strokes.thin, x, y + 6, 26 + spread * 22, 18 + spread * 15);
     context.save();
@@ -718,9 +744,14 @@ const drawCrate = (context: Paint, { x, y, born }: Crate, now: number) => {
     block(context, terrain.timber, -24, -22, 48, 44, 8);
     for (const down of [-18, -4.5, 9]) block(context, "#c99b62", -20, down, 40, 11, 4);
     for (const side of [-20, 10]) block(context, "#a5783f", side, -19, 10, 38, 4);
-    glint(context, colours.warning, 0, -1, 15);
+    if (mends) drawProp(context, "heart", 0, -1, { size: 0.5 + 0.04 * Math.sin(now / 180) });
+    else glint(context, colours.warning, 0, -1, 15);
     context.restore();
     context.globalAlpha = 1;
+};
+
+const drawBall = (context: Paint, x: number, y: number, reach: number) => {
+    if (!drawIronBall(context, x, y, reach)) disc(context, domed(context, "#3c434b", x, y, reach), x, y, reach);
 };
 
 const drawVolley = (context: Paint, volley: Volley, now: number) => {
@@ -730,18 +761,20 @@ const drawVolley = (context: Paint, volley: Volley, now: number) => {
     for (const [ball, end] of volley.ends.entries()) {
         if (age < 320) {
             const { x, y } = ballAt(volley, ball, 6 + age * 0.05);
-            disc(context, alpha("#ffffff", 0.75 * (1 - age / 320)), x, y, 7 + age * 0.04);
+            const [reach, left] = [7 + age * 0.04, 0.75 * (1 - age / 320)];
+            if (!drawMuzzle(context, x, y, reach, left)) disc(context, alpha("#ffffff", left), x, y, reach);
         }
         if (gone < end) {
             const { x, y } = ballAt(volley, ball, gone);
             const high = Math.sin((gone / flight.most) * Math.PI);
-            disc(context, alpha(colours.chrome, 0.25), x, y + 5 + high * 7, ballRadius * 0.9, ballRadius * 0.7);
-            disc(context, domed(context, "#3c434b", x, y, ballRadius * (1 + high * 0.35)), x, y, ballRadius * (1 + high * 0.35));
+            aloft(context, x, y, ballRadius * 1.1, 5 + high * 16, 0.5);
+            drawBall(context, x, y, ballRadius * (1 + high * 0.35));
             continue;
         }
         const splash = (age - (end / flight.speed) * 1000) / splashFor;
         if (splash >= 1) continue;
         const { x, y } = ballAt(volley, ball, end);
+        if (drawSplash(context, x, y, 30, splash * splashFor, 0.9)) continue;
         ring(context, alpha("#ffffff", 0.8 * (1 - splash)), strokes.thin, x, y, 6 + ease(splash) * 20);
         for (let drop = 0; drop < 5; drop++) {
             const [turn, reach] = [drop * 1.26 + ball, ease(splash) * 22];
@@ -750,9 +783,10 @@ const drawVolley = (context: Paint, volley: Volley, now: number) => {
     }
 };
 
-const drawAim = (context: Paint, slot: number, spot: Point, sight: Sight, view: BroadsideView, now: number) => {
+const drawAim = (context: Paint, slot: number, spot: Point, sight: Sight, view: BroadsideView, now: number, shown: number) => {
     const volley = volleyFrom(slot, spot, sight.way, view.isles, now);
     const loaded = ease((now - sight.thrown - fireEvery + fadeFor) / fadeFor);
+    context.globalAlpha = shown;
     for (const [ball, end] of volley.ends.entries()) {
         for (let gone = 26; gone < end - 10; gone += 24) {
             const { x, y } = ballAt(volley, ball, gone);
@@ -761,6 +795,7 @@ const drawAim = (context: Paint, slot: number, spot: Point, sight: Sight, view: 
         const { x, y } = ballAt(volley, ball, end);
         ring(context, alpha(terrain.cap, 0.2 + 0.4 * loaded), strokes.hair, x, y, ballRadius);
     }
+    context.globalAlpha = 1;
 };
 
 const drawWhirl = (context: Paint, { x, y }: Point, now: number, grown: number) => {
@@ -772,7 +807,7 @@ const drawWhirl = (context: Paint, { x, y }: Point, now: number, grown: number) 
     context.beginPath();
     context.arc(x, y, reach, 0, Math.PI * 2);
     context.fill();
-    for (let arm = 0; arm < 5; arm++) {
+    for (let arm = 0; !drawEddy(context, { x, y }, now, grown) && arm < 5; arm++) {
         const spin = now / 620 + (arm * Math.PI * 2) / 5;
         const swirled = (from: number, to: number) => Array.from({ length: 9 }, (_, step): Spot => {
             const share = from + ((to - from) * step) / 8;
@@ -784,17 +819,18 @@ const drawWhirl = (context: Paint, { x, y }: Point, now: number, grown: number) 
     disc(context, "rgba(6, 30, 48, 0.8)", x, y, 20 * grown);
 };
 
-const drawBarrel = (context: Paint, { x, y, born }: Crate, now: number) => {
+const drawBarrel = (context: Paint, { x, y, born }: Afloat, now: number) => {
     if (now < born) return;
-    const size = powder.radius * (0.5 + 0.5 * ease((now - born) / fadeFor));
+    const [size, grown] = [powder.radius, 0.5 + 0.5 * ease((now - born) / fadeFor)];
     const bob = Math.sin(now / 480 + x) * 3;
-    ring(context, alpha("#ffffff", 0.35), strokes.thin, x, y + 4, size * 1.5 + bob, size * 1.2 + bob);
+    ring(context, alpha("#ffffff", 0.35), strokes.thin, x, y + 4, size * grown * 1.5 + bob, size * grown * 1.2 + bob);
     context.save();
     context.translate(x, y + bob);
+    context.scale(grown, grown);
     context.rotate(Math.sin(now / 700 + y) * 0.12);
     block(context, colours.chrome, -size * 0.92, -size * 1.1, size * 1.84, size * 2.2, size * 0.7);
     block(context, "#d8473f", -size * 0.8, -size, size * 1.6, size * 2, size * 0.6);
-    block(context, "#ee7a6c", -size * 0.56, -size * 0.84, size * 0.34, size * 1.68, size * 0.17);
+    if (!hasToys()) block(context, "#ee7a6c", -size * 0.56, -size * 0.84, size * 0.34, size * 1.68, size * 0.17);
     for (const down of [-0.62, 0.44]) block(context, "#3c434b", -size * 0.84, down * size, size * 1.68, size * 0.2, 2);
     disc(context, "#f5f0e4", 0, 0, size * 0.42);
     disc(context, "#3c434b", 0, size * 0.03, size * 0.25);
@@ -823,6 +859,7 @@ const drawArm = (context: Paint, x: number, y: number, share: number, now: numbe
     const up = share < 0.18 ? ease(share / 0.18) : 1 - ease((share - 0.5) / 0.5);
     if (up <= 0) return;
     const side = Math.round(x) % 2 ? 1 : -1;
+    if (drawTentacle(context, x, y, side, up, now)) return;
     const curl = Math.sin(now / 150) * 6;
     const at = (along: number): Point => ({ x: x + side * (Math.sin(along * 3.3) * 42 + along * curl), y: y + 14 - along * 132 * up });
     const blobs = (colour: string, parts: readonly number[], blob: (part: number) => readonly [left: number, top: number, wide: number, high: number]) => {
@@ -848,21 +885,23 @@ const drawBlast = (context: Paint, { kind, x, y, at, from }: Blast, now: number)
     if (from && left > 0 && left < 900) {
         const share = 1 - left / 900;
         const [ballX, ballY, high] = [from.x + (x - from.x) * share, from.y + (y - from.y) * share, Math.sin(share * Math.PI) * 130];
-        disc(context, alpha(colours.chrome, 0.28), ballX, ballY, 13, 10);
-        disc(context, domed(context, "#3c434b", ballX, ballY - high, 15), ballX, ballY - high, 13 + high * 0.04);
+        aloft(context, ballX, ballY - high, 17, high, 0.6);
+        drawBall(context, ballX, ballY - high, 13 + high * 0.04);
         return;
     }
     if (left > 0) return;
     const share = -left / blast.shows;
     if (kind === "arm") return drawArm(context, x, y, share, now);
     const reach = kind === "powder" ? powder.reach : blast.reach;
-    drawBurst(context, x, y, reach * 1.1, kind === "powder" ? colours.warning : "#ffffff", share * 1.4, 16);
-    if (share < 0.5) disc(context, alpha(kind === "powder" ? "#ffb347" : "#ffffff", 0.7 * (1 - share * 2)), x, y, reach * (0.4 + ease(share * 2) * 0.5));
-    for (const late of [0, 0.2]) if (share > late) ring(context, alpha("#ffffff", 0.7 * (1 - share)), strokes.ring, x, y, reach * ease((share - late) * 1.6));
+    const isToy = kind === "powder" ? drawBang(context, x, y, reach, share) : drawSplash(context, x, y, reach * 1.4, -left, 0.9);
+    if (kind === "powder" || !isToy) drawBurst(context, x, y, reach * 1.1, kind === "powder" ? colours.warning : "#ffffff", share * 1.4, 16);
+    if (!isToy && share < 0.5) disc(context, alpha(kind === "powder" ? "#ffb347" : "#ffffff", 0.7 * (1 - share * 2)), x, y, reach * (0.4 + ease(share * 2) * 0.5));
+    for (const late of [0, 0.2]) if (share > late) ripple(context, 0.7 * (1 - share), x, y, reach * ease((share - late) * 1.6));
 };
 
 const puffs = Array.from({ length: 13 }, (_, puff) => ({ turn: (puff * Math.PI * 2) / 13, out: 0.74 + 0.1 * Math.sin(puff * 2.7), size: 0.3 + 0.09 * Math.sin(puff * 1.9 + 1) }));
 const drawBank = (context: Paint, { x, y, radius }: Pillar, now: number, shown: number) => {
+    if (drawFogBank(context, { x, y, radius }, now, shown)) return;
     const roll = now / 9000 + radius;
     const lobes = (shrunk: number, lift: number) => {
         context.beginPath();
@@ -884,6 +923,10 @@ const drawBank = (context: Paint, { x, y, radius }: Pillar, now: number, shown: 
 
 const drawFleet = (context: Paint, view: BroadsideView, page: DrawPage) => {
     const { now, positions, you } = page;
+    if (now < view.endsAt - length) {
+        for (const mends of [false, true]) drawCrate(context, { x: 0, y: 0, born: 0, mends }, now);
+        drawBarrel(context, { x: 0, y: 0, born: 0 }, now);
+    }
     drawWater(context, view, now);
     const whirled = view.perils.find(({ kind }) => kind === "whirl");
     if (whirled) drawWhirl(context, view.whirl, now, ease((now - whirled.from + 900) / 900));
@@ -895,13 +938,19 @@ const drawFleet = (context: Paint, view: BroadsideView, page: DrawPage) => {
         const slot = Number(key);
         return spot && isBack(view.backAt[slot], now) ? [{ slot, spot, sight: sightOf(slot, spot, view, now) }] : [];
     });
-    for (const { slot, spot, sight } of fleet) if (slot === you) drawAim(context, slot, spot, sight, view, now);
+    const yours = fleet.find(({ slot }) => slot === you);
+    if (yours) lastAim = yours;
+    const aims = ease(glideOf("broadsideAim", yours !== undefined, now));
+    if (lastAim && aims) drawAim(context, lastAim.slot, lastAim.spot, lastAim.sight, view, now, aims);
     const foggy = activeAt(view, "fog", now);
     const veiled = ({ slot, spot }: (typeof fleet)[number]) => foggy && slot === you && inFog(view, spot, now);
     const launch = ({ slot, spot, sight }: (typeof fleet)[number]) => {
         const recoil = clamp(1 - (now - sight.thrown) / 260, 0, 1);
+        context.globalAlpha = ease((now - (view.backAt[slot] ?? -Infinity)) / fadeFor);
         drawShip(context, slot, spot, sight.shown, view.planks[slot] ?? planksFull, now, recoil);
-        if (isSafe(view.backAt[slot], now)) drawShield(context, spot.x, spot.y, 66);
+        context.globalAlpha = 1;
+        if (foggy) drawMarker(context, slot, spot.x, spot.y, runnerRadius * runnerDrawn);
+        drawShield(context, slot, (view.backAt[slot] ?? -Infinity) + safeFor, now, spot.x, spot.y, 66);
     };
     for (const ship of fleet.sort((one, other) => Number(one.slot === you) - Number(other.slot === you))) if (!veiled(ship)) launch(ship);
     if (foggy) for (const bank of view.banks) drawBank(context, bankAt(bank, now), now, ease((now - view.perils.find(({ kind }) => kind === "fog")!.from) / 1200));
@@ -916,8 +965,7 @@ const drawFleet = (context: Paint, view: BroadsideView, page: DrawPage) => {
         drawBurst(context, x, y, points > 1 ? 110 : 64, lookOf(by).colour, (now - at) / popFor, points > 1 ? 14 : 9);
         drawPop(context, `+${points}`, x, y - 34, now - at, lookOf(by).colour);
     }
-    const told = view.perils.find(({ from }) => now > from - 1500 && now < from + toldFor);
-    if (told) drawNotice(context, { text: perils[told.kind], top: cueTop });
+    for (const { kind, from } of view.perils) drawSoon(context, perils[kind], from - now);
 };
 
 const steerOf = (view: BroadsideView, { slot, now, at, positions, luck, noticed }: BotPage): BotMove => {
@@ -976,6 +1024,7 @@ export default {
     air: "glitter",
     golden: "points",
     noticeTop: belowCue,
+    luckySpots: (game) => game.open,
 
     start: (slots, random, goAt, spots): BroadsideGame => {
         const starts = Object.fromEntries(Object.entries(spots).map(([slot, { x, y }]) => [slot, { x: clamp(x, bay.left + 60, bay.right - 60), y: clamp(y, bay.top + 60, bay.bottom - 60) }]));
@@ -996,6 +1045,7 @@ export default {
             headings,
             coast: pick(random, Object.keys(coasts)),
             perils: [{ kind: first, from: goAt }, { kind: second, from: goAt + length / 2 }],
+            told: 1,
             whirl: whirl ?? { x: 0, y: 0 },
             isles,
             open,
@@ -1024,6 +1074,11 @@ export default {
     },
 
     tick: (game, now, positions, lags, effects) => {
+        const coming = game.perils[game.told];
+        if (coming && now >= coming.from - toldAhead - lead) {
+            game.told++;
+            effects.push({ kind: "sound", name: "whistle", at: coming.from - toldAhead });
+        }
         const fleet: Ship[] = [];
         for (const slot of game.slots) {
             const spot = positions[slot];
@@ -1081,8 +1136,6 @@ export default {
     draw: drawFleet,
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
-
-    luckySpots: (game) => game.open,
 
     done: (game, now) => now >= game.endsAt,
 

@@ -174,8 +174,8 @@ export async function run({ check, fakeContext }: Harness) {
         }
     }
     const standings = QuickDraw.standings(party);
-    check("seven rounds, the fastest scoring most, then done after the last results", roundsSeen === rounds && party.round === rounds && doneAt >= party.endedAt! + revealFor && doneAt < party.endedAt! + revealFor + frame && standings.map((standing) => standing.score).join() === "21,14,7", `${roundsSeen} rounds, ${standings.map((standing) => standing.score).join()}, ${((doneAt - goAt) / 1000).toFixed(1)} s`);
-    check("quick draw views survive JSON and draw in every phase", !faults.length && context.calls.count > 0 && QuickDraw.control().mode === "point" && QuickDraw.scoreOf(QuickDraw.view(party), 0) === "21" && QuickDraw.view(party).endsAt === null, [...new Set(faults)].join("; "));
+    check("twelve rounds, the fastest scoring most, then done after the last results", roundsSeen === rounds && party.round === rounds && doneAt >= party.endedAt! + revealFor && doneAt < party.endedAt! + revealFor + frame && standings.map((standing) => standing.score).join() === "36,24,12", `${roundsSeen} rounds, ${standings.map((standing) => standing.score).join()}, ${((doneAt - goAt) / 1000).toFixed(1)} s`);
+    check("quick draw views survive JSON and draw in every phase", !faults.length && context.calls.count > 0 && QuickDraw.control().mode === "point" && QuickDraw.scoreOf(QuickDraw.view(party), 0) === "36" && QuickDraw.view(party).endsAt === null, [...new Set(faults)].join("; "));
 
     const lightning = QuickDraw.award(party);
     const best = party.best[0]!;

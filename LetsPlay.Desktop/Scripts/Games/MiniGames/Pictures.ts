@@ -22,8 +22,86 @@ const hole = "hole";
 const claw: Knot[] = [[14, 44, 1], [4, 30], [10, 14], [16, 28, 1], [24, 14], [28, 32], [14, 44, 1]];
 const bow: Knot[] = [[50, 26, 1], [30, 22], [26, 6], [42, 8], [50, 26, 1]];
 const frond: Knot[] = [[46, 26, 1], [26, 8], [4, 26, 1], [26, 22], [46, 26, 1]];
+const rod = (x: number, y: number, toX: number, toY: number, wide = 6): Knot[] => {
+    const far = Math.hypot(toX - x, toY - y) * 2;
+    const [over, down] = [((toY - y) / far) * wide, ((x - toX) / far) * wide];
+    return cut(x + over, y + down, toX + over, toY + down, toX - over, toY - down, x - over, y - down);
+};
+const arch = (reach: number): Knot[] => {
+    const side = (far: number) => Array.from({ length: 9 }, (_, turn): Knot => [50 - Math.cos((turn * Math.PI) / 8) * far, 84 - Math.sin((turn * Math.PI) / 8) * far * 1.3]);
+    return [...side(reach), ...side(reach - 8).reverse(), side(reach)[0]];
+};
+const rays = Array.from({ length: 17 }, (_, ray): Knot => {
+    const far = ray % 2 ? 33 : 48;
+    return [50 + Math.cos((ray * Math.PI) / 8) * far, 50 + Math.sin((ray * Math.PI) / 8) * far, 1];
+});
+const inner = (knots: Knot[], share: number): Knot[] => knots.map(([x, y]) => [50 + (x - 50) * share, 54 + (y - 54) * share, 1]);
+const [ear, floppy, wing] = [cut(17, 16, 29, 27, 15, 36), blob(28, 16, 34, 15, 42, 36, 36, 37), cut(84, 52, 97, 60, 97, 72, 84, 67)];
 
-const own: { [word: string]: Part[] } = {
+const pictures: { [word: string]: Part[] } = {
+    Cat: [orange, outlines.cat, pink, ear, flipped(ear), cream, ring(50, 72, 18, 12), red, cut(45, 64, 55, 64, 50, 70), dot(34, 50), dot(66, 50), line(26, 70, 8, 66), line(26, 75, 10, 79), line(74, 70, 92, 66), line(74, 75, 90, 79), bend(43, 75, 47, 79, 50, 75, 53, 79, 57, 75)],
+    Duck: [yellow, outlines.duck, orange, [[4, 34, 1], [12, 31], [21, 28, 1], [25, 37], [24, 45, 1], [4, 34, 1]], gold, [[46, 62, 1], [62, 58], [84, 54, 1], [74, 74], [56, 78], [46, 62, 1]], dot(38, 20)],
+    Rabbit: ["#d9c4ae", outlines.rabbit, pink, floppy, flipped(floppy), white, ring(50, 82, 13, 10), red, cut(46, 73, 54, 73, 50, 78), dot(42, 62), dot(58, 62), bend(44, 82, 47, 86, 50, 82, 53, 86, 56, 82)],
+    Fish: [orange, outlines.fish, gold, blob(56, 32, 62, 42, 62, 58, 56, 68, 52, 58, 52, 42), white, ring(80, 45, 6), dot(81, 45), bend(88, 57, 84, 59, 80, 57)],
+    Snail: [bread, [[6, 44, 1], [18, 44, 1], [24, 64], [44, 76], [98, 88, 1], [30, 91], [12, 82], [6, 62], [6, 44, 1]], "#c9733f", ring(58, 48, 29), bend(60, 48, 66, 44, 68, 54, 56, 60, 46, 48, 56, 32, 76, 40, 76, 60), line(9, 46, 5, 26), line(15, 46, 21, 26), dot(5, 25), dot(21, 25), bend(9, 68, 13, 72, 18, 70)],
+    Butterfly: [pink, outlines.butterfly, yellow, ring(76, 26, 8, 9), ring(24, 26, 8, 9), purple, ring(71, 72, 8), ring(29, 72, 8), ink, ring(50, 48, 4, 20), bend(50, 30, 45, 18, 36, 14), bend(50, 30, 55, 18, 64, 14)],
+    Octopus: [purple, outlines.octopus, pink, ring(33, 44, 5, 3), ring(67, 44, 5, 3), dot(40, 34), dot(60, 34), bend(44, 44, 50, 49, 56, 44)],
+    Dinosaur: [green, outlines.dinosaur, leaf, ring(54, 54, 6, 5), ring(69, 60, 5, 4), ring(42, 63, 5, 4), dot(14, 17), bend(6, 25, 11, 27, 16, 25)],
+    Spider: [slate, ring(50, 60, 22, 20), ring(50, 36, 14, 12), red, cut(50, 50, 57, 60, 50, 70, 43, 60), white, ring(44, 34, 5), ring(56, 34, 5), dot(44, 35), dot(56, 35), ...doodles.animals.Spider.slice(2)],
+    Snake: [green, [[4, 82, 1], [18, 58], [34, 68], [47, 74], [56, 56], [60, 32], [78, 20], [95, 28], [93, 40], [78, 38], [73, 50], [70, 72], [56, 90], [36, 84], [22, 74], [4, 82, 1]], leaf, ring(64, 58, 4), ring(57, 80, 4), ring(34, 76, 3), dot(84, 28), line(94, 35, 99, 38)],
+    Turtle: [green, ring(89, 50, 10, 9), box(22, 60, 13, 17), box(60, 60, 13, 17), leaf, [[10, 64, 1], [20, 36], [46, 22], [72, 36], [82, 64, 1], [10, 64, 1]], wood, cut(46, 30, 57, 38, 53, 51, 39, 51, 35, 38), cut(28, 44, 34, 57, 18, 59), cut(64, 44, 74, 59, 58, 57), dot(92, 47), bend(88, 55, 92, 57, 96, 54)],
+    Pig: ["#cf86a4", cut(21, 34, 17, 8, 44, 22), flipped(cut(21, 34, 17, 8, 44, 22)), pink, ring(50, 54, 38, 34), "#cf86a4", ring(50, 62, 15, 11), dot(45, 61), dot(55, 61), dot(34, 44), dot(66, 44), bend(40, 78, 50, 83, 60, 78)],
+    Apple: [red, outlines.apple.slice(0, -1), leaf, [[54, 16, 1], [64, 3], [86, 4, 1], [75, 17], [54, 16, 1]], line(50, 28, 53, 8), bend(20, 48, 21, 37, 29, 30)],
+    Mushroom: [cream, [[39, 48, 1], [34, 93, 1], [66, 93, 1], [61, 48, 1], [39, 48, 1]], red, [[6, 52, 1], [16, 22], [50, 8], [84, 22], [94, 52, 1], [6, 52, 1]], white, ring(36, 32, 8, 7), ring(64, 28, 7, 6), ring(79, 43, 5, 4), ring(19, 43, 5, 4)],
+    Pizza: [yellow, [[12, 28, 1], [50, 14], [88, 28, 1], [50, 97, 1], [12, 28, 1]], wood, [[8, 26, 1], [50, 3], [92, 26, 1], [86, 36, 1], [50, 19], [14, 36, 1], [8, 26, 1]], red, ring(38, 42, 8, 7), ring(63, 46, 8, 7), ring(50, 70, 7), leaf, ring(50, 33, 4, 3), ring(50, 55, 4, 3)],
+    "Ice Cream": [wood, cut(28, 44, 72, 44, 50, 98), line(37, 62, 56, 82), line(63, 62, 44, 82), pink, [[22, 44, 1], [24, 20], [50, 8], [76, 20], [78, 44, 1], [64, 52], [50, 45], [36, 52], [22, 44, 1]], red, ring(50, 8, 7), line(36, 26, 40, 30), line(61, 22, 65, 27), line(50, 34, 55, 36)],
+    Banana: [yellow, doodles.food.Banana[0], brown, cut(12, 25, 24, 19, 21, 8, 13, 11), cut(94, 65, 89, 53, 95, 52, 99, 61), bend(20, 32, 34, 58, 60, 70, 86, 61)],
+    Carrot: [leaf, cut(45, 30, 26, 10, 41, 15, 50, 1, 59, 15, 74, 10, 55, 30), orange, [[30, 34, 1], [50, 98, 1], [70, 34, 1], [50, 26], [30, 34, 1]], line(35, 48, 46, 50), line(64, 58, 54, 61), line(43, 70, 50, 72)],
+    Cake: [bread, box(12, 52, 76, 40), pink, box(12, 72, 76, 9), white, [[8, 50, 1], [92, 50, 1], [88, 62], [78, 69], [68, 58], [56, 70], [44, 58], [32, 70], [20, 60], [8, 50, 1]], blue, box(46, 26, 8, 25), yellow, [[50, 5, 1], [57, 17], [50, 27], [43, 17], [50, 5, 1]], red, ring(26, 47, 6), ring(74, 47, 6)],
+    Lollipop: [white, box(47, 58, 6, 41), red, ring(50, 32, 30), white, ring(50, 32, 21), red, ring(50, 32, 12)],
+    Moon: [yellow, outlines.moon, gold, ring(27, 38, 5), ring(24, 60, 4), ring(38, 79, 4)],
+    Star: [gold, outlines.star, yellow, inner(outlines.star, 0.56)],
+    Lightning: [gold, outlines.lightning],
+    Raindrop: [blue, outlines.drop, sky, blob(34, 62, 40, 58, 41, 70, 46, 80, 38, 78)],
+    "Pine Tree": [brown, box(42, 80, 16, 17), leaf, cut(50, 4, 72, 30, 61, 30, 84, 56, 67, 56, 94, 83, 6, 83, 33, 56, 16, 56, 39, 30, 28, 30)],
+    Cactus: [green, outlines.cactus, pink, ring(50, 6, 8, 5), wood, cut(28, 80, 72, 80, 66, 98, 34, 98), line(46, 18, 46, 72), line(54, 18, 54, 72)],
+    Sun: [gold, rays, yellow, ring(50, 50, 27), dot(41, 46), dot(59, 46), bend(40, 57, 50, 63, 60, 57)],
+    Cloud: [white, doodles.outside.Cloud[0]],
+    Flower: [leaf, box(47, 56, 6, 42), [[50, 88, 1], [62, 70], [80, 70, 1], [70, 86], [50, 88, 1]], pink, ...doodles.outside.Flower.slice(1, 6), yellow, ring(50, 34, 10)],
+    Rainbow: [red, arch(48), orange, arch(40), yellow, arch(32), green, arch(24), blue, arch(16), white, blob(2, 84, 10, 72, 22, 74, 30, 84, 22, 94, 8, 94), flipped(blob(2, 84, 10, 72, 22, 74, 30, 84, 22, 94, 8, 94))],
+    Snowman: [white, ring(50, 74, 24), ring(50, 36, 17), red, cut(35, 48, 65, 48, 66, 56, 34, 56), slate, box(37, 2, 26, 18), box(28, 17, 44, 6), orange, cut(50, 34, 70, 39, 50, 42), dot(44, 31), dot(56, 31), dot(50, 68), dot(50, 80)],
+    Car: [red, outlines.car, sky, cut(39, 30, 49, 30, 49, 46, 29, 46), cut(54, 30, 64, 30, 74, 46, 54, 46), slate, ring(26, 75, 12), ring(76, 75, 12), steel, ring(26, 75, 5), ring(76, 75, 5), yellow, ring(92, 59, 4, 5)],
+    Plane: [blue, outlines.plane, white, ring(50, 16, 4, 7), red, wing, flipped(wing), cut(56, 80, 70, 92, 70, 98, 50, 92, 30, 98, 30, 92, 44, 80)],
+    Rocket: [red, outlines.rocket, white, [[50, 4, 1], [65, 26], [65, 76, 1], [35, 76, 1], [35, 26], [50, 4, 1]], red, cut(50, 4, 61, 20, 39, 20), sky, ring(50, 40, 9)],
+    Sailboat: [wood, box(46, 4, 5, 66), white, cut(54, 8, 90, 60, 54, 60), red, cut(43, 18, 43, 60, 16, 60), brown, cut(6, 68, 94, 68, 76, 93, 24, 93)],
+    Bicycle: [slate, ring(21, 70, 20), ring(79, 70, 20), hole, ring(21, 70, 14), ring(79, 70, 14), red, rod(21, 70, 37, 42), rod(37, 42, 67, 42), rod(67, 42, 48, 70), rod(48, 70, 21, 70), rod(48, 70, 35, 32), rod(79, 70, 65, 28), brown, box(25, 27, 19, 6), line(64, 28, 76, 22)],
+    "Hot Air Balloon": [red, doodles.travel["Hot Air Balloon"][0], yellow, [[50, 2, 1], [36, 36], [46, 70, 1], [54, 70, 1], [64, 36], [50, 2, 1]], brown, box(41, 82, 18, 16), line(41, 70, 43, 82), line(59, 70, 57, 82)],
+    Train: [slate, cut(66, 22, 84, 22, 80, 48, 70, 48), green, box(36, 46, 56, 30), red, box(8, 26, 32, 50), box(4, 20, 40, 8), sky, box(15, 34, 18, 16), slate, ring(24, 84, 11), ring(50, 84, 11), ring(76, 84, 11), steel, ring(24, 84, 4), ring(50, 84, 4), ring(76, 84, 4), gold, ring(91, 57, 5)],
+    House: [cream, box(20, 44, 60, 50), red, cut(3, 48, 50, 5, 97, 48), brown, box(41, 64, 18, 30), sky, box(25, 56, 11, 13), box(64, 56, 11, 13)],
+    Castle: [steel, outlines.castle, red, cut(18, 2, 32, 8, 18, 14), cut(82, 2, 96, 8, 82, 14), slate, ring(18, 46, 4, 7), ring(82, 46, 4, 7), line(18, 2, 18, 18), line(82, 2, 82, 18)],
+    Bridge: [blue, blob(2, 90, 26, 86, 50, 90, 74, 86, 98, 90, 96, 98, 4, 98), red, rod(1, 64, 99, 64, 7), rod(26, 14, 26, 88, 7), rod(74, 14, 74, 88, 7), doodles.places.Bridge[3], ...[14, 38, 50, 62, 86].map((x) => line(x, 50 + Math.abs(x - 50) * 0.02, x, 62))],
+    Lighthouse: [white, cut(34, 96, 42, 34, 58, 34, 66, 96), red, cut(40, 48, 60, 48, 61.5, 60, 38.5, 60), cut(36.8, 74, 63.2, 74, 64.7, 86, 35.3, 86), yellow, box(42, 19, 16, 15), slate, box(37, 32, 26, 5), red, cut(35, 19, 50, 3, 65, 19), slate, ring(50, 95, 30, 5)],
+    Tent: [red, cut(4, 84, 50, 12, 96, 84), cream, cut(50, 14, 72, 84, 28, 84), brown, cut(50, 44, 63, 84, 37, 84), line(50, 14, 50, 3)],
+    Windmill: [cream, cut(36, 97, 43, 42, 57, 42, 64, 97), red, [[39, 45, 1], [42, 31], [50, 27], [58, 31], [61, 45, 1], [39, 45, 1]], brown, box(45, 80, 10, 17), white, ...doodles.places.Windmill.slice(1, 5), gold, ring(50, 38, 5)],
+    Key: [gold, outlines.key, hole, ring(22, 50, 7)],
+    Umbrella: [red, outlines.umbrella.slice(0, 11), bend(50, 42, 50, 82, 41, 94, 30, 84), bend(50, 6, 37, 24, 36, 51), bend(50, 6, 63, 24, 64, 51)],
+    Mug: [blue, outlines.mug, hole, [[71, 42, 1], [83, 41], [81, 55], [69, 60, 1], [71, 42, 1]], white, cut(14, 38, 70, 38, 69, 52, 15, 52)],
+    Bell: [brown, ring(50, 88, 8), gold, ring(50, 8, 6), yellow, outlines.bell, gold, cut(12, 80, 20, 70, 80, 70, 88, 80)],
+    Crown: [gold, outlines.crown, "#dfa030", cut(12.5, 74, 87.5, 74, 86, 85, 14, 85), red, ring(50, 57, 6, 8), blue, ring(28, 65, 5), ring(72, 65, 5), yellow, ring(6, 26, 5), ring(50, 12, 6), ring(94, 26, 5)],
+    Glasses: [slate, ring(26, 52, 22), ring(74, 52, 22), rod(44, 48, 56, 48, 5), sky, ring(26, 52, 16), ring(74, 52, 16), line(6, 45, 1, 34), line(94, 45, 99, 34)],
+    Clock: [brown, ring(50, 50, 46), cream, ring(50, 50, 38), line(50, 23, 50, 50, 68, 61), line(50, 15, 50, 19), line(85, 50, 81, 50), line(50, 85, 50, 81), line(15, 50, 19, 50)],
+    Candle: [white, box(40, 42, 20, 48), yellow, [[50, 4, 1], [61, 22], [50, 36], [39, 22], [50, 4, 1]], orange, [[50, 16, 1], [55, 26], [50, 34], [45, 26], [50, 16, 1]], gold, [[18, 88, 1], [82, 88, 1], [72, 97], [28, 97], [18, 88, 1]], line(50, 42, 50, 34)],
+    Ladder: [wood, ...[14, 32, 50, 68, 86].map((y) => rod(34, y, 66, y)), brown, rod(34, 99, 34, 1, 8), rod(66, 99, 66, 1, 8)],
+    "Light Bulb": [yellow, doodles.things["Light Bulb"][0], steel, box(38, 70, 24, 10), box(40, 80, 20, 9), slate, box(44, 89, 12, 8), line(43, 66, 43, 46, 50, 53, 57, 46, 57, 66)],
+    Envelope: [cream, box(6, 22, 88, 58), "#ddcfb0", cut(6, 22, 94, 22, 50, 58), red, ring(50, 54, 8)],
+    Hammer: [wood, box(43, 30, 14, 69), steel, doodles.things.Hammer[1]],
+    Heart: [red, outlines.heart, "#f2a59c", blob(18, 38, 17, 26, 27, 18, 33, 24, 24, 30)],
+    Arrow: [yellow, outlines.arrow],
+    Robot: [steel, outlines.robot, sky, box(36, 12, 28, 18), red, ring(41, 57, 4), yellow, ring(50, 57, 4), green, ring(59, 57, 4), slate, box(36, 66, 28, 6), dot(43, 19), dot(57, 19), line(44, 26, 56, 26), line(50, 6, 50, 1)],
+    Ghost: [white, doodles.signs.Ghost[0], ink, ring(38, 40, 5, 8), ring(62, 40, 5, 8), pink, ring(28, 54, 5, 3), ring(72, 54, 5, 3), bend(43, 56, 50, 61, 57, 56)],
+    Eye: [white, doodles.signs.Eye[0], blue, ring(50, 50, 19), ink, ring(50, 50, 9), white, ring(56, 43, 4)],
+    "Music Note": [purple, rod(40, 82, 40, 17, 7), rod(88, 72, 88, 5, 7), cut(37, 16, 91, 3, 91, 17, 37, 30), ring(27, 82, 16, 12), ring(75, 72, 16, 12)],
+    Anchor: [slate, ring(50, 12, 11), hole, ring(50, 12, 5), slate, rod(50, 22, 50, 92, 9), rod(28, 36, 72, 36, 8), [[4, 58, 1], [18, 64, 1], [30, 80], [50, 86], [70, 80], [82, 64, 1], [96, 58, 1], [82, 88], [50, 99], [18, 88], [4, 58, 1]]],
     Sausage: [orange, blob(10, 34, 20, 28, 28, 38, 50, 54, 74, 48, 84, 40, 94, 48, 88, 64, 52, 80, 18, 62, 8, 44), line(3, 24, 13, 34), line(98, 36, 89, 43), bend(26, 50, 44, 63, 62, 64)],
     Donut: [wood, ring(50, 52, 45, 41), pink, ring(50, 48, 38, 33), hole, ring(50, 49, 13, 11), line(24, 42, 30, 36), line(42, 24, 49, 26), line(66, 28, 72, 34), line(76, 52, 76, 60), line(58, 70, 65, 67), line(34, 66, 40, 71), line(22, 56, 24, 63)],
     Cheese: [yellow, cut(6, 56, 94, 46, 94, 84, 6, 84), "#f9e3a4", cut(6, 56, 66, 22, 94, 46), "#dfac45", ring(28, 70, 8), ring(56, 62, 6), ring(74, 73, 7), ring(62, 37, 6, 4)],
@@ -81,7 +159,7 @@ const own: { [word: string]: Part[] } = {
     Volcano: [cream, blob(34, 24, 24, 14, 38, 2, 56, 8, 72, 2, 80, 16, 66, 26, 50, 20), brown, cut(3, 95, 35, 34, 65, 34, 97, 95), orange, [[35, 34, 1], [65, 34, 1], [72, 52], [62, 48], [57, 70], [48, 52], [42, 60], [30, 46], [35, 34, 1]]],
     Island: ["#f2dca4", ring(50, 87, 47, 11), brown, [[42, 86, 1], [46, 54], [40, 26, 1], [51, 26, 1], [58, 54], [55, 86, 1], [42, 86, 1]], leaf, frond, [[46, 26, 1], [66, 6], [94, 22, 1], [68, 21], [46, 26, 1]], [[46, 26, 1], [24, 34], [16, 58, 1], [34, 40], [46, 26, 1]], [[46, 26, 1], [70, 32], [82, 54, 1], [60, 38], [46, 26, 1]]],
     Pyramid: ["#f0cd84", cut(3, 90, 46, 8, 70, 90), "#cfa052", cut(46, 8, 97, 80, 70, 90), line(34, 34, 53, 34), line(23, 56, 60, 56), line(11, 77, 66, 77), line(40, 56, 41, 77), line(28, 77, 27, 89)],
-    "Magic Wand": [slate, cut(6, 90, 56, 38, 63, 45, 13, 97), gold, outlines.star.map(([x, y]): Knot => [44 + x * 0.54, 1 + y * 0.54, 1]), line(22, 26, 30, 32), line(84, 66, 90, 72), line(36, 8, 40, 16)],
+    "Magic Wand": [slate, cut(6, 90, 56, 38, 63, 45, 13, 97), gold, outlines.star.map(([x, y]): Knot => [44 + x * 0.54, 1 + y * 0.54, 1]), ...[[26, 28], [86, 70], [36, 10]].map(([x, y]) => cut(x, y - 8, x + 2, y - 2, x + 8, y, x + 2, y + 2, x, y + 8, x - 2, y + 2, x - 8, y, x - 2, y - 2))],
     Sword: [steel, cut(42, 62, 42, 16, 50, 1, 58, 16, 58, 62), gold, box(26, 61, 48, 10), brown, box(45, 71, 10, 18), gold, ring(50, 92, 7), line(50, 14, 50, 56)],
     Broom: [brown, box(46, 1, 9, 54), yellow, cut(40, 54, 61, 54, 80, 97, 20, 97), red, cut(37, 60, 63, 60, 67, 69, 33, 69), line(38, 76, 34, 92), line(50, 76, 50, 92), line(62, 76, 66, 92)],
     Tooth: [white, [[26, 6], [50, 14], [74, 6], [92, 28], [82, 58], [72, 96], [60, 90], [50, 66], [40, 90], [28, 96], [18, 58], [8, 28], [26, 6]], dot(36, 34), dot(64, 34), bend(40, 46, 50, 53, 60, 46)],
@@ -92,7 +170,7 @@ const own: { [word: string]: Part[] } = {
     Pillow: [sky, [[4, 18, 1], [50, 27], [96, 18, 1], [89, 50], [96, 82, 1], [50, 75], [4, 82, 1], [11, 50], [4, 18, 1]], bend(16, 30, 26, 36, 36, 37), bend(84, 70, 74, 64, 64, 63)],
     "Garden Gnome": [blue, [[16, 97, 1], [24, 66], [50, 54], [76, 66], [84, 97, 1], [16, 97, 1]], skin, ring(50, 46, 18, 13), white, [[28, 44, 1], [30, 70], [50, 92], [70, 70], [72, 44, 1], [62, 56], [50, 54], [38, 56], [28, 44, 1]], red, [[50, 1, 1], [74, 40], [50, 35], [26, 40], [50, 1, 1]], skin, ring(50, 50, 6, 5), dot(42, 44), dot(58, 44)],
     Sheep: [white, blob(18, 62, 5, 48, 14, 30, 28, 26, 36, 10, 54, 8, 68, 15, 82, 20, 90, 36, 95, 54, 82, 68, 66, 78, 50, 82, 32, 78), slate, ring(50, 50, 18, 21), white, ring(43, 46, 5), ring(57, 46, 5), dot(43, 46), dot(57, 46), line(34, 80, 34, 97), line(66, 80, 66, 97)],
-    "Disco Ball": [steel, ring(50, 60, 37), line(50, 23, 50, 1), bend(13, 60, 50, 69, 87, 60), bend(20, 40, 50, 47, 80, 40), bend(20, 80, 50, 89, 80, 80), bend(50, 23, 31, 60, 50, 97), bend(50, 23, 69, 60, 50, 97)],
+    "Disco Ball": [steel, ring(50, 60, 37), white, cut(35, 47, 48, 49, 48, 65, 33, 63), pink, cut(53, 71, 66, 68, 61, 85, 53, 88), sky, cut(70, 46, 78, 43, 83, 59, 72, 62), yellow, cut(18, 66, 29, 68, 33, 83, 22, 79), line(50, 23, 50, 1), bend(13, 60, 50, 69, 87, 60), bend(20, 40, 50, 47, 80, 40), bend(20, 80, 50, 89, 80, 80), bend(50, 23, 31, 60, 50, 97), bend(50, 23, 69, 60, 50, 97)],
     Sandwich: [bread, cut(6, 46, 50, 8, 94, 46), green, [[4, 48, 1], [20, 60], [35, 50], [50, 60], [65, 50], [80, 60], [96, 48, 1], [4, 48, 1]], red, box(8, 60, 84, 9), yellow, cut(5, 69, 95, 69, 72, 80, 60, 70), bread, box(6, 72, 88, 16)],
     Noodles: [yellow, [[14, 50, 1], [18, 30], [34, 38], [44, 22], [58, 34], [72, 24], [86, 50, 1], [14, 50, 1]], red, [[6, 48, 1], [94, 48, 1], [80, 84], [62, 94, 1], [38, 94, 1], [20, 84], [6, 48, 1]], bend(26, 46, 32, 38, 42, 44), bend(50, 44, 60, 36, 70, 44), line(58, 40, 92, 2), line(68, 40, 99, 10)],
     Sushi: [white, blob(10, 66, 16, 52, 50, 46, 84, 52, 92, 66, 84, 84, 50, 88, 14, 84), orange, [[3, 58], [20, 32], [60, 22], [94, 38], [98, 58], [72, 52], [38, 52], [3, 58]], bend(28, 34, 34, 42, 32, 51), bend(48, 27, 54, 36, 52, 49), bend(68, 26, 74, 36, 74, 51)],
@@ -107,21 +185,8 @@ const own: { [word: string]: Part[] } = {
     Toaster: [bread, [[26, 40, 1], [24, 16], [34, 5], [50, 10], [66, 5], [76, 16], [74, 40, 1], [26, 40, 1]], steel, [[8, 90, 1], [6, 54], [18, 36], [82, 36], [94, 54], [92, 90, 1], [8, 90, 1]], line(94, 60, 99, 60), line(20, 90, 20, 97), line(80, 90, 80, 97), red, ring(50, 66, 8)],
 };
 
-const crayons: { [colour: string]: string[] } = {
-    [yellow]: ["Banana", "Crown", "Key", "Star", "Moon", "Sun", "Bell", "Lightning", "Duck", "Pizza", "Light Bulb", "Arrow", "Candle", "Lighthouse"],
-    [orange]: ["Apple", "Mushroom", "Carrot", "Cat", "Fish", "House", "Rocket", "Heart", "Hot Air Balloon", "Tent", "Hammer", "Car", "Windmill"],
-    [pink]: ["Pig", "Octopus", "Cake", "Ice Cream", "Lollipop", "Flower", "Butterfly", "Mug"],
-    [green]: ["Dinosaur", "Cactus", "Pine Tree", "Turtle", "Snake", "Train", "Snail"],
-    "#d9d3c4": ["Rabbit", "Ghost", "Cloud", "Snowman", "Castle", "Envelope", "Spider", "Robot", "Clock"],
-};
-
-const partsOf = (word: string, strokes: Knot[][]): Part[] => {
-    const colour = Object.keys(crayons).find((each) => crayons[each].includes(word)) ?? blue;
-    return word === "Rainbow" ? strokes : [colour, strokes[0], `color-mix(in srgb, ${colour} 55%, white)`, ...strokes.slice(1)];
-};
-
-const pictures: { [word: string]: Part[] } = { ...Object.fromEntries(Object.values(doodles).flatMap((kind) => Object.entries(kind).map(([word, strokes]) => [word, partsOf(word, strokes)]))), ...own };
 export const pictureWords = Object.keys(pictures);
+export const bodyOf = (word: string): Knot[] => pictures[word].find((part) => typeof part !== "string")!;
 
 interface Stroke {
     spots: Point[];
@@ -130,7 +195,7 @@ interface Stroke {
 
 const drawn = new Map<string, Stroke[]>();
 
-const strokesOf = (word: string): Stroke[] => {
+export const strokesOf = (word: string): Stroke[] => {
     const known = drawn.get(word);
     if (known) return known;
     let fill: string | null = null;
@@ -142,14 +207,14 @@ const strokesOf = (word: string): Stroke[] => {
             const gap = Math.hypot(first[0] - last[0], first[1] - last[1]);
             const round = gap < 0.1 && !first[2];
             const spots = round ? curveOf([part.at(-2)!, ...part, part[1]]).slice(12, -12) : curveOf(part);
-            strokes.push({ spots, fill: part.length > 2 && gap < (word in own ? 0.1 : 25) ? fill : null });
+            strokes.push({ spots, fill: part.length > 2 && gap < 0.1 ? fill : null });
         }
     }
     drawn.set(word, strokes);
     return strokes;
 };
 
-export const drawPicture = (context: Paint, word: string, x: number, y: number, size: number, paper = cream): void => {
+export const drawPicture = (context: Paint, word: string, x: number, y: number, size: number, paper = cream, isToy = false): void => {
     context.save();
     context.translate(x - size / 2, y - size / 2);
     context.scale(size / 100, size / 100);
@@ -161,8 +226,9 @@ export const drawPicture = (context: Paint, word: string, x: number, y: number, 
             context.fillStyle = index ? (fill === hole ? paper : fill) : domed(context, fill, 50, 50, 60);
             context.fill();
         }
-        context.lineWidth = word === "Rainbow" ? 12 : 4;
-        context.strokeStyle = word === "Rainbow" ? [red, yellow, blue][index] : ink;
+        const isEdged = isToy && fill && fill !== hole && fill !== ink;
+        context.lineWidth = isEdged ? 2.2 : isToy ? 3 : 4;
+        context.strokeStyle = isEdged ? `color-mix(in srgb, ${fill} 68%, #3a1f14)` : ink;
         context.stroke();
     }
     context.restore();

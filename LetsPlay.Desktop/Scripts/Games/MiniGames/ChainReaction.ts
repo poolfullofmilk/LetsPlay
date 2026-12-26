@@ -1,11 +1,16 @@
 import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
 import { clamp } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { drawMarkers, lookOf, trace } from "../Players.ts";
+import { drawMarkers, lookOf, type Shape, trace } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
-import { type Paint, type Spot, beam, block, church, disc, fadeDown, house, line, shape, stars, traceCurve, vignette, wash, flood } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawStill, drawZone, ease, fadeFor, gap, markers, pointerSize, strokes, terrain } from "../Theme.ts";
+import { type Paint, type Spot, beam, block, church, disc, fadeDown, house, line, shape, stars, thread, traceCurve, vignette, wash, flood } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawStill, drawZone, ease, fadeFor, gap, markers, pointerSize, strokes, swell, terrain } from "../Theme.ts";
 import { grace, lead, answerFor, zeros, allHidden } from "../Rounds.ts";
+import type { Blaze } from "../Toy/Places/ChainReaction.ts";
+import { drawFeastLife, lanternToy, layFeast, river } from "../Toy/Places/ChainReaction.ts";
+import { drawPuff } from "../Toy/Smoke.ts";
+import { smooth } from "../Toy/Isle.ts";
+import { hasToys } from "../Toy/Toys.ts";
 
 export type Lantern = [x: number, y: number, driftX: number, driftY: number];
 
@@ -55,7 +60,7 @@ interface ChainReactionView {
     points: BySlot;
 }
 
-export const rounds = 5;
+export const rounds = 7;
 export const roundFor = 8000;
 const lanternsFirst = 34;
 const lanternsEach = 2;
@@ -73,6 +78,7 @@ export const burstFor = openFor + holdFor + 250;
 export const riseFor = 700;
 export const revealFor = 2000;
 const chainLeast = 3;
+const luckyPlaces = [250, 350, 450, 540].flatMap((y) => Array.from({ length: 10 }, (_, column) => ({ x: 340 + column * 160 - (y % 100 ? 0 : 60), y })));
 
 const step = 20;
 
@@ -94,7 +100,7 @@ export const skyOf = (random: Random, players: number, at: number): Sky => ({
     until: at + roundFor,
     lanterns: Array.from({ length: lanternsFirst + lanternsEach * players }, () => {
         const [angle, speed] = [random() * Math.PI * 2, between(random, slowest, fastest)];
-        return [between(random, bounds.left, bounds.right), between(random, bounds.top, bounds.bottom), Math.cos(angle) * speed, Math.sin(angle) * speed].map(Math.round) as Lantern;
+        return [between(random, bounds.left, bounds.right), between(random, bounds.top, bounds.bottom), Math.cos(angle) * speed, Math.sin(angle) * speed].map((value) => Math.round(value) + 0) as Lantern;
     }),
 });
 
@@ -173,6 +179,11 @@ const fireOn = (sky: Sky, sparks: readonly Spark[], now: number) => {
     if (kept.key !== key) kept = { key, fire: undefined };
     return (kept.fire = burn(sky, sparks, now, kept.fire));
 };
+
+const blazesOf = (fire: Fire | null, now: number): Blaze[] => (fire?.bursts ?? []).flatMap(({ x, y, slot, at }) => {
+    const age = now - at;
+    return age > 0 && age < burstFor ? [{ x, y, age, colour: lookOf(slot).colour, strength: Math.min(1, age / 160, (burstFor - age) / 400) }] : [];
+});
 
 const waterline = 900;
 const light = { x: 1784, y: 602 };
@@ -300,9 +311,10 @@ const drawShine = (context: Paint, colour: string, x: number, y: number, wide: n
     for (let streak = 0; streak < 4; streak++) block(context, alpha(colour, strength * (1 - streak / 5)), x - wide / 2 + 5 * Math.sin(now / 260 + streak * 1.8 + x), from + streak * 8, wide * (1 - streak * 0.14), 3, 2);
 };
 
-const drawLantern = (context: Paint, paper: CanvasGradient, { x, y }: Point, index: number, now: number, near: boolean) => {
-    const size = near ? 1.16 : 1;
-    drawGlow(context, x, y + 3, (near ? 62 : 46) + 4 * Math.sin(now / 140 + index * 2.3), colours.warning);
+const drawLantern = (context: Paint, paper: CanvasGradient, { x, y }: Point, index: number, now: number, near: number) => {
+    const size = 1 + 0.16 * near;
+    drawGlow(context, x, y + 3, 46 + 16 * near + 4 * Math.sin(now / 140 + index * 2.3), colours.warning);
+    if (lanternToy(context, x, y, 0.1 * Math.sin(now / 820 + index * 1.7), size)) return;
     context.save();
     context.translate(x, y);
     context.rotate(0.1 * Math.sin(now / 820 + index * 1.7));
@@ -322,50 +334,77 @@ const drawLantern = (context: Paint, paper: CanvasGradient, { x, y }: Point, ind
     context.restore();
 };
 
-const rays = 18;
 const flashFor = 240;
-const drawBurst = (context: Paint, burst: Burst, now: number, strength: number) => {
-    const age = now - burst.at;
-    if (age < 0 || age >= burstFor) return;
-    const { x, y, slot, at } = burst;
-    const { colour, shape: look } = lookOf(slot);
-    const radius = radiusAt(age);
-    const random = seeded(at * 31 + Math.round(x));
-    const base = context.globalAlpha;
-    const turn = random() * Math.PI;
-    const droop = 16 * (age / burstFor) ** 2;
-    const bright = `color-mix(in srgb, ${colour} 55%, #ffffff)`;
-    const tips = Array.from({ length: rays }, (_, ray) => ({ angle: turn + ((ray + 0.3 * random()) * Math.PI * 2) / rays, far: radius * ([0.93, 0.6, 0.8][ray % 3] - 0.05 * random()) }));
-    context.globalAlpha = base * strength * Math.min(1, (burstFor - age) / (burstFor - openFor - holdFor));
-    drawGlow(context, x, y, radius * 1.4, colour);
-    drawZone(context, x, y, radius, alpha(colour, alphas.faded), alpha(colour, 0.05), strokes.hair);
-    const trail = context.createRadialGradient(x, y, 0, x, y, radius);
-    trail.addColorStop(0.1, alpha(colour, 0));
-    trail.addColorStop(0.55, alpha(colour, alphas.soft));
-    trail.addColorStop(0.95, bright);
-    context.beginPath();
+const fireRoom = [0, 0, burstRadius * 2.7, burstRadius * 2.7] as const;
+const bloomOf = (still: Paint, x: number, y: number, reach: number, colour: string, shares: readonly (readonly [at: number, share: number])[]) => {
+    const light = still.createRadialGradient(x, y, 0, x, y, reach);
+    for (const [at, share] of shares) light.addColorStop(at, alpha(colour, share));
+    still.fillStyle = light;
+    still.beginPath();
+    still.arc(x, y, reach, 0, Math.PI * 2);
+    still.fill();
+};
+const paintBloom = (still: Paint, colour: string) => {
+    bloomOf(still, 0, 0, burstRadius * 1.35, colour, [[0, 0.42], [0.3, 0.24], [0.66, 0.15], [0.74, 0.13], [0.8, 0.05], [1, 0]]);
+    for (const [width, share] of [[9, 0.05], [5, 0.09], [2, 0.17]]) {
+        still.strokeStyle = alpha(colour, share);
+        still.lineWidth = width;
+        still.beginPath();
+        still.arc(0, 0, burstRadius, 0, Math.PI * 2);
+        still.stroke();
+    }
+};
+const paintFire = (still: Paint, colour: string, look: Shape, kind: number) => {
+    const random = seeded(97 + kind);
+    const bright = `color-mix(in srgb, ${colour} 60%, #ffffff)`;
+    const rays = 24;
+    const tips = Array.from({ length: rays }, (_, ray) => ({ angle: ((ray + 0.4 * random()) * Math.PI * 2) / rays, far: burstRadius * ([0.93, 0.56, 0.78][ray % 3] - 0.06 * random()) }));
+    const trail = still.createRadialGradient(0, 0, 0, 0, 0, burstRadius);
+    for (const [at, share] of [[0.06, 0], [0.3, 0.2], [0.6, 0.55], [1, 0.95]]) trail.addColorStop(at, alpha(colour, share));
+    still.globalCompositeOperation = "lighter";
+    still.fillStyle = trail;
+    still.beginPath();
     for (const { angle, far } of tips) {
-        context.moveTo(x, y);
-        context.quadraticCurveTo(x + Math.cos(angle) * far * 0.6, y + Math.sin(angle) * far * 0.6, x + Math.cos(angle) * far, y + Math.sin(angle) * far + droop);
+        const [wayX, wayY] = [Math.cos(angle), Math.sin(angle)];
+        still.moveTo(0, 0);
+        still.lineTo(wayX * far - wayY * 2, wayY * far + wayX * 2);
+        still.lineTo(wayX * far + wayY * 2, wayY * far - wayX * 2);
     }
-    context.lineWidth = strokes.thin;
-    context.lineCap = "round";
-    context.strokeStyle = trail;
-    context.stroke();
-    context.fillStyle = bright;
-    context.beginPath();
-    for (const { angle, far } of tips) trace(context, look, x + Math.cos(angle) * far, y + Math.sin(angle) * far + droop, 6.5);
-    context.fill();
-    for (let speck = 0; speck < 12; speck++) {
-        const [angle, far] = [random() * Math.PI * 2, radius * Math.sqrt(random()) * 0.94];
-        disc(context, alpha("#ffffff", 0.75 * Math.max(0, Math.sin(now / 70 + speck * 2.4))), x + Math.cos(angle) * far, y + Math.sin(angle) * far + droop, 1.8);
+    still.fill();
+    for (const { angle, far } of tips) bloomOf(still, Math.cos(angle) * far, Math.sin(angle) * far, 17, colour, [[0, 0.75], [0.4, 0.3], [1, 0]]);
+    still.globalCompositeOperation = "source-over";
+    for (const [tone, size] of [[bright, 6.4], ["#ffffff", 3.2]] as const) {
+        still.fillStyle = tone;
+        still.beginPath();
+        for (const { angle, far } of tips) trace(still, look, Math.cos(angle) * far, Math.sin(angle) * far, size);
+        still.fill();
     }
-    drawShine(context, colour, x, y, radius * 0.9, 0.4, now);
-    if (age < flashFor) {
-        context.globalAlpha = base * strength * (1 - age / flashFor);
-        for (const size of [0.6, 1.3]) drawGlow(context, x, y, burstRadius * size, "#ffffff");
-        disc(context, "#ffffff", x, y, 11);
+};
+const paintGlitter = (still: Paint, kind: number) => {
+    const random = seeded(41 + kind);
+    for (let speck = 0; speck < 9; speck++) {
+        const [angle, far] = [random() * Math.PI * 2, burstRadius * Math.sqrt(random()) * 0.94];
+        bloomOf(still, Math.cos(angle) * far, Math.sin(angle) * far, 4.5, "#ffffff", [[0, 1], [0.3, 0.9], [0.5, 0.25], [1, 0]]);
     }
+};
+const drawBurst = (context: Paint, { x, y, slot, at }: Burst, now: number, strength: number) => {
+    const age = now - at;
+    if (age < 0 || age >= burstFor) return;
+    const { colour, shape: look } = lookOf(slot);
+    const random = seeded(at * 31 + Math.round(x));
+    const [kind, turn] = [Math.floor(random() * 2), random() * Math.PI * 2];
+    const base = context.globalAlpha;
+    const left = base * strength * Math.min(1, (burstFor - age) / (burstFor - openFor - holdFor));
+    const show = (key: string, share: number, down: number, size: number, paint: (still: Paint) => void) => {
+        if (share <= 0) return;
+        context.globalAlpha = share;
+        swell(context, x, y + down, size, () => drawStill(context, `halo ${key}`, fireRoom, paint, 1.25), turn);
+    };
+    const [opened, droop] = [radiusAt(age) / burstRadius, 14 * (age / burstFor) ** 2];
+    show(`bloom ${colour}`, left, 0, opened, (still) => paintBloom(still, colour));
+    show(`firework ${colour} ${kind}`, left, droop, opened, (still) => paintFire(still, colour, look, kind));
+    for (const beat of [0, 1]) show(`glitter ${beat}`, left * Math.sin(now / 90 + kind + beat * Math.PI), droop, opened, (still) => paintGlitter(still, beat));
+    show("flash", base * strength * (1 - age / flashFor), 0, 1, (still) => bloomOf(still, 0, 0, burstRadius * 1.3, "#ffffff", [[0, 1], [0.08, 0.95], [0.16, 0.55], [0.4, 0.24], [0.7, 0.07], [1, 0]]));
     context.globalAlpha = base;
 };
 
@@ -375,17 +414,24 @@ const drawSmoke = (context: Paint, { at, x, y }: Burst, now: number) => {
     if (share <= 0 || share >= 1) return;
     const base = context.globalAlpha;
     context.globalAlpha = base * 0.45 * Math.sin(share * Math.PI) * (1 - share / 2);
-    for (const side of [-1, 1]) drawGlow(context, x + side * 30 + share * 80, y + side * 10 - share * 24, 56 + share * 44, terrain.drift);
+    for (const side of [-1, 1]) {
+        context.save();
+        context.translate(x + side * 30 + share * 80, y + side * 10 - share * 24);
+        context.scale(0.56 + share * 0.44, 0.56 + share * 0.44);
+        if (hasToys()) drawPuff(context, terrain.drift, Math.round(at) + side + 1, 0, 0, 104, share * side * 0.4);
+        else drawStill(context, "halo smoke", [0, 0, 200, 200], (still) => drawGlow(still, 0, 0, 100, terrain.drift), 1);
+        context.restore();
+    }
     context.globalAlpha = base;
 };
 
 const drawChains = (context: Paint, fire: Fire, page: DrawPage, settled: number) => {
-    const bursts = fire.bursts.filter((burst) => burst.at <= page.now);
+    const bursts = fire.bursts.filter((burst) => burst.at <= page.now).sort((one, other) => Number(one.slot === page.you) - Number(other.slot === page.you));
     const base = context.globalAlpha;
     for (const { slot, from, x, y } of bursts) {
         if (!from) continue;
         context.globalAlpha = base * Math.max(settled * alphas.others, slot === page.you ? alphas.soft : alphas.faded);
-        line(context, lookOf(slot).colour, strokes.thin, [[from.x, from.y], [x, y]]);
+        thread(context, lookOf(slot).colour, strokes.thin, 1, [from.x, from.y], [x, y]);
     }
     context.globalAlpha = base;
     drawMarkers(
@@ -402,6 +448,7 @@ export default {
     track: "space",
     mouse: "point",
     noticeTop: belowRound,
+    luckySpots: () => luckyPlaces,
 
     start: (slots, random, goAt) => ({
         random,
@@ -478,14 +525,20 @@ export default {
     draw: (context, view, page) => {
         const { now, you } = page;
         const { sky, endedAt, counts } = view;
-        drawHarbour(context, now);
+        const sparks = sparksOn(view, page);
+        const fire = sky && now >= sky.at - riseFor ? fireOn(sky, sparks, now) : null;
+        const blazes = blazesOf(fire, now);
+        const isFeast = river.layer(context, "chainReaction", "feast", layFeast, undefined, true);
+        if (isFeast) drawFeastLife(context, now, blazes);
+        else {
+            drawHarbour(context, now);
+            for (const { x, y, age, colour, strength } of blazes) drawShine(context, colour, x, y, radiusAt(age) * 0.9, 0.4 * strength, now);
+        }
         const base = context.globalAlpha;
         const spot = you === undefined ? undefined : page.positions?.[you];
-        const sparks = sparksOn(view, page);
         const aiming = spot && endedAt === null && view.points[you!] !== undefined && !sparks.some((spark) => spark.slot === you) ? aimed(spot) : null;
-        if (sky && now >= sky.at - riseFor) {
-            const fire = fireOn(sky, sparks, now);
-            const left = endedAt === null ? 1 : ease((endedAt + revealFor - lead - now) / fadeFor);
+        if (sky && fire) {
+            const left = endedAt === null || view.round === rounds ? 1 : ease((endedAt + revealFor - lead - now) / fadeFor);
             const settled = endedAt === null ? 0 : ease((now - endedAt) / fadeFor);
             const risen = ease((now - sky.at + riseFor) / riseFor);
             context.globalAlpha = base * left;
@@ -497,8 +550,8 @@ export default {
                 if (fire.gone.has(lantern)) continue;
                 const { x, y } = lanternAt(sky, lantern, now);
                 const high = waterline + (y - waterline) * risen;
-                drawShine(context, colours.warning, x, high, 12, 0.14, now);
-                drawLantern(context, paper, { x, y: high }, lantern, now, aiming !== null && Math.hypot(aiming.x - x, aiming.y - high) <= burstRadius + lanternRadius);
+                if (!isFeast) drawShine(context, colours.warning, x, high, 12, 0.14, now);
+                drawLantern(context, paper, { x, y: high }, lantern, now, aiming ? smooth(burstRadius + lanternRadius + 7, burstRadius + lanternRadius - 7, Math.hypot(aiming.x - x, aiming.y - high)) : 0);
             }
             context.globalAlpha = base * left;
             for (const burst of fire.bursts) drawBurst(context, burst, now, burst.slot === you ? 1 : alphas.others);
@@ -517,15 +570,15 @@ export default {
         }
         drawRound(context, Math.max(view.round, 1), rounds);
         if (you === undefined || !spot) return;
-        const ready = aiming && sky && now >= sky.at;
+        const ready = aiming && sky ? alphas.faded + (1 - alphas.faded) * ease((now - sky.at) / fadeFor) : alphas.faded;
         if (aiming) {
             const { colour } = lookOf(you);
-            context.globalAlpha = base * (ready ? 1 : alphas.faded);
+            context.globalAlpha = base * ready;
             drawZone(context, aiming.x, aiming.y, burstRadius, alpha(colour, alphas.soft), alpha(colour, 0.08), strokes.thin);
             context.globalAlpha = base;
         }
         const at = aiming ?? spot;
-        drawMarkers(context, [{ slot: you, x: at.x, y: at.y, size: pointerSize, alpha: ready ? 1 : alphas.faded }]);
+        drawMarkers(context, [{ slot: you, x: at.x, y: at.y, size: pointerSize, alpha: ready }]);
     },
 
     scoreOf: (view, slot) => String((view.points[slot] ?? 0) + (view.endedAt === null ? (view.counts[slot] ?? 0) : 0)),

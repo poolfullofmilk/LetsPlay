@@ -149,14 +149,14 @@ const carChecks = (check: Check) => {
 const startChecks = (check: Check) => {
     const pair = gameOf(2);
     const crowd = gameOf(10);
-    const xs = crowd.slots.map((slot) => crowd.starts[slot].x);
+    const [xs, both] = [crowd, pair].map(({ starts }) => Object.values(starts).map(({ x }) => x).sort((one, other) => one - other));
     const even = xs.slice(1).every((x, index) => x - xs[index] === (startSpan[1] - startSpan[0]) / 10) && xs[0] - startSpan[0] === startSpan[1] - xs[9];
     const view = Jaywalk.view(crowd);
     const control = Jaywalk.control(view, 4);
     const floored = sweep({ x: 960, y: kerbY.bottom }, { x: 960, y: 1070 }, runnerRadius, control.walls);
     check(
         "runners start on the bottom kerb at y 930, spread evenly from x 360 to 1560, heading for the top, a wall under the kerb",
-        pair.starts[0].x === 660 && pair.starts[1].x === 1260 && even && crowd.slots.every((slot) => crowd.starts[slot].y === 930 && view.goal[slot] === "top" && view.crossings[slot] === 0) && control.mode === "run" && control.at === crowd.starts[4] && Math.abs(floored.y - (kerbs.bottom - runnerRadius)) < 0.01 && kerbs.bottom === 1000,
+        both.join() === "660,1260" && even && crowd.slots.every((slot) => crowd.starts[slot].y === 930 && view.goal[slot] === "top" && view.crossings[slot] === 0) && control.mode === "run" && control.at === crowd.starts[4] && Math.abs(floored.y - (kerbs.bottom - runnerRadius)) < 0.01 && kerbs.bottom === 1000,
         `${xs.join(", ")}, floor at ${floored.y.toFixed(0)}`,
     );
 };
@@ -168,7 +168,7 @@ const hitChecks = (check: Check) => {
     const effects = tickAt(up, now, { 0: spot, 1: up.starts[1] });
     const stunned = effects.some((effect) => effect.kind === "stun" && effect.slot === 0 && effect.until === now + stunFor);
     const snapped = effects.some((effect) => effect.kind === "snap" && effect.slot === 0 && effect.x === Math.round(spot.x) && effect.y === kerbY.bottom);
-    const starred = Jaywalk.marks(up, now + stunFor - 1)[0]?.stunned === true && Jaywalk.marks(up, now + stunFor)[0] === undefined && Jaywalk.marks(up, now)[1] === undefined;
+    const starred = Jaywalk.marks(up, now + stunFor - 1)[0]?.stunned === true && !Jaywalk.marks(up, now + stunFor)[0].stunned && !Jaywalk.marks(up, now)[1].stunned;
     check("a runner on a car is knocked: one hit, stunned 600 ms under stars, snapped to the kerb they left at the same x, a boom on their page alone", up.hits[0] === 1 && up.hits[1] === 0 && effects.length === 3 && stunned && snapped && sounds(effects) === "boom 0" && starred && up.crossings[0] === 0 && up.goal[0] === "top" && stunFor === 600, JSON.stringify(effects));
 
     const down = gameOf(1);
@@ -280,7 +280,7 @@ const wholeChecks = (check: Check, fakeContext: () => FakeContext) => {
             if (now < goAt) seen.warm++;
             if (view.scored.length) seen.pops++;
             if (Object.values(view.knocked).some((knocked) => knocked !== undefined && now < knocked + safeFor)) seen.shields++;
-            if (Object.keys(marks).length) seen.stunned++;
+            if (Object.values(marks).some((mark) => mark.stunned)) seen.stunned++;
             if (Object.values(view.goal).includes("bottom")) seen.down++;
             for (const you of [0, 1, count - 1, 11]) {
                 const context = fakeContext();

@@ -1,12 +1,13 @@
 import type { MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
-import { clamp } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { drawMarkers, lookOf } from "../Players.ts";
+import { drawMarker, drawMarkers, keepFloating, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { block, cloud, disc, fadeDown, line, moon, palm, pool, shadow, shape, stars, vignette, beam, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardWidth, colours, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 import { grace, zeros } from "../Rounds.ts";
+import { noteThing } from "../Toy/Light.ts";
+import { blastFor, bulbSpots, display, drawBulbsLit, drawBurst, drawCanopy, drawCoast, drawFlight, drawPlume, drawRising, levelOf, rocketX, tower } from "../Toy/Places/CashOut.ts";
 
 interface Bank {
     slot: number;
@@ -39,7 +40,7 @@ export interface CashOutView {
     totals: BySlot;
 }
 
-export const rounds = 10;
+const rounds = 10;
 export const safeFor = 2000;
 
 const doubling = 4000;
@@ -50,7 +51,7 @@ const startPot = 100;
 export const ceiling = 1000;
 export const ceilingFor = doubling * Math.log(ceiling / startPot);
 export const lead = 200;
-export const bonus = 0.5;
+const bonus = 0.5;
 export const resultFor = revealFor;
 const potX = 1080;
 const potY = 400;
@@ -81,17 +82,16 @@ const settle = (game: CashOutGame, now: number) => {
     game.nextAt = now + resultFor;
 };
 
-const rocketX = 720;
-const floorY = 652;
 const ceilingY = 242;
 const padY = 700;
-const levelOf = (share: number) => floorY - (floorY - ceilingY) * clamp(share, 0, 1);
 const shareOf = (amount: number) => Math.log(amount / startPot) / Math.log(ceiling / startPot);
-const tower = { left: 596, right: 648, rungs: [100, 200, 300, 500, 1000] };
-
-const display = { x: 884, y: 300, width: 392, height: 250 };
-const blastFor = 1400;
 const climbOut = 620;
+const risesFor = 750;
+const puffEvery = 400;
+const cheerFor = 1900;
+const opensFor = 350;
+const roomy = 60;
+const lowestY = 690;
 
 const paintSite = (context: Paint) => {
     const random = seeded(19);
@@ -287,14 +287,14 @@ const drawBlast = (context: Paint, y: number, age: number) => {
     context.globalAlpha = 1;
 };
 
-const drawChute = (context: Paint, slot: number, x: number, y: number, age: number, now: number) => {
-    const open = ease(age / 350);
+const drawChute = (context: Paint, isCoast: boolean, slot: number, x: number, y: number, open: number, now: number) => {
     const across = rocketX + (x - rocketX) * open;
     const lean = Math.sin(now / 800 + slot * 1.7) * 2.5;
     const [top, half] = [y - 27 - 13 * open, 17 * open];
     const colour = lookOf(slot).colour;
     for (const side of [-1, -0.3, 0.3, 1]) line(context, alpha(terrain.cap, alphas.soft), 1.5, [[across + lean + side * half, top], [across, y - 8]]);
-    for (const [tone, from, to] of [[colour, -1, 1], [alpha(colours.chrome, alphas.faded), -0.42, 0.42]] as const) {
+    if (isCoast) drawCanopy(context, colour, across, top, open, lean);
+    else for (const [tone, from, to] of [[colour, -1, 1], [alpha(colours.chrome, alphas.faded), -0.42, 0.42]] as const) {
         context.fillStyle = tone;
         context.beginPath();
         context.ellipse(across + lean, top, Math.max(0.1, half * (to - from) * 0.5), 19 * open + 0.1, 0, Math.PI, Math.PI * 2);
@@ -303,17 +303,10 @@ const drawChute = (context: Paint, slot: number, x: number, y: number, age: numb
     return { slot, x: across, y, size: markers.card };
 };
 
-const drawBulbs = (context: Paint, colour: string, share: number, now: number) => {
-    const { x, y, width, height } = display;
-    const [wide, high] = [width + 16, height + 16];
-    const around = (wide + high) * 2;
-    const count = 44;
-    const step = Math.floor(now / (320 - 220 * share));
-    for (let bulb = 0; bulb < count; bulb++) {
-        const along = (bulb / count) * around;
-        const spot: Spot = along < wide ? [along, 0] : along < wide + high ? [wide, along - wide] : along < wide * 2 + high ? [wide * 2 + high - along, high] : [0, around - along];
-        disc(context, alpha(colour, (bulb + step) % 4 ? 0.28 : 0.95), x - 8 + spot[0], y - 8 + spot[1], 4.5);
-    }
+const drawBulbs = (context: Paint, isCoast: boolean, colour: string, flown: number, now: number) => {
+    const step = Math.floor((now - flown) / 320 + (ceilingFor / 220) * Math.log(320 / (320 - (220 * flown) / ceilingFor)));
+    if (isCoast) return drawBulbsLit(context, colour, step % 4);
+    for (const [bulb, [x, y]] of bulbSpots.entries()) disc(context, alpha(colour, (bulb + step) % 4 ? 0.28 : 0.95), x, y, 4.5);
 };
 
 export default {
@@ -325,6 +318,7 @@ export default {
     mouse: "point",
     air: "embers",
     noticeTop: belowRound,
+    luckySpots: () => [[250, 250], [330, 470], [1480, 250], [1700, 380], [1060, 935]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => ({
         random,
@@ -387,50 +381,75 @@ export default {
         const share = (until - from) / ceilingFor;
         const crashed = view.crashAt !== null && now >= view.crashAt;
         const mine = view.endedAt === null ? view.banks.find((bank) => bank.slot === page.you) : undefined;
-        drawLayer(context, "cashOut", "site", paintSite, 2.4);
-        drawLights(context, now);
+        const isCoast = drawCoast(context, now, view.round > 0 && !crashed && (view.endedAt !== null || now < from + cheerFor), crashed ? colours.danger : view.endedAt !== null ? colours.good : colours.text);
+        if (isCoast) keepFloating(context, Object.keys(view.totals).map(Number), markers.card);
+        else {
+            drawLayer(context, "cashOut", "site", paintSite, 2.4);
+            drawLights(context, now);
+        }
         drawMarks(context, view.round === 0 ? -1 : share);
         drawRound(context, Math.max(view.round, 1), rounds);
-        drawBulbs(context, crashed ? colours.danger : view.endedAt !== null ? colours.good : colours.warning, Math.min(1, share), now);
+        drawBulbs(context, isCoast, crashed ? colours.danger : view.endedAt !== null ? colours.good : colours.warning, until - from, now);
 
         const over = view.endedAt === null ? 0 : now - view.endedAt;
-        drawTrail(context, until - from, from, now, 1 - ease((over - 400) / 900));
+        const strength = 1 - ease((over - 400) / 900);
         const level = levelOf(share);
+        const steady = Array.from({ length: Math.ceil((until - from - 160) / puffEvery) }, (_, puff) => [160 + puff * puffEvery, levelOf((160 + puff * puffEvery) / ceilingFor)] as const);
+        const leaving = Array.from({ length: crashed ? 0 : 42 }, (_, puff) => [until - from + 1000 * Math.sqrt((puff * 16) / climbOut), level - puff * 16] as const);
+        if (isCoast) drawPlume(context, now - from, now, strength, [...steady, ...leaving]);
+        else drawTrail(context, until - from, from, now, strength);
         if (!crashed) {
-            context.globalAlpha = view.roundStart === null ? 1 : ease((now - view.roundStart + lead) / fadeFor);
             const burning = now > from && view.round > 0;
             const shake = burning ? Math.sin(now / 19) * 3.5 * Math.min(1, share) : 0;
-            drawRocket(context, rocketX + shake, level - climbOut * (over / 1000) ** 2, burning ? 0.15 + 0.85 * Math.min(1, share) : 0, now);
-            context.globalAlpha = 1;
+            (isCoast ? drawFlight : drawRocket)(context, rocketX + shake, level - climbOut * (over / 1000) ** 2, burning ? 0.15 * Math.min(1, (now - from) / 260) + 0.85 * Math.min(1, share) : 0, now);
         }
+        if (isCoast && view.round < rounds && over > resultFor - risesFor) drawRising(context, ease((over - resultFor + risesFor) / (risesFor - fadeFor)), now);
 
+        const staying = view.endedAt === null || view.round === rounds ? 1 : ease((view.endedAt + resultFor - now) / fadeFor);
+        context.globalAlpha = staying;
         const marks: { slot: number; x: number; y: number; size: number }[] = [];
-        for (const bank of view.banks) {
+        const columns = [0, 1, 2].map((column) => rocketX + 58 + column * 35);
+        const opens = view.banks.map((bank) => ease(shownFor(`cashOut ${bank.slot}`, bank.at, now) / opensFor));
+        for (const [index, bank] of view.banks.entries()) {
             const y = levelOf(shareOf(bank.amount));
-            const x = rocketX + 58 + marks.filter((mark) => Math.abs(mark.y - y) < 28).length * 36;
+            const roomAt = (x: number) => Math.min(roomy, ...marks.filter((mark) => mark.x === x).map((mark) => Math.abs(mark.y - y)));
+            const x = columns.reduce((best, column) => (roomAt(column) > roomAt(best) ? column : best));
+            const below = marks.filter((mark) => mark.x === x).reverse();
+            const room = Math.min(roomy, (lowestY - y) / below.length);
+            below.reduce((least, mark) => {
+                const sunk = Math.max(mark.y, least);
+                mark.y += (sunk - mark.y) * opens[index];
+                return sunk + room;
+            }, y + room);
             marks.push({ slot: bank.slot, x, y, size: markers.card });
         }
-        drawMarkers(
-            context,
-            view.banks.map((bank, index) => drawChute(context, bank.slot, marks[index].x, marks[index].y, now - bank.at, now)),
-        );
+        const hanging = view.banks.map((bank, index) => drawChute(context, isCoast, bank.slot, marks[index].x, marks[index].y, opens[index], now));
+        if (isCoast) for (const { slot, x, y, size } of hanging) drawMarker(context, slot, x, y, size, 1, undefined, undefined, true);
+        else drawMarkers(context, hanging);
+        context.globalAlpha = 1;
 
+        noteThing(context, display.x + display.width / 2, display.y + display.height / 2, display.width / 2, display.height / 2, -9);
         drawText(context, String(pot), potX, potY, { size: sizes.huge, weight: 700, colour: colours.text, align: "center" });
         if (crashed) {
             context.globalAlpha = ease((now - view.crashAt!) / fadeFor);
             drawText(context, String(pot), potX, potY, { size: sizes.huge, weight: 700, colour: colours.danger, align: "center" });
         }
         const note = crashed ? "Crashed" : view.endedAt !== null ? "Everyone Banked" : mine ? `Banked ${mine.amount}` : "Click to bank";
-        context.globalAlpha = ease(shownFor("cashOutNote", note, now) / fadeFor);
-        drawText(context, note, potX, noteY, { size: sizes.heading, weight: 700, align: "center" });
-        context.globalAlpha = 1;
-        if (crashed) drawBlast(context, level, now - view.crashAt!);
+        if (view.round) {
+            context.globalAlpha = ease(shownFor("cashOutNote", note, now) / fadeFor);
+            drawText(context, note, potX, noteY, { size: sizes.heading, weight: 700, align: "center" });
+            context.globalAlpha = 1;
+        }
+        if (crashed) (isCoast ? drawBurst : drawBlast)(context, level, now - view.crashAt!);
 
+        context.globalAlpha = staying;
         drawResultCards(
             context,
             view.banks.map((bank) => ({ slot: bank.slot, value: bank.bonus ? `${bank.amount} +${bank.bonus}` : String(bank.amount), scored: bank.bonus > 0, since: bank.at })),
             page,
+            Object.keys(view.totals).length,
         );
+        context.globalAlpha = 1;
     },
 
     scoreOf: (view, slot) => String(view.totals[slot] ?? 0),

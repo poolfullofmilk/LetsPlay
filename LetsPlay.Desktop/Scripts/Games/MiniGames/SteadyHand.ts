@@ -7,6 +7,7 @@ import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, d
 import { pointing } from "../Contract.ts";
 import { zeros } from "../Rounds.ts";
 import { behindHost } from "../Lag.ts";
+import { drawFarm, drawShip, drawSunlit } from "../Toy/Places/SteadyHand.ts";
 
 type Arc = [radius: number, turn: number];
 
@@ -36,7 +37,7 @@ interface SteadyHandView {
     insideSince: SomeSlots;
 }
 
-export const length = 28000;
+export const length = 45000;
 export const largest = 62;
 export const smallest = 38;
 export const slowest = 260;
@@ -299,24 +300,24 @@ const drawSaucer = (context: Paint, x: number, y: number, now: number, strength:
     }
 };
 
-const drawBeam = (context: Paint, ring: { x: number; y: number; radius: number }, held: number, now: number) => {
+const drawBeam = (context: Paint, ring: { x: number; y: number; radius: number }, held: number, now: number, isBuilt: boolean) => {
     const strength = held <= 0 ? 0 : 0.3 + 0.35 * ease(held / fadeFor) + 0.35 * ((multiplierOf(held) - 1) / 2);
     const hover = { x: ring.x + Math.sin(now / 900) * 5, y: ring.y - ring.radius - 74 + Math.sin(now / 620) * 4 };
-    shape(context, alpha(colours.accent, 0.1 + 0.12 * strength), [[hover.x - 22, hover.y + 12], [hover.x + 22, hover.y + 12], [ring.x + ring.radius * 0.94, ring.y - ring.radius * 0.34], [ring.x, ring.y], [ring.x - ring.radius * 0.94, ring.y - ring.radius * 0.34]]);
+    shape(context, alpha(colours.accent, 0.24 + 0.14 * strength), [[hover.x - 22, hover.y + 12], [hover.x + 22, hover.y + 12], [ring.x + ring.radius * 0.94, ring.y - ring.radius * 0.34], [ring.x, ring.y], [ring.x - ring.radius * 0.94, ring.y - ring.radius * 0.34]]);
     drawGlow(context, ring.x, ring.y, ring.radius * (1.5 + 0.5 * strength), colours.accent);
     context.save();
     context.beginPath();
     context.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
     context.clip();
-    drawLayer(context, "steadyHandFarm", "day", paintFarm);
+    if (!drawSunlit(context, ring, now)) drawLayer(context, "steadyHandFarm", "day", paintFarm);
     context.restore();
-    drawZone(context, ring.x, ring.y, ring.radius, colours.accent, alpha(colours.accent, alphas.tint + 0.2 * strength));
+    drawZone(context, ring.x, ring.y, ring.radius, colours.accent, alpha(colours.accent, isBuilt ? 0.12 * strength : alphas.tint + 0.2 * strength));
     for (let speck = 0; speck < 9; speck++) {
         const rise = (now / 1500 + speck * 0.37) % 1;
         disc(context, alpha(terrain.cap, Math.sin(rise * Math.PI) * (alphas.faded + 0.5 * strength)), ring.x + Math.sin(speck * 2.4 + now / 1100) * ring.radius * 0.8 * (1 - rise * 0.6), ring.y + ring.radius * 0.5 - rise * ring.radius * 1.5, 2.2);
     }
     if (strength > 0) drawZone(context, ring.x, ring.y, ring.radius + strokes.bold, alpha(colours.accent, 0.35 * strength), "rgba(0, 0, 0, 0)", strokes.bold);
-    drawSaucer(context, hover.x, hover.y, now, strength);
+    if (!drawShip(context, hover.x, hover.y, now)) drawSaucer(context, hover.x, hover.y, now, strength);
 };
 
 export default {
@@ -381,12 +382,15 @@ export default {
         const you = page.you;
         const position = you === undefined ? undefined : page.positions?.[you];
         const since = you === undefined ? undefined : view.insideSince[you];
-        drawLayer(context, "steadyHand", "night", paintNight, 2.1);
-        drawMill(context, page.now);
-        smoke(context, 1352, 162, page.now, 1.4);
-        drawFireflies(context, page.now);
-        drawBeam(context, ring, since === undefined ? 0 : page.now - since, page.now);
-        for (const cow of cows) drawCow(context, cow, ease((ring.radius + 10 - Math.hypot(cow[0] - ring.x, cow[1] - 14 - ring.y)) / 40), page.now);
+        const isBuilt = drawFarm(context, ring, page.now);
+        if (!isBuilt) {
+            drawLayer(context, "steadyHand", "night", paintNight, 2.1);
+            drawMill(context, page.now);
+            smoke(context, 1352, 162, page.now, 1.4);
+            drawFireflies(context, page.now);
+        }
+        drawBeam(context, ring, since === undefined ? 0 : page.now - since, page.now, isBuilt);
+        if (!isBuilt) for (const cow of cows) drawCow(context, cow, ease((ring.radius + 10 - Math.hypot(cow[0] - ring.x, cow[1] - 14 - ring.y)) / 40), page.now);
         if (you === undefined || !position || since === undefined) return;
         const held = page.now - since;
         const multiplier = multiplierOf(held);

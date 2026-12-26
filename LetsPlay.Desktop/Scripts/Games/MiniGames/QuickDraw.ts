@@ -3,13 +3,14 @@ import { isClick } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, cloud, disc, fadeDown, line, shadow, shape, stars, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, revealFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
+import { block, cloud, disc, fadeDown, line, shade, shadow, shape, stars, vignette, flood } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawResultCards, drawRound, drawStill, drawText, ease, fadeFor, glideOf, goFor, revealFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
 import { grace, zeros, placePoints } from "../Rounds.ts";
+import { lightUp } from "../Toy/Light.ts";
+import { bottleToy, crossToy, drawBench, drawStreetLife, lampToy, layGate, layTown, readyBottles, shardToy, town } from "../Toy/Places/QuickDraw.ts";
 
 export interface QuickDrawGame extends MiniGameState {
     random: Random;
-    goAt: number;
     round: number;
     roundStart: number;
     signalAt: number;
@@ -36,7 +37,7 @@ export interface QuickDrawView {
     totals: BySlot;
 }
 
-export const rounds = 7;
+export const rounds = 12;
 export const waitFrom = 1500;
 export const waitTo = 4500;
 
@@ -54,6 +55,7 @@ export const lampY = 540;
 export const lampRadius = 150;
 
 const rimRadius = lampRadius + ringGap;
+const beamReach = 440;
 const pointer: Control = { mode: "point", walls: [{ x: middle, y: lampY, radius: rimRadius }] };
 
 const fakesOf = (random: Random, from: number, signalAt: number) => {
@@ -225,7 +227,15 @@ const paintStreet = (context: Paint) => {
     vignette(context, 0.35);
 };
 
-const paintFrame = (context: Paint) => {
+const railY = 954;
+const bottleGap = 104;
+const shatterFor = 500;
+const paintFrame = (count: number) => (context: Paint) => {
+    const long = (count - 1) * bottleGap;
+    const left = middle - long / 2;
+    for (const x of [left - 70, middle, left + long + 70]) block(context, terrain.timber, x - 8, railY, 16, 66, 2);
+    block(context, terrain.trunk, left - 96, railY, long + 192, 15, 4);
+    block(context, terrain.shadow, left - 96, railY + 9, long + 192, 6, 3);
     for (const side of [-1, 1]) {
         const x = middle + side * 226;
         shadow(context, x, 742, 34);
@@ -279,8 +289,36 @@ const drawBuzzards = (context: Paint, now: number) => {
     }
 };
 
+const drawPlace = (context: Paint, count: number, now: number) => {
+    const isThere = [town.sky(context, "quickTown", now, 3), town.layer(context, "quickTown", "street", layTown)].every(Boolean);
+    if (isThere) drawStreetLife(context, now);
+    if ([town.layer(context, "quickGate", "gate", layGate), drawBench(context, count)].every(Boolean) && isThere) return;
+    drawLayer(context, "quickDraw", "street", paintStreet, 1.8);
+    drawBuzzards(context, now);
+    drawTumbleweed(context, 712, 17, 0.07, 300, now);
+    drawTumbleweed(context, 880, 34, 0.15, 1500, now);
+    drawLayer(context, "quickDrawFrame", `frame ${count}`, paintFrame(count), 2.3);
+};
+
+const paintRays = (context: Paint) => {
+    const long = beamReach - rimRadius;
+    const beam = context.createRadialGradient(0, 0, 0, 0, 0, long);
+    beam.addColorStop(0, alpha(colours.good, 0.45));
+    beam.addColorStop(1, alpha(colours.good, 0));
+    context.fillStyle = beam;
+    for (let ray = 0; ray < 12; ray++) {
+        context.save();
+        context.rotate((ray * Math.PI) / 6);
+        context.translate(rimRadius, 0);
+        context.scale(1, 0.12);
+        context.fillRect(-long, -long, long * 2, long * 2);
+        context.restore();
+    }
+};
+
 const drawLantern = (context: Paint, lit: number, now: number) => {
-    disc(context, colours.chrome, middle, lampY, lampRadius);
+    const isToy = lampToy(context, "#30191f", false);
+    if (!isToy) disc(context, colours.chrome, middle, lampY, lampRadius);
     if (lit < 1) disc(context, alpha(colours.danger, (0.1 + 0.03 * Math.sin(now / 500)) * (1 - lit)), middle, lampY, lampRadius);
     if (lit > 0) {
         context.globalAlpha = lit;
@@ -290,50 +328,46 @@ const drawLantern = (context: Paint, lit: number, now: number) => {
         context.scale(1, 0.15);
         drawGlow(context, 0, 0, 640, colours.good);
         context.restore();
-        context.fillStyle = alpha(colours.good, alphas.tint);
-        context.beginPath();
-        for (let ray = 0; ray < 12; ray++) {
-            const angle = (ray * Math.PI) / 6 + now / 4000;
-            context.moveTo(middle + Math.cos(angle - 0.04) * rimRadius, lampY + Math.sin(angle - 0.04) * rimRadius);
-            context.lineTo(middle + Math.cos(angle - 0.1) * 330, lampY + Math.sin(angle - 0.1) * 330);
-            context.lineTo(middle + Math.cos(angle + 0.1) * 330, lampY + Math.sin(angle + 0.1) * 330);
-            context.lineTo(middle + Math.cos(angle + 0.04) * rimRadius, lampY + Math.sin(angle + 0.04) * rimRadius);
+        lightUp(context, [middle, lampY, 150], 1000, colours.good, 4);
+        context.save();
+        context.translate(middle, lampY);
+        context.rotate(now / 4000);
+        drawStill(context, "halo quick rays", [0, 0, beamReach * 2, beamReach * 2], paintRays, 0.5);
+        context.restore();
+        if (!lampToy(context, colours.good, true)) {
+            disc(context, colours.good, middle, lampY, lampRadius);
+            disc(context, alpha("#ffffff", 0.16), middle, lampY, lampRadius * 0.76);
+            disc(context, alpha("#ffffff", 0.16), middle, lampY, lampRadius * 0.5);
         }
-        context.fill();
-        disc(context, colours.good, middle, lampY, lampRadius);
-        disc(context, alpha("#ffffff", 0.16), middle, lampY, lampRadius * 0.76);
-        disc(context, alpha("#ffffff", 0.16), middle, lampY, lampRadius * 0.5);
         context.globalAlpha = 1;
     }
-    context.strokeStyle = colours.line;
-    context.lineWidth = strokes.hair;
-    context.beginPath();
-    for (const share of [0.5, 0.76, 0.9]) {
-        context.moveTo(middle + lampRadius * share, lampY);
-        context.arc(middle, lampY, lampRadius * share, 0, Math.PI * 2);
+    if (!isToy) {
+        context.strokeStyle = colours.line;
+        context.lineWidth = strokes.hair;
+        context.beginPath();
+        for (const share of [0.5, 0.76, 0.9]) {
+            context.moveTo(middle + lampRadius * share, lampY);
+            context.arc(middle, lampY, lampRadius * share, 0, Math.PI * 2);
+        }
+        context.stroke();
     }
-    context.stroke();
-    disc(context, alpha("#ffffff", 0.1), middle - 74, lampY - 84, 44, 20, -0.75);
 };
 
 const drawFake = (context: Paint, colour: string, lit: number) => {
     context.globalAlpha = lit;
     drawGlow(context, middle, lampY, 420, colour);
-    disc(context, colour, middle, lampY, lampRadius);
-    for (const side of [-1, 1]) line(context, colours.chrome, 30, [[middle - 62, lampY - 62 * side], [middle + 62, lampY + 62 * side]]);
+    lightUp(context, [middle, lampY, 150], 700, colour, 2.5);
+    if (!lampToy(context, colour, true)) disc(context, colour, middle, lampY, lampRadius);
+    if (!crossToy(context)) for (const side of [-1, 1]) line(context, colours.chrome, 30, [[middle - 62, lampY - 62 * side], [middle + 62, lampY + 62 * side]]);
     context.globalAlpha = 1;
 };
 
-const railY = 954;
-const shatterFor = 500;
 const drawBottles = (context: Paint, view: QuickDrawView, now: number) => {
     const slots = Object.keys(view.totals).map(Number);
-    const left = middle - ((slots.length - 1) * 104) / 2;
-    for (const x of [left - 70, middle, left + (slots.length - 1) * 104 + 70]) block(context, terrain.timber, x - 8, railY, 16, 66, 2);
-    block(context, terrain.trunk, left - 96, railY, (slots.length - 1) * 104 + 192, 15, 4);
-    block(context, terrain.shadow, left - 96, railY + 9, (slots.length - 1) * 104 + 192, 6, 3);
+    const left = middle - ((slots.length - 1) * bottleGap) / 2;
+    readyBottles(context);
     slots.forEach((slot, place) => {
-        const x = left + place * 104;
+        const x = left + place * bottleGap;
         const { colour } = lookOf(slot);
         const age = slot in view.reactions && view.signalAt !== null ? now - view.signalAt - view.reactions[slot] : -1;
         if (age >= 0) {
@@ -343,25 +377,30 @@ const drawBottles = (context: Paint, view: QuickDrawView, now: number) => {
             for (let shard = 0; shard < 9; shard++) {
                 const angle = -Math.PI * (0.08 + shard * 0.105);
                 const reach = (30 + (shard % 3) * 20) * ease(share);
-                disc(context, shard % 3 ? colour : terrain.cap, x + Math.cos(angle) * reach, railY - 26 + Math.sin(angle) * reach + 70 * share * share, 6 * (1 - share * 0.5), 3, angle + share * 8);
+                const [atX, atY] = [x + Math.cos(angle) * reach, railY - 26 + Math.sin(angle) * reach + 70 * share * share];
+                if (!shardToy(context, colour, shard === 4 ? shard : shard % 4, atX, atY, angle + share * 8, 1 - share * 0.5)) disc(context, shard % 3 ? colour : terrain.cap, atX, atY, 6 * (1 - share * 0.5), 3, angle + share * 8);
             }
             context.globalAlpha = 1;
             return;
         }
+        const tipped = glideOf(`tipped ${slot}`, view.early.includes(slot), now, 260, 1) ** 2;
         context.save();
         context.translate(x, railY);
-        if (view.early.includes(slot)) {
-            context.translate(28, -14);
-            context.rotate(-Math.PI / 2);
-            context.globalAlpha = alphas.soft;
-        } else disc(context, terrain.shadow, 3, 1, 20, 4);
-        for (const [tone, inset] of [[terrain.glaze, 0], [terrain.cascade, 4]] as const) {
-            block(context, tone, -17, -46, 34 - inset * 2, 46, 8);
-            block(context, tone, -7, -68, 14 - inset, 28, 3);
+        context.globalAlpha = 1 - (1 - alphas.soft) * tipped;
+        shade(context, 6, 1, 20, 5, 0, 0.6 * (1 - tipped));
+        const isLying = tipped === 1 && bottleToy(context, colour, true);
+        context.translate(28 * tipped, -14 * tipped);
+        context.rotate((-Math.PI / 2) * tipped);
+        const isToy = isLying || bottleToy(context, colour, false);
+        if (!isToy) {
+            for (const [tone, inset] of [[terrain.glaze, 0], [alpha(colour, alphas.soft), 4]] as const) {
+                block(context, tone, -17, -46, 34 - inset * 2, 46, 8);
+                block(context, tone, -7, -68, 14 - inset, 28, 3);
+            }
+            block(context, terrain.plank, -6, -75, 12, 9, 2);
+            block(context, terrain.plaster, -17, -35, 34, 28, 0);
+            block(context, alpha("#ffffff", alphas.faded), -12, -44, 4, 7, 2);
         }
-        block(context, terrain.plank, -6, -75, 12, 9, 2);
-        block(context, terrain.plaster, -17, -35, 34, 28, 0);
-        block(context, alpha("#ffffff", alphas.faded), -12, -44, 4, 7, 2);
         drawMarker(context, slot, 0, -21, 10);
         context.restore();
     });
@@ -378,7 +417,7 @@ export default {
     air: "embers",
     noticeTop: belowRound,
 
-    start: (slots, random, goAt) => ({ random, slots, goAt, round: 1, ...roundFrom(random, goAt), nextAt: goAt, totals: zeros(slots), best: {} }),
+    start: (slots, random, goAt) => ({ random, slots, round: 1, ...roundFrom(random, goAt), nextAt: goAt, totals: zeros(slots), best: {} }),
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
@@ -423,6 +462,8 @@ export default {
 
     control: () => pointer,
 
+    luckySpots: () => [[130, 290], [640, 260], [1290, 300], [1780, 340]].map(([x, y]) => ({ x, y })),
+
     bot: (view, { slot, now, luck }) => {
         if (view.endedAt !== null || slot in view.reactions || view.early.includes(slot)) return null;
         const fooled = view.fakes.find((fake) => luck(`fooled ${fake}`) < 0.12 && now >= fake + 250 && now < fake + fakeFor);
@@ -433,21 +474,18 @@ export default {
 
     draw: (context, view, page) => {
         const now = page.now;
-        drawLayer(context, "quickDraw", "street", paintStreet, 1.8);
-        drawBuzzards(context, now);
-        drawTumbleweed(context, 712, 17, 0.07, 300, now);
-        drawLayer(context, "quickDrawFrame", "frame", paintFrame, 2.3);
+        drawPlace(context, Object.keys(view.totals).length, now);
         drawRound(context, view.round, rounds);
         const lit = view.signalAt === null ? 0 : ease((now - view.signalAt) / fadeFor);
         drawLantern(context, lit, now);
         const fake = view.fakes.find((at) => now >= at && now < at + fakeFor);
         const tricked = fake === undefined ? 0 : ease((now - fake) / fadeFor) * ease((fake + fakeFor - now) / fadeFor);
         if (fake !== undefined) drawFake(context, fakeColours[fake % 2], tricked);
+        disc(context, alpha("#ffffff", 0.1), middle - 74, lampY - 84, 44, 20, -0.75);
         drawBottles(context, view, now);
-        drawTumbleweed(context, 880, 34, 0.15, 1500, now);
         const [before, after] = lampTexts(view, page.you);
         for (const [text, alpha, colour] of [
-            [before, 1 - Math.max(lit, tricked), colours.textSoft],
+            [before, (1 - Math.max(lit, tricked)) * (before === "Wait" ? ease((now - view.roundStart - (view.round > 1 ? 0 : goFor)) / fadeFor) : 1), colours.textSoft],
             [after, lit, colours.chrome],
         ] as const) {
             if (alpha <= 0) continue;

@@ -6,11 +6,12 @@ paths:
 
 # The Mini Games
 
-What each one does, as built, one file a game in `mini-games/`. `games.md` holds for all of them: the contract, Fair Play, the bot and how games are drawn.
+What each one does, as built, one file a game in `mini-games/`. `games.md` holds for all of them: the contract, Fair Play, the bot and how games are drawn, `toy.md` for the place of each.
 
 A new mini game is like no other: King of the Hill and Steady Hand both hold a zone, and no third may. Words used below:
 
 - **Announced**: it reaches the view 150 ms before it shows (`lead`; 200 ms for Cash Out's rounds and crash, Quick Draw's green and tricks, and Blind Stop's start), its sound timed with `at`, so every page shows and hears it at the host's moment, the host wins no race by seeing it first, and nothing in the view gives it away sooner.
+- **Told**: whatever changes suddenly and costs somebody something is told a second before it does (`toldAhead`), everywhere in one manner: a `whistle`, the amber pill with a ring that runs down (`drawSoon`, or the ring alone round a thing with a place), and the thing itself begins to move (`shiverOf`). What only helps wears the same pill in `colours.tonal`, without the whistle.
 - **By seen time**: a click counts at its arrival minus that player's lag, 150 ms at most. A click from before its round or field began counts for nothing, and the host waits 150 ms past each deadline for clicks still on their way.
 - **Where they saw it**: judged that player's trip ago (`behindHost`), called their lag beyond the host's below, capped as each game says. The host's own page has a trip too.
 - **Bumps**: Fair Play's rule.

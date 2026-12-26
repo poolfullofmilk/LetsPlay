@@ -25,19 +25,27 @@ export async function connect(address, url = "") {
     await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
     let next = 0;
     const pending = new Map();
+    const drop = (gone) => {
+        for (const answer of pending.values()) answer({ gone });
+        pending.clear();
+    };
+    socket.onclose = () => drop("the browser went away");
     socket.onmessage = ({ data }) => {
         const message = JSON.parse(data);
+        if (message.method === "Inspector.targetCrashed") drop("the page crashed");
         pending.get(message.id)?.(message);
         pending.delete(message.id);
     };
     const send = (method, params = {}) =>
         new Promise((resolve) => {
+            if (socket.readyState !== WebSocket.OPEN) return resolve({ gone: "the browser went away" });
             const id = ++next;
             pending.set(id, resolve);
             socket.send(JSON.stringify({ id, method, params }));
         });
     const evaluate = async (expression) => {
         const reply = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+        if (reply.gone) throw new Error(`${port}: ${reply.gone}`);
         if (reply.result?.exceptionDetails) throw new Error(`${port}: ${JSON.stringify(reply.result.exceptionDetails).slice(0, 400)}`);
         return reply.result?.result?.value;
     };

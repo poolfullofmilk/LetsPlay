@@ -5,6 +5,7 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using LetsPlay.Data.Enums;
@@ -23,8 +24,11 @@ if (!File.Exists(Path.Combine(relayFolder, "LetsRelay.dll")))
     return 1;
 }
 
+var root = Path.Combine(Path.GetTempPath(), $"LetsPlay Party {Guid.NewGuid():N}");
+Environment.SetEnvironmentVariable("LETSPLAY_ROOT", root);
 var results = new List<bool>();
 var server = new Uri("ws://localhost:5181/letsplay");
+using var web = new HttpClient();
 using var stop = new CancellationTokenSource();
 var hostChannels = new ConcurrentDictionary<string, SecureChannel>();
 var said = new ConcurrentQueue<string>();
@@ -33,6 +37,8 @@ var sides = new List<(Side Host, Side Friend)>();
 CheckHelpers();
 await CheckSecureChannelAsync();
 var relay = await StartRelayAsync();
+UserSettings.Update(settings => settings with { Server = server.AbsoluteUri });
+var likes = new Likes();
 var hosting = new Hosting(channel => hostChannels[channel.LinkId] = channel);
 hosting.Said += (text, _) => said.Enqueue(text);
 var hostingRun = hosting.RunAsync(server, stop.Token);
@@ -67,10 +73,43 @@ try
     );
     Check("Refuses The Burned Code", await RefusedAsync<Exception>(firstCode));
 
+    likes.Ask();
+    likes.Press("hoops", true);
+    likes.Press("timber", true);
+    likes.Press("timber", false);
+    Check("Counts A Vote Here At Once", TextOf(likes.Totals) == "hoops 1 0, timber 0 1");
+    Check("Shares It", await SharesAsync("hoops 1 0, timber 0 1"));
+    await web.SendAsync(
+        new(HttpMethod.Put, "http://localhost:5181/letsplay/likes")
+        {
+            Headers = { { "Voter", new string('a', 64) } },
+            Content = JsonContent.Create(new { timber = false }),
+        }
+    );
+    likes.Ask();
+    Check(
+        "Hears Everybody's Votes And Counts Its Own Once",
+        await UntilAsync(() => TextOf(likes.Totals) == "hoops 1 0, timber 0 2", 10)
+    );
+
     relay.Kill(entireProcessTree: true);
     await relay.WaitForExitAsync();
+    likes.Press("hoops", true);
+    likes.Press("plinko", true);
+    Check(
+        "Counts A Vote Without A Relay",
+        TextOf(likes.Totals) == "hoops 0 0, plinko 1 0, timber 0 2"
+    );
+    likes = new Likes();
+    Check("Keeps It Over A Restart", TextOf(likes.Totals) == "hoops 0 0, plinko 1 0, timber 0 2");
     Check("Notices The Relay Gone", await UntilAsync(() => hosting.State == RoomState.Offline, 10));
     relay = await StartRelayAsync();
+    UserSettings.Update(settings => settings with { InstallId = "lost" });
+    likes.Ask();
+    Check(
+        "Shares What The Relay Missed Under The Same Voter",
+        await SharesAsync("plinko 1 0, timber 0 2")
+    );
     Check("Opens A Room Again", await UntilAsync(() => hosting.State == RoomState.Open, 20));
     var relinked = await Task.WhenAll(
         sides.Select(async side =>
@@ -137,6 +176,8 @@ finally
     );
     await hostingRun.ContinueWith(_ => { }, TaskScheduler.Default);
     relay.Kill(entireProcessTree: true);
+    await relay.WaitForExitAsync();
+    Directory.Delete(root, recursive: true);
 }
 
 var failed = results.Count(passed => !passed);
@@ -276,6 +317,34 @@ async Task CheckSecureChannelAsync()
     );
 }
 
+static string TextOf(Dictionary<string, int[]>? totals)
+{
+    return string.Join(
+        ", ",
+        (totals ?? [])
+            .OrderBy(total => total.Key, StringComparer.Ordinal)
+            .Select(total => $"{total.Key} {string.Join(' ', total.Value)}")
+    );
+}
+
+async Task<bool> SharesAsync(string totals)
+{
+    for (var tries = 0; tries < 20; tries++)
+    {
+        var heard = await web.GetFromJsonAsync<Dictionary<string, int[]>>(
+            "http://localhost:5181/letsplay/likes"
+        );
+        if (TextOf(heard) == totals)
+        {
+            return true;
+        }
+
+        await Task.Delay(300);
+    }
+
+    return false;
+}
+
 static bool Opens(SecureChannel from, SecureChannel to)
 {
     return to.Open(from.Seal("hello"u8)).AsSpan().SequenceEqual("hello"u8);
@@ -331,6 +400,7 @@ async Task<Process> StartRelayAsync()
             "--urls",
             "http://localhost:5181",
             "--Apps:LetsPlay:Latest=0.1",
+            $"--Data={Path.Combine(root, "Relay")}",
         }
     )
     {
@@ -341,12 +411,11 @@ async Task<Process> StartRelayAsync()
         ?? throw new InvalidOperationException("Relay Did Not Start");
     process.OutputDataReceived += (_, _) => { };
     process.BeginOutputReadLine();
-    using var client = new HttpClient();
     for (var tries = 0; tries < 100; tries++)
     {
         try
         {
-            if ((await client.GetAsync("http://localhost:5181/")).IsSuccessStatusCode)
+            if ((await web.GetAsync("http://localhost:5181/")).IsSuccessStatusCode)
             {
                 return process;
             }

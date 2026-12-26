@@ -4,9 +4,13 @@ import { apart, clamp } from "../Geometry.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { answerFor, firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
-import { type Paint, type Spot, block, bulbs, cloud, disc, dust, fadeDown, flame, line, pool, ring, shade, shadow, shape, smoke, tuft, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, countText, domed, drawCross, drawCue, drawGlow, drawLayer, drawPlate, drawPop, durationText, ease, fadeFor, drawText, pointerSize, popFor, pressFor, ringGap, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { type Paint, type Spot, block, bulbs, cloud, disc, dust, fadeDown, line, pool, ring, shade, shadow, shape, smoke, tuft, vignette, wash } from "../Scenery.ts";
+import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, countText, domed, drawCross, drawCue, drawGlow, drawLayer, drawPlate, drawPop, drawStill, durationText, ease, fadeFor, drawText, glideOf, pointerSize, popFor, pressFor, ringGap, shownFor, sizes, strokes, swell, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import { mixed } from "../Toy/Clay.ts";
+import { drawFarmLife, drawMashed, drawSteam, layFarm, outback } from "../Toy/Places/HotPotato.ts";
+import { hasToys, layAhead } from "../Toy/Toys.ts";
+import { drawFlame } from "../TreasureTrail/Props.ts";
 import { drawPicture, drawSign, pictureWords } from "./Pictures.ts";
 
 export type Twist = "none" | "clock" | "hops" | "double" | "sticky" | "heavy" | "hasty" | "back" | "free";
@@ -39,6 +43,7 @@ export interface HotPotatoGame extends MiniGameState {
     seats: number[];
     things: string[];
     life: number;
+    field: number;
     lights: number[];
     potatoes: Potatoes<LivePotato>;
     nextId: number;
@@ -53,10 +58,12 @@ export interface HotPotatoGame extends MiniGameState {
 
 interface HotPotatoView {
     endsAt: number;
+    field: number;
     seats: number[];
     left: number[];
     out: number[];
     potatoes: Potatoes;
+    next: string[];
     wonAt: number | null;
     winner: number | null;
     points: BySlot;
@@ -226,8 +233,9 @@ const closeSet = (game: HotPotatoGame, left: readonly number[], now: number, eff
     Object.assign(game, { held: zeros(game.slots), lights: [], wonAt: Math.round(now) });
 };
 
-const setOf = (players: number, at: number, endsAt: number): Pick<HotPotatoGame, "life" | "lights" | "potatoes" | "out" | "wonAt" | "winner"> => ({
+const setOf = (players: number, at: number, endsAt: number): Pick<HotPotatoGame, "life" | "field" | "lights" | "potatoes" | "out" | "wonAt" | "winner"> => ({
     life: longestLife(endsAt - at, players),
+    field: at,
     lights: Array.from({ length: potatoesFor(players) }, (_, index) => at + index * nextAfter),
     potatoes: {},
     out: [],
@@ -480,22 +488,25 @@ const drawDog = (context: Paint, look: Point, startled: number, now: number) => 
     context.restore();
 };
 
+const size = 52;
+const drawHot = (context: Paint, thing: string) => drawStill(context, `hot ${thing}`, [0, 0, size * 2.3, size * 2.3], (still) => drawPicture(still, thing, 0, 0, size * 2, undefined, true));
+const grownOf = (potato: Potato, now: number): number => (potato.from === null ? ease((now - potato.thrownAt) / fadeFor) : 1);
 const drawThing = (context: Paint, potato: Potato, { x, y }: Point, heat: number, turn: number, now: number) => {
-    const size = 52;
     const beat = Math.sin(beatAt(now - potato.litAt) * Math.PI * 2);
-    const pulse = 1 + (0.03 + 0.11 * heat) * beat;
-    drawGlow(context, x, y, size * (1.6 + 1.5 * heat) * pulse, heat > 0.4 ? colours.danger : colours.warning);
-    if (heat > 0.5) for (const [along, share] of [[-0.6, 0.7], [0, 1], [0.6, 0.8]]) flame(context, x + along * size, y - size * 0.4, now + along * 90, (heat - 0.3) * 2.6 * share);
-    context.save();
-    context.translate(x, y);
-    context.rotate(turn);
-    drawPicture(context, potato.thing, 0, 0, size * 2 * pulse);
-    context.restore();
-    for (let wisp = 0; wisp < 3; wisp++) {
+    const grown = grownOf(potato, now);
+    const pulse = (0.3 + 0.7 * grown) * (1 + (0.03 + 0.11 * heat) * beat);
+    drawGlow(context, x, y, size * (1.6 + 1.5 * heat) * pulse, mixed(colours.warning, colours.danger, ease((heat - 0.32) * 5)));
+    const burns = clamp((heat - 0.46) * 9, 0, 1) * (heat - 0.3) * 2.4;
+    if (burns > 0) for (const [along, share] of [[-0.4, 0.8], [0, 1], [0.4, 0.86]]) drawFlame(context, x + along * size, y - size * 0.35, Math.PI, now + along * 900, burns * share);
+    swell(context, x, y, pulse, () => drawHot(context, potato.thing), turn);
+    for (let wisp = 0; !drawSteam(context, x, y - size * 0.7, now, 0.5) && wisp < 3; wisp++) {
         const rise = (now / 1500 + wisp / 3) % 1;
         disc(context, alpha("#ffffff", 0.3 * Math.sin(rise * Math.PI)), x + Math.sin(rise * 5 + wisp * 2) * 9 + (wisp - 1) * 9, y - size * 0.8 - rise * 46, 4 + rise * 8);
     }
-    if (twistOf(potato) === "clock") drawPlate(context, `${(Math.max(0, potato.burstBy - now) / 1000).toFixed(1)}s`, x, y - size - 28);
+    if (twistOf(potato) !== "clock") return;
+    context.globalAlpha = grown;
+    drawPlate(context, `${(Math.max(0, potato.burstBy - now) / 1000).toFixed(1)}s`, x, y - size - 28);
+    context.globalAlpha = 1;
 };
 
 const handOf = (seats: readonly number[], slot: number | null): Point => {
@@ -515,6 +526,9 @@ const drawMash = (context: Paint, { x, y }: Point, age: number) => {
     const out = ease(share * 1.5);
     context.globalAlpha = Math.min(1, (1 - share) * 2);
     drawGlow(context, x, y, 260, colours.warning);
+    context.globalAlpha = 1;
+    if (drawMashed(context, { x, y }, share)) return;
+    context.globalAlpha = Math.min(1, (1 - share) * 2);
     for (const [colour, far, big] of [[colours.warning, 108, 27], ["#ffe08a", 80, 29], ["#fff3c4", 40, 38]] as const)
         for (let lump = 0; lump < 12; lump++) {
             const angle = lump * 2.4 + far;
@@ -535,33 +549,36 @@ const drawSeats = (context: CanvasRenderingContext2D, view: HotPotatoView, potat
     const mine = you === undefined ? [] : inHand(potatoes, you, now).map(([, potato]) => potato);
     const targets = view.left.filter((slot) => mine.some((potato) => targetsOf(view.left, potato).includes(slot)));
     const hovered = pointer && targets.find((slot) => apart(spotOf(view.seats, slot), pointer) <= seatReach);
-    const wanted = ease(shownFor("hotPotatoTargets", mine.length ? 1 : null, now) / fadeFor);
     const hover = ease(shownFor("hotPotatoHover", hovered ?? null, now) / pressFor);
     for (const slot of view.seats) {
         const { x, y } = spotOf(view.seats, slot);
         const inSet = view.left.includes(slot);
+        const [aimed, gone] = [ease(glideOf(`potato target ${slot}`, targets.includes(slot), now)), glideOf(`potato out ${slot}`, !inSet, now, 260)];
         const holding = Object.values(potatoes).find((potato) => potato.to === slot && potato.lost === null && now >= potato.landAt && now < (potato.burstAt ?? Infinity));
         const caught = holding ? Math.abs(Math.sin(beatAt(now - holding.litAt) * Math.PI)) * 9 + Math.sin(clamp((now - holding.landAt) / 260, 0, 1) * Math.PI) * 16 : 0;
         const hop = holding ? caught : view.winner === slot ? Math.abs(Math.sin((now - (view.wonAt ?? now)) / 170)) * 34 : 3 + 3 * Math.sin(now / 620 + slot * 1.9);
-        shade(context, x, y + seatSize + 8, 44, 13, 0, inSet ? 0.42 : 0.2);
+        if (hasToys()) outback.cast(context, x, y + seatSize + 4, 58, 70, { up: hop, strength: 0.4 - 0.2 * gone });
+        else shade(context, x, y + seatSize + 8, 44, 13, 0, inSet ? 0.42 : 0.2);
         if (slot === you && inSet) ring(context, colours.text, strokes.thin, x, y + seatSize + 8, 62, 19);
-        if (targets.includes(slot)) {
+        if (aimed) {
             const reach = seatSize + ringGap * 2 + (slot === hovered ? 8 * hover : 0);
-            context.globalAlpha = wanted * (slot === hovered ? 1 : alphas.others);
+            context.globalAlpha = aimed * (slot === hovered ? 1 : alphas.others);
             disc(context, alpha(colours.warning, alphas.tint), x, y, reach);
             ring(context, colours.warning, strokes.bold, x, y, reach);
             context.globalAlpha = 1;
         }
-        drawMarkers(context, [{ slot, x, y: y - hop, size: seatSize, alpha: inSet ? 1 : alphas.faded }]);
+        drawMarkers(context, [{ slot, x, y: y - hop, size: seatSize, alpha: 1 - (1 - alphas.faded) * gone, mood: view.winner === slot ? "win" : undefined }]);
+        context.globalAlpha = gone;
         if (view.out.includes(slot)) drawCross(context, x, y, seatSize * 0.7);
         const name = page.players?.find((player) => player.slot === slot)?.name;
-        context.globalAlpha = inSet ? 1 : alphas.soft;
+        context.globalAlpha = 1 - (1 - alphas.soft) * gone;
         if (name) drawPlate(context, name, x, y + seatSize + 40);
         context.globalAlpha = 1;
     }
 };
 
 const throwCue = "Throw it";
+let said = "";
 const cueY = 742;
 
 const statusOf = (view: HotPotatoView, potatoes: Potatoes, page: DrawPage): string => {
@@ -639,10 +656,12 @@ export default {
 
     view: (game) => ({
         endsAt: game.endsAt,
+        field: game.field,
         seats: game.seats,
         left: leftOf(game),
         out: game.out,
         potatoes: Object.fromEntries(Object.entries(game.potatoes).map(([id, { thing, from, to, litAt, thrownAt, landAt, burstBy, burstAt, lost }]) => [id, { thing, from, to, litAt, thrownAt, landAt, burstBy, burstAt, lost }])),
+        next: game.things.slice(game.nextId, game.nextId + 4),
         wonAt: game.wonAt,
         winner: game.winner,
         points: game.points,
@@ -673,19 +692,27 @@ export default {
         const potatoes = yourThrow(view, page);
         const live = Object.values(potatoes).filter((potato) => potato.lost === null && now < (potato.burstAt ?? Infinity) && now >= potato.thrownAt);
         const burst = Object.values(potatoes).flatMap((potato) => (potato.burstAt === null || now < potato.burstAt ? [] : [{ potato, spot: potatoAt(view.seats, potato, potato.burstAt), age: now - potato.burstAt }]));
-        drawLayer(context, "hotPotato", "garden", paintGarden, 1.5);
-        for (const [from, to, count] of [[286, 640, 7], [640, 1280, 11], [1280, 1940, 11]]) bulbs(context, [from, from < 640 ? 196 : poleTop], [to, poleTop], 46, count, now);
-        drawLampions(context, now);
+        const look = live.length ? potatoAt(view.seats, live[0], now) : coals;
+        if (outback.sky(context, "hotPotato", now, 3) && outback.layer(context, "hotPotato", "farm", layFarm)) drawFarmLife(context, look, Math.min(...burst.map(({ age }) => age)), now);
+        else {
+            drawLayer(context, "hotPotato", "garden", paintGarden, 1.5);
+            for (const [from, to, count] of [[286, 640, 7], [640, 1280, 11], [1280, 1940, 11]]) bulbs(context, [from, from < 640 ? 196 : poleTop], [to, poleTop], 46, count, now);
+            drawLampions(context, now);
+            drawDog(context, look, Math.max(0, ...burst.map(({ age }) => age / 520).filter((share) => share < 1)), now);
+        }
         drawGlow(context, coals.x, coals.y + 10, 130 + 12 * Math.sin(now / 240), terrain.lava);
-        smoke(context, coals.x - 34, coals.y, now, 2.2);
-        smoke(context, coals.x + 40, coals.y - 4, now + 1300, 1.8);
-        drawDog(context, live.length ? potatoAt(view.seats, live[0], now) : coals, Math.max(0, ...burst.map(({ age }) => age / 520).filter((share) => share < 1)), now);
+        for (const [aside, up, late, size] of [[-34, 0, 0, 2.2], [40, -4, 1300, 1.8]]) if (!drawSteam(context, coals.x + aside, coals.y + up, now + late, size * 0.5)) smoke(context, coals.x + aside, coals.y + up, now + late, size);
         drawSeats(context, view, potatoes, page);
+        layAhead(`hot ${view.next.join()}`, () => view.next.forEach((thing) => drawHot(context, thing)));
         for (const potato of live) {
             const flying = now < potato.landAt;
-            const under = flying ? 0 : live.filter((other) => other !== potato && other.to === potato.to && now >= other.landAt && other.landAt < potato.landAt).length;
+            const above = flying ? 0 : live.filter((other) => other !== potato && other.to === potato.to && now >= other.landAt && other.landAt < potato.landAt).length;
+            const under = [1, 2, 3].reduce((sum, level) => sum + ease(glideOf(`potato ${potato.thing} ${level}`, above >= level, now)), 0);
             const { x, y } = potatoAt(view.seats, potato, now);
             const turn = flying ? ((now - potato.thrownAt) / flightOf(potato)) * Math.PI * 2 : Math.sin(now / 300) * 0.12;
+            const [from, to] = [spotOf(view.seats, potato.from), spotOf(view.seats, potato.to)];
+            const ground = from.y + (to.y - from.y) * clamp((now - potato.thrownAt) / flightOf(potato), 0, 1) + seatSize + 4;
+            if (hasToys()) outback.cast(context, x + under * 44, ground, 62, 34, { up: Math.max(0, ground - y - 34), strength: 0.7 * grownOf(potato, now) });
             drawThing(context, potato, { x: x + under * 44, y: y - under * 46 }, clamp((now - potato.litAt) / (potato.burstBy - potato.litAt), 0, 1), turn, now);
             const pay = payOf(potato);
             const [earned, seat] = [(view.held[potato.to] ?? 0) + (now - potato.landAt) * pay, spotOf(view.seats, potato.to)];
@@ -694,7 +721,7 @@ export default {
         const fresh = live.filter((potato) => twistOf(potato) !== "none" && now < potato.litAt + signFor).at(-1);
         if (fresh) {
             context.globalAlpha = ease((fresh.litAt + signFor - now) / fadeFor);
-            drawSign(context, signs[twistOf(fresh) as keyof typeof signs], grill.x, 424, now - fresh.litAt);
+            drawSign(context, signs[twistOf(fresh) as keyof typeof signs], grill.x, 406, now - fresh.litAt);
             context.globalAlpha = 1;
         }
         for (const { potato, spot, age } of burst) {
@@ -707,10 +734,12 @@ export default {
             drawPop(context, `+${staysPay + winPay}`, spot.x, spot.y - seatSize * 2, (age * popFor) / 1100, colours.warning);
         }
         const status = statusOf(view, potatoes, page);
-        const shown = ease(shownFor("hotPotatoStatus", status, now) / fadeFor);
+        const shown = ease(glideOf("hotPotatoThrow", status === throwCue, now));
+        if (status !== throwCue) said = status;
         context.globalAlpha = shown;
-        if (status === throwCue) drawText(context, status, grill.x, cueY, { size: sizes.display * (0.8 + 0.2 * shown + 0.05 * Math.sin(now / 130)), weight: 700, align: "center" });
-        else drawCue(context, status, colours.text, null, 0);
+        if (shown) drawText(context, throwCue, grill.x, cueY, { size: sizes.display * (0.8 + 0.2 * shown + 0.05 * Math.sin(now / 130)), weight: 700, align: "center" });
+        context.globalAlpha = 1 - shown;
+        if (said && shown < 1) drawCue(context, said, colours.text, null, 0);
         context.globalAlpha = 1;
         const spot = you === undefined ? undefined : page.positions?.[you];
         if (you !== undefined && spot) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);

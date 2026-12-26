@@ -1,15 +1,16 @@
 import type { Check, FakeContext, Harness } from "../Shared.ts";
-import type { Effect, Point, Positions, PushEffect, SnapEffect, SoundEffect, StunEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import SumoRing, { type SumoRingGame, creditFor, largest, radiusAt, roundFor, rounds, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SumoRing.ts";
-import { bumpSpeed, pushMilliseconds, shoveStun } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
+import type { BotMove, Effect, Point, Positions, PushEffect, SnapEffect, SoundEffect, StunEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import SumoRing, { type SumoRingGame, creditFor, largest, rimAt, roundFor, roundsFor, smallest, sumoShove } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SumoRing.ts";
+import { bumpSpeed, pushMilliseconds, runnerRadius, shoveStun } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { fadeFor, middle, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { type Timed, frame, goAt, names, slotsOf, survivesJson } from "../Shared.ts";
 import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
+import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 
 const shrinkRate = (largest - smallest) / roundFor;
 
-const gameOf = (count: number): SumoRingGame => SumoRing.start(slotsOf(count), seeded(count), goAt);
+const still = { x: 0, y: 0 };
+const gameOf = (count: number): SumoRingGame => Object.assign(SumoRing.start(slotsOf(count), () => 0.999, goAt), { pull: still });
 
 const play = (game: SumoRingGame, from: number, to: number, positionsAt: (now: number) => Positions) => {
     const effects: Timed[] = [];
@@ -47,12 +48,20 @@ const ringChecks = (check: Check) => {
         }
     }
     check("starts sit evenly round a circle at 70% of the ring", !faults.length, faults.join(", "));
-    const ring = { goAt, endedAt: null, shrunkTo: largest };
+    const ring = { goAt, endedAt: null, shrunk: { ...middle, radius: largest }, pull: still };
     const held = { ...ring, endedAt: goAt + 5000 };
+    const radiusAt = (from: typeof ring | typeof held, time: number) => rimAt(from, time).radius;
     check(
         "the ring shrinks from 420 to 180 over the round, then holds",
         radiusAt(ring, goAt) === 420 && Math.abs(radiusAt(ring, goAt + roundFor / 2) - 300) < 1e-9 && radiusAt(ring, goAt + roundFor) === 180 && radiusAt(ring, goAt + roundFor * 2) === 180 && radiusAt(held, goAt + 9000) === radiusAt(ring, goAt + 5000),
     );
+    const pulls = Array.from({ length: 60 }, (_, seed) => SumoRing.start(slotsOf(3), seeded(seed), goAt).pull);
+    const strays = pulls.flatMap((pull) => [0, 5000, 12000, roundFor].map((time) => { const rim = rimAt({ ...ring, pull }, goAt + time); return distanceOf(rim) + rim.radius - largest; }));
+    const [far, last] = [Math.min(...pulls.map((pull) => distanceOf(rimAt({ ...ring, pull }, goAt + roundFor)))), pulls[0]];
+    const [game, end] = [Object.assign(gameOf(3), { pull: last }), rimAt({ ...ring, pull: last }, goAt + 20000)];
+    const [inside, outside] = [end.radius - 4, end.radius + 4].map((reach) => ({ x: end.x - (last.x / Math.hypot(last.x, last.y)) * reach, y: end.y - (last.y / Math.hypot(last.x, last.y)) * reach }));
+    play(game, goAt + 20000, goAt + 20000 + frame, () => ({ 0: inside, 1: outside, 2: { x: end.x, y: end.y } }));
+    check("the ring closes in on another spot each round, 96 to 192 px off the middle, never past where it began, and that ring is the one that counts", Math.max(...strays) < 0.01 && far >= 96 && Math.max(...pulls.map((pull) => distanceOf(rimAt({ ...ring, pull }, goAt + roundFor)))) <= 192.01 && game.out[0] === undefined && game.out[1] !== undefined && game.out[2] === undefined, `${far.toFixed(0)} px at least`);
 };
 
 const outChecks = (check: Check) => {
@@ -90,8 +99,8 @@ const bumpChecks = (check: Check) => {
     const shoved = play(game, shoveAt, shoveAt + frame, () => ({ 0: { x: 900, y: 540, dashing: true }, 1: { x: 920, y: 540 }, 2: far }));
     const hits = sounds(shoved, "hit");
     check(
-        "a dash shoves 300 px, less than the ring, and stuns under stars, the shover hears a hit",
-        (sumoShove * pushMilliseconds) / 2000 === 300 &&
+        "a dash shoves 255 px, less than the ring, and stuns under stars, the shover hears a hit",
+        (sumoShove * pushMilliseconds) / 2000 === 255 &&
             pushes(shoved).some((effect) => effect.slot === 1 && effect.x === sumoShove) &&
             stuns(shoved).some((effect) => effect.slot === 1 && effect.until === shoveAt + shoveStun) &&
             hits.length === 1 &&
@@ -135,7 +144,7 @@ const roundChecks = (check: Check) => {
     const counts = sounds(first, "count").map((effect) => effect.at);
     check("the next count plays together on every page", counts.join() === [next - 3000, next - 2000, next - 1000].join() && sounds(first, "go")[0]?.at === next && sounds(first, "finish").length === 1, counts.join());
     const ended = SumoRing.view(game, endedAt + 1000);
-    check("runners hold still once a round ends, the ring holds its size", SumoRing.control(ended, 0, endedAt + 1000).frozen === true && ended.endsAt === next && radiusAt(ended, endedAt + 1000) === smallest);
+    check("runners hold still once a round ends, the ring holds its size", SumoRing.control(ended, 0, endedAt + 1000).frozen === true && ended.endsAt === next && rimAt(ended, endedAt + 1000).radius === smallest);
     const between = play(game, endedAt + frame, endedAt + revealFor + frame * 3, () => holding);
     const homes = snaps(between);
     check(
@@ -143,15 +152,22 @@ const roundChecks = (check: Check) => {
         game.round === 2 && game.goAt === next && game.endedAt === null && homes.length === 2 && homes.every((effect) => effect.x === game.starts[effect.slot].x && effect.y === game.starts[effect.slot].y) && between.some((effect) => effect.kind === "note" && effect.text === "Started Round 2"),
     );
     const growing = SumoRing.view(game, next - 3000);
-    const sizes = [0, fadeFor / 2, fadeFor].map((time) => radiusAt(growing, next - 3000 + time));
-    check("the ring grows back over 150 ms as the count starts", Math.abs(sizes[0] - smallest) < 0.01 && sizes[1] > smallest + 1 && sizes[1] < largest - 1 && Math.abs(sizes[2] - largest) < 0.01 && radiusAt(growing, next) === largest, sizes.map((size) => size.toFixed(1)).join());
+    const sizes = [0, fadeFor / 2, fadeFor].map((time) => rimAt(growing, next - 3000 + time).radius);
+    check("the ring grows back over 150 ms as the count starts", Math.abs(sizes[0] - smallest) < 0.01 && sizes[1] > smallest + 1 && sizes[1] < largest - 1 && Math.abs(sizes[2] - largest) < 0.01 && rimAt(growing, next).radius === largest, sizes.map((size) => size.toFixed(1)).join());
     const counting = SumoRing.view(game, next - 1);
     const going = SumoRing.view(game, next);
     check("runners stay frozen until the round's own go", SumoRing.control(counting, 0, next - 1).frozen === true && SumoRing.control(going, 0, next).frozen === false && counting.endsAt === next && going.endsAt === next + roundFor);
-    play(game, next, next + roundFor + frame * 2, () => holding);
-    const lastGo = (game.endedAt ?? 0) + roundBreak;
-    play(game, game.endedAt ?? 0, lastGo + roundFor + frame * 2, () => holding);
-    check("three rounds, then the game is done after the last result", game.round === rounds && game.endedAt !== null && !SumoRing.done(game, game.endedAt + revealFor - 1) && SumoRing.done(game, game.endedAt + revealFor));
+    for (let now = next; game.round < game.rounds || game.endedAt === null; now += 1000) play(game, now, now + 1000, () => holding);
+    check("five rounds with two or three players and three with more, then the game is done after the last result", [2, 3, 4, 10].map(roundsFor).join() === "5,5,3,3" && game.round === 5 && game.endedAt !== null && !SumoRing.done(game, game.endedAt + revealFor - 1) && SumoRing.done(game, game.endedAt + revealFor));
+};
+
+const botChecks = (check: Check) => {
+    const [at, rival] = [{ x: middle.x - 5, y: middle.y }, { x: middle.x + 5, y: middle.y }];
+    const view = SumoRing.view(gameOf(2), goAt + 1000);
+    const moves: (BotMove | null)[] = Array.from({ length: 40 }, (_, step) => SumoRing.bot(view, { slot: 0, now: goAt + 1000 + step * 100, at, positions: { 0: at, 1: rival }, luck: (key) => seeded(Number(`${key}`.replace(/\D/g, "")))() }));
+    const dashes = moves.filter((move) => move?.dash).length;
+    const nearest = Math.min(...moves.flatMap((move) => (move && !move.dash ? [Math.hypot(move.x! - rival.x, move.y! - rival.y)] : [])));
+    check("a bot dashes a rival who holds the middle and goes round him until then, it never stands on him", dashes > 5 && nearest > runnerRadius * 2, `${dashes} dashes, ${nearest.toFixed(0)} px off`);
 };
 
 const botAt = (spot: Point, slot: number, roundGo: number, now: number) => outward(spot, roundGo, 20 + (7 - slot) * 15)(now);
@@ -186,8 +202,8 @@ const wholeGame = (count: number, check: Check, fakeContext: () => FakeContext) 
     }
     const last = count - 1;
     const places = SumoRing.standings(game).sort((first, second) => second.score - first.score);
-    check(`a whole game with ${count} players draws in every phase and ends`, !faults.length && SumoRing.done(game, goAt + 200000) && game.round === rounds && winners.join() === [last, last, last].join(), faults.length ? faults.slice(0, 2).join("; ") : `largest view ${largestView} bytes, winners ${winners.join()}`);
-    check(`${count} players: ranked by rivals outlasted, no knockouts without a touch`, places[0].slot === last && game.slots.every((slot) => game.points[slot] === rounds * slot) && !SumoRing.award(game).entries.length, JSON.stringify(game.points));
+    check(`a whole game with ${count} players draws in every phase and ends`, !faults.length && SumoRing.done(game, goAt + 200000) && game.round === roundsFor(count) && winners.length === game.round && winners.every((winner) => winner === last), faults.length ? faults.slice(0, 2).join("; ") : `largest view ${largestView} bytes, winners ${winners.join()}`);
+    check(`${count} players: ranked by rivals outlasted, no knockouts without a touch`, places[0].slot === last && game.slots.every((slot) => game.points[slot] === roundsFor(count) * slot) && !SumoRing.award(game).entries.length, JSON.stringify(game.points));
 };
 
 export async function run({ check, fakeContext }: Harness) {
@@ -196,6 +212,7 @@ export async function run({ check, fakeContext }: Harness) {
     bumpChecks(check);
     awayChecks(check);
     roundChecks(check);
+    botChecks(check);
     wholeGame(2, check, fakeContext);
     wholeGame(8, check, fakeContext);
 }

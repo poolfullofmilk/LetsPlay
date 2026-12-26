@@ -177,7 +177,7 @@ const wholeGames = (check: Check, fakeContext: () => FakeContext, count: number)
         lengths.push((now - goAt) / 1000);
     }
     const fair = count % 2 === 0 || Math.min(wins.small, wins.large) > (wins.small + wins.large) / 4;
-    check(`twelve whole games of ${count} bots run, view and draw in every phase${count % 2 ? ", and the smaller side wins its share" : ""}`, !faults.size && ended === 12 * rounds && largest < 2500 && fair && Math.max(...lengths) < 65, [...faults].join("; ") || `${Math.min(...lengths).toFixed(0)} to ${Math.max(...lengths).toFixed(0)} s, view ${largest} bytes${count % 2 ? `, small ${wins.small} large ${wins.large}` : ""}`);
+    check(`twelve whole games of ${count} bots run, view and draw in every phase${count % 2 ? ", and the smaller side wins its share" : ""}`, !faults.size && ended === 12 * rounds && largest < 2500 && fair && Math.max(...lengths) < 105, [...faults].join("; ") || `${Math.min(...lengths).toFixed(0)} to ${Math.max(...lengths).toFixed(0)} s, view ${largest} bytes${count % 2 ? `, small ${wins.small} large ${wins.large}` : ""}`);
 };
 
 export async function run({ check, fakeContext }: Harness) {

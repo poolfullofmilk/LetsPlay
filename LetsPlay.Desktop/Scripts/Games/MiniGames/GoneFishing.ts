@@ -1,10 +1,13 @@
 import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { clamp } from "../Geometry.ts";
+import { clamp, smooth } from "../Geometry.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
-import { between, pick, seeded, whole } from "../Random.ts";
+import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { answerFor, answerSlack, grace, lead, zeros, allHidden } from "../Rounds.ts";
-import { type Paint, type Spot, beam, block, bush, church, disc, fadeDown, flood, house, lamp, line, moon, mountain, oak, palm, pine, pool, ring, rocks, shade, shape, stars, traceCurve, tuft, vignette, wash } from "../Scenery.ts";
+import { catchToy, fishAhead } from "../Toy/LakeFolk.ts";
+import { lightUp } from "../Toy/Light.ts";
+import { coralToy, drawLake, dropToys, hookToy } from "../Toy/Places/GoneFishing.ts";
+import { type Paint, type Spot, beam, block, bush, church, disc, fadeDown, flood, house, lamp, line, luckAt, moon, mountain, oak, palm, pine, pool, ring, rocks, shade, shape, stars, traceCurve, tuft, vignette, wash } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawStill, ease, fadeFor, markers, pointerSize, sizes, strokes, terrain } from "../Theme.ts";
 
 export const levels = [
@@ -106,7 +109,7 @@ export const waters: Water[] = [
         catches: [
             { name: "Sprat", long: 26, high: 12, slow: 120, fast: 220, share: 0.36, look: { back: "#3f6a7a", side: "#a9c9c8", belly: "#f0f6ee", fin: "#5f8d94" } },
             { name: "Mackerel", long: 50, high: 19, slow: 130, fast: 240, share: 0.28, look: { back: "#2c6a6a", side: "#7fc0b4", belly: "#eef6ee", fin: "#2c5a5c", marks: "waves" } },
-            { name: "Eel", long: 100, high: 14, slow: 100, fast: 190, share: 0.18, look: { back: "#4a4a35", side: "#85825a", belly: "#c9c295", fin: "#3a3a2a", extra: "eel" } },
+            { name: "Eel", long: 100, high: 14, slow: 100, fast: 190, share: 0.18, look: { back: "#6f6a3a", side: "#b8ad66", belly: "#f0e8c0", fin: "#5a5230", extra: "eel" } },
             { name: "Golden Swordfish", long: 86, high: 27, slow: 170, fast: 250, share: 0.08, look: { ...gold, marks: "stripe", extra: "sword" } },
             { name: "High Heel", long: 33, high: 26, slow: 45, fast: 75, share: 0.08 },
             { name: "Octopus", long: 42, high: 40, ...held },
@@ -177,7 +180,7 @@ interface GoneFishingView {
 export const playFor = 65000;
 const stockedFor = 45000;
 export const shoalsAt = [0.3, 0.66];
-const signFor = 1600;
+const signFor = 300;
 const countdownFor = 4000;
 const showFor = 600;
 
@@ -518,23 +521,31 @@ const drawCatch = (context: Paint, water: number, kind: number, now: number, bea
     else drawFish(context, waters[water].catches[kind], now, beat);
 };
 
-const drawShoal = (context: Paint, { water }: Grounds, shoal: Shoal, caught: ReadonlySet<string | null>, lamps: readonly Point[], now: number) => {
+interface Lamp extends Point {
+    light: number;
+}
+const swum = new Map<string, Fish>();
+const drawShoal = (context: Paint, { water }: Grounds, shoal: Shoal, caught: ReadonlySet<string | null>, lamps: readonly Lamp[], now: number) => {
     const base = context.globalAlpha;
     const dark = waters[water].way === "dark";
     for (const [id, fish] of Object.entries(shoal)) {
+        swum.set(id, fish);
         if (caught.has(id)) continue;
         const [kind, y, , speed] = fish;
         const { long } = kindsOf[water][kind];
         const x = swimAt(fish, now);
         if (Math.abs(x - boardWidth / 2) > boardWidth / 2 + long * 1.7) continue;
-        const near = dark ? Math.max(0, ...lamps.map((lamp) => 1 - Math.max(0, Math.hypot(x - lamp.x, (y - lamp.y) * 0.5) - long) / 190)) : 1;
+        const near = dark ? Math.max(0, ...lamps.map((lamp) => lamp.light * (1 - Math.max(0, Math.hypot(x - lamp.x, (y - lamp.y) * 0.5) - long) / 190))) : 1;
         context.save();
         context.globalAlpha = base * (0.2 + 0.8 * ease(near * 1.6));
         context.translate(x, y);
         if (kind === golden) drawGlow(context, 0, 0, 92, colours.warning);
-        if (speed < 0 && kind !== boot && !(kind === holder && (water === 0 || water === 4))) context.scale(-1, 1);
+        const isBack = speed < 0 && kind !== boot && !(kind === holder && (water === 0 || water === 4));
         if (kind === boot) context.rotate(0.12 * Math.sin(now / 900 + y));
-        drawCatch(context, water, kind, now + y * 40, 16000 / Math.abs(speed));
+        if (!catchToy(context, water, kind, waters[water].catches[kind], now + y * 40, 16000 / Math.abs(speed), isBack ? -1 : 1)) {
+            if (isBack) context.scale(-1, 1);
+            drawCatch(context, water, kind, now + y * 40, 16000 / Math.abs(speed));
+        }
         context.restore();
     }
 };
@@ -863,61 +874,104 @@ const drawSurface = (context: Paint, { water, spots }: Grounds, now: number) => 
     for (const x of [34, boardWidth - 34]) for (const [kind, y] of boards.entries()) drawPlate(context, `+${levels[kind].points}`, x, y, sizes.label);
 };
 
-const splashFor = 620;
-const drawSplash = (context: Paint, x: number, age: number) => {
+const [splashFor, castFor, hangFor, landFor] = [700, 340, 180, 300];
+const drawSplash = (context: Paint, x: number, age: number, size: number) => {
     if (age < 0 || age >= splashFor) return;
     const share = age / splashFor;
-    for (const late of [0, 0.25]) if (share > late) ring(context, alpha("#ffffff", 0.6 * (1 - share)), strokes.thin, x, surface + 4, 12 + 46 * (share - late), 3 + 8 * (share - late));
-    for (let drop = -3; drop <= 3; drop++) disc(context, alpha("#ffffff", 0.85 * (1 - share)), x + drop * (6 + 20 * share), surface - Math.sin(share * Math.PI) * (38 - Math.abs(drop) * 7), 4.5 - share * 2);
+    for (const late of [0, 0.25]) if (share > late) ring(context, alpha("#ffffff", 0.6 * (1 - share)), strokes.thin, x, surface + 4, (12 + 46 * (share - late)) * size, (3 + 8 * (share - late)) * size);
+    if (!dropToys(context, x, age, size)) for (let drop = -3; drop <= 3; drop++) disc(context, alpha("#ffffff", 0.85 * (1 - share)), x + drop * (6 + 20 * share), surface - Math.sin(share * Math.PI) * (38 - Math.abs(drop) * 7), 4.5 - share * 2);
+};
+
+const drawHaul = (context: Paint, water: number, { kind, fish, y, at, up }: Haul, bitAt: number, hook: Point, hand: Point, now: number) => {
+    const catches = kindsOf[water][kind];
+    const from = swum.get(fish ?? "");
+    const side = from && from[3] < 0 && kind !== boot ? -1 : 1;
+    const hung = from ? ease((now - at) / hangFor) : 1;
+    const landed = clamp((now - up) / landFor, 0, 1);
+    const turn = kind === boot ? 0.12 * Math.sin(now / 900) * (1 - hung) : side * hung * (1 - smooth(landed)) * (0.14 * Math.sin(now / 80) - Math.PI / 2);
+    const size = 1 - 0.65 * landed ** 1.5;
+    const beat = from ? ((at + from[1] * 40) * Math.abs(from[3])) / 267 + now - at : now;
+    const [aside, below] = kind === boot ? [8, catches.high] : [-side * catches.long * Math.cos(turn), -side * catches.long * Math.sin(turn)];
+    const [swimX, swimY] = from ? [swimAt(from, at) - bitAt + (kind === boot ? 0 : side * catches.long), from[1] - y - (kind === boot ? catches.high : 0)] : [0, 0];
+    const [startX, startY] = [hook.x + aside + swimX * (1 - hung), hook.y + below + swimY * (1 - hung)];
+    context.save();
+    context.globalAlpha *= 1 - clamp((landed - 0.75) / 0.25, 0, 1);
+    context.translate(startX + (hand.x - startX) * smooth(landed), startY + (hand.y - startY) * landed * (2 - landed) - 46 * Math.sin(Math.PI * landed));
+    context.rotate(turn);
+    context.scale(size, size);
+    if (kind === golden) drawGlow(context, 0, 0, 92, colours.warning);
+    if (!catchToy(context, water, kind, catches, beat, 60, side)) {
+        if (side < 0) context.scale(-1, 1);
+        drawCatch(context, water, kind, beat, 60);
+    }
+    context.restore();
 };
 
 const drawBolts = (context: Paint, x: number, from: number, to: number, now: number) => {
-    const spots = Array.from({ length: 13 }, (_, step): Spot => [x + (step % 12 ? 15 * Math.sin(step * 2.2 + now / 55) : 0), from + ((to - from) * step) / 12]);
-    for (const [colour, width] of [[alpha(colours.warning, 0.5), 9], ["#ffffff", 3]] as const) line(context, colour, width, spots);
+    const beat = Math.floor(now / 75) % 997;
+    const steps = Math.max(3, Math.round((to - from) / 24));
+    const spots = Array.from({ length: steps + 1 }, (_, step): Spot => [x + (step % steps ? 30 * (luckAt(step, beat)() - 0.5) : 0), from + ((to - from) * step) / steps]);
+    const base = context.globalAlpha;
+    context.lineCap = context.lineJoin = "round";
+    for (const [colour, width, strength] of [["#ffd768", 20, 0.14], ["#ffd768", 11, 0.24], ["#ffe9a8", 6, 0.6], ["#ffffff", 2.8, 1]] as const) {
+        context.globalAlpha = base * strength;
+        context.strokeStyle = colour;
+        context.lineWidth = width;
+        context.beginPath();
+        for (const [step, [spotX, spotY]] of spots.entries()) {
+            context.lineTo(spotX, spotY);
+            if (luckAt(step, beat + 7)() < 0.82 || step === steps) continue;
+            const way = luckAt(step, beat + 9)() < 0.5 ? -1 : 1;
+            context.lineTo(spotX + way * 20, spotY + 12);
+            context.lineTo(spotX + way * 30, spotY + 30);
+            context.moveTo(spotX, spotY);
+        }
+        context.stroke();
+    }
+    context.globalAlpha = base;
     drawGlow(context, x, to, 76, colours.warning);
+    lightUp(context, [x, to, 90], 460, "#ffe9a8", 5 + 3 * luckAt(beat, 3)());
 };
 
 const stand = { aside: 25, size: 21, hand: jetty - 22, tip: 166 };
+const casts = new Map<number, { at: number; from: number; seen: number; spot: number; drawn: number }>();
+const castOf = (slot: number, { at, from }: Drop, now: number) => {
+    const last = casts.get(slot);
+    if (last?.at === at) return last;
+    const cast = last && last.at < at && now - at < answerFor ? { at, from: last.spot, seen: now, spot: last.spot, drawn: last.drawn } : { at, from, seen: at, spot: from, drawn: at };
+    casts.set(slot, cast);
+    return cast;
+};
 
 const drawAngler = (context: Paint, water: number, slot: number, drop: Drop, haul: Haul, now: number, own: boolean, aim: number) => {
-    const { x, from, at } = drop;
+    const { x, at } = drop;
     const { colour } = lookOf(slot);
     const { kind, y, up } = haul;
     const kinds = kindsOf[water];
     const out = now >= at && now < up;
     const bitten = out && now >= haul.at;
-    const spot = out ? from + (x - from) * ease((now - at) / fadeFor) : x + (aim - x) * ease((now - up) / fadeFor);
+    const cast = castOf(slot, drop, now);
+    const spot = own ? cast.spot + ((out ? x : aim) - cast.spot) * (1 - 0.5 ** (clamp(now - cast.drawn, 0, 200) / 20)) : cast.from + (x - cast.from) * smooth(clamp((now - cast.seen) / castFor, 0, 1));
+    Object.assign(cast, { spot, drawn: now });
     const depth = out ? hookAt(drop, haul, now) : surface + 8 + 3 * Math.sin(now / 500 + slot);
-    const hookX = out ? x : spot;
-    const bend = bitten && kind >= 0 ? (kind === holder ? 20 : 12) + 3 * Math.sin(now / 90) : 0;
+    const hookX = out || !own ? x : spot;
+    const bend = kind >= 0 ? ease((now - haul.at) / 90) * (1 - ease((now - up) / fadeFor)) * ((kind === holder ? 20 : 12) + 3 * Math.sin(now / 90)) : 0;
     const base = context.globalAlpha;
 
     context.globalAlpha = base * (own ? 1 : alphas.soft);
     line(context, colour, own ? strokes.thin : strokes.hair, [[spot, stand.tip + bend], [hookX, surface - 30], [hookX, depth - 18]]);
     context.globalAlpha = base * (own ? 1 : alphas.others);
     if (bitten && kind === holder && now < haul.at + shockFor && waters[water].caught === "Shocked") drawBolts(context, hookX, surface, depth, now);
-    line(context, terrain.cap, 4, [[hookX, depth - 16], [hookX, depth + 6], [hookX - 5, depth + 12], [hookX - 12, depth + 8], [hookX - 11, depth + 1]]);
-    if (bitten && kind >= 0 && kind !== holder) {
-        context.save();
-        context.translate(hookX - 4, depth + 4);
-        if (kind === boot) context.translate(8, kinds[boot].high);
-        else {
-            context.rotate(-Math.PI / 2 + 0.14 * Math.sin(now / 80));
-            context.translate(-kinds[kind].long, 0);
-        }
-        if (kind === golden) drawGlow(context, 0, 0, 92, colours.warning);
-        drawCatch(context, water, kind, now, 60);
-        context.restore();
-    }
+    if (!hookToy(context, hookX, depth)) line(context, terrain.cap, 4, [[hookX, depth - 16], [hookX, depth + 6], [hookX - 5, depth + 12], [hookX - 12, depth + 8], [hookX - 11, depth + 1]]);
+    if (kind >= 0 && kind !== holder && now >= haul.at && now < up + landFor) drawHaul(context, water, haul, x - 4, { x: x - 4, y: out ? depth + 4 : surface + 4 }, { x: spot - stand.aside, y: stand.hand }, now);
     drawMarker(context, slot, hookX, depth - 24, own ? 11 : 9);
 
-    context.globalAlpha = base * (own ? 1 : alphas.soft);
     line(context, terrain.timber, 6, [[spot - 18, stand.hand + 4], [spot - 8, stand.hand - 22], [spot, stand.tip + bend]]);
     drawMarkers(context, [{ slot, x: spot - stand.aside, y: stand.hand, size: stand.size }]);
     context.globalAlpha = base;
-    drawSplash(context, x, now - at);
+    drawSplash(context, x, now - at, 0.7);
     if (kind < 0) return;
-    drawSplash(context, x, now - up);
+    if (kind !== holder) drawSplash(context, x, now - up, 0.8 + kinds[kind].long / 150);
     const { points } = kinds[kind];
     if (points) drawPop(context, `+${points}`, x, surface - 20, now - up, own ? colours.good : colour);
     if (kind === boot) drawPop(context, kinds[boot].name, x, surface - 20, now - up, colours.text);
@@ -939,6 +993,8 @@ const drawAim = (context: Paint, x: number, floor: number, now: number) => {
     context.setLineDash([]);
 };
 
+const luckyPlaces = Array.from({ length: 30 }, (_, place): Point => ({ x: 250 + (place % 10) * 155, y: [450, 590, 770][Math.floor(place / 10)] }));
+
 interface Plan {
     at: number;
     x: number;
@@ -959,7 +1015,7 @@ export default {
     start: (slots, random, goAt): GoneFishingGame => {
         const grounds = groundsOf(random, whole(random, 0, waters.length - 1));
         const placeOf = (place: number) => aimed(grounds, sides.left + ((place + 0.5) * (sides.right - sides.left)) / slots.length);
-        const drops = Object.fromEntries(slots.map((slot, place) => [slot, { x: placeOf(place), from: placeOf(place), at: 0, haul: { kind: -1, fish: null, y: surface, at: 0, up: goAt } }]));
+        const drops = Object.fromEntries(shuffle(random, slots).map((slot, place) => [slot, { x: placeOf(place), from: placeOf(place), at: 0, haul: { kind: -1, fish: null, y: surface, at: 0, up: goAt } }]));
         return arrive({ slots, grounds, endsAt: goAt + playFor, coming: comingOf(random, slots.length, goAt, grounds), shoal: {}, drops, bitten: {}, boots: zeros(slots), points: zeros(slots) }, goAt);
     },
 
@@ -987,6 +1043,8 @@ export default {
     }),
 
     marks: allHidden,
+
+    luckySpots: ({ grounds }) => luckyPlaces.filter(({ x, y }) => [-50, 0, 50].every((aside) => floorAt(grounds, x + aside) > y + 50)),
 
     control: () => pointing,
 
@@ -1017,14 +1075,23 @@ export default {
         const { now, you, pointer } = page;
         const { grounds } = view;
         const { water } = grounds;
-        drawWater(context, grounds, now);
         const drops = dropsOn(view, page);
         const hauls = haulsOf(grounds, view.shoal, drops);
-        const lamps = Object.keys(drops).map(Number).flatMap((slot) => (now >= drops[slot].at && now < hauls[slot].up ? [{ x: drops[slot].x, y: hookAt(drops[slot], hauls[slot], now) }] : []));
-        if (pointer) lamps.push({ x: pointer.x, y: Math.max(surface + 60, pointer.y) });
-        if (waters[water].way === "dark") for (const { x, y } of lamps) drawGlow(context, x, y, 230, "#9fd4ff");
+        fishAhead(context, water, waters[water].catches);
+        if (!drawLake(context, grounds, { goldAt: Math.max(0, ...Object.values(hauls).filter(({ kind, up }) => kind === golden && now >= up).map(({ up }) => up)) }, now)) drawWater(context, grounds, now);
+        const lamps = Object.keys(drops).map((slot): Lamp => {
+            const drop = drops[Number(slot)];
+            const y = hookAt(drop, hauls[Number(slot)], now);
+            return { x: drop.x, y, light: clamp((y - surface) / 400, 0, 1) };
+        });
+        if (pointer) lamps.push({ x: pointer.x, y: Math.max(surface + 60, pointer.y), light: 1 });
+        if (waters[water].way === "dark") for (const { x, y, light } of lamps) {
+            context.globalAlpha = light;
+            drawGlow(context, x, y, 230, "#9fd4ff");
+        }
+        context.globalAlpha = 1;
         drawShoal(context, grounds, view.shoal, new Set(Object.values(hauls).filter((haul) => haul.kind !== holder && now >= haul.at).map((haul) => haul.fish)), lamps, now);
-        if (waters[water].way === "coral") drawLayer(context, "goneFishing coral", grounds.spots.join(), (layer) => paintCoral(layer, grounds.spots), 1);
+        if (waters[water].way === "coral" && !coralToy(context, grounds.spots)) drawLayer(context, "goneFishing coral", grounds.spots.join(), (layer) => paintCoral(layer, grounds.spots), 1);
         drawSurface(context, grounds, now);
         const mine = you === undefined ? undefined : drops[you];
         const aim = mine && pointer ? aimed(grounds, pointer.x) : null;
@@ -1033,11 +1100,11 @@ export default {
         const named = ease((view.endsAt - playFor + signFor - now) / fadeFor);
         if (named > 0) {
             context.globalAlpha = named;
-            drawPlate(context, waters[water].name, boardWidth / 2, 420, sizes.display);
+            drawPlate(context, waters[water].name, boardWidth / 2, 730, sizes.display);
             context.globalAlpha = 1;
         }
         if (!mine) return;
-        drawAngler(context, water, you!, { ...mine, from: mine.x }, hauls[you!], now, true, aim ?? mine.x);
+        drawAngler(context, water, you!, mine, hauls[you!], now, true, aim ?? mine.x);
         if (pointer) drawMarkers(context, [{ slot: you!, ...pointer, size: pointerSize }]);
     },
 

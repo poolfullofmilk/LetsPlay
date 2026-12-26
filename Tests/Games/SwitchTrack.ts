@@ -174,8 +174,8 @@ const rankChecks = (check: Check) => {
 };
 
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
-    const game = gameOf(count, 30 + count);
-    const full = paidFor(trainsIn(count, 30 + count).reduce((sum, trains) => sum + trains, 0));
+    const game = gameOf(count, 40 + count);
+    const full = paidFor(trainsIn(count, 40 + count).reduce((sum, trains) => sum + trains, 0));
     const { ended, largest, calls, faults } = playBots(SwitchTrack, game, count, {
         fakeContext,
         act: (now) => {

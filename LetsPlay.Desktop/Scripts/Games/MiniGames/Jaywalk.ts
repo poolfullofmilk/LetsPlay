@@ -1,11 +1,12 @@
 import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, Rectangle, BySlot } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { lookOf } from "../Players.ts";
-import { between, seeded, whole } from "../Random.ts";
+import { between, seeded, shuffle, whole } from "../Random.ts";
 import { runnerRadius, touches } from "../Runner.ts";
 import { type Paint, block, disc, lamp, line, nightfall, oak, pool, shadow, shape, smoke, vignette, flood } from "../Scenery.ts";
 import { type Box, alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawPop, drawShadows, drawShield, drawStill, ease, fadeFor, gap, popFor, radii, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
+import { drawLights, drawRain, drawStreet, drawStreetLife, drawTraffic, puddles, readyTraffic } from "../Toy/Places/Jaywalk.ts";
 
 interface Car {
     offset: number;
@@ -58,7 +59,7 @@ export const length = 45000;
 export const road = { top: 250, bottom: 850 };
 export const laneCount = 6;
 export const laneHeight = (road.bottom - road.top) / laneCount;
-export const kerbs = { top: 90, bottom: 1000 };
+export const kerbs = { top: 104, bottom: 1000 };
 
 export const kerbY = { top: 170, bottom: 930 };
 export const startSpan: [number, number] = [360, 1560];
@@ -203,7 +204,6 @@ const bench = (context: Paint, x: number, y: number) => {
 };
 
 const streetLamps = [150, 620, 1180, 1660];
-const puddles: readonly (readonly [x: number, y: number, size: number])[] = [[330, 312, 1], [860, 418, 0.8], [1420, 500, 1.1], [190, 606, 0.9], [1040, 702, 1.1], [1730, 776, 1], [560, 800, 0.8], [1610, 296, 0.7]];
 
 const paintStreet = (context: Paint) => {
     const random = seeded(37);
@@ -258,7 +258,7 @@ const paintStreet = (context: Paint) => {
     vignette(context, 0.35);
 };
 
-const drawWet = (context: Paint, now: number) => {
+const drawWet = (context: Paint, now: number, isStreet: boolean) => {
     context.lineWidth = strokes.hair;
     for (const [index, [x, y, size]] of puddles.entries()) {
         for (let drop = 0; drop < 2; drop++) {
@@ -266,12 +266,16 @@ const drawWet = (context: Paint, now: number) => {
             const grown = fallen % 1;
             const which = Math.floor(fallen) * 7 + drop;
             context.strokeStyle = alpha(terrain.cap, 0.3 * (1 - grown));
+            const [dropX, dropY] = [x + Math.sin(which * 2.1) * 38 * size, y + Math.sin(which * 3.7) * 7 * size];
             context.beginPath();
-            context.ellipse(x + Math.sin(which * 2.1) * 38 * size, y + Math.sin(which * 3.7) * 7 * size, 3 + grown * 14, 1.5 + grown * 7, 0, 0, Math.PI * 2);
+            for (const reach of [3 + grown * 14, 1 + grown * 8]) {
+                context.moveTo(dropX + reach, dropY);
+                context.ellipse(dropX, dropY, reach, reach / 2, 0, 0, Math.PI * 2);
+            }
             context.stroke();
         }
     }
-    smoke(context, 1800, 440, now, 1.1);
+    if (!isStreet) smoke(context, 1800, 440, now, 1.1);
 };
 
 const drawGoal = (context: CanvasRenderingContext2D, view: JaywalkView, page: DrawPage) => {
@@ -324,7 +328,7 @@ const drawCar = (context: Paint, car: CarBody) => {
     });
 };
 
-const drawCars = (context: Paint, view: JaywalkView, cars: readonly CarBody[]) => {
+const drawCars = (context: Paint, view: JaywalkView, cars: readonly CarBody[], isStreet: boolean) => {
     const facing = (car: CarBody, paint: () => void) => {
         const forward = view.lanes[car.lane].direction === 1;
         context.save();
@@ -338,7 +342,8 @@ const drawCars = (context: Paint, view: JaywalkView, cars: readonly CarBody[]) =
     thrown.addColorStop(0.5, "rgba(255, 244, 214, 0.13)");
     thrown.addColorStop(1, "rgba(255, 244, 214, 0)");
     context.fillStyle = thrown;
-    for (const car of cars)
+    if (isStreet) drawLights(context, cars, view.lanes);
+    else for (const car of cars)
         facing(car, () => {
             context.translate(car.width + 70, car.height / 2);
             context.scale(lightReach - 80, car.height * 0.62);
@@ -346,8 +351,11 @@ const drawCars = (context: Paint, view: JaywalkView, cars: readonly CarBody[]) =
             context.arc(0, 0, 1, 0, Math.PI * 2);
             context.fill();
         });
-    for (const { x, y, width, height } of cars) drawShadows(context, [{ x, y, width, height, radius: radii.inner }], depths.panel);
-    for (const car of cars) facing(car, () => drawCar(context, car));
+    for (const car of cars) {
+        if (drawTraffic(context, car, view.lanes[car.lane].direction)) continue;
+        drawShadows(context, [{ x: car.x, y: car.y, width: car.width, height: car.height, radius: radii.inner }], depths.panel);
+        facing(car, () => drawCar(context, car));
+    }
 };
 
 export default {
@@ -363,7 +371,7 @@ export default {
         slots,
         goAt,
         endsAt: goAt + length,
-        starts: startsOf(slots),
+        starts: startsOf(shuffle(random, slots)),
         lanes: lanesOf(random),
         goal: Object.fromEntries(slots.map((slot): [number, Kerb] => [slot, "top"])),
         crossings: zeros(slots),
@@ -401,7 +409,7 @@ export default {
         scored: game.scored,
     }),
 
-    marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.knocked[slot] ?? -Infinity) + stunFor).map((slot) => [slot, { stunned: true }])),
+    marks: (game, now) => Object.fromEntries(game.slots.map((slot) => [slot, { ghost: true, stunned: now < (game.knocked[slot] ?? -Infinity) + stunFor }])),
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls }),
 
@@ -422,18 +430,24 @@ export default {
     draw: (context, view, page) => {
         const now = page.now;
         const cars = carsAt(view.lanes, view.goAt, now).filter((car) => car.x < boardWidth + lightReach && car.x + car.width > -lightReach);
-        drawLayer(context, "jaywalk", "street", paintStreet, 2.0);
-        drawWet(context, now);
+        const isStreet = drawStreet(context);
+        if (!isStreet) drawLayer(context, "jaywalk", "street", paintStreet, 2.0);
+        if (now < view.goAt) readyTraffic(context, view.lanes);
+        drawWet(context, now, isStreet);
+        if (isStreet) drawStreetLife(context, now);
         drawGoal(context, view, page);
-        drawCars(context, view, cars);
-        for (const [key, knocked] of Object.entries(view.knocked)) {
-            const position = page.positions?.[Number(key)];
-            if (knocked === undefined || !position || now < knocked || now >= safeUntil(knocked)) continue;
-            context.globalAlpha = Math.min(ease((now - knocked) / fadeFor), ease((safeUntil(knocked) - now) / fadeFor));
-            drawShield(context, position.x, position.y, runnerRadius + ringGap);
+        drawCars(context, view, cars, isStreet);
+        if (isStreet) drawRain(context, now);
+        const strengthOf = (slot: number) => (page.you === undefined || !view.goal[page.you] || slot === page.you ? 1 : alphas.ghost);
+        for (const [key, position] of Object.entries(page.positions ?? {})) {
+            context.globalAlpha = strengthOf(Number(key));
+            if (position) drawShield(context, key, safeUntil(view.knocked[Number(key)]), now, position.x, position.y, runnerRadius + ringGap);
+        }
+        for (const crossing of view.scored) {
+            context.globalAlpha = strengthOf(crossing.slot);
+            drawPop(context, "+1", crossing.x, crossing.y - runnerRadius - gap, now - crossing.at, lookOf(crossing.slot).colour);
         }
         context.globalAlpha = 1;
-        for (const crossing of view.scored) drawPop(context, "+1", crossing.x, crossing.y - runnerRadius - gap, now - crossing.at, lookOf(crossing.slot).colour);
     },
 
     scoreOf: (view, slot) => String(view.crossings[slot] ?? 0),

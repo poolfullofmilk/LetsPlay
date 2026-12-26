@@ -76,7 +76,7 @@ const layoutChecks = (check: Check) => {
 };
 
 const sightChecks = (check: Check) => {
-    const cat: Cat = { x: 500, y: 500, gaze: 0, body: 0, walks: false, asleep: false, cone: halfCone, sight };
+    const cat: Cat = { x: 500, y: 500, gaze: 0, body: 0, walks: false, asleep: false, cone: halfCone, sight, shines: 1 };
     const at = (angle: number, off: number) => ({ x: 500 + Math.cos(angle) * off, y: 500 + Math.sin(angle) * off });
     const crate: Piece = { kind: "apples", x: 650, y: 450, width: 96, height: 96 };
     const stool: Piece = { kind: "stool", x: 700, y: 500, radius: 38 };

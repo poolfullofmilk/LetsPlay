@@ -5,8 +5,11 @@ import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded, shuffle } from "../Random.ts";
 import { answerFor, answerSlack, firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
 import { type Paint, type Spot, block, disc, flood, glint, line, pool, ring, shade, shape, smoke, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardWidth, cardsTop, colours, countText, depths, domed, drawFinds, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawShadowOf, drawText, durationText, ease, fadeFor, pointerSize, pressFor, radii, roundTop, shownFor, sizes, strokes, tagHeight, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardWidth, cardsTop, colours, countText, depths, domed, drawFinds, drawJoined, drawLayer, drawNotice, drawPop, drawResultCards, drawRound, drawShadowOf, drawText, durationText, ease, fadeFor, glideOf, overLayer, pointerSize, pressFor, radii, roundTop, shownFor, sizes, strokes, tagHeight, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import { buttonTones, calm, cottage, drawButton, layMat, layTable, stirSewing } from "../Toy/Places/Untangle.ts";
+import { drawCord } from "../Toy/Sewing.ts";
+import { drawToyLayer, layAhead } from "../Toy/Toys.ts";
 import { places } from "./PipeRush.ts";
 import { pointsOf } from "./QuickDraw.ts";
 
@@ -47,10 +50,13 @@ export interface UntangleGame extends MiniGameState {
     fastest: SomeSlots;
 }
 
+type Cloth = Pick<Net, "weave" | "cloth">;
+
 interface UntangleView {
     endsAt: number | null;
     round: number;
     net: Net | null;
+    next: Cloth | null;
     loose: Place[] | null;
     times: BySlot;
     knots: BySlot;
@@ -59,29 +65,40 @@ interface UntangleView {
 }
 
 export const plan = [
-    { buttons: 6, least: 4, time: 17000 },
-    { buttons: 7, least: 5, time: 20000 },
-    { buttons: 8, least: 6, time: 22000 },
-    { buttons: 9, least: 7, time: 24000 },
-    { buttons: 10, least: 8, time: 26000 },
+    { buttons: 5, least: 3, time: 10000 },
+    { buttons: 6, least: 4, time: 12000 },
+    { buttons: 6, least: 4, time: 14000 },
+    { buttons: 7, least: 5, time: 15000 },
+    { buttons: 7, least: 5, time: 17000 },
+    { buttons: 8, least: 6, time: 18000 },
+    { buttons: 8, least: 6, time: 19000 },
+    { buttons: 9, least: 7, time: 20000 },
 ];
 export const rounds = plan.length;
-export const revealFor = 3600;
+export const revealFor = 2800;
 export const tailFor = 5000;
 const loosenFor = 700;
 
 export const radius = 32;
 const reach = 42;
 export const buttonGap = 76;
-export const touching = radius;
+const touching = radius;
 const mat = { left: 350, top: 176, right: 1570, bottom: 944 };
 const inside = { left: mat.left + 46, top: mat.top + 46, right: mat.right - 46, bottom: mat.bottom - 46 };
 const middle = { x: (mat.left + mat.right) / 2, y: (mat.top + mat.bottom) / 2 };
 const hoopOf = { wide: 400, high: 300 };
+export const cushionReach = 104;
+const cushionRest = cushionReach + radius + 4;
 
-export const onMat = ({ hoop }: { hoop?: boolean }, { x, y }: Point): Place => {
-    const far = hoop ? Math.max(1, Math.hypot((x - middle.x) / hoopOf.wide, (y - middle.y) / hoopOf.high)) : 1;
-    return [Math.round(clamp(middle.x + (x - middle.x) / far, inside.left, inside.right)), Math.round(clamp(middle.y + (y - middle.y) / far, inside.top, inside.bottom))];
+interface Fields {
+    hoop?: boolean;
+    cushion?: boolean;
+}
+
+export const onMat = ({ hoop, cushion }: Fields, spot: Point): Place => {
+    const [across, down] = [spot.x - middle.x, spot.y - middle.y];
+    const far = hoop ? Math.max(1, Math.hypot(across / hoopOf.wide, down / hoopOf.high)) : cushion ? Math.min(1, Math.hypot(across, down) / cushionRest) : 1;
+    return [Math.round(clamp(middle.x + (far && across / far), inside.left, inside.right)), Math.round(clamp(middle.y + (far ? down / far : -cushionRest), inside.top, inside.bottom))];
 };
 const isFree = (spots: readonly Place[], held: number, spot: Place) => spots.every((other, button) => button === held || apart(spotOf(other), spotOf(spot)) >= buttonGap);
 
@@ -101,15 +118,22 @@ export const isTangled = (spots: readonly Place[], one: Thread, other: Thread, f
     return (from !== start && from !== end && isOn(start, end, from, far)) || (to !== start && to !== end && isOn(start, end, to, far));
 };
 
-export const knotsOf = (threads: readonly Thread[], spots: readonly Place[]): { count: number; tangled: Set<number> } => {
+const isUnder = (spots: readonly Place[], [from, to]: Thread, far = cushionReach) => isOn(spots[from], spots[to], [middle.x, middle.y], far);
+
+export const knotsOf = ({ weave, threads }: Pick<Net, "weave" | "threads">, spots: readonly Place[]): { count: number; tangled: Set<number> } => {
     const tangled = new Set<number>();
     let count = 0;
-    for (let one = 1; one < threads.length; one++)
+    for (const [one, thread] of threads.entries()) {
+        if (weaves[weave].cushion && isUnder(spots, thread)) {
+            count++;
+            tangled.add(one);
+        }
         for (let other = 0; other < one; other++) {
-            if (!isTangled(spots, threads[one], threads[other])) continue;
+            if (!isTangled(spots, thread, threads[other])) continue;
             count++;
             tangled.add(one).add(other);
         }
+    }
     return { count, tangled };
 };
 
@@ -120,17 +144,17 @@ const isWhole = (threads: readonly Thread[], buttons: number, least: number) => 
     return found.size === buttons && Array.from({ length: buttons }, (_, button) => ends.filter((end) => end === button).length).every((count) => count >= least);
 };
 
-const grown = (random: Random, buttons: number, wanted: number, least = 2, hoop = false): Built | null => {
+const grown = (random: Random, buttons: number, wanted: number, least = 2, { hoop, cushion }: Fields = {}): Built | null => {
     const loose: Place[] = [];
     for (let tries = 0; tries < 400 && loose.length < buttons; tries++) {
-        const spot = onMat({ hoop }, { x: between(random, inside.left, inside.right), y: between(random, inside.top, inside.bottom) });
+        const spot = onMat({ hoop, cushion }, { x: between(random, inside.left, inside.right), y: between(random, inside.top, inside.bottom) });
         if (loose.every((other) => apart(spotOf(spot), spotOf(other)) > (hoop ? 136 : 168))) loose.push(spot);
     }
     if (loose.length < buttons) return null;
     const pairs = loose.flatMap((_, from) => Array.from({ length: from }, (_, to): Thread => [to, from]));
     const longOf = ([from, to]: Thread) => apart(spotOf(loose[from]), spotOf(loose[to]));
     let threads: Thread[] = [];
-    for (const pair of pairs.sort((one, other) => longOf(one) - longOf(other))) if (longOf(pair) < 620 && threads.every((thread) => !isTangled(loose, pair, thread, radius + 10))) threads.push(pair);
+    for (const pair of pairs.sort((one, other) => longOf(one) - longOf(other))) if (longOf(pair) < 620 && !(cushion && isUnder(loose, pair, cushionReach + 10)) && threads.every((thread) => !isTangled(loose, pair, thread, radius + 10))) threads.push(pair);
     for (const thread of shuffle(random, threads)) {
         const rest = threads.filter((other) => other !== thread);
         if (threads.length > wanted && isWhole(rest, buttons, least)) threads = rest;
@@ -138,26 +162,26 @@ const grown = (random: Random, buttons: number, wanted: number, least = 2, hoop 
     return threads.length === wanted && isWhole(threads, buttons, least) ? { loose, threads } : null;
 };
 
-const roundOf = (count: number, x = middle.x, y = middle.y, wide = 470, high = 290): Place[] => Array.from({ length: count }, (_, seat) => [Math.round(x + Math.cos((seat * Math.PI * 2) / count - 1.5) * wide), Math.round(y + Math.sin((seat * Math.PI * 2) / count - 1.5) * high)]);
-const rowOf = (count: number, y: number, from = 500, to = 1420): Place[] => Array.from({ length: count }, (_, seat) => [Math.round(from + (seat * (to - from)) / (count - 1)), y]);
+const roundOf = (count: number, x = middle.x, wide = 470, high = 290): Place[] => Array.from({ length: count }, (_, seat) => [Math.round(x + Math.cos((seat * Math.PI * 2) / count - 1.5) * wide), Math.round(middle.y + Math.sin((seat * Math.PI * 2) / count - 1.5) * high)]);
+const rowOf = (count: number, y: number): Place[] => Array.from({ length: count }, (_, seat) => [Math.round(500 + (seat * 920) / (count - 1)), y]);
 const chain = (count: number, step = 1, first = 0): Thread[] => Array.from({ length: count - step }, (_, seat) => [first + seat, first + seat + step]);
 const loop = (count: number, first = 0): Thread[] => [...chain(count, 1, first), [first, first + count - 1]];
 
-export interface Built {
+interface Built {
     loose: Place[];
     threads: Thread[];
     second?: number;
 }
 
-export const weaves: { name: string; sewn?: number; hoop?: boolean; build: (random: Random, buttons: number) => Built | null }[] = [
+export const weaves: (Fields & { name: string; sewn?: number; build: (random: Random, buttons: number) => Built | null })[] = [
     { name: "Loose Net", build: (random, buttons) => grown(random, buttons, Math.round(buttons * 1.35)) },
     { name: "Three Sewn Fast", sewn: 3, build: (random, buttons) => grown(random, buttons + 1, Math.round(buttons * 1.35) + 1) },
     {
         name: "Two Nets",
         build: (_, buttons) => {
             const [one, other] = [Math.ceil((buttons + 1) / 2), Math.floor((buttons + 1) / 2)];
-            const chords = [[0, 2], ...(other > 3 ? [[one, one + 2]] : [])] as Thread[];
-            return { loose: [...roundOf(one, 660, middle.y, 220, 270), ...roundOf(other, 1260, middle.y, 220, 270)], threads: [...loop(one), ...loop(other, one), ...chords], second: one };
+            const chords = [...(one > 3 ? [[0, 2]] : []), ...(other > 3 ? [[one, one + 2]] : [])] as Thread[];
+            return { loose: [...roundOf(one, 660, 220, 270), ...roundOf(other, 1260, 220, 270)], threads: [...loop(one), ...loop(other, one), ...chords], second: one };
         },
     },
     { name: "One Long Loop", build: (_, buttons) => ({ loose: roundOf(buttons + 2), threads: loop(buttons + 2) }) },
@@ -176,7 +200,7 @@ export const weaves: { name: string; sewn?: number; hoop?: boolean; build: (rand
         },
     },
     { name: "No Loops", build: (random, buttons) => grown(random, buttons + 2, buttons + 1, 1) },
-    { name: "Small Hoop", hoop: true, build: (random, buttons) => grown(random, Math.min(buttons, 9), Math.round(Math.min(buttons, 9) * 1.35), 2, true) },
+    { name: "Small Hoop", hoop: true, build: (random, buttons) => grown(random, Math.min(buttons, 9), Math.round(Math.min(buttons, 9) * 1.35), 2, { hoop: true }) },
     {
         name: "The Bridge",
         build: (_, buttons) => {
@@ -187,12 +211,40 @@ export const weaves: { name: string; sewn?: number; hoop?: boolean; build: (rand
     {
         name: "The Clover",
         build: (_, buttons) => {
-            const petals = [0, 1, 2].map((petal) => Math.floor((buttons + petal) / 3));
+            const petals = [0, 1, 2].map((petal) => Math.max(2, Math.floor((buttons + petal) / 3)));
             const firsts = petals.map((_, petal) => 1 + petals.slice(0, petal).reduce((sum, size) => sum + size, 0));
             return {
                 loose: [[middle.x, middle.y], ...petals.flatMap((size, petal) => Array.from({ length: size }, (_, leaf): Place => [Math.round(middle.x + Math.cos(petal * 2.094 - 1.57 + (leaf / (size - 1) - 0.5) * 1.5) * 470), Math.round(middle.y + Math.sin(petal * 2.094 - 1.57 + (leaf / (size - 1) - 0.5) * 1.5) * 290)]))],
                 threads: petals.flatMap((size, petal): Thread[] => [[0, firsts[petal]], ...chain(size, 1, firsts[petal]), [0, firsts[petal] + size - 1]]),
             };
+        },
+    },
+    { name: "Round the Cushion", cushion: true, build: (random, buttons) => grown(random, buttons, Math.floor(buttons * 1.25), 2, { cushion: true }) },
+    {
+        name: "The Sun",
+        build: (_, buttons) => {
+            const ring = Math.max(3, Math.ceil(buttons / 2));
+            const rays = Math.max(3, buttons - ring);
+            return { loose: [...roundOf(ring, middle.x, 240, 150), ...roundOf(ring).slice(0, rays)], threads: [...loop(ring), ...Array.from({ length: rays }, (_, ray): Thread => [ray, ring + ray])] };
+        },
+    },
+    {
+        name: "The Pyramid",
+        build: (_, buttons) => {
+            const rows = buttons < 7 ? [1, 2, 3] : buttons < 8 ? [3, 4] : [2, 3, 4];
+            const firsts = rows.map((_, row) => rows.slice(0, row).reduce((sum, size) => sum + size, 0));
+            return {
+                loose: rows.flatMap((size, row) => Array.from({ length: size }, (_, seat): Place => [Math.round(middle.x + (seat - (size - 1) / 2) * 250), Math.round(middle.y + (row - (rows.length - 1) / 2) * 250)])),
+                threads: [...rows.slice(1).flatMap((_, row) => Array.from({ length: rows[row] * 2 }, (_, leg): Thread => [firsts[row] + (leg >> 1), firsts[row + 1] + ((leg + 1) >> 1)])), ...chain(rows.at(-1)!, 1, firsts.at(-1))],
+            };
+        },
+    },
+    {
+        name: "The Web",
+        build: (_, buttons) => {
+            const inner = Math.max(3, buttons >> 1);
+            const outer = Math.max(inner, buttons - inner);
+            return { loose: [...roundOf(inner, middle.x, 200, 125), ...roundOf(outer)], threads: [...loop(inner), ...loop(outer, inner), ...Array.from({ length: inner }, (_, spoke): Thread => [spoke, inner + Math.round((spoke * outer) / inner)])] };
         },
     },
 ];
@@ -231,7 +283,7 @@ export const starts: { name: string; seat: (seat: number, count: number) => Spot
     },
 ];
 
-export interface Dealt {
+interface Dealt {
     weave: number;
     start: number;
     cloth: number;
@@ -241,13 +293,14 @@ export const dealOf = (random: Random): Dealt[] => {
     return plan.map((_, round) => ({ weave: weave[round], start: start[round], cloth: cloth[round] }));
 };
 
-export const netOf = (random: Random, round: number, at: number, { weave, start, cloth }: Dealt): { net: Net; loose: Place[] } => {
+export const netOf = (random: Random, round: number, at: number, { weave, start: first, cloth }: Dealt): { net: Net; loose: Place[] } => {
     const { buttons, least, time } = plan[round - 1];
-    const { sewn = 0, hoop = false, build } = weaves[weave];
+    const { sewn = 0, hoop, cushion, build } = weaves[weave];
     const [wide, high] = hoop ? [330, 250] : [500, 300];
-    for (;;) {
+    for (let deals = 0; ; deals++) {
         const built = build(random, buttons);
         if (!built) continue;
+        const start = (first + (deals >> 3)) % starts.length;
         const { loose, threads, second } = built;
         const seats = loose.length - sewn;
         const [flipX, flipY] = [random() < 0.5 ? -1 : 1, start === 1 || start === 2 || start === 3 ? (random() < 0.5 ? -1 : 1) : 1];
@@ -257,10 +310,10 @@ export const netOf = (random: Random, round: number, at: number, { weave, start,
             const spots = loose.map((spot, button): Place => {
                 if (button < sewn) return spot;
                 const [x, y] = starts[start].seat(order[button - sewn], seats);
-                return onMat({ hoop }, { x: middle.x + x * flipX * wide + between(random, -15, 15), y: middle.y + y * flipY * high + between(random, -15, 15) });
+                return onMat({ hoop, cushion }, { x: middle.x + x * flipX * wide + between(random, -15, 15), y: middle.y + y * flipY * high + between(random, -15, 15) });
             });
             if (spots.some((spot, button) => !isFree(spots, button, spot))) continue;
-            const crossed = threads.flatMap((one, place) => threads.slice(0, place).flatMap((other) => (isTangled(spots, one, other) ? [[...one, ...other]] : [])));
+            const crossed: number[][] = threads.flatMap((one, place) => [...(cushion && isUnder(spots, one) ? [one] : []), ...threads.slice(0, place).flatMap((other) => (isTangled(spots, one, other) ? [[...one, ...other]] : []))]);
             const off = Math.abs(crossed.length - least * 1.6);
             if (crossed.length < least || (best && off >= best.off) || spots.some((_, button) => crossed.every((ends) => ends.includes(button)))) continue;
             best = { spots, off };
@@ -287,12 +340,13 @@ export const pressed = (net: Net, bench: Bench, point: Point, at: number): Bench
     return { ...bench, heard: at, held: -1, spots: spots.map((other, button) => (button === held ? spot : other)) };
 };
 
+const lastAt = (net: Net, times: BySlot): number => Math.min(net.at + (Object.values(times).sort((first, second) => first - second)[places - 1] ?? Infinity) + tailFor, net.until);
 const worthOf = (times: BySlot, slot: number) => (slot in times ? 1 + pointsOf(times, slot) : 0);
 
 const startRound = (game: UntangleGame, effects: Effect[]) => {
     game.round += 1;
     const { net, loose } = netOf(game.random, game.round, game.nextAt, game.dealt[game.round - 1]);
-    const { count } = knotsOf(net.threads, net.spots);
+    const { count } = knotsOf(net, net.spots);
     Object.assign(game, { net, loose, benches: {}, times: {}, knots: Object.fromEntries(game.slots.map((slot) => [slot, count])), endedAt: null });
     effects.push({ kind: "note", text: `Started Round ${game.round}, ${weaves[net.weave].name} With ${count} Crossings` });
 };
@@ -322,14 +376,14 @@ export const benchOn = (view: UntangleView, net: Net, { you, now, secret, clicke
     const bench = taps.list.reduce((sum, tap) => pressed(net, sum, tap.point, tap.at), said);
     if (!pointer || clickedAt === undefined || clickedAt === taps.last || clickedAt < net.at || clickedAt >= net.until || view.endedAt !== null || (you ?? -1) in view.times) return bench;
     taps.last = clickedAt;
-    if (bench.held < 0 && !knotsOf(net.threads, bench.spots).count) return bench;
+    if (clickedAt <= said.heard + answerSlack) return bench;
+    if (bench.held < 0 && !knotsOf(net, bench.spots).count) return bench;
     const tap = { point: { ...pointer }, at: Math.round(clickedAt) };
     taps.list.push(tap);
     return pressed(net, bench, tap.point, tap.at);
 };
 
 const table = { plank: "#6b4d36", seam: "#48321f", pale: "#7f5e43" };
-const lit = ["#f0e4c8", "#a9bdd6", "#e2a08c", "#a0c096", "#dfca8e", "#e3b2cd", "#93c8c6"];
 const tones = [terrain.plaster, terrain.slate, terrain.tile, terrain.moss, terrain.sand, terrain.bloom, terrain.macaw];
 
 const paintBall = (context: Paint, colour: string, x: number, y: number, size: number) => {
@@ -431,7 +485,7 @@ const cloths: { tone: string; mark: string; weft: (context: Paint, mark: string)
         tone: "#1d2a42",
         mark: terrain.sail,
         weft: (context, mark) => {
-            for (let row = 0; row < 14; row++) for (let dot = 0; dot < 21; dot++) disc(context, alpha(mark, 0.13), mat.left + 26 + dot * 60 + (row % 2) * 30, mat.top + 24 + row * 58, 9);
+            for (let row = 0; row < 13; row++) for (let dot = 0; dot < 20 - (row % 2); dot++) disc(context, alpha(mark, 0.13), mat.left + 38 + dot * 60 + (row % 2) * 30, mat.top + 36 + row * 58, 9);
         },
     },
     {
@@ -454,7 +508,7 @@ const cloths: { tone: string; mark: string; weft: (context: Paint, mark: string)
         tone: "#34353d",
         mark: terrain.cap,
         weft: (context, mark) => {
-            for (let y = mat.top + 18; y < mat.bottom + 30; y += 56) line(context, alpha(mark, 0.1), 7, Array.from({ length: 42 }, (_, step): Spot => [mat.left - 10 + step * 31, y + (step % 2 ? 11 : -11)]));
+            for (let y = mat.top + 48; y < mat.bottom - 30; y += 56) line(context, alpha(mark, 0.1), 7, Array.from({ length: 42 }, (_, step): Spot => [mat.left - 10 + step * 31, y + (step % 2 ? 11 : -11)]));
         },
     },
     {
@@ -462,15 +516,37 @@ const cloths: { tone: string; mark: string; weft: (context: Paint, mark: string)
         mark: terrain.plaster,
         weft: (context, mark) => {
             for (let row = 0; row < 7; row++)
-                for (let flower = 0; flower < 10; flower++) {
-                    const [x, y] = [mat.left + 60 + flower * 128 + (row % 2) * 64, mat.top + 58 + row * 112];
+                for (let flower = 0; flower < 9; flower++) {
+                    const [x, y] = [mat.left + 60 + flower * 128 + (row % 2) * 64, mat.top + 54 + row * 110];
                     for (let petal = 0; petal < 5; petal++) disc(context, alpha(mark, 0.1), x + Math.cos(petal * 1.257) * 14, y + Math.sin(petal * 1.257) * 14, 10);
+                }
+        },
+    },
+    {
+        tone: "#40371a",
+        mark: terrain.gold,
+        weft: (context, mark) => {
+            for (let row = 0; row < 12; row++)
+                for (let cross = 0; cross < 15; cross++) {
+                    const [x, y] = [mat.left + 56 + cross * 80 + (row % 2) * 40, mat.top + 48 + row * 62];
+                    for (const side of [-1, 1]) line(context, alpha(mark, 0.15), 5, [[x - 11, y - side * 11], [x + 11, y + side * 11]]);
+                }
+        },
+    },
+    {
+        tone: "#302a52",
+        mark: terrain.macaw,
+        weft: (context, mark) => {
+            for (let row = 0; row < 14; row++)
+                for (let scale = 0; scale < 16 + (row % 2); scale++) {
+                    const [x, y] = [mat.left + 40 + scale * 76 - (row % 2) * 38, mat.top + 10 + row * 54];
+                    line(context, alpha(mark, 0.13), 5, Array.from({ length: 9 }, (_, step): Spot => [x - Math.cos((step * Math.PI) / 8) * 36, y + Math.sin((step * Math.PI) / 8) * 42]));
                 }
         },
     },
 ];
 
-const paintCloth = (context: Paint, cloth: number, hoop: boolean) => {
+const paintCloth = (context: Paint, cloth: number, { hoop, cushion }: Fields) => {
     const { tone, mark, weft } = cloths[cloth];
     const { left, top, right, bottom } = mat;
     const [wide, high] = [right - left, bottom - top];
@@ -497,6 +573,10 @@ const paintCloth = (context: Paint, cloth: number, hoop: boolean) => {
         context.fill("evenodd");
     }
     context.restore();
+    if (cushion) {
+        disc(context, alpha(terrain.sand, 0.5), middle.x, middle.y, cushionReach);
+        paintCushion(context, middle.x, middle.y);
+    }
     if (!hoop) return;
     const { x, y } = middle;
     for (const [tone, width, out] of [[terrain.timber, 26, 58], [terrain.plank, 16, 58], [terrain.thatch, 4, 54]] as const) ring(context, tone, width, x, y, hoopOf.wide + out, hoopOf.high + out);
@@ -504,7 +584,7 @@ const paintCloth = (context: Paint, cloth: number, hoop: boolean) => {
     disc(context, terrain.gold, x + 36, y - hoopOf.high - 73, 15);
 };
 
-const paintTable = (context: Paint, cloth: number, hoop: boolean) => {
+const paintTable = (context: Paint, cloth: number, fields: Fields) => {
     const random = seeded(37);
     flood(context, table.plank);
     for (let row = 0; row < 8; row++) {
@@ -519,7 +599,7 @@ const paintTable = (context: Paint, cloth: number, hoop: boolean) => {
     context.transform(1, 0, -0.42, 1, 0, 0);
     for (const [x, y, wide, high] of [[120, -40, 250, 330], [400, -40, 250, 330], [120, 320, 250, 330], [400, 320, 250, 330], [1900, -40, 230, 330], [1900, 320, 230, 330]]) for (const spread of [22, 10, 0]) block(context, alpha(colours.warning, 0.055), x - spread, y - spread, wide + spread * 2, high + spread * 2, 22);
     context.restore();
-    paintCloth(context, cloth, hoop);
+    paintCloth(context, cloth, fields);
     paintBasket(context, 168, 880);
     paintScissors(context, 190, 584, 0.62);
     paintCushion(context, 1724, 636);
@@ -575,6 +655,9 @@ const drawCat = (context: Paint, now: number) => {
     disc(context, pale, 2, 74, 27, 16, 0.1);
     for (const toe of [-7, 4]) line(context, alpha(dark, 0.6), 2.5, [[2 + toe, 80], [2 + toe, 88]]);
     context.restore();
+};
+const drawSleep = (context: Paint, now: number) => {
+    const { x, y } = cat;
     for (let sleep = 0; sleep < 2; sleep++) {
         const share = (now / 3800 + sleep / 2) % 1;
         const base = context.globalAlpha;
@@ -584,10 +667,30 @@ const drawCat = (context: Paint, now: number) => {
     }
 };
 
-const drawTable = (context: Paint, net: Net | null, now: number) => {
-    const { weave, cloth } = net ?? { weave: 0, cloth: 0 };
-    const { hoop = false } = weaves[weave];
-    drawLayer(context, "untangle", `${cloth} ${hoop}`, (layer) => paintTable(layer, cloth, hoop), 1.55);
+const matOf = (round: number, { weave, cloth }: Cloth): Parameters<typeof drawJoined>[2][number] => {
+    const { hoop, cushion } = weaves[weave];
+    return [`untangleMat ${round % 2}`, `${cloth} ${hoop} ${cushion}`, (toys) => layMat(toys, mat, cloth, cloths[cloth], hoop && hoopOf, cushion && cushionReach), calm];
+};
+
+const drawAhead = (context: Paint, round: number, next: Cloth) => {
+    drawToyLayer(context, ...matOf(round, next));
+    drawButton(context, 0, false, 0, 0, 1);
+    drawCord(context, [0, 0], [99, 0], 0);
+    drawSolved(context, colours.good, 400);
+};
+
+const drawTable = (context: Paint, { net, next, round, times }: UntangleView, now: number) => {
+    if (next) layAhead(`untangle ${round + 1} ${next.weave}`, () => drawAhead(context, round + 1, next));
+    const { weave, cloth, at } = { at: 0, ...(net ?? next ?? { weave: 0, cloth: 0 }) };
+    const { hoop, cushion } = weaves[weave];
+    const { draw: air } = overLayer;
+    overLayer.draw = null;
+    if (drawJoined(context, "untangleWhole", [["untangle", "table", layTable, cottage], matOf(Math.max(1, round), { weave, cloth })])) {
+        stirSewing(context, now, Object.values(times).reduce((sum, time) => sum + ease((now - at - time) / 1400), 0));
+        return drawSleep(context, now);
+    }
+    overLayer.draw = air;
+    drawLayer(context, "untangle", `${cloth} ${hoop} ${cushion}`, (layer) => paintTable(layer, cloth, { hoop, cushion }), 1.55);
     const base = context.globalAlpha;
     for (let leaf = 0; leaf < 14; leaf++) {
         const sway = Math.sin(now / 1500 + leaf * 0.8) * 12;
@@ -595,12 +698,22 @@ const drawTable = (context: Paint, net: Net | null, now: number) => {
     }
     smoke(context, cup.x - 6, cup.y - 8, now, 1.8);
     drawCat(context, now);
+    drawSleep(context, now);
     context.globalAlpha = base;
 };
+
+const drawSolved = (context: Paint, colour: string, age: number) => drawBurst(context, middle.x, middle.y, 420, colour, age / 800, 22);
 
 const wools = [["#a5966f", "#dccfae", "#f5ecd6"], ["#4d7893", "#86b4cc", "#d3eaf4"]];
 const drawThread = (context: Paint, from: Place, to: Place, wool: number, tangled: boolean, done: number) => {
     const lines: Spot[] = [from, to];
+    if (drawCord(context, from, to, wool + (tangled ? 2 : 0))) {
+        if (done <= 0) return;
+        context.save();
+        context.globalAlpha *= done;
+        drawCord(context, from, to, 4);
+        return context.restore();
+    }
     const [edge, body, twist] = tangled ? wool ? ["#8a2f63", "#d65a96", "#ffb3d2"] : ["#a53345", colours.danger, "#ff9aa6"] : wools[wool];
     for (const [width, colour] of [[13, edge], [9, body]] as const) line(context, colour, width, lines);
     context.setLineDash([5, 10]);
@@ -609,22 +722,36 @@ const drawThread = (context: Paint, from: Place, to: Place, wool: number, tangle
     if (done > 0) line(context, alpha(colours.good, done), 11, lines);
 };
 
+let carried: { at: number; button: number; spot: Place } | null = null;
 const drawNet = (context: Paint, net: Net, spots: readonly Place[], held: number, hovered: number, refused: boolean, slot: number | undefined, solvedFor: number, now: number) => {
-    const { tangled } = knotsOf(net.threads, spots);
+    const { tangled } = knotsOf(net, spots);
     const solved = !tangled.size && solvedFor > 0 ? Math.max(0, 1 - solvedFor / 900) * 0.9 : 0;
-    for (const pass of [false, true]) net.threads.forEach(([from, to], thread) => tangled.has(thread) === pass && drawThread(context, spots[from], spots[to], Number(from >= net.second), pass, solved));
+    const base = context.globalAlpha;
+    for (const pass of [false, true])
+        net.threads.forEach(([from, to], thread) => {
+            const crossed = glideOf(`untangle crossed ${thread}`, tangled.has(thread), now);
+            const share = pass ? crossed : Number(crossed < 1);
+            if (!share) return;
+            context.globalAlpha = base * share;
+            drawThread(context, spots[from], spots[to], Number(from >= net.second), pass, solved);
+        });
+    context.globalAlpha = base;
     const hover = ease(shownFor("untangle hover", hovered < 0 ? null : hovered, now) / pressFor);
     const order = [...spots.keys()].sort((one, other) => Number(one === held) - Number(other === held));
     const { sewn = 0 } = weaves[net.weave];
     for (const button of order) {
         const [x, y] = spots[button];
-        if (button < sewn) for (let stitch = 0; stitch < 8; stitch++) line(context, terrain.cap, 6, [[x + Math.cos(stitch * 0.785) * radius * 0.8, y + Math.sin(stitch * 0.785) * radius * 0.8], [x + Math.cos(stitch * 0.785) * radius * 1.5, y + Math.sin(stitch * 0.785) * radius * 1.5]]);
         const lifted = button === held;
-        const size = radius * (lifted ? 1.2 : button === hovered ? 1 + 0.08 * hover : 1);
-        shade(context, x, y + (lifted ? 8 : 2), size * (lifted ? 1.4 : 1.2), undefined, 0, lifted ? 0.5 : 0.4);
-        paintButton(context, x, y, button < sewn ? terrain.crag : lit[button % lit.length], size, button * 0.7 + 0.4);
-        if (lifted) ring(context, refused ? colours.danger : lookOf(slot ?? 0).colour, strokes.ring, x, y, size + 8);
-        else if (button === hovered) ring(context, alpha("#ffffff", alphas.soft * hover), strokes.thin, x, y, size + 7);
+        const lift = ease(glideOf(`untangle lift ${button}`, lifted, now, pressFor));
+        const size = radius * (1 + Math.max(0.08 * (button === hovered ? hover : Number(lifted)), 0.2 * lift));
+        if (lift) shade(context, x, y + 8, size * 1.4, undefined, 0, 0.5 * lift);
+        if (!drawButton(context, button, button < sewn, x, y, size / radius)) {
+            if (button < sewn) for (let stitch = 0; stitch < 8; stitch++) line(context, terrain.cap, 6, [[x + Math.cos(stitch * 0.785) * radius * 0.8, y + Math.sin(stitch * 0.785) * radius * 0.8], [x + Math.cos(stitch * 0.785) * radius * 1.5, y + Math.sin(stitch * 0.785) * radius * 1.5]]);
+            if (!lifted) shade(context, x, y + 2, size * 1.2, undefined, 0, 0.4);
+            paintButton(context, x, y, button < sewn ? terrain.crag : buttonTones[button % buttonTones.length], size, button * 0.7 + 0.4);
+        }
+        if (lift) ring(context, alpha(refused ? colours.danger : lookOf(slot ?? 0).colour, lift), strokes.ring, x, y, size + 8);
+        if (button === hovered) ring(context, alpha("#ffffff", alphas.soft * hover), strokes.thin, x, y, size + 7);
         if (solved) glint(context, alpha("#ffffff", Math.min(1, solved * 1.4)), x + 12, y - 14, 16);
     }
 };
@@ -646,6 +773,7 @@ export default {
     track: "puzzle",
     mouse: "point",
     noticeTop: belowRound,
+    luckySpots: () => [[290, 610], [170, 740], [1605, 290], [1605, 480], [1800, 620]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt): UntangleGame => ({
         random,
@@ -670,9 +798,8 @@ export default {
             if (game.round < rounds && now >= game.nextAt - lead) startRound(game, effects);
             return;
         }
-        const third = Object.values(game.times).sort((first, second) => first - second)[places - 1] ?? Infinity;
         const everyone = now >= net.at && game.slots.every((slot) => game.away?.has(slot) || slot in game.times);
-        if (everyone || now >= Math.min(net.at + third + tailFor, net.until) + grace) settle(game, now, effects);
+        if (everyone || now >= lastAt(net, game.times) + grace) settle(game, now, effects);
     },
 
     click: (game, slot, message, now, effects) => {
@@ -686,16 +813,18 @@ export default {
         if (after.refused > before.refused) return void effects.push({ kind: "sound", name: "miss", slot });
         if (after.held >= 0) return void effects.push({ kind: "sound", name: "flip", slot });
         if (before.held < 0) return;
-        const { count } = knotsOf(net.threads, after.spots);
+        const { count } = knotsOf(net, after.spots);
         game.knots[slot] = count;
         if (!count) game.times[slot] = seen - net.at;
         effects.push({ kind: "sound", name: count ? "stack" : "finish", slot });
+        if (!count && Object.keys(game.times).length === places) effects.push({ kind: "sound", name: "whistle" });
     },
 
     view: (game) => ({
-        endsAt: game.net && game.endedAt === null ? game.net.until : game.endedAt === null ? null : game.nextAt,
+        endsAt: game.net && game.endedAt === null ? lastAt(game.net, game.times) : game.endedAt === null ? null : game.nextAt,
         round: game.round,
         net: game.net,
+        next: game.round < rounds && (!game.net || game.endedAt !== null) ? { weave: game.dealt[game.round].weave, cloth: game.dealt[game.round].cloth } : null,
         loose: game.endedAt === null ? null : game.loose,
         times: game.times,
         knots: game.knots,
@@ -719,14 +848,14 @@ export default {
         if (now < Math.max(net.at, heard) + look * pace) return null;
         const kept = noticed?.get(`untangle ${key}`);
         if (Array.isArray(kept)) return { x: Number(kept[0]), y: Number(kept[1]), click: true };
-        const { tangled } = knotsOf(net.threads, spots);
+        const { tangled } = knotsOf(net, spots);
         const loops = [...new Set([...tangled].flatMap((thread) => net.threads[thread]))].filter((button) => button >= (weaves[net.weave].sewn ?? 0)).sort((one, other) => luck(`${key} ${one}`) - luck(`${key} ${other}`));
         let best = { button: loops[0] ?? 0, spot: spots[loops[0] ?? 0], worth: Infinity };
         for (const button of held < 0 ? loops.slice(0, 3) : [held])
             for (let tries = 0; tries < 30; tries++) {
                 const spot = onMat(weaves[net.weave], { x: inside.left + (inside.right - inside.left) * luck(`${key} x ${button} ${tries}`), y: inside.top + (inside.bottom - inside.top) * luck(`${key} y ${button} ${tries}`) });
                 if (!isFree(spots, button, spot)) continue;
-                const worth = knotsOf(net.threads, spots.map((other, place) => (place === button ? spot : other))).count + 1.2 * luck(`${key} ${button} ${tries}`);
+                const worth = knotsOf(net, spots.map((other, place) => (place === button ? spot : other))).count + 1.2 * luck(`${key} ${button} ${tries}`);
                 if (worth < best.worth) best = { button, spot, worth };
             }
         const to = held < 0 ? spots[best.button] : best.spot;
@@ -737,11 +866,11 @@ export default {
     draw: (context, view, page) => {
         const { now, you, pointer } = page;
         const { net, endedAt, loose } = view;
-        drawTable(context, net, now);
+        drawTable(context, view, now);
         drawRound(context, Math.max(view.round, 1), rounds);
         const base = context.globalAlpha;
         const playing = you !== undefined && view.points[you] !== undefined;
-        const fade = net ? Math.min(ease((now - net.at) / fadeFor), endedAt === null ? 1 : ease((endedAt + revealFor - lead - now) / fadeFor)) : 0;
+        const fade = net ? Math.min(ease((now - net.at) / fadeFor), endedAt === null || view.round === rounds ? 1 : ease((endedAt + revealFor - lead - now) / fadeFor)) : 0;
         let holds = false;
         if (net && fade > 0) {
             const bench = playing ? benchOn(view, net, page) : { spots: net.spots, held: -1, heard: 0, refused: 0 };
@@ -749,20 +878,24 @@ export default {
             const open = playing && endedAt === null && !(you in view.times);
             const held = open ? bench.held : -1;
             holds = held >= 0;
-            let spots = holds && pointer ? bench.spots.map((spot, button) => (button === held ? onMat(weave, pointer) : spot)) : bench.spots;
+            if (endedAt === null) carried = holds && pointer ? { at: net.at, button: held, spot: onMat(weave, pointer) } : null;
+            const hand = carried?.at === net.at ? carried : null;
+            let spots = hand ? bench.spots.map((spot, button) => (button === hand.button ? hand.spot : spot)) : bench.spots;
             const slid = endedAt === null ? 0 : ease((now - endedAt) / loosenFor);
-            if (loose && slid > 0 && knotsOf(net.threads, bench.spots).count) spots = spots.map(([x, y], button): Place => [x + (loose[button][0] - x) * slid, y + (loose[button][1] - y) * slid]);
+            if (loose && slid > 0 && knotsOf(net, bench.spots).count) spots = spots.map(([x, y], button): Place => [x + (loose[button][0] - x) * slid, y + (loose[button][1] - y) * slid]);
             const settled = endedAt === null ? 0 : ease((now - endedAt - loosenFor) / fadeFor);
             const solvedFor = playing ? shownFor("untangle solved", you in view.times ? net.at : null, now) : 0;
             const refused = holds && pointer !== undefined && !isFree(bench.spots, held, onMat(weave, pointer));
             const hovered = open && !holds && pointer ? buttonAt(spots, pointer) : -1;
             context.globalAlpha = base * fade;
             drawNet(context, net, spots, held, hovered >= (weave.sewn ?? 0) ? hovered : -1, refused, you, solvedFor, now);
-            const { count } = knotsOf(net.threads, spots);
-            if (endedAt === null) drawText(context, !open ? weave.name : holds && !count ? "Drop It" : `${weave.name} · ${countText(count, "Crossing")}`, boardWidth / 2, roundTop + 36, { size: sizes.body, weight: 700, align: "center" });
+            const { count } = knotsOf(net, spots);
+            const closes = Object.keys(view.times).length >= places && view.endsAt !== null ? view.endsAt - now : Infinity;
+            if (endedAt === null && closes <= tailFor) drawText(context, `Ends in ${Math.ceil(Math.max(0, closes) / 1000)}s`, boardWidth / 2, roundTop + 36, { size: sizes.body, weight: 700, colour: colours.warning, align: "center" });
+            else if (endedAt === null) drawText(context, !open ? weave.name : holds && !count ? "Drop It" : `${weave.name} · ${countText(count, "Crossing")}`, boardWidth / 2, roundTop + 36, { size: sizes.body, weight: 700, align: "center" });
             drawRivals(context, view, Object.keys(view.knots).map(Number).filter((slot) => slot !== you));
             if (playing && you in view.times) {
-                drawBurst(context, middle.x, middle.y, 420, lookOf(you).colour, solvedFor / 800, 22);
+                drawSolved(context, lookOf(you).colour, solvedFor);
                 drawPop(context, "Untangled", middle.x, middle.y, solvedFor * 0.5, colours.good);
             }
             if (endedAt !== null && settled > 0) {

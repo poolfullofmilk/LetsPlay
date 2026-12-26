@@ -1,13 +1,16 @@
 import type { BySlot, Effect, MiniGame, MiniGameState, Point, Random, Rectangle, SomeSlots, Wall } from "../Contract.ts";
-import { apart, clamp, fenceOf } from "../Geometry.ts";
+import { apart, clamp, fenceOf, mix } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
-import { lookOf, trace } from "../Players.ts";
+import { lookOf, trace, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { bump, contactOf, dashMilliseconds, nearestTo, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
 import { endRound, knockedMarks, startRound, stillIn, zeros, roundBreak } from "../Rounds.ts";
-import { block, disc, fadeDown, flame, flood, line, oak, type Paint, ring, shade, shape, type Spot, tuft, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, domed, drawBetweenRounds, drawCue, drawLayer, drawPop, drawProgressRing, drawRound, drawShield, drawText, ease, fadeFor, named, popFor, revealFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
+import { aloft, block, disc, fadeDown, flame, flood, line, oak, type Paint, ring, shade, shape, type Spot, tuft, vignette } from "../Scenery.ts";
+import { alpha, alphas, belowCue, belowRound, boardHeight, boardWidth, colours, countText, domed, drawBetweenRounds, drawLayer, drawPlate, drawPop, drawProgressRing, drawRound, drawShield, drawSoon, ease, fadeFor, glideOf, named, popFor, revealFor, ringGap, strokes, tagHeight, terrain, phaseOf } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import { smooth } from "../Toy/Isle.ts";
+import { drawFalcon, drawFeast, falconFrom, type Feast, layFeast, layLand, lights, trails } from "../Toy/Places/BalloonBash.ts";
+import { drawToyLayer, layAhead } from "../Toy/Toys.ts";
 import { flipped, follow, followSeen, headingAt, long, nowAndThen, round, spotBack, spotsRound, type Wakes, wayRound } from "./Wake.ts";
 
 interface Pop extends Point {
@@ -24,9 +27,9 @@ interface Bird extends Partial<Point> {
 type Held = { [slot: number]: number[] };
 
 type Kind = "bale" | "stack" | "hedge" | "pond" | "thorns" | "stone" | "tree" | "cart";
-type Solid = Wall & { kind: Kind };
-type Ground = "rings" | "stripes" | "checks" | "stubble" | "poppies" | "tulips";
-type Light = "day" | "evening" | "dusk";
+export type Solid = Wall & { kind: Kind };
+export type Ground = "rings" | "stripes" | "checks" | "stubble" | "poppies" | "tulips";
+export type Light = "day" | "evening" | "dusk";
 
 interface Meadow {
     ground: Ground;
@@ -71,6 +74,7 @@ export interface BalloonBashView extends Plan {
     goAt: number;
     endedAt: number | null;
     winner: number | null;
+    next: Plan | null;
     starts: { [slot: number]: Point };
     balloons: Held;
     safe: SomeSlots;
@@ -95,7 +99,7 @@ export const prickle = balloonRadius * 0.9;
 const backs = [62, 106, 150];
 const wakeKept = 200;
 
-export const middle: Point = { x: 960, y: 567 };
+const middle: Point = { x: 960, y: 567 };
 const field = { left: 110, top: 132, right: 1810, bottom: 1002 };
 const ropes = fenceOf(field.top, field.bottom, field.left, field.right);
 const [widest, highest] = [740, 366];
@@ -179,11 +183,11 @@ const pop = (game: BalloonBashGame, slot: number, place: number, at: Point, by: 
     effects.push({ kind: "sound", name: "out" });
 };
 
-const freshRound = (slots: readonly number[], plan: Plan, goAt: number) => ({
+const freshRound = (random: Random, slots: readonly number[], plan: Plan, goAt: number) => ({
     goAt,
     endedAt: null,
     winner: null,
-    starts: startsOf(slots, plan),
+    starts: startsOf(shuffle(random, slots), plan),
     balloons: Object.fromEntries(slots.map((slot) => [slot, backs.map((_, place) => place)])),
     wakes: new Map() as Wakes,
     safe: {},
@@ -197,7 +201,7 @@ const freshRound = (slots: readonly number[], plan: Plan, goAt: number) => ({
 });
 
 const nextRound = (game: BalloonBashGame, effects: Effect[]) => {
-    Object.assign(game, { round: game.round + 1, ...freshRound(game.slots, game.plans[game.round], game.endedAt! + roundBreak) });
+    Object.assign(game, { round: game.round + 1, ...freshRound(game.random, game.slots, game.plans[game.round], game.endedAt! + roundBreak) });
     startRound(game.slots, game.starts, `Round ${game.round}`, effects);
 };
 
@@ -226,11 +230,11 @@ const tickBird = (game: BalloonBashGame, seen: number, now: number, wind: Spot, 
     game.birdAt += birdEvery;
 };
 
-const drawBalloon = (context: Paint, slot: number, { x, y }: Point, knot: number, size = 1) => {
+const drawBalloon = (context: Paint, slot: number, { x, y }: Point, knot: number, size: number) => {
     const look = lookOf(slot);
     const radius = balloonRadius * size;
     const at = (forth: number, side = 0): Spot => [x + Math.cos(knot) * forth - Math.sin(knot) * side, y + Math.sin(knot) * forth + Math.cos(knot) * side];
-    for (const share of [1.08, 0.86]) disc(context, alpha(colours.chrome, 0.14), x + 7, y + 11, radius * share, radius * share * 0.92);
+    aloft(context, x, y, radius, 15, 0.38);
     shape(context, look.colour, [at(radius * 0.9), at(radius * 1.32, radius * 0.22), at(radius * 1.32, -radius * 0.22)], 4);
     disc(context, domed(context, look.colour, x, y, radius), x, y, radius * 1.06, radius * 0.97, knot);
     context.beginPath();
@@ -240,7 +244,7 @@ const drawBalloon = (context: Paint, slot: number, { x, y }: Point, knot: number
     disc(context, alpha("#ffffff", 0.75), x - radius * 0.44, y - radius * 0.5, radius * 0.24, radius * 0.13, -0.75);
 };
 
-const drawString = (context: Paint, wakes: Wakes, slot: number, from: Point, furthest: number, now: number, wind: Spot) => {
+const drawString = (context: Paint, wakes: Wakes, slot: number, furthest: number, now: number, wind: Spot) => {
     const last = backs[furthest] - balloonRadius;
     const spots = Array.from({ length: 9 }, (_, step): Spot => {
         const back = (last * (step + 1)) / 9;
@@ -248,7 +252,7 @@ const drawString = (context: Paint, wakes: Wakes, slot: number, from: Point, fur
         return [x, y];
     });
     const end = balloonAt(wakes, slot, furthest, now, wind);
-    line(context, alpha(terrain.cap, alphas.soft), strokes.thin, [[from.x, from.y], ...spots.slice(0, -1), [end.x, end.y]]);
+    line(context, alpha(terrain.cap, alphas.soft), strokes.thin, [...spots.slice(0, -1), [end.x, end.y]]);
 };
 
 const gores = 8;
@@ -319,12 +323,6 @@ const paintBunting = (context: Paint) => {
         disc(context, terrain.gold, x, 68, 8);
     }
 };
-
-const trails: Spot[][] = [
-    [[-30, 880], [230, 860], [420, 700], [700, 660], [960, 567], [1230, 470], [1380, 300], [1560, 240], [1640, 60]],
-    [[-30, 420], [260, 470], [520, 640], [820, 520], [1120, 600], [1420, 820], [1700, 760], [1960, 820]],
-    [[700, 60], [760, 280], [1000, 400], [980, 640], [760, 800], [820, 1100]],
-];
 
 const paintTrail = (context: Paint, random: Random, trail: Spot[]) => {
     for (const [tone, width] of [[alpha(terrain.canopy, 0.4), 84], [alpha(terrain.lane, 0.75), 70], [alpha(terrain.sand, 0.55), 48]] as const) line(context, tone, width, trail);
@@ -577,24 +575,43 @@ const drawMeadow = (context: Paint, mirrored: boolean, now: number) => {
     }
 };
 
+const feastOf = (plan: Plan): Feast => {
+    const { ground, light, wide } = meadows[plan.meadow];
+    const solids = solidsOf(plan);
+    return { ground, light, solids, trail: plan.meadow, turn: plan.turn, isSmall: Boolean(wide), isBare: !touchesAny(middle, 170, solids) };
+};
+const drawPlace = (context: Paint, plan: Plan, turnOf: number): boolean => {
+    const feast = feastOf(plan);
+    const { light } = feast;
+    return drawToyLayer(context, `balloonBash ${light}`, "land", (toys) => layLand(toys, light), lights[light]) && drawToyLayer(context, `balloonBash ${turnOf % 2}`, `${plan.meadow} ${plan.turn}`, (toys) => layFeast(toys, feast), lights[light]);
+};
+
 const soarAt = (now: number): Point => ({ x: 960 + Math.cos(now / 1700) * 790, y: 567 + Math.sin(now / 1700) * 385 });
 
-const drawBird = (context: Paint, view: BalloonBashView, wakes: Wakes, now: number, wind: Spot) => {
-    const since = now - (view.goAt + birdFrom - birdWarn * 2);
+const flownFor = (view: BalloonBashView, now: number): number => now - (view.goAt + birdFrom - birdWarn * 2);
+
+const drawBird = (context: Paint, view: BalloonBashView, wakes: Wakes, now: number, wind: Spot, isToy: boolean) => {
+    const since = flownFor(view, now);
     if (since < 0) return;
     const placeAt = (time: number): Point & { low: number } => {
-        const soar = soarAt(time);
+        const soar = isToy ? falconFrom(soarAt(time), smooth(0, 1500, since + time - now)) : soarAt(time);
         if (!view.bird) return { ...soar, low: 0 };
         const prey = view.bird.x === undefined ? balloonAt(wakes, view.bird.slot, view.balloons[view.bird.slot]?.at(-1) ?? 0, now, wind) : { x: view.bird.x, y: view.bird.y! };
-        const low = time < view.bird.at ? Math.max(0, 1 - (view.bird.at - time) / birdWarn) ** 2.2 : 1 - ease((time - view.bird.at) / birdBack);
-        return { x: soar.x + (prey.x - soar.x) * low, y: soar.y + (prey.y - soar.y) * low, low };
+        const gone = clamp((time - view.bird.at) / birdBack, 0, 1);
+        const low = time < view.bird.at ? Math.max(0, 1 - (view.bird.at - time) / birdWarn) ** 2.2 : 1 - smooth(0, 1, gone);
+        const from = soarAt(view.bird.at);
+        const far = Math.max(1, apart(prey, from));
+        const [towardsX, towardsY] = [(prey.x - from.x) / far, (prey.y - from.y) / far];
+        const [on, aside] = [150 * Math.sin(Math.PI * gone), 120 * Math.sin(Math.PI * gone) ** 2];
+        return { x: soar.x + (prey.x - soar.x) * low + towardsX * on - towardsY * aside, y: soar.y + (prey.y - soar.y) * low + towardsY * on + towardsX * aside, low };
     };
-    const [{ x, y, low }, ahead] = [placeAt(now), placeAt(now + 20)];
-    const angle = Math.atan2(ahead.y - y, ahead.x - x);
-    const size = 1.45 - low * 0.45;
-    const beat = Math.sin(now / (view.bird && now < view.bird.at ? 70 : 190));
+    const [{ x, y, low }, before, ahead] = [placeAt(now), placeAt(now - 120), placeAt(now + 120)];
+    const angle = Math.atan2(ahead.y - before.y, ahead.x - before.x);
+    const size = (1.45 - low * 0.45) * (isToy ? 0.5 + 0.5 * smooth(0, 1200, since) : 1);
+    const beat = Math.sin(phaseOf("falcon", 1 / (view.bird && now < view.bird.at ? 70 : 190), now));
+    if (isToy && drawFalcon(context, x, y, angle, beat, size, 26 + (1 - low) * 74 * smooth(0, 1200, since), meadows[view.meadow].light)) return;
     const at = (forth: number, side: number): Spot => [x + (Math.cos(angle) * forth - Math.sin(angle) * side) * size, y + (Math.sin(angle) * forth + Math.cos(angle) * side) * size];
-    context.globalAlpha = ease(since / (fadeFor * 4));
+    context.globalAlpha = isToy ? 1 : ease(since / (fadeFor * 4));
     shade(context, x + 16 + (1 - low) * 46, y + 22 + (1 - low) * 66, 46, 26, angle, 0.34);
     shape(context, terrain.timber, [at(-22, -5), at(-48, -14), at(-52, 0), at(-48, 14), at(-22, 5)], 6);
     for (const side of [-1, 1]) {
@@ -633,12 +650,18 @@ export default {
     track: "circus",
     mouse: "run",
     air: "petals",
-    level: true,
     twists: "all",
+    level: true,
+    luckySpots: (game, now) => {
+        const plan = game.plans[game.round - 1];
+        const { wide = widest, high = highest } = meadows[plan.meadow];
+        const spots = [-0.9, -0.5, 0, 0.5, 0.9].flatMap((across) => [-0.8, 0, 0.8].map((down) => ({ x: middle.x + across * wide, y: middle.y + down * high })));
+        return now < game.goAt || game.endedAt !== null ? [] : spots.filter((spot) => !touchesAny(spot, runnerRadius + balloonRadius, solidsOf(plan)));
+    },
 
     start: (slots, random, goAt): BalloonBashGame => {
         const plans = plansFor(random);
-        return { slots, random, round: 1, plans, points: zeros(slots), popped: zeros(slots), ...freshRound(slots, plans[0], goAt) };
+        return { slots, random, round: 1, plans, points: zeros(slots), popped: zeros(slots), ...freshRound(random, slots, plans[0], goAt) };
     },
 
     tick: (game, now, positions, lags, effects) => {
@@ -687,6 +710,7 @@ export default {
         endedAt,
         winner,
         ...plans[round - 1],
+        next: endedAt === null ? null : (plans[round] ?? null),
         starts,
         balloons,
         safe,
@@ -733,24 +757,30 @@ export default {
         const { now } = page;
         const wind = windOf(view);
         const wakes = followSeen(now < view.goAt ? -now : view.goAt, page.positions, wakeKept);
-        drawLayer(context, "balloonBash", `${view.meadow} ${view.turn}`, (layer) => paintMeadow(layer, view), 1.5);
-        drawMeadow(context, view.turn % 2 > 0, now);
-        drawFloats(context, now);
-        for (const [key, places] of Object.entries(view.balloons)) {
+        const { next } = view;
+        if (next) layAhead(`balloonBash ${view.round + 1} ${view.goAt}`, () => {
+            drawPlace(context, next, view.round + 1);
+            drawFeast(context, feastOf(next), now, true, []);
+        });
+        const isToy = drawPlace(context, view, view.round);
+        if (isToy) drawFeast(context, feastOf(view), now, flownFor(view, now) < 0, view.pops);
+        else {
+            drawLayer(context, "balloonBash", `${view.meadow} ${view.turn}`, (layer) => paintMeadow(layer, view), 1.5);
+            drawMeadow(context, view.turn % 2 > 0, now);
+            drawFloats(context, now);
+        }
+        for (const [key, places] of yoursLast(view.balloons, page.you)) {
             const slot = Number(key);
-            const spot = page.positions?.[slot];
-            if (!spot || !places.length) continue;
-            const safe = (view.safe[slot] ?? 0) - now;
-            context.globalAlpha = page.players?.find((player) => player.slot === slot)?.away ? alphas.faded : 1;
-            drawString(context, wakes, slot, spot, places.at(-1)!, now, wind);
+            if (!page.positions?.[slot] || !places.length) continue;
+            const strength = page.players?.find((player) => player.slot === slot)?.away ? alphas.faded : 1;
+            context.globalAlpha = strength;
+            drawString(context, wakes, slot, places.at(-1)!, now, wind);
             for (const place of places.toReversed()) {
                 const balloon = balloonAt(wakes, slot, place, now, wind);
                 drawBalloon(context, slot, balloon, headingAt(wakes, slot, backs[place]), 1 + Math.sin(now / 300 + place) * 0.025);
-                if (safe > 0) {
-                    context.globalAlpha = ease(safe / fadeFor) * (0.7 + 0.3 * Math.sin(now / 90 + place * 2));
-                    drawShield(context, balloon.x, balloon.y, balloonRadius + 6);
-                    context.globalAlpha = 1;
-                }
+                context.globalAlpha = strength * (0.7 + 0.3 * Math.sin(now / 90 + place * 2));
+                drawShield(context, `${slot} ${place}`, view.safe[slot] ?? 0, now, balloon.x, balloon.y, balloonRadius + 6);
+                context.globalAlpha = strength;
             }
             context.globalAlpha = 1;
             if (view.bird?.slot !== slot || now >= view.bird.at) continue;
@@ -759,28 +789,25 @@ export default {
         }
         for (const each of view.pops) drawScraps(context, each, now);
         drawWind(context, wind, now);
-        drawBird(context, view, wakes, now, wind);
+        drawBird(context, view, wakes, now, wind, isToy);
         drawBetweenRounds(context, view, page, rounds);
-        if (!view.bird || now >= view.bird.at) {
-            const { word } = meadows[view.meadow];
-            drawRound(context, view.round, rounds);
-            if (word) drawText(context, word, boardWidth / 2, belowRound, { size: sizes.body, weight: 700, colour: colours.text, align: "center" });
-            return;
+        const { word } = meadows[view.meadow];
+        const between = ease(glideOf("between", view.endedAt !== null || (view.round > 1 && now < view.goAt), now));
+        const hunted = ease(glideOf("hunted", view.bird !== null && view.endedAt === null && now < view.bird.at, now));
+        context.globalAlpha = (1 - hunted) * (1 - between);
+        drawRound(context, view.round, rounds, isToy);
+        context.globalAlpha = 1 - hunted;
+        if (word) drawPlate(context, word, boardWidth / 2, mix(belowRound, belowCue, between) + tagHeight / 2);
+        context.globalAlpha = hunted;
+        if (hunted && view.bird) {
+            const { slot, at } = view.bird;
+            const prey = slot === page.you ? "you" : named(slot, page.players?.find((player) => player.slot === slot)?.name ?? "someone");
+            drawSoon(context, `The bird is after ${prey}`, at - now, birdWarn, slot === page.you ? colours.dangerTonal : undefined);
         }
-        const { slot, at } = view.bird;
-        const prey = slot === page.you ? "you" : named(slot, page.players?.find((player) => player.slot === slot)?.name ?? "someone");
-        const box = drawCue(context, `The bird is after ${prey}`, colours.text, slot === page.you ? colours.dangerTonal : null, strokes.ring * 4);
-        drawProgressRing(context, box.x + box.height / 2, box.y + box.height / 2, 8, (at - now) / birdWarn, colours.danger);
+        context.globalAlpha = 1;
     },
 
     outs: (view) => Object.keys(view.out).map(Number),
-
-    luckySpots: (game, now) => {
-        const plan = game.plans[game.round - 1];
-        const { wide = widest, high = highest } = meadows[plan.meadow];
-        const spots = [-0.9, -0.5, 0, 0.5, 0.9].flatMap((across) => [-0.8, 0, 0.8].map((down) => ({ x: middle.x + across * wide, y: middle.y + down * high })));
-        return now < game.goAt || game.endedAt !== null ? [] : spots.filter((spot) => !touchesAny(spot, runnerRadius + balloonRadius, solidsOf(plan)));
-    },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 

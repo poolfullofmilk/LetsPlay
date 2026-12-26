@@ -2,11 +2,13 @@ import { seeded } from "../Random.ts";
 import { block, disc, line, pool, shape } from "../Scenery.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { alpha, terrain } from "../Theme.ts";
+import { ring } from "./Drawings.ts";
 
 export type Knot = readonly [x: number, y: number, sharp?: 1];
 
 interface Treat {
     knots: readonly Knot[];
+    more?: readonly (readonly Knot[])[];
     crust: string;
     edge: string;
     top: string;
@@ -29,7 +31,13 @@ const sprinkles = (context: Paint, seed: number, count: number, paints: readonly
     }
 };
 
+const blush = (context: Paint, colour: string, x: number, y: number, high: number) => {
+    for (let step = 0; step < 24; step++) disc(context, colour, x, y, 24 * (1 - step / 32), high * (1 - step / 32));
+};
+
 const cream = "#f3ead8";
+const round = (x: number, y: number, wide: number, high = wide): Knot[] => ring(x, y, wide, high).slice(1);
+const star = (x: number, y: number, far: number, near: number): Knot[] => Array.from({ length: 10 }, (_, tip): Knot => [x + Math.sin((tip * Math.PI) / 5) * (tip % 2 ? near : far), y - Math.cos((tip * Math.PI) / 5) * (tip % 2 ? near : far), 1]);
 
 const levels: readonly (readonly Treat[])[] = [
     [
@@ -75,7 +83,7 @@ const levels: readonly (readonly Treat[])[] = [
             top: "#cf4254",
             finish: (context) => {
                 for (const [colour, width, radius] of [["#dfe6c0", 5, 43.5], ["#e9a9a4", 2.4, 39.6]] as const) line(context, colour, width, Array.from({ length: 25 }, (_, step): Spot => [50 + Math.cos((step * Math.PI) / 24) * radius, 26 + Math.sin((step * Math.PI) / 24) * radius]));
-                for (const [x, y, tilt] of [[20, 44, 0.5], [34, 50, 0.3], [50, 40, 0], [50, 58, 0], [66, 48, -0.3], [80, 40, -0.5], [58, 32, 0.1], [72, 32, -0.2], [38, 62, 0.2], [63, 60, -0.2]]) disc(context, "#2b1b1e", x, y, 1.6, 2.8, tilt);
+                for (const [x, y, tilt] of [[20, 44, 0.5], [34, 50, 0.3], [50, 40, 0], [50, 58, 0], [66, 48, -0.3], [80, 40, -0.5], [58, 35.5, 0.1], [71, 35.5, -0.2], [38, 62, 0.2], [63, 60, -0.2]]) disc(context, "#2b1b1e", x, y, 1.6, 2.8, tilt);
             },
         },
         {
@@ -100,12 +108,12 @@ const levels: readonly (readonly Treat[])[] = [
             edge: "#93a34d",
             top: "#b6c567",
             finish: (context) => {
-                for (const size of [1, 0.8, 0.6, 0.4]) disc(context, alpha("#d98e4e", 0.16), 66, 70, 24 * size, 27 * size);
+                blush(context, alpha("#d98e4e", 0.029), 66, 70, 27);
                 const random = seeded(4);
                 for (let freckle = 0; freckle < 70; freckle++) disc(context, alpha("#6f7d38", 0.6), random() * 100, 24 + random() * 76, 0.9);
                 line(context, alpha("#ffffff", 0.35), 4, [[30, 56], [24, 68], [30, 82]]);
                 line(context, "#5a4127", 3, [[51, 2], [49, 9], [52, 17]]);
-                disc(context, "#5c8a44", 58, 14, 7, 3, 0.5);
+                disc(context, "#5c8a44", 54.6, 14.5, 4.2, 2.3, 0.5);
             },
         },
         {
@@ -151,7 +159,7 @@ const levels: readonly (readonly Treat[])[] = [
                     disc(context, lit, x - 5, y - 6, radius * 0.5, radius * 0.32, -0.4);
                 }
                 for (const [x, y] of [[22, 50], [38, 52], [52, 50], [66, 53], [78, 50]]) disc(context, x < 45 ? "#e9d3a6" : "#7a4a30", x, y, 6, 5);
-                disc(context, "#a8263a", 52, 5, 5);
+                disc(context, "#a8263a", 52, 11, 4.4);
                 for (const [x, y, colour] of [[42, 14, "#5c9bc4"], [58, 20, "#e3b04b"], [48, 26, "#7fb069"], [62, 12, cream], [36, 22, "#e3b04b"]] as const) line(context, colour, 1.7, [[x, y], [x + 3, y + 1.6]]);
             },
         },
@@ -217,15 +225,83 @@ const levels: readonly (readonly Treat[])[] = [
     ],
     [
         {
+            knots: [...arc(50, 50, 48, 165, 475, 14), [33, 87], [27, 82, 1], [24, 72.5], [14, 70, 1], [11.5, 62.5]],
+            more: [round(51, 49, 16)],
+            crust: "#c98f4c",
+            edge: "#7d4a2e",
+            top: "#5f3622",
+            finish: (context) => {
+                for (const [x, y, wide, high, tilt] of [[30, 20, 12, 3.4, -0.7], [84, 34, 3, 10, -0.4], [62, 87, 11, 3, -0.3]]) disc(context, alpha("#a8704f", 0.5), x, y, wide, high, tilt);
+                sprinkles(context, 57, 150, [cream, "#e98aa6", "#f0c84e", "#7cc0d8", "#8fc46a"]);
+            },
+        },
+        {
+            knots: [[50, 17, 1], [64, 5], [84, 6], [97, 22], [96, 44], [85, 64], [74, 78], [64, 92], [50, 96], [36, 92], [26, 78], [15, 64], [4, 44], [3, 22], [16, 6], [36, 5]],
+            more: [
+                [[30, 23], [23, 25], [20, 34], [23, 44], [29, 51], [35, 45], [38, 36], [37, 27]],
+                [[70, 23], [77, 25], [80, 34], [77, 44], [71, 51], [65, 45], [62, 36], [63, 27]],
+                [[50, 66], [57, 72], [56, 79], [50, 81], [44, 79], [43, 72]],
+            ],
+            crust: "#7a4320",
+            edge: "#96562a",
+            top: "#b8743a",
+            finish: (context) => {
+                for (const side of [-1, 1]) {
+                    line(context, "#8a4c24", 2.4, [[50 + side * 9, 20], [50 - side * 1, 41], [50 - side * 12, 58]]);
+                    line(context, alpha("#e6ad6c", 0.7), 3, [[50 + side * 24, 11], [50 + side * 39, 21], [50 + side * 39, 42]]);
+                    line(context, alpha("#e6ad6c", 0.7), 3, [[50 + side * 20, 76], [50 + side * 11, 87]]);
+                }
+                const random = seeded(12);
+                for (let grain = 0; grain < 74; grain++) {
+                    const [x, y] = [random() * 100, random() * 100];
+                    disc(context, terrain.shadow, x + 0.5, y + 0.8, 1.7, 1.4);
+                    disc(context, cream, x, y, 1.6, 1.3, random() * 3);
+                }
+            },
+        },
+        {
+            knots: [[50, 5], [57, 11], [55, 19, 1], [66, 24], [75, 36, 1], [87, 33], [98, 46], [96, 64], [84, 76], [74, 79, 1], [66, 89], [62, 95, 1], [38, 95, 1], [32, 88], [24, 76], [21, 66, 1], [11, 57], [1, 38, 1], [12, 33, 1], [20, 44], [27, 45, 1], [31, 32], [36, 24], [45, 19, 1], [43, 11]],
+            more: [[[78, 47], [84, 45], [87, 52], [84, 62], [78, 66], [76, 57]]],
+            crust: "#a8743c",
+            edge: "#e9dcc0",
+            top: "#4f9a94",
+            finish: (context) => {
+                line(context, cream, 2.2, [[30, 34], [42, 38], [58, 38], [70, 34]]);
+                line(context, cream, 2.2, [[28, 80], [42, 85], [58, 85], [72, 80]]);
+                for (let petal = 0; petal < 6; petal++) disc(context, "#f0a5b4", 50 + Math.cos(petal * 1.047) * 8, 61 + Math.sin(petal * 1.047) * 8, 6.4);
+                disc(context, "#f0c84e", 50, 61, 5.6);
+                for (const side of [-1, 1]) for (const [x, y] of [[17, 53], [20, 68]]) disc(context, cream, 50 + side * x, y, 2.2);
+                for (const [x, y] of [[50, 12], [41, 29.4], [50, 27], [59, 29.4]]) disc(context, "#f0a5b4", x, y, 2.4);
+            },
+        },
+        {
+            knots: [[50, 2], [67, 8], [75, 26], [69, 43], [77, 55], [81, 71], [71, 91], [50, 99], [29, 91], [19, 71], [23, 55], [31, 43], [25, 26], [33, 8]],
+            more: [round(50, 26, 8), round(50, 70, 10)],
+            crust: "#9a6a3c",
+            edge: "#e2b64c",
+            top: "#f0cf6c",
+            piped: cream,
+            finish: (context) => {
+                sprinkles(context, 18, 90, ["#e2607c", cream, "#6fb1d6"]);
+                for (const [x, y, colour] of [[50, 47, "#c23a4e"], [30.5, 67, "#c23a4e"], [69.5, 66, "#4f5f9c"], [38, 85.6, "#4f5f9c"], [61, 86, "#c23a4e"]] as const) {
+                    disc(context, terrain.shadow, x + 0.7, y + 1.1, 3.7);
+                    disc(context, colour, x, y, 3.5);
+                    disc(context, alpha("#ffffff", 0.55), x - 1.1, y - 1.3, 1);
+                }
+            },
+        },
+    ],
+    [
+        {
             knots: [[50, 2, 1], [62, 36, 1], [98, 38, 1], [70, 60, 1], [80, 95, 1], [50, 75, 1], [20, 95, 1], [30, 60, 1], [2, 38, 1], [38, 36, 1]],
             crust: "#b98646",
             edge: "#d3a35f",
             top: "#5f93ad",
             finish: (context) => {
                 sprinkles(context, 33, 130, [cream, "#e3b04b", "#d9657a"]);
-                for (const [x, y] of [[50, 22], [78, 45], [67, 79], [33, 79], [22, 45], [50, 53]]) {
-                    disc(context, terrain.shadow, x + 0.6, y + 1, 4);
-                    disc(context, cream, x, y, 4);
+                for (const [x, y] of [[50, 28], [73, 46], [64, 74], [36, 74], [27, 46], [50, 53]]) {
+                    disc(context, terrain.shadow, x + 0.6, y + 1, 3.4);
+                    disc(context, cream, x, y, 3.4);
                 }
             },
         },
@@ -271,27 +347,25 @@ const levels: readonly (readonly Treat[])[] = [
             top: "#4a8a52",
             finish: (context) => {
                 block(context, "#7a5230", 38, 85, 24, 16, 0);
-                for (const [left, right, y] of [[34, 66, 26], [24, 76, 52], [12, 88, 79]]) line(context, cream, 3, [[left, y - 3], [(left + right) / 2, y + 3], [right, y - 3]]);
-                for (const [x, y, colour] of [[50, 18, "#c23a4e"], [40, 40, "#e3b04b"], [60, 42, "#5c9bc4"], [50, 64, "#d9657a"], [34, 68, "#5c9bc4"], [68, 68, "#e3b04b"], [22, 80, "#c23a4e"], [78, 80, "#7fb0d8"]] as const) {
-                    disc(context, colour, x, y, 3.4);
-                    disc(context, alpha("#ffffff", 0.6), x - 1, y - 1.1, 1);
+                for (const [half, y] of [[15, 26], [26, 53], [38, 81]]) for (let twig = -4; twig <= 4; twig++) line(context, "#74b265", 2, [[50 + twig * half * 0.11, y - 14], [50 + (twig * half) / 4, y]]);
+                for (const [x, y] of [[42, 41], [59, 45], [34, 69], [51, 65], [69, 73]]) {
+                    disc(context, "#6f4726", x, y, 3.4, 5);
+                    for (const down of [-2, 0.4, 2.8]) line(context, "#b0824e", 1, [[x - 2, y + down], [x + 2, y + down]]);
                 }
-                disc(context, "#e8c24a", 50, 7, 4);
             },
         },
     ],
     [
         {
             knots: [[22, 4, 1], [62, 4, 1], [59, 48], [68, 60], [88, 66], [97, 82], [88, 95], [26, 95], [19, 84], [26, 58]],
-            crust: "#7c2a2b",
-            edge: "#98383a",
-            top: "#b84a46",
+            crust: "#28506f",
+            edge: "#36668c",
+            top: "#5d95c2",
             finish: (context) => {
-                for (const [x, y, size] of [[24, 92, 17], [95, 88, 18]]) disc(context, "#e0b35a", x, y, size);
-                for (let puff = 0; puff < 8; puff++) disc(context, cream, 19 + puff * 6.6, 16 + (puff % 2) * 1.6, 5.6);
-                block(context, cream, 10, 0, 60, 16, 0);
-                for (const [x, y, tilt] of [[36, 36, 0.5], [47, 36, -0.5]]) disc(context, "#4d7f43", x, y, 6.6, 3.4, tilt);
-                for (const [x, y] of [[40, 40], [44.5, 40.6], [42, 36.6]]) disc(context, "#d9455a", x, y, 2.4);
+                for (const [x, y, size] of [[24, 92, 17], [95, 88, 18]]) disc(context, "#eba23e", x, y, size);
+                block(context, "#eba23e", 10, 0, 60, 18, 0);
+                for (let rib = 0; rib < 8; rib++) line(context, "#c57f24", 1.4, [[23.5 + rib * 5.2, 0], [23.5 + rib * 5.2, 17]]);
+                for (const y of [27, 41, 55]) block(context, cream, 10, y, 60, 7, 0);
                 for (let stitch = 0; stitch < 11; stitch++) disc(context, cream, 30 + stitch * 4.8, 84 - (stitch > 5 ? (stitch - 5) * 0.6 : 0), 1.2);
             },
         },
@@ -311,7 +385,7 @@ const levels: readonly (readonly Treat[])[] = [
                     line(context, cream, 1.6, [[x + 5.5, 60], [x + 5.5, 71]]);
                     line(context, cream, 1.6, [[x, 65.5], [x + 11, 65.5]]);
                 }
-                for (const [x, y, paint] of [[50, 34, "#d9657a"], [38, 46, "#5c9bc4"], [62, 46, "#e3b04b"], [27, 84, "#7fb069"], [76, 84, "#e3b04b"], [33, 90, "#d9657a"], [70, 90, "#5c9bc4"]] as const) disc(context, paint, x, y, 3);
+                for (const [x, y, paint] of [[50, 34, "#d9657a"], [38, 46, "#5c9bc4"], [62, 46, "#e3b04b"], [26, 80, "#7fb069"], [76, 80, "#e3b04b"], [34, 86.6, "#d9657a"], [68, 86.6, "#5c9bc4"]] as const) disc(context, paint, x, y, 3);
             },
         },
         {
@@ -350,19 +424,84 @@ const levels: readonly (readonly Treat[])[] = [
     ],
     [
         {
-            knots: [[43, 2, 1], [58, 2, 1], [57, 17, 1], [54, 18, 1], [54, 45, 1], [67, 44], [72, 55], [66, 65], [79, 78], [71, 95], [49, 98], [27, 95], [19, 78], [32, 65], [26, 55], [31, 44], [44, 45, 1], [44, 18, 1], [41, 17, 1]],
+            knots: [...arc(53.3, 48.7, 45, -78, 36, 6), [76, 70, 1], [68, 60, 1], [57, 58, 1], [49, 49, 1], [56, 38, 1], [52, 26, 1], [60, 16, 1]],
+            more: [
+                [...arc(49.3, 53.6, 45, 44, 158, 6), [20, 64, 1], [30, 66, 1], [41, 57, 1], [51, 65, 1], [60, 67, 1], [70, 78, 1]],
+                [...arc(47.2, 47.7, 45, 162, 279, 6), [54, 15, 1], [45.5, 25, 1], [49.5, 37, 1], [42, 48, 1], [31, 59, 1], [20, 57, 1]],
+            ],
+            crust: "#9a6532",
+            edge: "#b97f42",
+            top: "#d6a25c",
+            finish: (context) => {
+                for (const [x, y, size] of [[74, 26, 14], [26, 34, 13], [40, 82, 13], [80, 54, 10]]) disc(context, "#e2b473", x, y, size, size * 0.8);
+                for (const [x, y, size] of [[68, 22, 5], [84, 36, 4.4], [66, 42, 5.4], [80, 58, 5], [22, 24, 4.6], [38, 16, 4], [32, 42, 5.4], [14, 46, 4.4], [24, 80, 5], [44, 74, 5.2], [58, 86, 4.6]]) {
+                    disc(context, "#3d2416", x, y, size, size * 0.86, x);
+                    disc(context, "#6b432b", x - size * 0.3, y - size * 0.34, size * 0.4, size * 0.26, -0.5);
+                }
+            },
+        },
+        {
+            knots: [[50, 49], [65, 55], [79, 67], [84, 81], [75, 93], [60, 91], [50, 88], [40, 91], [25, 93], [16, 81], [21, 67], [35, 55]],
+            more: [round(13, 45, 11, 14), round(35, 20, 11.5, 15), round(65, 20, 11.5, 15), round(87, 45, 11, 14)],
+            crust: "#a9566a",
+            edge: "#d27f92",
+            top: "#eda3b2",
+            finish: (context) => {
+                for (const [x, y, wide, high, tilt] of [[41, 62, 12, 5, -0.5], [10, 40, 4, 6, 0.3], [31, 14, 4.4, 6, 0.3], [61, 14, 4.4, 6, 0.3], [83, 40, 4, 6, 0.3]]) disc(context, alpha("#ffffff", 0.32), x, y, wide, high, tilt);
+                sprinkles(context, 71, 90, ["#f9dfe4", "#d2708a", "#fbeecb"]);
+            },
+        },
+        {
+            knots: [[59, 7, 1], [36, 9], [13, 26], [5, 50], [13, 74], [36, 91], [59, 93, 1], [43, 78], [36, 62], [35, 50], [36, 38], [43, 22]],
+            more: [star(75, 50, 25, 13)],
+            crust: "#b98646",
+            edge: cream,
+            top: "#edc84f",
+            finish: (context) => {
+                for (const [x, y, size] of [[18, 34, 4], [27, 78, 5], [44, 86, 3], [40, 15, 3.4], [13, 58, 3]]) disc(context, "#d8ab35", x, y, size, size * 0.86);
+                line(context, "#7d5a1c", 2, [[20, 46], [24, 50], [29, 47]]);
+                line(context, "#7d5a1c", 2, [[19, 61], [24, 64.6], [28.6, 62]]);
+                disc(context, alpha("#e2607c", 0.45), 18, 56, 4, 2.8);
+                disc(context, "#5a8fc0", 75, 50, 28);
+                disc(context, "#8ab8dc", 72, 44, 9, 6, -0.5);
+                for (const [x, y] of [[75, 40], [84.5, 46.9], [80.9, 58.1], [69.1, 58.1], [65.5, 46.9], [75, 50]]) disc(context, cream, x, y, 1.7);
+            },
+        },
+        {
+            knots: round(24, 24, 18.5),
+            more: [round(61, 17, 15), round(88, 40, 14.5), round(79, 74, 13.5), round(48, 85, 12.5), round(20, 71, 12)],
+            crust: "#5c8637",
+            edge: "#79a847",
+            top: "#a3cc62",
+            finish: (context) => {
+                for (const [x, y, size, colour] of [[61, 17, 8, "#e9785a"], [88, 40, 7.6, "#f0c84e"], [79, 74, 7, "#e9785a"], [48, 85, 6.4, "#f0c84e"], [20, 71, 6, "#e9785a"]] as const) {
+                    disc(context, colour, x, y, size);
+                    disc(context, alpha("#ffffff", 0.4), x - size * 0.3, y - size * 0.4, size * 0.4, size * 0.26, -0.5);
+                }
+                for (const x of [17, 30]) {
+                    disc(context, "#ffffff", x, 20, 4.6, 5.4);
+                    disc(context, "#2c2420", x + 1, 21, 2.5, 3.2);
+                }
+                line(context, "#3f6325", 2, [[16, 31], [23, 35], [31, 31]]);
+                for (const x of [12, 36]) disc(context, alpha("#e2607c", 0.5), x, 28, 3, 2.2);
+            },
+        },
+    ],
+    [
+        {
+            knots: [[41, 2, 1], [58, 2, 1], [58, 17, 1], [56, 19, 1], [56, 45, 1], [68, 44], [73, 55], [66, 65], [79, 78], [71, 95], [49, 98], [27, 95], [19, 78], [32, 65], [25, 55], [30, 44], [42, 45, 1], [42, 19, 1], [40, 17, 1]],
             crust: "#6b3b1f",
             edge: "#955427",
             top: "#cd8443",
             finish: (context) => {
-                for (const size of [1, 0.78, 0.56]) disc(context, alpha("#e6ac66", 0.4), 49, 74, 24 * size, 20 * size);
+                blush(context, alpha("#e6ac66", 0.062), 49, 74, 20);
                 disc(context, "#eccb93", 49, 64, 9.4);
                 disc(context, "#34200f", 49, 64, 7.4);
                 block(context, "#3f2615", 43.6, 0, 11, 56, 0);
                 block(context, "#3f2615", 38, 0, 24, 17.6, 2);
                 block(context, "#3f2615", 38, 80, 22, 5, 1.5);
                 for (const fret of [22, 27, 32, 37, 42, 47]) block(context, "#b8a06c", 43.6, fret, 11, 0.9, 0);
-                for (const string of [45.8, 48, 50.2, 52.4]) line(context, alpha(cream, 0.85), 0.7, [[string, 5], [string, 82]]);
+                for (const string of [46.6, 48.2, 49.8, 51.4]) line(context, alpha(cream, 0.85), 0.7, [[string, 5], [string, 82]]);
                 for (const [x, y] of [[42.6, 6], [42.6, 12], [56.4, 6], [56.4, 12]]) disc(context, cream, x, y, 1.6);
             },
         },
@@ -418,4 +557,4 @@ const levels: readonly (readonly Treat[])[] = [
     ],
 ];
 
-export const treats = [0, 1, 2, 2, 3, 4, 4, 5].map((level) => levels[level]);
+export const treats = [0, 1, 2, 2, 3, 4, 5, 5, 6, 7].map((level) => levels[level]);

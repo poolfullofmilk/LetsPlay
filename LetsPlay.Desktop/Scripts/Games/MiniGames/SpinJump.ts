@@ -1,12 +1,14 @@
+import { balcony, drawBulb, drawCircus, drawLeg, drawLife, drawPost, drawRod, evening, layCircus } from "../Toy/Places/SpinJump.ts";
+import { drawToyLayer } from "../Toy/Toys.ts";
 import type { DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { apart } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { traceSoft } from "../Outline.ts";
-import { drawMarker, drawShape, lookOf, trace } from "../Players.ts";
+import { drawMarker, drawShape, keepFloating, lookOf, trace } from "../Players.ts";
 import { between, seeded, shuffle } from "../Random.ts";
-import { block, disc, flood } from "../Scenery.ts";
+import { block, disc, flood, shade } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGlow, drawLayer, drawCross, drawPop, drawRim, drawShadowOf, durationText, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
-import { zeros, allHidden } from "../Rounds.ts";
+import { zeros, allHidden, inRounds } from "../Rounds.ts";
 import { behindHost } from "../Lag.ts";
 
 interface Bar {
@@ -68,6 +70,7 @@ interface SpinJumpView {
     heart: Heart | null;
 }
 
+export const rounds = 2;
 export const length = 50000;
 export const endAfter = 1000;
 
@@ -149,7 +152,6 @@ const pipSpace = 17;
 const pieces = 10;
 const arrows = 4;
 const arrowShare = 0.44;
-const glowWidth = 30;
 const hallColours = [terrain.gold, terrain.tile, terrain.macaw, terrain.bloom];
 const coats = [terrain.slate, terrain.tile, terrain.gold, terrain.macaw, terrain.moss, terrain.plaster];
 
@@ -245,12 +247,12 @@ const startsFor = (passes: readonly Pass[], ready: number, spare: number): { sta
     return starts;
 };
 
-const survivable = (passes: readonly Pass[], spare = leeway): boolean => {
+const survivable = (passes: readonly Pass[]): boolean => {
     const readyAt: number[] = [-Infinity, ...passes.map(() => Infinity)];
     for (const [index, pass] of passes.entries()) {
         if (readyAt[index] === Infinity) continue;
         if (!pass.low) readyAt[index + 1] = Math.min(readyAt[index + 1], readyAt[index]);
-        for (const { start, met } of startsFor(passes.slice(index, index + 8), readyAt[index], spare)) readyAt[index + met] = Math.min(readyAt[index + met], start + jumpFor + breather);
+        for (const { start, met } of startsFor(passes.slice(index, index + 8), readyAt[index], leeway)) readyAt[index + met] = Math.min(readyAt[index + met], start + jumpFor + breather);
     }
     return readyAt[passes.length] < Infinity;
 };
@@ -303,7 +305,7 @@ export const courseOf = (random: Random, count: number, goAt: number): { bars: B
         const turns = turnsOf(random, bars, count, goAt);
         if (!turns && tries < courseTries) continue;
         const passes = passesFor(bars, turns ?? [], count, goAt);
-        if (tries >= courseTries || passes.every((each) => survivable(each))) return { bars, turns: turns ?? [], passes };
+        if (tries >= courseTries || passes.every(survivable)) return { bars, turns: turns ?? [], passes };
     }
 };
 
@@ -321,7 +323,7 @@ const lagOf = (lags: Lags, slot: number) => {
 };
 
 const judge = (game: SpinJumpGame, slot: number, pass: Pass, effects: Effect[]) => {
-    if (!game.slots.includes(slot) || game.away?.has(slot) || game.lives[slot] <= 0 || pass.at > game.endsAt) return;
+    if (!game.slots.includes(slot) || game.away?.has(slot) || game.lives[slot] <= 0 || pass.at > Math.min(game.endsAt, (game.settledAt ?? Infinity) + showLead)) return;
     if (!strikes(pass, game.jumps[slot] ?? [])) {
         if (pass.low) game.clean[slot] += 1;
         return;
@@ -372,7 +374,8 @@ const jumpsOf = (view: SpinJumpView, slot: number, page: DrawPage): number[] => 
 
 export const struckOf = (view: SpinJumpView, slot: number, page: DrawPage, passes: readonly Pass[]) => {
     const told = view.struckAt[slot];
-    if (slot !== page.you || (view.lives[slot] ?? 0) <= 0 || page.players?.find((player) => player.slot === slot)?.away) return told;
+    const isLast = view.order.every((other) => other === slot || (view.lives[other] ?? 0) <= 0);
+    if (slot !== page.you || (view.lives[slot] ?? 0) <= 0 || isLast || page.players?.find((player) => player.slot === slot)?.away) return told;
     const held = view.jumps[slot] ?? [];
     const clickedAt = page.clickedAt ?? -Infinity;
     const waiting = clickedAt > page.now - jumpFor - restFor && clickedAt > (held.at(-1) ?? -Infinity) + sameClick;
@@ -606,11 +609,12 @@ const drawStage = (context: CanvasRenderingContext2D, count: number) => {
     }
 };
 
-const drawLamps = (context: CanvasRenderingContext2D, turned: number, warning: number) => {
+const drawLamps = (context: CanvasRenderingContext2D, turned: number, warning: number, isLaid: boolean) => {
     context.beginPath();
     for (let lamp = 0; lamp < lamps; lamp++) {
         if ((((lamp - Math.floor(turned * 3)) % 4) + 4) % 4 > 1) continue;
         const { x, y } = lampAt(lamp);
+        if (isLaid && drawBulb(context, x, y, 0.5, warning)) continue;
         context.moveTo(x + 5, y);
         context.arc(x, y, 5, 0, lap);
     }
@@ -627,32 +631,20 @@ const drawArrows = (context: CanvasRenderingContext2D, turn: NonNullable<ReturnT
     const swing = turn.way * (1 - 2 * ease((turn.warnedFor - 250) / 450));
     const drift = (-turn.way * Math.max(0, turn.warnedFor - 500)) / 1400;
     const at = (angle: number, share: number) => floorAt(angle, arrowShare + share);
-    context.globalAlpha = turn.shown;
-    strokeLine(
-        context,
-        colours.warning,
-        strokes.bold * 2,
-        () => {
-            for (let arrow = 0; arrow < arrows; arrow++) {
-                const middle = drift + (lap * (arrow + 0.5)) / arrows;
-                context.moveTo(at(middle - 0.34 * swing, 0).x, at(middle - 0.34 * swing, 0).y);
-                for (let bend = 1; bend <= 8; bend++) context.lineTo(at(middle + (-0.34 + bend * 0.07) * swing, 0).x, at(middle + (-0.34 + bend * 0.07) * swing, 0).y);
-            }
-        },
-        "butt",
-    );
+    context.globalAlpha = turn.shown * Math.min(1, Math.abs(swing) * 1.4);
     context.fillStyle = colours.warning;
     context.beginPath();
     for (let arrow = 0; arrow < arrows; arrow++) {
         const middle = drift + (lap * (arrow + 0.5)) / arrows;
-        const corners = [at(middle + 0.18 * swing, -0.075), at(middle + 0.46 * swing, 0), at(middle + 0.18 * swing, 0.075)];
-        traceSoft(context, corners.map(({ x, y }) => [x, y]), 8);
+        const side = (share: number) => Array.from({ length: 9 }, (_, bend) => at(middle + (-0.34 + bend * 0.065) * swing, share));
+        const corners = [...side(-0.017), at(middle + 0.18 * swing, -0.08), at(middle + 0.48 * swing, 0), at(middle + 0.18 * swing, 0.08), ...side(0.017).toReversed()];
+        traceSoft(context, corners.map(({ x, y }) => [x, y]), 12);
     }
     context.fill();
     context.globalAlpha = 1;
 };
 
-const drawHub = (context: CanvasRenderingContext2D, turned: number, warning: number) => {
+const paintPost = (context: CanvasRenderingContext2D, turned: number) => {
     const width = across * hubShare;
     const top = centre.y - highBy - highWidth;
     const post = across * postShare;
@@ -683,12 +675,17 @@ const drawHub = (context: CanvasRenderingContext2D, turned: number, warning: num
     context.fillStyle = terrain.slate;
     context.fillRect(centre.x - post, centre.y - highBy + highWidth, post * 2, highBy - highWidth - lowBy - lowWidth * 0.6);
     disc(context, terrain.cliff, centre.x, top, width * 0.7, upDown * hubShare * 0.7);
+};
+
+const drawHub = (context: CanvasRenderingContext2D, turned: number, warning: number, isLaid: boolean) => {
+    if (!isLaid || !drawPost(context, turned)) paintPost(context, turned);
+    const top = centre.y - highBy - highWidth;
     if (warning > 0) {
         context.globalAlpha = warning;
         drawGlow(context, centre.x, top - 10, 60, colours.warning);
         context.globalAlpha = 1;
     }
-    disc(context, warning > 0.5 ? colours.warning : terrain.cap, centre.x, top - 10, 11);
+    if (!isLaid || !drawBulb(context, centre.x, top - 10, 1, warning)) disc(context, warning > 0.5 ? colours.warning : terrain.cap, centre.x, top - 10, 11);
 };
 
 interface Standing {
@@ -696,7 +693,7 @@ interface Standing {
     paint: () => void;
 }
 
-const standBar = (context: CanvasRenderingContext2D, bar: Bar, angle: number, shown: number, flash: number): Standing[] => {
+const standBar = (context: CanvasRenderingContext2D, bar: Bar, angle: number, shown: number, flash: number, isLaid: boolean): Standing[] => {
     const [colour, width, up] = bar.low ? [colours.danger, lowWidth, lowBy] : [colours.accent, highWidth, highBy];
     const standing: Standing[] = [];
     for (let piece = 0; piece < pieces; piece++) {
@@ -707,6 +704,8 @@ const standBar = (context: CanvasRenderingContext2D, bar: Bar, angle: number, sh
                 const trail = () => barLine(context, angle, from, to, up);
                 const cap = piece === pieces - 1 ? "round" : "butt";
                 context.globalAlpha = shown;
+                const [start, end] = [floorAt(angle, from), floorAt(angle, to)];
+                if (isLaid && drawRod(context, bar.low, piece, pieces, [start.x, start.y - up], [end.x, end.y - up], flash)) return;
                 strokeLine(context, colour, width, trail, cap);
                 if (piece % 2) strokeLine(context, bar.low ? colours.textFaint : colours.hover, width, trail, cap);
                 if (flash > 0) {
@@ -727,6 +726,7 @@ const standBar = (context: CanvasRenderingContext2D, bar: Bar, angle: number, sh
         y: foot.y + 1,
         paint: () => {
             context.globalAlpha = shown;
+            if (isLaid && drawLeg(context, foot.x, foot.y)) return;
             strokeLine(context, colours.accent, strokes.bold, () => {
                 context.moveTo(foot.x, foot.y);
                 context.lineTo(foot.x, foot.y - highBy);
@@ -738,6 +738,7 @@ const standBar = (context: CanvasRenderingContext2D, bar: Bar, angle: number, sh
 
 const drawHeart = (context: CanvasRenderingContext2D, x: number, y: number, size: number) => {
     drawGlow(context, x, y, size * 2.6, terrain.bloom);
+    if (drawLife(context, x, y, size / heartSize)) return;
     drawShape(context, "heart", x, y, size, terrain.bloom);
     context.beginPath();
     context.arc(x - size * 0.4, y - size * 0.4, size * 0.2, 0, lap);
@@ -745,7 +746,7 @@ const drawHeart = (context: CanvasRenderingContext2D, x: number, y: number, size
     context.fill();
 };
 
-export default {
+export const oneRide = {
     id: "spinJump",
     title: "Spin Jump",
     rules: ["Click to jump over red", "Stay down for blue", "Amber means they turn back"],
@@ -758,18 +759,19 @@ export default {
         const { bars, turns, passes } = courseOf(random, slots.length, goAt);
         const heartTimes: number[] = [];
         for (let time = between(random, ...heartEvery); time < length - heartFor; time += between(random, ...heartEvery)) heartTimes.push(Math.round(time));
+        const order = shuffle(random, slots);
         return {
             slots,
             goAt,
             endsAt: goAt + length,
-            order: [...slots],
+            order,
             bars,
             turns,
             cues: turns.flatMap((turn) => [
-                { name: "signal", at: goAt + turn - slowFor - warnFor },
+                { name: "whistle", at: goAt + turn - slowFor - warnFor },
                 { name: "roll", at: goAt + turn },
             ]),
-            passes: Object.fromEntries(slots.map((slot, place) => [slot, passes[place]])),
+            passes: Object.fromEntries(order.map((slot, place) => [slot, passes[place]])),
             lives: Object.fromEntries(slots.map((slot) => [slot, startLives])),
             jumps: {},
             struckAt: {},
@@ -842,9 +844,14 @@ export default {
         const turned = turnedAt(motion, seconds);
         const turn = turnNow(view, now);
         const flash = turn ? turn.shown * turn.flash : 0;
-        drawLayer(context, "spin stage", String(count), (still) => drawStage(still, count), 2.5);
-        drawCrowdLights(context, now);
-        drawLamps(context, turned, turn?.shown ?? 0);
+        const isLaid = drawToyLayer(context, "spinJump", `circus ${count}`, (toys) => layCircus(toys, count, ringShare), evening, balcony);
+        keepFloating(context, view.order, markerSize);
+        if (isLaid) drawCircus(context, now, turn?.shown ?? 0);
+        else {
+            drawLayer(context, "spin stage", String(count), (still) => drawStage(still, count), 2.5);
+            drawCrowdLights(context, now);
+        }
+        drawLamps(context, turned, turn?.shown ?? 0, isLaid);
         if (turn) drawArrows(context, turn);
         const bars = view.bars.filter((bar) => now >= bar.showAt).map((bar) => ({ bar, angle: bar.offset + turned, shown: ease((now - bar.showAt) / fadeInFor) }));
         const players = view.order.flatMap((slot, place) => {
@@ -856,14 +863,15 @@ export default {
         });
         for (const { bar, angle, shown } of bars) {
             context.globalAlpha = shown;
-            strokeLine(context, alpha(colours.chrome, alphas.faded), bar.low ? lowWidth : highWidth, () => barLine(context, angle, hubShare, 1, 0));
-            if (bar.low) strokeLine(context, colours.dangerTonal, glowWidth, () => barLine(context, angle, hubShare, 1, lowBy));
+            for (const wide of [2.2, 1.9, 1.6, 1.3, 1, 0.7]) strokeLine(context, alpha(colours.chrome, 0.07), (bar.low ? lowWidth : highWidth) * wide, () => barLine(context, angle, hubShare, 1, 0));
+            if (bar.low) for (const wide of [48, 41, 34, 27]) strokeLine(context, alpha(colours.danger, 0.05), wide, () => barLine(context, angle, hubShare, 1, lowBy));
         }
         for (const { slot, spot, rise } of players) {
             const shrink = 1 - (0.4 * rise) / jumpHeight;
             const lives = view.lives[slot] ?? 0;
+            const gone = ease((now - (view.outAt[slot] ?? Infinity)) / fadeFor);
             context.globalAlpha = 1;
-            disc(context, alpha(colours.chrome, alphas.soft), spot.x, spot.y, shadowWidth * shrink, shadowHeight * shrink);
+            shade(context, spot.x + 4 + rise * 0.14, spot.y, shadowWidth * 1.25 * shrink, shadowHeight * 1.35 * shrink, 0, 0.7 * shrink);
             if (slot === page.you) {
                 context.beginPath();
                 context.ellipse(spot.x, spot.y, shadowWidth + ringGap, shadowHeight + ringGap / 2, 0, 0, lap);
@@ -871,7 +879,7 @@ export default {
                 context.strokeStyle = colours.accent;
                 context.stroke();
             }
-            if (lives <= 0) continue;
+            context.globalAlpha = 1 - gone;
             for (const [colour, from, to] of [
                 [terrain.bloom, 0, lives],
                 [colours.textFaint, lives, startLives],
@@ -882,7 +890,7 @@ export default {
                 context.fill();
             }
         }
-        const standing: Standing[] = [{ y: centre.y, paint: () => drawHub(context, turned, turn?.shown ?? 0) }, ...bars.flatMap(({ bar, angle, shown }) => standBar(context, bar, angle, shown, flash))];
+        const standing: Standing[] = [{ y: centre.y, paint: () => drawHub(context, turned, turn?.shown ?? 0, isLaid) }, ...bars.flatMap(({ bar, angle, shown }) => standBar(context, bar, angle, shown, flash, isLaid))];
         for (const { slot, spot, angle, rise } of players) {
             const struck = struckOf(view, slot, page, slot === page.you ? passesOf(view.bars, motion, angle, view.goAt, now - hitFor, now) : []);
             const recent = struck !== undefined && now - struck < hitFor * 2;
@@ -896,8 +904,12 @@ export default {
                     const x = spot.x + (burst < 1 ? Math.sin(age / 18) * 7 * (1 - burst) : 0);
                     const y = spot.y - standHeight - rise;
                     context.globalAlpha = 1;
-                    drawMarker(context, slot, x, y, markerSize, ghost * (slot === page.you ? 1 : alphas.others));
-                    if (outAt !== undefined && now >= outAt) drawCross(context, x, y, markerSize);
+                    drawMarker(context, slot, x, y, markerSize, ghost * (slot === page.you ? 1 : alphas.others), burst < 1 ? "bump" : undefined, undefined, true);
+                    if (outAt !== undefined && now >= outAt) {
+                        context.globalAlpha = ease((now - outAt) / fadeFor);
+                        drawCross(context, x, y, markerSize);
+                        context.globalAlpha = 1;
+                    }
                     if (burst >= 1) return;
                     drawShape(context, lookOf(slot).shape, x, y, markerSize, colours.text, 1 - burst);
                     context.globalAlpha = 1 - burst;
@@ -949,3 +961,5 @@ export default {
         entries: game.slots.filter((slot) => game.clean[slot] > 0).map((slot) => ({ slot, value: game.clean[slot], text: countText(game.clean[slot], "Jump") })),
     }),
 } satisfies MiniGame<SpinJumpGame, SpinJumpView>;
+
+export default inRounds<SpinJumpGame, SpinJumpView>(oneRide, rounds, "clean", (points) => `${points} Outlasted`);

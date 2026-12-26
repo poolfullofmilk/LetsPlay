@@ -5,8 +5,9 @@ import { isClick, pointing } from "../Contract.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between } from "../Random.ts";
 import { shape, disc, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawRim, drawStill, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, revealFor, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBetweenRounds, drawGlow, drawRim, drawStill, ease, fadeFor, fadeOutFor, hitFor, hitGrowth, revealFor, strokes, terrain } from "../Theme.ts";
 import { steady } from "../Toon.ts";
+import { drawCaves, drawCrumbs, drawWings } from "../Toy/Places/CaveFlight.ts";
 
 export type Flap = [at: number, height: number];
 
@@ -24,6 +25,7 @@ export interface CaveFlightGame extends MiniGameState {
     endedAt: number | null;
     winner: number | null;
     cave: Cave;
+    next: Cave | null;
     flaps: { [slot: number]: Flap[] };
     out: SomeSlots;
     fallen: number[];
@@ -38,12 +40,13 @@ interface CaveFlightView {
     endedAt: number | null;
     winner: number | null;
     cave: Cave;
+    next: Cave | null;
     flaps: { [slot: number]: Flap[] | undefined };
     out: SomeSlots;
     points: BySlot;
 }
 
-export const rounds = 3;
+export const rounds = 4;
 export const roundFor = 16000;
 
 
@@ -71,7 +74,7 @@ const floor = 950;
 
 export const openUntil = 900;
 
-const hardOf = (x: number, round: number) => Math.min(1, (paceAt(x) - firstPace) / (paceAt(exitAt) - firstPace) + (round - 1) * 0.12);
+const hardOf = (x: number, round: number) => Math.min(1, (paceAt(x) - firstPace) / (paceAt(exitAt) - firstPace) + (round - 1) * 0.08);
 const widest = 250;
 const narrowest = 150;
 const clearest = 150;
@@ -149,11 +152,12 @@ export const touches = (cave: Cave, x: number, y: number): boolean =>
         return y - up < top || y + up > bottom;
     });
 
-const freshRound = (random: Random, slots: readonly number[], round: number): Pick<CaveFlightGame, "round" | "endedAt" | "winner" | "cave" | "flaps" | "out" | "fallen"> => ({
+const freshRound = (random: Random, slots: readonly number[], round: number, cave = caveOf(random, round)): Pick<CaveFlightGame, "round" | "endedAt" | "winner" | "cave" | "next" | "flaps" | "out" | "fallen"> => ({
     round,
     endedAt: null,
     winner: null,
-    cave: caveOf(random, round),
+    cave,
+    next: round < rounds ? caveOf(random, round + 1) : null,
     flaps: Object.fromEntries(slots.map((slot) => [slot, [[0, middle]]])),
     out: {},
     fallen: [],
@@ -212,6 +216,7 @@ const looksOf = [
     { rock: "#8560c4", rim: "#d9c2ff", air: "#4b3fa0" },
     { rock: "#c9853d", rim: "#ffd89a", air: "#8a4a3a" },
     { rock: "#2f9fa6", rim: "#b0f5ea", air: "#1d6390" },
+    { rock: "#b8482c", rim: "#ffc08a", air: "#7a2e2a" },
 ];
 
 const depthsIn = [26, 64, 120, 200, 300];
@@ -347,10 +352,11 @@ const drawCave = (context: CanvasRenderingContext2D, view: CaveFlightView, camer
 
 const wingOf = (age: number) => (age < 90 ? mix(-0.8, 0.65, ease(age / 90)) : mix(0.65, -0.75, ease((age - 90) / 420)));
 
-const drawFlyer = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, sinceFlap: number) => {
+const drawFlyer = (context: CanvasRenderingContext2D, round: number, slot: number, x: number, y: number, sinceFlap: number) => {
     const angle = wingOf(sinceFlap);
+    const isToy = drawWings(context, round, x, y, flyerSize * 0.6, angle);
     context.fillStyle = terrain.cap;
-    for (const side of [-1, 1]) {
+    if (!isToy) for (const side of [-1, 1]) {
         const rootX = x + side * flyerSize * 0.6;
         const tipX = rootX + side * Math.cos(angle) * wingLength;
         const tipY = y + Math.sin(angle) * wingLength;
@@ -364,12 +370,13 @@ const drawFlyer = (context: CanvasRenderingContext2D, slot: number, x: number, y
     drawMarker(context, slot, x, y, flyerSize);
 };
 
-const drawCrash = (context: CanvasRenderingContext2D, slot: number, x: number, y: number, age: number, strength: number) => {
+const drawCrash = (context: CanvasRenderingContext2D, round: number, slot: number, x: number, y: number, age: number, strength: number) => {
     if (age >= fadeOutFor) return;
     const seconds = age / 1000;
+    const isToy = drawCrumbs(context, round, x, y, seconds, strength * (1 - (age / fadeOutFor) ** 3));
     context.globalAlpha = strength * (1 - ease(age / fadeOutFor));
-    drawMarker(context, slot, x, y + 260 * seconds * seconds, flyerSize);
-    for (let shard = 0; shard < 8; shard++) {
+    drawMarker(context, slot, x, y + 260 * seconds * seconds, flyerSize, 1, "bump");
+    if (!isToy) for (let shard = 0; shard < 8; shard++) {
         const angle = (shard * Math.PI) / 4 + slot;
         disc(context, lookOf(slot).colour, x + Math.cos(angle) * 190 * ease(seconds), y + Math.sin(angle) * 190 * ease(seconds) + 500 * seconds * seconds, 4);
     }
@@ -387,6 +394,7 @@ export default {
     track: "space",
     mouse: "point",
     air: "fireflies",
+    luckySpots: () => [[1790, 400], [1790, 520], [1790, 640]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => ({
         slots,
@@ -400,7 +408,7 @@ export default {
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
             if (game.round === rounds || now < game.endedAt + revealFor) return;
-            Object.assign(game, { goAt: game.endedAt + roundBreak }, freshRound(game.random, game.slots, game.round + 1));
+            Object.assign(game, { goAt: game.endedAt + roundBreak }, freshRound(game.random, game.slots, game.round + 1, game.next ?? undefined));
             effects.push({ kind: "note", text: `Started Round ${game.round}` });
             return;
         }
@@ -448,6 +456,7 @@ export default {
         endedAt: game.endedAt,
         winner: game.winner,
         cave: game.cave,
+        next: game.next,
         flaps: Object.fromEntries(game.slots.map((slot) => [slot, game.flaps[slot]])),
         out: game.out,
         points: game.points,
@@ -473,7 +482,7 @@ export default {
     draw: (context, view, page) => {
         const clock = clockOf(view, page.now);
         const camera = travelled(clock);
-        drawCave(context, view, camera, page.now);
+        if (!drawCaves(context, { ...view, left: camera - flyerX, now: page.now, exit: exitAt, edges: edgesAt })) drawCave(context, view, camera, page.now);
         const rivals = Object.keys(view.flaps)
             .map(Number)
             .filter((slot) => slot !== page.you);
@@ -481,16 +490,17 @@ export default {
         const flyers = rivals.map((slot, place) => ({ slot, behind: behindFirst + place * behindEach, flaps: view.flaps[slot]! })).reverse();
         const mine = page.you === undefined ? undefined : view.flaps[page.you];
         if (mine) flyers.push({ slot: page.you!, behind: 0, flaps: ownFlaps(view, mine, clock, page) });
+        const rivalStrength = mix(alphas.ghost, alphas.others, mine ? ease((page.now - (view.out[page.you!] ?? Infinity)) / fadeFor) : 1);
         for (const { slot, behind, flaps } of flyers) {
             const you = slot === page.you;
-            const strength = you ? 1 : alphas.others;
+            const strength = you ? 1 : rivalStrength;
             const time = resting ? clock : clock - behind;
             const waiting = behind && (behind - behindFirst) * rowSpread + rowFirst;
             const x = mix(flyerX - waiting, flyerX - camera + travelled(time), ease(clock / closeUpFor));
             const outAt = view.out[slot] === undefined ? (you ? crashSeen(view.cave, flaps, Math.min(time, (view.endedAt ?? Infinity) - view.goAt)) : undefined) : view.out[slot]! - view.goAt;
             if (outAt !== undefined && time >= outAt) {
                 const age = page.now - view.goAt - behind - outAt;
-                drawCrash(context, slot, flyerX - (camera - travelled(outAt)), heightAt(flaps, outAt), age, strength);
+                drawCrash(context, view.round, slot, flyerX - (camera - travelled(outAt)), heightAt(flaps, outAt), age, strength);
                 if (you) drawRim(context, colours.danger, 1 - ease(age / hitFor));
                 context.globalAlpha = 1;
                 continue;
@@ -503,13 +513,7 @@ export default {
             const sinceFlap = resting || through > 0 ? (page.now + slot * 90) % 520 : time - flapAt(flaps, time)[0];
             if (you || slot === view.winner) drawGlow(context, x, y, 70 + 50 * (slot === view.winner ? through : 0), colours.accent);
             context.globalAlpha = strength;
-            drawFlyer(context, slot, x, y, sinceFlap);
-            context.globalAlpha = 1;
-        }
-        const since = page.now - (view.goAt - countFrom * 1000);
-        if (view.round > 1 && since < fadeFor) {
-            context.globalAlpha = 1 - ease(since / fadeFor);
-            flood(context, colours.chrome);
+            drawFlyer(context, view.round, slot, x, y, sinceFlap);
             context.globalAlpha = 1;
         }
         drawBetweenRounds(context, view, page, rounds);

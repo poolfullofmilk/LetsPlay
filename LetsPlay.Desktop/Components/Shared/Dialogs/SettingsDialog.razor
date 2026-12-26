@@ -1,4 +1,7 @@
 @inherits PartyComponent
+@{
+    var actions = Actions().ToLookup(action => action.Removes);
+}
 
 <MudDialog>
 
@@ -7,41 +10,72 @@
                      Dialog="MudDialog" />
     </TitleContent>
     <DialogContent>
-        @foreach (var (title, value, changed) in Volumes)
-        {
-            <SettingRow Title="@title">
-                <MudSlider T="double"
-                           Value="value"
-                           ValueChanged="changed"
-                           Min="0"
-                           Max="1"
-                           Step="0.1"
-                           Color="Color.Info"
-                           Size="Size.Medium"
-                           Variant="Variant.Filled"
-                           Immediate
-                           Class="volume-slider"
-                           aria-label="@title" />
-                <MudText Typo="Typo.body2"
-                         Align="Align.Right"
-                         Class="mud-text-secondary tabular volume-value">
-                    @($"{value * 100:0}%")
-                </MudText>
-            </SettingRow>
-        }
-        @foreach (var action in Actions())
-        {
-            <MudDivider />
-            <SettingRow Title="@action.Title"
-                        Description="@action.About">
-                <MudButton Variant="Variant.Text"
-                           Color="@(action.Removes ? Color.Error : Color.Info)"
-                           OnClick="() => RunAsync(action)"
-                           @oncontextmenu="() => action.ForceAsync?.Invoke() ?? Task.CompletedTask">
-                    @action.Button
+        <MudStack Spacing="6">
+            <MudPaper Elevation="4"
+                      Class="rounded-panel px-6 py-2">
+                <SettingRow Title="Effects and Music">
+                    <VolumeButton Text="@(_settings.EffectsMuted ? "Unmute Effects" : "Mute Effects")"
+                                  OnClick="@(() => KeepSoundAsync(settings => settings with { EffectsMuted = !settings.EffectsMuted }))"
+                                  Value="_settings.EffectsLevel"
+                                  ValueChanged="@(volume => KeepSoundAsync(settings => settings with { EffectsVolume = volume, EffectsMuted = false }))" />
+                    <VolumeButton Text="@(_settings.MusicMuted ? "Unmute Music" : "Mute Music")"
+                                  OnIcon="@Icons.Material.Rounded.MusicNote"
+                                  OffIcon="@Icons.Material.Rounded.MusicOff"
+                                  OnClick="@(() => KeepSoundAsync(settings => settings with { MusicMuted = !settings.MusicMuted }))"
+                                  Value="_settings.MusicLevel"
+                                  ValueChanged="@(volume => KeepSoundAsync(settings => settings with { MusicVolume = volume, MusicMuted = false }))" />
+                </SettingRow>
+                <SettingRow Title="Graphics Quality"
+                            Description="@(_settings.Graphics is null ? "Picked for this PC" : null)">
+                    <FieldDetail Class="flex-grow-1"
+                                 Detail="@AboutOf(_graphics)">
+                        <ChoiceSelect T="GraphicsQuality?"
+                                      Value="_graphics"
+                                      ValueChanged="PickGraphicsAsync"
+                                      ToStringFunc="@(quality => quality.ToString())"
+                                      aria-label="Graphics Quality">
+                            @foreach (var quality in Enum.GetValues<GraphicsQuality>())
+                            {
+                                <MudSelectItem T="GraphicsQuality?"
+                                               Value="quality">
+                                    <ItemLabel Text="@quality.ToString()"
+                                               Detail="@AboutOf(quality)" />
+                                </MudSelectItem>
+                            }
+                        </ChoiceSelect>
+                    </FieldDetail>
+                </SettingRow>
+            </MudPaper>
+            @if (actions[false].Any())
+            {
+                <MudPaper Elevation="4"
+                          Class="rounded-panel px-6 py-2">
+                    @foreach (var action in actions[false])
+                    {
+                        <SettingRow Title="@action.Title"
+                                    Description="@action.About">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Info"
+                                       Size="Size.Small"
+                                       OnClick="() => RunAsync(action)"
+                                       @oncontextmenu="() => action.ForceAsync?.Invoke() ?? Task.CompletedTask">
+                                @action.Button
+                            </MudButton>
+                        </SettingRow>
+                    }
+                </MudPaper>
+            }
+            @foreach (var leave in actions[true])
+            {
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Error"
+                           Size="Size.Small"
+                           Class="align-self-end"
+                           OnClick="() => RunAsync(leave)">
+                    @leave.Title
                 </MudButton>
-            </SettingRow>
-        }
+            }
+        </MudStack>
     </DialogContent>
 
 </MudDialog>

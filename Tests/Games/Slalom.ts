@@ -111,7 +111,7 @@ const wallChecks = (check: Check) => {
     const control = Slalom.control(view, 1);
     const up = sweep({ x: 960, y: lineY }, { x: 1400, y: 300 }, runnerRadius, control.walls);
     const down = sweep({ x: 960, y: lineY }, { x: 600, y: 1060 }, runnerRadius, control.walls);
-    const starts = slotsOf(3).map((slot) => Slalom.control(view, slot).at);
+    const starts = slotsOf(3).map((slot) => Slalom.control(view, slot).at!).sort((one, other) => one.x - other.x);
     const spread = isDeepStrictEqual(starts, [
         { x: 480, y: lineY },
         { x: 960, y: lineY },
@@ -145,7 +145,7 @@ const judgeChecks = (check: Check) => {
     const marks = stunned === undefined ? {} : Slalom.marks!(tree, stunned + stunFor - 1);
     check(
         "a runner within 60 px of a tree is knocked dizzy: stunned 700 ms, marked, bump to them alone",
-        stuns.length === 2 && stuns.every((effect) => effect.kind === "stun" && effect.until - stunned! === stunFor) && marks[0]?.stunned === true && marks[1] === undefined && Slalom.marks!(tree, stunned! + stunFor)[0] === undefined && effects.some((effect) => effect.kind === "sound" && effect.name === "bump" && effect.slot === 0),
+        stuns.length === 2 && stuns.every((effect) => effect.kind === "stun" && effect.until - stunned! === stunFor) && marks[0]?.knocked === true && !marks[1]?.knocked && !Slalom.marks!(tree, stunned! + stunFor)[0]?.knocked && effects.some((effect) => effect.kind === "sound" && effect.name === "bump" && effect.slot === 0),
         JSON.stringify(stuns),
     );
 };
@@ -194,7 +194,7 @@ const botsOf = (game: SlalomGame, seed: number) => {
         const marks = Slalom.marks(game, now);
         for (const slot of game.slots) {
             const move = Slalom.bot(view, { slot, now, at: { ...spots[slot] }, positions: {}, luck: lucks[slot] });
-            if (move && !marks[slot]?.stunned) spots[slot].x += Math.max(-reach, Math.min(reach, move.x - spots[slot].x));
+            if (move && !marks[slot]?.knocked) spots[slot].x += Math.max(-reach, Math.min(reach, move.x - spots[slot].x));
         }
         return Object.fromEntries(game.slots.filter((slot) => !game.away?.has(slot)).map((slot) => [slot, { ...spots[slot] }]));
     };

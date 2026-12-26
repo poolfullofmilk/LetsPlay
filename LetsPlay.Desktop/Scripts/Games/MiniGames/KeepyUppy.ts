@@ -3,9 +3,13 @@ import { apart, clamp } from "../Geometry.ts";
 import { drawMarker, drawMarkers, lookOf, playerColours } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { type Paint, type Spot, block, bush, church, cloud, disc, flood, house, line, luckAt, oak, palm, pine, ring, shade, shape, smoke, tuft, vignette, wash } from "../Scenery.ts";
-import { alpha, belowRound, boardWidth, colours, countText, domed, drawFinds, drawLayer, drawPlate, drawPop, drawText, ease, hudHeight, pointerSize, sizes, strokes, terrain } from "../Theme.ts";
-import { drawBurst } from "../Toon.ts";
-import { answerFor, answerSlack, grace, zeros, allHidden } from "../Rounds.ts";
+import { alpha, belowRound, boardWidth, colours, countText, domed, drawFinds, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, ease, fadeFor, hudHeight, pointerSize, sizes, strokes, terrain, toldAhead } from "../Theme.ts";
+import { drawBurst, glintAt } from "../Toon.ts";
+import { answerFor, answerSlack, grace, lead, zeros, allHidden } from "../Rounds.ts";
+import { hasToys } from "../Toy/Toys.ts";
+import { ballToy, batherToy, duckToy, fishToy, flamingoToy, floatToy, lilyToy, outriggerToy, pools as places, readyBalls, sailsToy } from "../Toy/Places/KeepyUppy.ts";
+import { drawBank, drawPlume, steam } from "../Toy/Smoke.ts";
+import { drawSplash as drawWaterSplash } from "../Toy/Splash.ts";
 
 interface Throw {
     side: number;
@@ -35,6 +39,7 @@ export interface KeepyUppyGame extends MiniGameState {
     pool: number;
     throws: Throw[][];
     courts: { [slot: number]: Court };
+    told: number;
     points: BySlot;
     streaks: BySlot;
     longest: BySlot;
@@ -140,11 +145,11 @@ export const courtOn = (view: Pick<KeepyUppyView, "endsAt">, { you, secret, clic
     if (!isCourt(secret)) return null;
     const key = `${you} ${view.endsAt}`;
     if (taps.key !== key) taps = { key, last: 0, list: [] };
-    taps.list = taps.list.filter((tap) => tap.at > secret.heard + answerSlack && now - tap.at < answerFor);
     if (pointer && clickedAt !== undefined && clickedAt !== taps.last) {
         taps.last = clickedAt;
         if (clickedAt < view.endsAt) taps.list.push({ x: pointer.x, y: pointer.y, at: Math.round(clickedAt) });
     }
+    taps.list = taps.list.filter((tap) => tap.at > secret.heard + answerSlack && now - tap.at < answerFor);
     return taps.list.reduce((court, tap) => kicked(court, view.endsAt, tap, tap.at).court, secret);
 };
 
@@ -237,14 +242,7 @@ const paintLido = (context: Paint) => {
     wash(context, ["#3a78a6", "#5b98bd", "#8fb9c9", "#c3cdb6"], 0, 0, boardWidth, 560);
     disc(context, "#d9b25a", 1404, 214, 60);
     for (const [x, y, size, strength] of [[330, 250, 1.3, 0.5], [820, 190, 0.8, 0.4], [1120, 330, 1, 0.35], [1560, 150, 0.9, 0.4]]) cloud(context, alpha("#ffffff", strength), x, y, size);
-    for (const [colour, base, high, sway] of [["#7fa39b", 470, 54, 0.8], ["#5f8a64", 520, 34, 2.6]] as const) {
-        context.fillStyle = colour;
-        context.beginPath();
-        context.moveTo(0, 640);
-        for (let x = 0; x <= boardWidth; x += 30) context.lineTo(x, base - Math.sin(x / 300 + sway) * high - Math.sin(x / 110) * 7);
-        context.lineTo(boardWidth, 640);
-        context.fill();
-    }
+    hillsOn(context, [["#7fa39b", 470, 54, 0.8], ["#5f8a64", 520, 34, 2.6]]);
     for (const [x, y, size, wall, roof] of [[430, 548, 1.5, terrain.plaster, terrain.tile], [520, 556, 1.2, terrain.sail, terrain.slate], [1010, 540, 1.3, terrain.sail, terrain.tile], [1096, 552, 1.6, terrain.plaster, terrain.thatch], [1330, 548, 1.4, terrain.plaster, terrain.tile]] as const) house(context, x, y, size, wall, roof);
     for (const [x, y, size] of [[340, 562, 1.5], [610, 560, 1.3], [760, 556, 1.6], [930, 566, 1.2], [1210, 562, 1.5], [1440, 562, 1.7], [1560, 560, 1.4]]) oak(context, x, y, size);
     for (let x = -10; x < boardWidth + 40; x += 40) {
@@ -263,11 +261,7 @@ const paintLido = (context: Paint) => {
     block(context, terrain.cap, 0, pool - 18, boardWidth, 24, 10);
     block(context, terrain.macaw, 0, pool + 5, boardWidth, 9, 3);
     for (let tile = 0; tile < boardWidth; tile += 48) block(context, terrain.crag, tile, pool - 16, 2, 20, 0);
-    for (let light = 0; light < 70; light++) {
-        const [x, y] = [random() * boardWidth, between(random, pool + 30, 1070)];
-        const deep = (y - pool) / 380;
-        line(context, alpha("#aee6ee", 0.1 + random() * 0.1), 3 + deep * 3, [[x - 40 - deep * 50, y], [x - 12, y - 8 - deep * 6], [x + 12, y + 6], [x + 40 + deep * 50, y - 2]]);
-    }
+    ripples(context, random, "#aee6ee", 0.1);
     paintTower(context);
     paintSlide(context);
     vignette(context, 0.28);
@@ -446,19 +440,24 @@ const drawGlints = (context: Paint, now: number) => {
     for (let glint = 0; glint < 18; glint++) {
         const life = (now / 2600 + glint * 0.31) % 1;
         const [x, y] = [(glint * 467) % boardWidth, pool + 44 + ((glint * 89) % 290)];
-        line(context, alpha("#e8fbff", 0.5 * Math.sin(life * Math.PI)), 4, [[x - 26, y], [x, y - 6], [x + 26, y]]);
+        const long = 12 + ((glint * 37) % 23);
+        disc(context, alpha("#e8fbff", 0.55 * Math.sin(life * Math.PI)), x + long * life, y, long, 1.5 + ((y - pool) / 290) * 1.4, ((glint * 13) % 7) * 0.02 - 0.06);
     }
 };
 
 const drawLanes = (context: Paint, now: number) => {
     for (const [lane, y] of lanes.entries()) {
         const size = 5 + lane * 2.4;
-        line(context, alpha("#ffffff", 0.5), 2, [[0, y], [boardWidth, y]]);
+        for (const [left, right] of lane ? [[0, boardWidth]] : [[0, 1580], [1682, boardWidth]]) line(context, alpha("#ffffff", 0.5), 2, [[left, y], [right, y]]);
         for (let float = 0; float < 34 - lane * 5; float++) {
             const x = (float + 0.5) * (boardWidth / (34 - lane * 5));
-            disc(context, float % 4 < 2 ? "#e98a6a" : "#f7f0de", x, y + Math.sin(now / 700 + x / 120 + lane) * 2.5, size * 1.7, size);
+            if (!lane && x > 1580 && x < 1682) continue;
+            const [up, isRed] = [y + Math.sin(now / 700 + x / 120 + lane) * 2.5, float % 4 < 2];
+            if (!floatToy(context, lane, isRed, x, up)) disc(context, isRed ? "#e98a6a" : "#f7f0de", x, up, size * 1.7, size);
         }
     }
+    flamingoToy(context, 1196 + Math.sin(now / 2700) * 26, 798 + Math.sin(now / 900) * 3);
+    batherToy(context, now);
     for (let drop = 0; drop < 5; drop++) {
         const life = (now / 900 + drop / 5) % 1;
         ring(context, alpha("#e8fbff", 0.5 * (1 - life)), 4, 1630, 806, 20 + life * 60, 6 + life * 15);
@@ -466,8 +465,10 @@ const drawLanes = (context: Paint, now: number) => {
 };
 
 const drawSurf = (context: Paint, now: number) => {
-    smoke(context, 1002, 280, now, 2.4);
-    for (let row = 0; row < 3; row++) {
+    if (hasToys()) drawPlume(context, steam, 1006, 296, now, 0.9);
+    else smoke(context, 1002, 280, now, 2.4);
+    outriggerToy(context, 590, 744, now);
+    if (!hasToys()) for (let row = 0; row < 3; row++) {
         const y = pool + 70 + row * 96 + Math.sin(now / 1100 + row * 2) * 9;
         const points = Array.from({ length: 26 }, (_, step): Spot => [step * 78 - 20, y + Math.sin(step * 1.1 + now / 900 + row) * (7 + row * 3)]);
         line(context, alpha("#e8fbff", 0.2 + row * 0.05), 5 + row * 2, points);
@@ -476,6 +477,7 @@ const drawSurf = (context: Paint, now: number) => {
         const [along, up, back] = [x + Math.sin(now / 2300 + x) * 60, y + Math.sin(now / 500 + x) * 4, Math.cos(now / 2300 + x) < 0 ? -1 : 1];
         const leap = Math.max(0, Math.sin(now / 1500 + x)) ** 2 * 40;
         ring(context, alpha("#e8fbff", 0.4), 4, along, up + 12, 46, 11);
+        if (fishToy(context, x % 2, back, along, up - leap)) continue;
         shape(context, tone, [[along - back * 22, up - leap], [along - back * 48, up - 17 - leap], [along - back * 48, up + 13 - leap]], 6);
         disc(context, tone, along, up - leap, 31, 19);
         disc(context, alpha("#ffffff", 0.5), along + back * 4, up - leap, 5, 17);
@@ -484,9 +486,11 @@ const drawSurf = (context: Paint, now: number) => {
 };
 
 const drawDucks = (context: Paint, now: number) => {
-    for (const [index, [x, y, size]] of [[300, 900, 1.3], [470, 1004, 1.6], [760, 800, 1], [1130, 966, 1.5], [1400, 820, 1.1], [1700, 930, 1.4]].entries()) {
+    sailsToy(context, now);
+    for (const [index, [x, y, size]] of [[300, 900, 1.3], [470, 1004, 1.6], [760, 856, 1], [1130, 966, 1.5], [1400, 876, 1.1], [1700, 930, 1.4]].entries()) {
         const [along, up] = [x + Math.sin(now / 1900 + index) * 8, y + Math.sin(now / 800 + index * 2) * 3];
         disc(context, alpha("#123a4a", 0.3), along, up + 7 * size, 54 * size, 16 * size);
+        if (lilyToy(context, index, along, up, size)) continue;
         disc(context, index % 2 ? "#5fae5c" : "#4f9d57", along, up, 52 * size, 15 * size);
         shape(context, "#2f7288", [[along, up + 1], [along + 60 * size, up - 5 * size], [along + 56 * size, up + 9 * size]], 2);
         if (index % 2) for (const [petal, lean] of [[-13, -0.5], [13, 0.5], [0, 0]]) disc(context, petal ? "#f29ac0" : "#ffc5dc", along - 14 * size + petal * size, up - 11 * size, 8 * size, 14 * size, lean);
@@ -496,6 +500,7 @@ const drawDucks = (context: Paint, now: number) => {
         const [x, y] = [swim - 200 - (index ? 60 + index * 62 : 0), 770 + Math.sin(now / 420 + index) * 3];
         const tone = index ? "#ffd65c" : "#fff8ea";
         ring(context, alpha("#e8fbff", 0.4), 4, x - 4, y + 16 * size, 58 * size, 12 * size);
+        if (duckToy(context, index, x, y + 20 * size)) continue;
         shape(context, tone, [[x - 30 * size, y - 4 * size], [x - 64 * size, y - 26 * size], [x - 40 * size, y + 14 * size]], 6);
         disc(context, tone, x, y, 44 * size, 26 * size);
         line(context, tone, 20 * size, [[x + 28 * size, y - 4 * size], [x + 36 * size, y - 40 * size]]);
@@ -507,16 +512,31 @@ const drawDucks = (context: Paint, now: number) => {
 };
 
 const drawSteam = (context: Paint, now: number) => {
-    smoke(context, 489, 380, now, 2.2);
+    if (hasToys()) drawPlume(context, steam, 442, 420, now, 0.8);
+    else smoke(context, 489, 380, now, 2.2);
     for (let puff = 0; puff < 15; puff++) {
         const life = (now / 5200 + puff * 0.137) % 1;
         const x = ((puff * 337) % boardWidth) + Math.sin(now / 1600 + puff) * 26;
-        disc(context, alpha("#f4fbff", 0.2 * Math.sin(life * Math.PI)), x, pool + 70 + ((puff * 71) % 180) - life * 190, 70 + life * 60, 34 + life * 26);
+        const y = pool + 70 + ((puff * 71) % 180) - life * 190;
+        if (hasToys()) {
+            context.globalAlpha = 0.6 * Math.sin(life * Math.PI);
+            drawBank(context, steam, puff, x, y, 250 + life * 230, 90 + life * 76);
+            context.globalAlpha = 1;
+            continue;
+        }
+        context.save();
+        context.globalAlpha = Math.sin(life * Math.PI);
+        context.translate(x, y);
+        context.scale(1, 0.46);
+        drawGlow(context, 0, 0, 120 + life * 110, "#f4fbff");
+        context.restore();
     }
     for (let flake = 0; flake < 46; flake++) {
         const fall = (now / (6400 + (flake % 5) * 900) + flake * 0.173) % 1;
-        disc(context, alpha("#ffffff", 0.8), (((flake * 263 + Math.sin(now / 900 + flake) * 24) % boardWidth) + boardWidth) % boardWidth, hudHeight + fall * (pool - hudHeight), 4 + (flake % 3));
+        context.globalAlpha = Math.min(1, fall * 12, (1 - fall) * 12);
+        glintAt(context, "#ffffff", 0, (((flake * 263 + Math.sin(now / 900 + flake) * 24) % boardWidth) + boardWidth) % boardWidth, hudHeight + fall * (pool - hudHeight), 0.55 + (flake % 3) * 0.15);
     }
+    context.globalAlpha = 1;
 };
 
 const pools = [
@@ -622,7 +642,7 @@ const drawMake = (context: Paint, slot: number, make: Make, { x, y }: Point, tur
     context.save();
     context.translate(x, y);
     context.scale(1 + squash * 0.14, 1 - squash * 0.14);
-    drawMakes[make](context, lookOf(slot).colour, makes[make].radius, turn);
+    if (!ballToy(context, make, lookOf(slot).colour, turn)) drawMakes[make](context, lookOf(slot).colour, makes[make].radius, turn);
     disc(context, colours.page, 0, 0, 20);
     drawMarker(context, slot, 0, 0, 13);
     context.restore();
@@ -635,7 +655,7 @@ const drawBall = (context: Paint, slot: number, ball: Ball, now: number, aside: 
     const place = { ...spot, x: spot.x + aside };
     const { radius, reach, from, name } = makes[ball.make];
     const low = clamp((place.y - 200) / (water - 200), 0, 1);
-    disc(context, alpha("#0d3a52", 0.14 + 0.24 * low), place.x, water + 46, radius * (0.5 + 0.5 * low), 12 * (0.5 + 0.5 * low));
+    shade(context, place.x + 26 * (1 - low), water + 46, radius * (0.55 + 0.5 * low), 13 * (0.6 + 0.4 * low), 0, 0.16 + 0.3 * low);
     if (place.y < -radius + hudHeight) {
         const [x, y] = [clamp(place.x, 60, boardWidth - 60), hudHeight + 46];
         shape(context, lookOf(slot).colour, [[x - 20, y + 12], [x, y - 16], [x + 20, y + 12]], 8);
@@ -650,8 +670,8 @@ const drawBall = (context: Paint, slot: number, ball: Ball, now: number, aside: 
     drawMake(context, slot, ball.make, place, ((now - ball.at) / 1000) * (place.speedX / 120) + (ball.at % 6283) / 300, Math.sin(kick * Math.PI * 2) * (1 - kick));
     const age = now - ball.at;
     if (ball.first && age < namedFor && aside <= 0 && ball.make !== "beach") {
-        context.globalAlpha = clamp((namedFor - age) / 300, 0, 1);
-        drawText(context, name, clamp(spot.x, 120, boardWidth - 120), place.y - radius - 44, { size: sizes.title, weight: 700, align: "center" });
+        context.globalAlpha = clamp(Math.min(age / fadeFor, (namedFor - age) / 300), 0, 1);
+        drawPlate(context, name, clamp(spot.x, 120, boardWidth - 120), place.y - radius - 44, sizes.title);
         context.globalAlpha = 1;
     }
 };
@@ -661,10 +681,11 @@ const drawSplash = (context: Paint, slot: number, make: Make, x: number, age: nu
     if (age < 0 || age > splashFor) return;
     const share = age / splashFor;
     const base = context.globalAlpha;
+    for (const wave of [0, 0.18, 0.36]) if (share > wave) ring(context, alpha("#e8fbff", 0.8 * (1 - share)), 7 * (1 - share), x, water + 64, 50 + (share - wave) * 190, 13 + (share - wave) * 46);
     context.globalAlpha = base * (1 - ease((share - 0.6) / 0.4));
     drawMake(context, slot, make, { x, y: water + 30 + Math.sin(age / 130) * 5 * (1 - share) + share * 30 }, 0.4, 0);
     context.globalAlpha = base;
-    for (const wave of [0, 0.18, 0.36]) if (share > wave) ring(context, alpha("#e8fbff", 0.8 * (1 - share)), 7 * (1 - share), x, water + 64, 50 + (share - wave) * 190, 13 + (share - wave) * 46);
+    if (drawWaterSplash(context, x, water + 70, 280, age)) return;
     for (let drop = 0; drop < 18; drop++) {
         const random = luckAt(drop, 7);
         const [way, rise, size, up] = [between(random, -130, 130), between(random, 90, 280), between(random, 6, 14), share * between(random, 1.5, 2.5)];
@@ -676,6 +697,7 @@ let kicks: { key: string; balls: Ball[]; pops: (Point & { at: number; worth: num
 const drawCourt = (context: Paint, view: KeepyUppyView, slot: number, court: Court, now: number) => {
     const key = `${slot} ${view.endsAt}`;
     if (kicks.key !== key) kicks = { key, balls: court.balls, pops: [] };
+
     for (const [index, ball] of court.balls.entries()) {
         const last = kicks.balls[index];
         if (last && ball.at > last.at + answerSlack && !ball.fell && ball.thrown === last.thrown && !kicks.pops.some((pop) => pop.at === ball.at)) kicks.pops.push({ x: ball.x, y: ball.y, at: ball.at, worth: court.balls.filter((other) => isUp(other, ball.at)).length });
@@ -689,6 +711,15 @@ const drawCourt = (context: Paint, view: KeepyUppyView, slot: number, court: Cou
     for (const [index, ball] of court.balls.entries()) {
         const twin = joinedTo(court.balls, index);
         if (isUp(ball, now)) drawBall(context, slot, ball, now, twin < 0 ? 0 : index < twin ? -38 : 38);
+        const wait = ball.at - now;
+        if (wait <= 0 || wait > toldAhead || (twin >= 0 && index > twin)) continue;
+        const inward = ball.x < 0 ? 1 : -1;
+        const x = clamp(ball.x, 0, boardWidth) + inward * 60;
+        context.globalAlpha = ease(Math.min(toldAhead - wait, wait) / fadeFor);
+        drawProgressRing(context, x, ball.y, 26, wait / toldAhead, colours.warning);
+        shape(context, colours.warning, [[x - inward * 9, ball.y - 13], [x + inward * 14, ball.y], [x - inward * 9, ball.y + 13]], 4);
+        if (ball.first && ball.make !== "beach") drawPlate(context, makes[ball.make].name, x + inward * 150, ball.y, sizes.title);
+        context.globalAlpha = 1;
     }
     for (const { x, y, at, worth } of kicks.pops) {
         drawBurst(context, x, y, 120, lookOf(slot).colour, (now - at) / 600);
@@ -716,6 +747,7 @@ export default {
             pool: whole(random, 0, pools.length - 1),
             throws: coming.map((each) => each.throws),
             courts: Object.fromEntries(slots.map((slot) => [slot, { balls: coming.map((each) => thrownIn(each.make, each.throws, 0, endsAt, each.at, null)), heard: 0 }])),
+            told: 1,
             points: zeros(slots),
             streaks: zeros(slots),
             longest: zeros(slots),
@@ -723,6 +755,11 @@ export default {
     },
 
     tick: (game, now, _positions, _lags, effects) => {
+        const toldAt = game.endsAt - length + joinAt[game.told] - toldAhead;
+        if (now >= toldAt - lead) {
+            game.told += 1;
+            effects.push({ kind: "sound", name: "whistle", at: toldAt });
+        }
         for (const slot of game.slots) {
             const court = game.courts[slot];
             const down = court.balls.some((ball) => now >= ball.lands + grace);
@@ -739,7 +776,7 @@ export default {
     click: (game, slot, message, now, effects) => {
         const before = game.courts[slot];
         if (!before || !isClick(message) || !game.slots.includes(slot) || game.away?.has(slot)) return;
-        const at = Math.round(now - message.lag);
+        const at = Math.floor(now - message.lag);
         if (at >= game.endsAt) return;
         const { court, hit } = kicked(before, game.endsAt, message, at);
         game.courts[slot] = court;
@@ -781,15 +818,19 @@ export default {
 
     draw: (context, view, page) => {
         const { now, you } = page;
-        drawLayer(context, "keepyUppy", String(view.pool), pools[view.pool].paint, 1.5);
-        for (const [reachOf, strength] of [[150, 0.1], [104, 0.16]]) disc(context, alpha("#fff3c0", strength), 1404, 214, reachOf + Math.sin(now / 900) * 8);
+        const { front, lay } = places[view.pool];
+        if (!front.sky(context, "keepyUppy", now) || !front.layer(context, "keepyUppy", String(view.pool), lay)) {
+            drawLayer(context, "keepyUppy", String(view.pool), pools[view.pool].paint, 1.5);
+            for (const [reachOf, strength] of [[150, 0.1], [104, 0.16]]) disc(context, alpha("#fff3c0", strength), 1404, 214, reachOf + Math.sin(now / 900) * 8);
+        }
         drawGlints(context, now);
-        pools[view.pool].draw(context, now);
+        front.hazed(context, 820, () => pools[view.pool].draw(context, now));
         const playing = you !== undefined && view.points[you] !== undefined;
         const slot = playing ? you : leaderOf(view.points, Object.keys(view.up).map(Number));
         const court = playing ? courtOn(view, page) : isCourt(page.secret) ? page.secret : null;
         const others = Object.keys(view.up).map(Number).filter((other) => other !== slot);
         drawFinds(context, others.map((other) => ({ slot: other, text: String(view.up[other]) })), boardWidth / 2, hudHeight + 34);
+        if (slot !== undefined) readyBalls(context, court?.balls.map(({ make }) => make) ?? ["beach"], lookOf(slot).colour);
         if (court && slot !== undefined) drawCourt(context, view, slot, court, now);
         if (!playing && slot !== undefined) drawPlate(context, page.players?.find((player) => player.slot === slot)?.name ?? "", boardWidth / 2, hudHeight + 100);
         const pointer = playing ? (page.pointer ?? page.positions?.[you]) : undefined;

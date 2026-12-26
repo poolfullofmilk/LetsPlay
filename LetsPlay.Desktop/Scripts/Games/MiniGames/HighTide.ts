@@ -1,13 +1,18 @@
 import type { BotMove, BotPage, BySlot, Control, DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Positions, Random, Rectangle, SomeSlots, Wall } from "../Contract.ts";
-import { apart, clamp, fenceOf, roomiest } from "../Geometry.ts";
+import { apart, clamp, fenceOf, mix, roomiest } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
-import { lookOf } from "../Players.ts";
+import { lookOf, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { lead, zeros } from "../Rounds.ts";
 import { bump, nearestTo, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
-import { block, bush, disc, drawMirrored, flood, glint, house, lamp, line, luckAt, type Paint, pine, pool, ring, rocks, shade, shadow, shape, type Spot, tuft, vignette } from "../Scenery.ts";
-import { alpha, belowCue, boardHeight, boardWidth, colours, cueTop, domed, drawGlow, drawLayer, drawNotice, drawPlate, drawPop, ease, fadeFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { block, bush, disc, drawMirrored, flood, house, lamp, line, litOnce, luckAt, lure, type Paint, pine, pool, ring, rocks, shade, shadow, shape, shine, type Spot, tuft, vignette } from "../Scenery.ts";
+import { alpha, belowCue, boardHeight, boardWidth, colours, domed, drawGlow, drawLayer, drawPlate, drawPop, drawSoon, ease, fadeFor, glideOf, hitFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import type { Coast } from "../Toy/Beach.ts";
+import { alongEdge, laceAt, layBeach, laySea, layThings, seas } from "../Toy/Beach.ts";
+import { cutter, foam, foamKinds, gull as gullToy, gullPhases, seaShell } from "../Toy/Seaside.ts";
+import type { Wanted } from "../Toy/Toys.ts";
+import { drawToy, drawToyLayer, hasToys, inWeather } from "../Toy/Toys.ts";
 import { drawGull } from "./Broadside.ts";
 import { flipped, wayRound } from "./Wake.ts";
 
@@ -667,6 +672,7 @@ const drawBoat = (context: Paint, x: number, y: number, now: number) => {
     context.save();
     context.translate(x, y + bob);
     context.rotate(Math.sin(now / 1100) * 0.05);
+    if (drawToy(context, "tide boat", 0, 0, [170, 150, 14], cutter)) return context.restore();
     disc(context, "rgba(255, 255, 255, 0.3)", 0, 20, 56, 9);
     shape(context, terrain.slate, [[-52, -8], [52, -12], [38, 20], [-40, 20]], 10);
     block(context, terrain.cap, -51, -10, 102, 7, 3);
@@ -713,6 +719,103 @@ const drawWater = (context: Paint, sea: Look["sea"], now: number, rolling: boole
     context.fill();
 };
 
+const coastOf = (beach: string, mirrored: boolean): Coast => {
+    const { damp, sea } = looks[beach];
+    return { beach, mirrored, sand: damp === golden.damp ? "golden" : damp === pale.damp ? "pale" : damp === rosy.damp ? "rosy" : damp === ashen.damp ? "ashen" : "silty", sea: sea === blue ? "blue" : sea === green ? "green" : "deep" };
+};
+
+const cornered = (front: readonly Spot[]): Spot[] =>
+    front.flatMap((spot, at) => {
+        if (!at || at === front.length - 1) return [spot];
+        const [from, to] = [front[at - 1], front[at + 1]].map(([x, y]): Spot => {
+            const share = Math.min(0.5, 24 / (Math.hypot(x - spot[0], y - spot[1]) || 1));
+            return [spot[0] + (x - spot[0]) * share, spot[1] + (y - spot[1]) * share];
+        });
+        return [from, [(from[0] + 2 * spot[0] + to[0]) / 4, (from[1] + 2 * spot[1] + to[1]) / 4], to];
+    });
+const lapped = (front: readonly Spot[], now: number, inward: Point): Spot[] =>
+    front.slice(1).flatMap((to, at) => {
+        const from = front[at];
+        const [alongX, alongY] = [to[0] - from[0], to[1] - from[1]];
+        const long = Math.hypot(alongX, alongY);
+        if (long < 1) return [];
+        const [steps, begins] = [Math.min(12, Math.ceil(long / 15)), inward.x ? from[1] : from[0]];
+        return Array.from({ length: steps }, (_, step): Spot => {
+            const [x, y] = [from[0] + (alongX * step) / steps, from[1] + (alongY * step) / steps];
+            const along = begins + (long * step) / steps;
+            const off = 3.6 * Math.sin(along / 21) + 2 * Math.sin(along / 10 + now / 800);
+            return [x - (alongY / long) * off, y + (alongX / long) * off];
+        });
+    });
+const foamOf = (variant: number): Wanted => ({ key: `foam ${variant}`, box: [64, 60], build: foam(variant) });
+const foamsOf = () => Array.from({ length: foamKinds }, (_, variant) => foamOf(variant));
+const drawToyWater = (context: Paint, { sea, mirrored }: Coast, now: number, rolling: number, front: readonly Spot[], corners: readonly Spot[], inward: Point, open = front) => {
+    const flip = (spots: readonly Spot[]) => spots.map(([x, y]): Spot => [mirrored ? boardWidth - x : x, y]);
+    const [lap, wide] = [front, open].map((spots) => lapped(cornered(spots), now, inward));
+    const [edge, back] = [flip(lap), flip(corners)];
+    const shifted = (off: number, uneven = 0, phase = off, from = lap) =>
+        flip(
+            from.map(([x, y]) => {
+                const along = inward.x ? y : x;
+                const far = uneven ? off * (1 + uneven * (0.3 * Math.sin(along / 24 + phase) + 0.2 * Math.sin(along / 11 + phase * 2))) : off;
+                return [x + inward.x * far, y + inward.y * far];
+            }),
+        );
+    for (const [width, strength] of [[74, 0.06], [38, 0.09]]) line(context, alpha("#5f4a3c", strength), width * mix(1, 1.4, rolling), shifted(0));
+    context.save();
+    context.beginPath();
+    context.moveTo(...back[0]);
+    for (const spot of edge) context.lineTo(...spot);
+    for (const corner of back.slice(1)) context.lineTo(...corner);
+    context.clip();
+    context.globalAlpha = 0.93;
+    drawToyLayer(context, "highTideSea", `${sea} ${mirrored}`, (toys) => laySea(toys, { sea, mirrored }), { pool: [0, 0, 1, 0] }, { dense: 0.5 });
+    context.globalAlpha = 1;
+    for (const [off, width, strength] of [[60, 190, 0.06], [52, 160, 0.06], [44, 132, 0.07], [36, 106, 0.07], [28, 82, 0.08], [20, 58, 0.1], [12, 36, 0.12]]) line(context, alpha(seas[sea][0], strength), width, shifted(off, 0, off, wide));
+    context.fillStyle = laceAt(context.canvas.width / boardWidth);
+    const lead = Math.min(...front.map(([x, y]) => x * inward.x + y * inward.y));
+    const [rideX, rideY] = [inward.x * lead * (mirrored ? -1 : 1), inward.y * lead];
+    for (const [off, strength, phase] of [[mix(96, 210, rolling), mix(0.14, 0.16, rolling), 96], [mix(44, 120, rolling), mix(0.34, 0.3, rolling), 44], [62 * rolling, 0.5, 62]]) {
+        if (!off) continue;
+        context.beginPath();
+        context.moveTo(...edge[0]);
+        for (const spot of edge) context.lineTo(...spot);
+        for (const spot of shifted(off, 1, phase, wide).toReversed()) context.lineTo(...spot);
+        context.globalAlpha = strength;
+        context.translate(rideX, rideY);
+        context.fill();
+        context.translate(-rideX, -rideY);
+    }
+    context.restore();
+    for (const [reach, tone] of [[15, alpha("#ffffff", 0.5)], [9, "#f1f7f7"]] as const) {
+        context.beginPath();
+        for (const [at, spot] of [...shifted(-2, 2), ...shifted(reach * mix(1, 1.9, rolling), 1.5, reach).toReversed()].entries()) at ? context.lineTo(...spot) : context.moveTo(...spot);
+        context.fillStyle = tone;
+        context.fill();
+    }
+    alongEdge(flip(front).map(([x, y]) => ({ x, y })), mix(15, 17, rolling), (x, y, share, place) => {
+        const luck = luckAt(place, 7)();
+        if (luck < 0.14) return;
+        const { key, box, build } = foamOf((place * 5) % foamKinds);
+        const size = share * mix(0.5, 0.86, rolling) * (0.34 + 0.98 * luck ** 1.8 + 0.05 * Math.sin(now / 260 + place));
+        const aside = 2 + luckAt(place, 23)() * mix(15, 22, rolling);
+        drawToy(context, key, x + (mirrored ? -aside : aside) * inward.x, y + inward.y * aside, box, build, { size, others: foamsOf });
+    });
+};
+
+const drawToySea = (context: Paint, { wave, walls, beach, mirrored }: HighTideView, now: number) => {
+    const coast = coastOf(beach, mirrored);
+    const aside = wave?.kind === "side" && now >= wave.at - waves.side.warn;
+    const rolling = wave ? ease((now - wave.at) / hitFor) * (1 - ease((now - ebbsAt(wave)) / hitFor)) : 0;
+    const frontOf = (held?: typeof walls) => Array.from({ length: 58 }, (_, step): Spot => [seaAt(wave, step * 20 - 30, now, held), step * 20 - 30]);
+    drawToyWater(context, coast, now, aside ? 0 : rolling, frontOf(walls), [[boardWidth + 60, -60], [boardWidth + 60, boardHeight + 60]], { x: 1, y: 0 }, frontOf());
+    if (!aside) return;
+    const over = wave.spot < boardHeight / 2;
+    const reaches = Array.from({ length: 80 }, (_, step): Spot => [dry + step * 20, sideAt(wave, dry + step * 20, now, walls)]);
+    const back = over ? -60 : boardHeight + 60;
+    if (reaches.some(([, reach]) => reach > 3)) drawToyWater(context, coast, now, rolling, [[dry, back], ...reaches.map(([x, reach]): Spot => [x, reach < 3 ? back : over ? hudHeight + reach : boardHeight - hudHeight - reach])], [[dry, back], [boardWidth + 60, back]], { x: 0, y: over ? -1 : 1 });
+};
+
 const drawSea = (context: Paint, { wave, walls, beach }: HighTideView, now: number) => {
     const { sea } = looks[beach];
     const aside = wave?.kind === "side" && now >= wave.at - waves.side.warn;
@@ -743,6 +846,8 @@ const traceFan = (context: Paint, colour: string, x: number, y: number, size: nu
 
 const drawShell = (context: Paint, { x, y, worth }: Point & { worth: number }, size: number, now: number) => {
     if (worth === pearl) drawGlow(context, x, y, 66 + Math.sin(now / 260) * 6, colours.warning);
+    const shellOf = (each: number): Wanted => ({ key: `sea shell ${each}`, box: [92, 92], build: seaShell(each) });
+    if (drawToy(context, `sea shell ${worth}`, x, y, [92, 92], seaShell(worth), { size: size / shellRadius, others: () => [1, 2, 3, pearl].map(shellOf) })) return;
     for (const reach of [1.24, 1.1, 0.96]) disc(context, "rgba(0, 0, 0, 0.08)", x, y + size * 0.08, size * reach);
     if (worth === 1) return traceFan(context, "#f6e7c8", x, y, size * 0.74);
     if (worth === 3) return traceFan(context, "#ff9d8a", x, y, size);
@@ -757,7 +862,19 @@ const drawShell = (context: Paint, { x, y, worth }: Point & { worth: number }, s
     disc(context, "#6f87a3", x, y + size * 0.36, size, size * 0.5);
     disc(context, "#dfe9f3", x, y + size * 0.3, size * 0.82, size * 0.36);
     disc(context, domed(context, "#fffdf4", x, y + size * 0.1, size * 0.4), x, y + size * 0.1, size * 0.4);
-    glint(context, "#ffffff", x + size * 0.16, y - size * 0.1, size * (0.36 + 0.2 * Math.sin(now / 210)));
+};
+
+const gullOf = (phase: number): Wanted => ({ key: `gull ${phase}`, box: [110, 110], build: gullToy(phase), floats: true });
+const drawToyGull = (context: Paint, x: number, y: number, turn: number, beat: number): boolean => {
+    const { key, box, build } = gullOf(((Math.floor((beat / (Math.PI * 2)) * gullPhases) % gullPhases) + gullPhases) % gullPhases);
+    if (!hasToys()) return false;
+    shade(context, x + Math.sign(context.getTransform().a) * 28, y + 40, 22, 15, 0, 0.36);
+    context.save();
+    context.translate(x, y);
+    context.rotate(turn);
+    drawToy(context, key, 0, 0, box, build, { floats: true, steady: true, others: () => Array.from({ length: gullPhases }, (_, phase) => gullOf(phase)) });
+    context.restore();
+    return true;
 };
 
 const loadTop = 50;
@@ -767,45 +884,67 @@ const drawBeach = (context: Paint, view: HighTideView, page: DrawPage) => {
     const { now, positions, you } = page;
     const { beach, mirrored, walls, wave } = view;
     const placed = JSON.stringify([beach, mirrored, walls]);
-    drawLayer(context, "highTide", `${beach} ${mirrored}`, (layer) => drawMirrored(layer, mirrored, () => paintSand(layer, looks[beach])));
+    const coast = coastOf(beach, mirrored);
+    const { off, thing } = looks[beach];
+    if (!drawToyLayer(context, "highTide", placed, (toys) => layBeach(toys, coast, walls), { pool: [960, 540, 1500, 0.1] })) drawLayer(context, "highTide", `${beach} ${mirrored}`, (layer) => drawMirrored(layer, mirrored, () => paintSand(layer, looks[beach])));
     const loaded = you === undefined ? 0 : (view.carried[you] ?? 0);
-    if (loaded)
+    const lit = glideOf("highTideDry", loaded > 0, now, fadeFor, fadeFor);
+    if (lit)
         drawMirrored(context, mirrored, () => {
             const beat = 0.5 + 0.5 * Math.sin(now / 240);
+            context.globalAlpha = lit;
             line(context, alpha(colours.good, 0.35 + 0.35 * beat), strokes.bold, [[dry, 108], [dry, 1000]]);
             for (let row = 0; row < 5; row++) line(context, alpha(colours.good, 0.5 + 0.4 * beat), strokes.bold, [[dry - 14 - beat * 8, 206 + row * 180 - 15], [dry - 30 - beat * 8, 206 + row * 180], [dry - 14 - beat * 8, 206 + row * 180 + 15]]);
+            context.globalAlpha = 1;
         });
-    for (const shell of Object.values(view.shells)) if (now >= shell.born) drawShell(context, across(mirrored, shell), shellRadius * (0.5 + 0.5 * ease((now - shell.born) / fadeFor)), now);
-    drawMirrored(context, mirrored, () => drawSea(context, view, now));
-    drawLayer(context, "highTideThings", placed, (layer) =>
-        drawMirrored(layer, mirrored, () => {
-            looks[beach].off(layer);
-            for (const [index, wall] of [...walls.entries()].sort((one, other) => one[1].y - other[1].y)) looks[beach].thing(layer, wall, index, walls);
-        }),
-    );
+    for (const shell of Object.values(view.shells)) {
+        if (now <= shell.born) continue;
+        const { x, y, worth } = across(mirrored, shell);
+        const grown = ease((now - shell.born) / fadeFor);
+        context.globalAlpha = worth === pearl ? 1 : 0.6;
+        const bob = lure(context, x, y, shellRadius * 1.3, now, grown);
+        context.globalAlpha = 1;
+        drawShell(context, { x, y: y + bob, worth }, shellRadius * grown, now);
+        if (worth === pearl) shine(context, x, y + bob, shellRadius, litOnce(now - shell.born - fadeFor));
+    }
+    if (hasToys()) drawToySea(context, view, now);
+    else drawMirrored(context, mirrored, () => drawSea(context, view, now));
+    const paintThings = (layer: Paint) => {
+        off(layer);
+        for (const [index, wall] of [...walls.entries()].sort((one, other) => one[1].y - other[1].y)) thing(layer, wall, index, walls);
+    };
+    if (!drawToyLayer(context, "highTideThings", placed, (toys) => layThings(toys, coast, walls), { pool: [0, 0, 1, 0] })) drawLayer(context, "highTideThings", placed, (layer) => drawMirrored(layer, mirrored, () => paintThings(layer)));
     drawMirrored(context, mirrored, () => {
         if (looks[beach].off === paintLight) drawGlow(context, ...lantern, 90 + 30 * Math.sin(now / 900), colours.warning);
-        drawBoat(context, 1812, 850, now);
-        for (let gull = 0; gull < 3; gull++) {
-            const glide = now / (5200 + gull * 800) + gull * 2.4;
-            drawGull(context, [1500, 820, 1640][gull] + Math.cos(glide) * 210, [240, 330, 700][gull] + Math.sin(glide) * 90, glide + Math.PI / 2, now / 170 + gull * 2);
-        }
+        inWeather({}, () => {
+            drawBoat(context, 1812, 850, now);
+            for (let gull = 0; gull < 3; gull++) {
+                const glide = now / (5200 + gull * 800) + gull * 2.4;
+                const [x, y, turn, beat] = [[1500, 820, 1640][gull] + Math.cos(glide) * 210, [240, 330, 700][gull] + Math.sin(glide) * 90, glide + Math.PI / 2, now / 170 + gull * 2];
+                if (!drawToyGull(context, x, y, turn, beat)) drawGull(context, x, y, turn, beat);
+            }
+        }, true);
     });
-    for (const [key, spot] of Object.entries(positions ?? {})) {
+    for (const [key, spot] of yoursLast(positions, you)) {
         const load = view.carried[Number(key)] ?? 0;
         if (!spot || !load) continue;
-        const y = spot.y - (spot.y > tagFlips ? loadTop * 2 : loadTop);
-        drawPlate(context, `  ${load}`, spot.x, y, undefined, Number(key) === you ? colours.tonal : null);
-        drawShell(context, { x: spot.x - (load > 9 ? 20 : 13), y: y - 1, worth: 3 }, 12, now);
+        const swing = (clamp((170 - spot.y) / 50, 0, 1) * Math.PI) / 2;
+        const [x, y] = [spot.x + Math.sin(swing) * 78, spot.y - (spot.y > tagFlips ? loadTop * 2 : Math.cos(swing) * loadTop)];
+        drawPlate(context, `  ${load}`, x, y, undefined, Number(key) === you ? colours.tonal : null);
+        drawShell(context, { x: x - (load > 9 ? 20 : 13), y: y + (hasToys() ? 4 : 1), worth: 3 }, 12, now);
     }
     for (const { slot, worth, home, at, ...spot } of view.pops) {
         const { x, y } = across(mirrored, spot);
         drawBurst(context, x, y, home ? 70 + worth * 5 : 40, lookOf(slot).colour, (now - at) / popFor, home ? 14 : 7);
-        if (worth > 0) drawPop(context, `+${worth}`, x, y - 30, now - at, home ? colours.warning : lookOf(slot).colour);
+        const up = home ? 30 : y < 226 ? -110 : loadTop + 44;
+        if (worth > 0) drawPop(context, `+${worth}`, x, y - up, now - at, home ? colours.warning : lookOf(slot).colour);
         else if (slot === you) drawPop(context, String(worth), x, y - 30, now - at, colours.danger);
     }
     const says = wave && waves[wave.kind].says;
-    if (says && now >= wave.at - waves[wave.kind].warn && now < ebbsAt(wave)) drawNotice(context, { text: says, top: cueTop });
+    if (!says) return;
+    context.globalAlpha = ease((overAt(wave) - now) / fadeFor);
+    drawSoon(context, says, wave.at - now, waves[wave.kind].warn);
+    context.globalAlpha = 1;
 };
 
 const clearOf = (wave: Wave, walls: readonly Wall[], { x, y }: Point): number => {
@@ -869,7 +1008,7 @@ export default {
             mirrored: random() < 0.5,
             walls,
             open,
-            starts: startsOf(slots),
+            starts: startsOf(shuffle(random, slots)),
             nextId: 0,
             shells: {},
             shellAt: goAt,

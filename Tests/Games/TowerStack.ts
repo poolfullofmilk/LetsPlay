@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import TowerStack, {
+import { oneTower as TowerStack,
     type Lane,
     type TowerStackGame,
     armFor,
@@ -21,7 +21,7 @@ import { boardWidth, edge } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts"
 import { frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
 import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
-const gameOf = (count: number): TowerStackGame => TowerStack.start(slotsOf(count), seeded(1), goAt);
+const gameOf = (count: number, swings = false): TowerStackGame => TowerStack.start(slotsOf(count), () => (swings ? 0.4 : 0.5), goAt);
 const laneFor = (game: TowerStackGame, slot: number) => laneOf(game.order.length, game.order.indexOf(slot));
 
 const clickAt = (game: TowerStackGame, slot: number, now: number, lag = 0) => {
@@ -53,24 +53,27 @@ const laneChecks = (check: Check) => {
 const blockChecks = (check: Check) => {
     const lane: Lane = { left: 652, width: 300 };
     const faults: string[] = [];
-    for (const height of [0, 1, 7, 20, 31]) {
+    for (const swings of [false, true]) for (const height of [0, 1, 7, 20, 31]) {
         const width = 135 - height * 3;
-        let last = blockAt(0, height, width, lane, 0);
+        const [slide, site, pace] = [{ spawnAt: 0, height, width }, { share: 0.45, swings }, swings ? 1.4 : 1];
+        let last = blockAt(slide, lane, site, 0);
         for (let now = 1; now <= 6000; now++) {
-            const centre = blockAt(0, height, width, lane, now);
+            const centre = blockAt(slide, lane, site, now);
             if (centre - width / 2 < lane.left - 1e-9 || centre + width / 2 > lane.left + lane.width + 1e-9) faults.push(`outside at ${height}`);
-            if (Math.abs(centre - last) > (lane.width - width) / sweepFor(height) + 1e-9) faults.push(`jump at ${height}`);
+            if (Math.abs(centre - last) > ((lane.width - width) / sweepFor(height) / pace) * (swings ? Math.PI / 2 : 1) + 1e-9) faults.push(`jump at ${height}`);
             last = centre;
         }
         const low = lane.left + width / 2;
         const high = lane.left + lane.width - width / 2;
-        const sweep = sweepFor(height);
-        const [starts, across, back] = [0, sweep, sweep * 2].map((now) => blockAt(0, height, width, lane, now));
+        const sweep = sweepFor(height) * pace;
+        const [starts, across, back] = [0, sweep, sweep * 2].map((now) => blockAt(slide, lane, site, now));
         const [first, second] = height % 2 === 0 ? [low, high] : [high, low];
         if (Math.abs(starts - first) > 1e-9 || Math.abs(across - second) > 1e-9 || Math.abs(back - first) > 1e-9) faults.push(`sides at ${height}`);
     }
     const sweeps = [0, 10, 20, 21, 40].map(sweepFor).join();
-    check("a block slides wholly inside its lane, smoothly, a sweep of 900 ms less 24 a block, 420 at least, from alternating sides", !faults.length && sweeps === "900,660,420,420,420", faults.slice(0, 3).join("; ") || sweeps);
+    const sites = new Set(Array.from({ length: 200 }, (_, seed) => JSON.stringify(TowerStack.view(TowerStack.start(slotsOf(2), seeded(seed), goAt)).site)));
+    check("a round draws one of five widths for every tower and a crane that glides or swings, on every page alike", sites.size === 10, [...sites].join(" "));
+    check("a block slides or swings wholly inside its lane, smoothly, a sweep of 900 ms less 24 a block, 420 at least, 1.4 times that for a swing, from alternating sides", !faults.length && sweeps === "900,660,420,420,420", faults.slice(0, 3).join("; ") || sweeps);
 };
 
 const arithmeticChecks = (check: Check) => {
@@ -80,7 +83,7 @@ const arithmeticChecks = (check: Check) => {
     const landed = perfect.towers[0];
     check(
         "a centre within 5 px of the one under it is perfect: full width on top of it, coin to you alone",
-        isDeepStrictEqual(baseOf(laneFor(perfect, 0)), [802, 135]) && isDeepStrictEqual(landed.blocks, [[802, 135]]) && landed.drop?.kind === "perfect" && perfect.perfects[0] === 1 && isDeepStrictEqual(perfectSound, [{ kind: "sound", name: "perfect", slot: 0 }]),
+        isDeepStrictEqual(baseOf(laneFor(perfect, 0), perfect.site), [802, 135]) && isDeepStrictEqual(landed.blocks, [[802, 135]]) && landed.drop?.kind === "perfect" && perfect.perfects[0] === 1 && isDeepStrictEqual(perfectSound, [{ kind: "sound", name: "perfect", slot: 0 }]),
         JSON.stringify(landed),
     );
 
@@ -150,13 +153,13 @@ const timingChecks = (check: Check) => {
     const inFlight = clickAt(ending, 0, endsAt + 100, 120);
     const after = clickAt(ending, 1, endsAt + 100, 60);
     const doneAt = [endsAt + grace - 1, endsAt + grace].map((now) => TowerStack.done(ending, now));
-    check("a click seen before the end counts, one seen after does nothing, done 150 ms after the 40 s", inFlight.length === 1 && after.length === 0 && isDeepStrictEqual(doneAt, [false, true]));
+    check("a click seen before the end counts, one seen after does nothing, done 150 ms after the 35 s", inFlight.length === 1 && after.length === 0 && isDeepStrictEqual(doneAt, [false, true]));
 };
 
 const keptChecks = (check: Check) => {
     const game = gameOf(2);
     for (let block = 0; block < 25; block++) {
-        const centre = (game.towers[0].blocks.at(-1) ?? baseOf(laneFor(game, 0)))[0];
+        const centre = (game.towers[0].blocks.at(-1) ?? baseOf(laneFor(game, 0), game.site))[0];
         clickAt(game, 0, timeFor(game, 0, centre));
     }
     const view = TowerStack.view(game);
@@ -193,16 +196,16 @@ const botsOf = (game: TowerStackGame, seed: number) => {
             const lane = laneFor(game, slot);
             const key = `${slot} ${slide.spawnAt}`;
             if (!errors.has(key)) errors.set(key, (random() - 0.5) * 24);
-            const under = tower.blocks.at(-1) ?? baseOf(lane);
+            const under = tower.blocks.at(-1) ?? baseOf(lane, game.site);
             const target = Math.min(Math.max(under[0] + errors.get(key)!, lane.left + slide.width / 2), lane.left + lane.width - slide.width / 2);
             const step = ((lane.width - slide.width) * frame) / sweepFor(slide.height);
-            if (Math.abs(blockAt(slide.spawnAt, slide.height, slide.width, lane, seen) - target) <= step / 2 + 0.5) clickAt(game, slot, now, lag);
+            if (Math.abs(blockAt(slide, lane, game.site, seen) - target) <= step / 2 + 0.5) clickAt(game, slot, now, lag);
         }
     };
 };
 
 const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) => {
-    const game = gameOf(count);
+    const game = gameOf(count, count > 2);
     const bots = botsOf(game, count);
     const kinds = new Set<string>();
     const faults: string[] = [];

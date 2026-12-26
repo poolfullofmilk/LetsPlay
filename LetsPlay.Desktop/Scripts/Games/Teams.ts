@@ -1,6 +1,6 @@
 import type { BySlot, Random } from "./Contract.ts";
 import { shuffle } from "./Random.ts";
-import { boardWidth, colours, drawBoxes, drawText, pillHeight, radii, sizes, textWidth } from "./Theme.ts";
+import { boardWidth, colours, drawBoxes, drawText, noticeLog, pillHeight, radii, sizes, textWidth } from "./Theme.ts";
 
 export type Team = 0 | 1;
 export const both = [0, 1] as const;
@@ -24,7 +24,9 @@ export const drawTeamBanner = (context: CanvasRenderingContext2D, text: string, 
     if (share <= 0) return;
     const width = textWidth(context, text, sizes.title, 700) + pillHeight;
     context.globalAlpha = Math.min(1, share);
-    drawBoxes(context, [{ x: (boardWidth - width) / 2, y: top, width, height: pillHeight, radius: radii.pill, tint: team === null ? null : squads[team].tint }], { fill: colours.popover });
+    const box = { x: (boardWidth - width) / 2, y: top, width, height: pillHeight, radius: radii.pill, tint: team === null ? null : squads[team].tint };
+    noticeLog.lit.push({ ...box, share: context.globalAlpha });
+    drawBoxes(context, [box], { fill: colours.popover });
     drawText(context, text, boardWidth / 2, top + pillHeight / 2, { size: sizes.title, weight: 700, align: "center" });
     context.globalAlpha = 1;
 };

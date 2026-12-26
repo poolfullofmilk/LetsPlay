@@ -6,10 +6,12 @@ import { drawIcon } from "../Icons.ts";
 import { drawMarkers, drawShape } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
-import { beam, block, crowd, disc, line, shape, stars, vignette, wash } from "../Scenery.ts";
+import { beam, block, crowd, disc, line, stars, vignette, wash } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawRound, drawShadows, drawText, ease, fadeFor, gap, pointerSize, radii, revealFor, ringGap, shownFor, sizes, strokes, terrain, textWidth, depths, drawOutline } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawRound, drawShadows, drawText, ease, fadeFor, gap, glideOf, pointerSize, radii, revealFor, ringGap, shownFor, sizes, strokes, terrain, textWidth, depths, drawOutline } from "../Theme.ts";
 import { firstAfter, lead, zeros, allHidden, placePoints } from "../Rounds.ts";
+import { slipAt } from "../Toon.ts";
+import { drawStudio, stirStudio } from "../Toy/Places/WordTrap.ts";
 
 type Task = "see" | "says";
 
@@ -60,9 +62,10 @@ interface WordTrapView {
     points: BySlot;
 }
 
-export const rounds = 10;
-export const shapes: Shape[] = ["circle", "square", "triangle", "star"];
-const names: { [shape: string]: string } = { circle: "Circle", square: "Square", triangle: "Triangle", star: "Star" };
+export const rounds = 14;
+export const shapes: Shape[] = ["circle", "square", "triangle", "star", "diamond", "hexagon", "heart", "plus"];
+const padCount = 4;
+const names: { [shape: string]: string } = { circle: "Circle", square: "Square", triangle: "Triangle", star: "Star", diamond: "Diamond", hexagon: "Hexagon", heart: "Heart", plus: "Plus" };
 
 const trapShare = 0.75;
 export const seeFirst = 3;
@@ -73,25 +76,26 @@ export const claimWindow = 150;
 const padWidth = 260;
 const padHeight = 150;
 const padGap = gap * 2;
-const padsLeft = (boardWidth - 4 * padWidth - 3 * padGap) / 2;
+const padsLeft = (boardWidth - padCount * padWidth - (padCount - 1) * padGap) / 2;
 const padTop = 740;
-export const padBoxes: Box[] = shapes.map((_, index) => ({ x: padsLeft + index * (padWidth + padGap), y: padTop, width: padWidth, height: padHeight, radius: radii.panel }));
+export const padBoxes: Box[] = Array.from({ length: padCount }, (_, index) => ({ x: padsLeft + index * (padWidth + padGap), y: padTop, width: padWidth, height: padHeight, radius: radii.panel }));
 
 const shapeY = 520;
 const shapeSize = 140;
 const iconSize = 26;
 export const answerOf = (field: Field): Shape => (field.task === "see" ? field.shape : field.word);
 
-export const fieldOf = (random: Random, round: number, at: number): Field => {
-    const shape = pick(random, shapes);
+export const fieldOf = (random: Random, round: number, at: number, before?: Shape): Field => {
+    const shape = pick(random, shapes.filter((other) => other !== before));
     const word = random() < trapShare ? pick(random, shapes.filter((other) => other !== shape)) : shape;
     const task = round <= seeFirst || random() < 0.5 ? "see" : "says";
-    return { round, task, shape, word, pads: shuffle(random, shapes), at, until: at + roundFor };
+    const pads = [...new Set([shape, word, ...shuffle(random, shapes)])].slice(0, padCount);
+    return { round, task, shape, word, pads: shuffle(random, pads), at, until: at + roundFor };
 };
 
 const startRound = (game: WordTrapGame, effects: Effect[]) => {
     game.round += 1;
-    const field = fieldOf(game.random, game.round, game.nextAt);
+    const field = fieldOf(game.random, game.round, game.nextAt, game.field?.shape);
     game.field = field;
     game.found = [];
     game.out = [];
@@ -204,17 +208,16 @@ const paintStage = (context: Paint) => {
     vignette(context, 0.42);
 };
 
-const drawSpots = (context: Paint, now: number) => {
+const drawSpots = (context: Paint, now: number, isBuilt: boolean) => {
     for (const side of [-1, 1]) {
         const from = boardWidth / 2 + side * 700;
         const to = boardWidth / 2 + side * 220 + Math.sin(now / 2600 + side) * 190;
-        beam(context, terrain.cap, 0.16, [from, 40], [to, stageFoot - 40], 18, 330);
-        disc(context, alpha(terrain.cap, 0.05), to, stageFoot - 70, 190, 44);
+        beam(context, terrain.cap, 0.16, isBuilt ? [from + (side < 0 ? -18 : 32), 122] : [from, 40], [to, stageFoot - 40], isBuilt ? 40 : 18, 330);
+        if (!isBuilt) disc(context, alpha(terrain.cap, 0.05), to, stageFoot - 70, 190, 44);
     }
 };
 
-const drawTask = (context: Paint, task: Task, age: number, now: number) => {
-    const base = context.globalAlpha;
+const drawSign = (context: Paint, now: number) => {
     drawShadows(context, [{ ...sign, radius: radii.panel }]);
     block(context, terrain.gold, sign.x, sign.y, sign.width, sign.height, radii.panel);
     block(context, colours.chrome, sign.x + 5, sign.y + 5, sign.width - 10, sign.height - 10, radii.panel - 4);
@@ -225,10 +228,14 @@ const drawTask = (context: Paint, task: Task, age: number, now: number) => {
             disc(context, alpha(colours.warning, lit ? 0.95 : 0.3), sign.x + 20 + (bulb * (sign.width - 40)) / across, y, lit ? 4.5 : 3.5);
         }
     }
-    const [start, key] = task === "see" ? ["Click what you", "see"] : ["Click what it", "says"];
+};
+
+const drawTask = (context: Paint, task: Task, age: number) => {
+    const base = context.globalAlpha;
+    const [start, icon, key] = task === "see" ? (["Click what you", "eye", "See"] as const) : (["Click what it", "says", "Says"] as const);
     const style = { size: sizes.display, weight: 700 };
     const [startWide, keyWide] = [textWidth(context, start, style.size, style.weight), textWidth(context, key, style.size, style.weight)];
-    const keyBox = { width: keyWide + 130, height: 84 };
+    const keyBox = { width: keyWide + 126, height: 74 };
     const left = boardWidth / 2 - (startWide + 22 + keyBox.width) / 2;
     const middle = sign.y + sign.height / 2;
     drawText(context, start, left, middle, style);
@@ -239,8 +246,8 @@ const drawTask = (context: Paint, task: Task, age: number, now: number) => {
     context.scale(size, size);
     drawGlow(context, 0, 0, keyBox.width * 0.6, colours.accent);
     block(context, colours.accent, -keyBox.width / 2, -keyBox.height / 2, keyBox.width, keyBox.height, radii.pill);
-    drawIcon(context, task === "see" ? "eye" : "abc", -keyBox.width / 2 + 50, 0, task === "see" ? 30 : 38, colours.chrome);
-    drawText(context, key, -keyBox.width / 2 + 94, 1, { ...style, colour: colours.chrome });
+    drawIcon(context, icon, -keyBox.width / 2 + 56, 0, 30, colours.chrome);
+    drawText(context, key, -keyBox.width / 2 + 98, 0, { ...style, colour: colours.chrome });
     context.restore();
     context.globalAlpha = base;
 };
@@ -253,7 +260,6 @@ const drawBuzzers = (context: Paint, pads: readonly Shape[]) => {
         block(context, colours.chrome, pad.x, pad.y, pad.width, pad.height, pad.radius);
         block(context, colours.textFaint, pad.x + 4, pad.y + 4, pad.width - 8, pad.height - 20, pad.radius - 3);
         block(context, colours.surface, pad.x + 7, pad.y + 7, pad.width - 14, pad.height - 26, pad.radius - 5);
-        block(context, colours.line, pad.x + 7, pad.y + 7, pad.width - 14, 52, pad.radius - 5);
         drawShape(context, answer, pad.x + pad.width / 2, pad.y + 50, iconSize, colours.text);
         drawText(context, names[answer], pad.x + pad.width / 2, pad.y + 105, { size: sizes.body, weight: 700, align: "center" });
     });
@@ -267,34 +273,28 @@ const drawConfetti = (context: Paint, age: number) => {
         if (y < 40) continue;
         const turn = paper.turn + age / 260;
         const x = paper.x + Math.sin(turn) * 22;
-        const [alongX, alongY, flat] = [Math.cos(turn) * 7, Math.sin(turn) * 7, Math.sin(turn * 1.7)];
-        shape(context, paper.colour, [
-            [x - alongX, y - alongY],
-            [x - alongY * flat, y + alongX * flat],
-            [x + alongX, y + alongY],
-            [x + alongY * flat, y - alongX * flat],
-        ]);
+        slipAt(context, paper.colour, x, y, 0.64, turn * 1.7, turn);
     }
 };
 
-const drawField = (context: Paint, view: WordTrapView, field: Field, now: number, you: number | undefined) => {
-    const fade = Math.min(ease((now - field.at) / fadeFor), view.endedAt === null ? 1 : ease((view.endedAt + revealFor - lead - now) / fadeFor));
-    if (fade <= 0) return;
+const drawField = (context: Paint, view: WordTrapView, field: Field, now: number, you: number | undefined, isBuilt: boolean) => {
+    const fade = Math.min(ease((now - field.at) / fadeFor), view.endedAt === null || view.round === rounds ? 1 : ease((view.endedAt + revealFor - lead - now) / fadeFor));
     const settled = view.endedAt === null ? 0 : ease((now - view.endedAt) / fadeFor);
     context.globalAlpha = fade;
     if (view.endedAt !== null && view.finds.length) drawConfetti(context, now - view.endedAt);
-    drawTask(context, field.task, now - field.at, now);
+    if (!isBuilt) drawSign(context, now);
+    drawTask(context, field.task, now - field.at);
     drawShape(context, field.shape, boardWidth / 2, shapeY, shapeSize, terrain.crag);
-    const wordY = shapeY + (field.shape === "triangle" ? shapeSize * 0.35 : field.shape === "star" ? -shapeSize * 0.06 : 0);
+    const wordY = shapeY + (field.shape === "triangle" ? shapeSize * 0.35 : field.shape === "star" ? -shapeSize * 0.06 : field.shape === "heart" ? -shapeSize * 0.16 : 0);
     drawText(context, names[field.word], boardWidth / 2, wordY, { size: sizes.heading, weight: 700, align: "center" });
-    const locked = you !== undefined && view.out.includes(you);
-    context.globalAlpha = fade * (locked ? alphas.faded : 1);
+    const locked = glideOf("dull pads", you !== undefined && view.out.includes(you), now);
+    context.globalAlpha = fade * (1 - (1 - alphas.faded) * locked);
     drawBuzzers(context, field.pads);
     const right = padBoxes[field.pads.indexOf(answerOf(field))];
     const mine = you !== undefined && view.found.includes(you);
     const found = ease(shownFor("wordTrap", mine ? field.round : null, now) / fadeFor);
     context.globalAlpha = fade * (mine ? found : settled);
-    drawGlow(context, right.x + right.width / 2, right.y + right.height / 2, 270, colours.good);
+    drawGlow(context, right.x + right.width / 2, right.y + right.height / 2, 210, colours.good);
     drawOutline(context, right, colours.good);
     context.globalAlpha = fade * settled;
     if (settled > 0)
@@ -316,6 +316,7 @@ export default {
     mouse: "point",
     air: "notes",
     noticeTop: belowRound,
+    luckySpots: () => [[430, 440], [130, 640], [1475, 480], [1790, 200], [1790, 480]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => ({
         random,
@@ -386,14 +387,16 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "wordTrap", "stage", paintStage, 2.5);
-        drawSpots(context, page.now);
+        const isBuilt = drawStudio(context);
+        if (!isBuilt) drawLayer(context, "wordTrap", "stage", paintStage, 2.5);
+        else stirStudio(context, page.now, view.endedAt !== null && view.finds.length ? page.now - view.endedAt : null);
+        drawSpots(context, page.now, isBuilt);
         drawRound(context, Math.max(view.round, 1), rounds);
         const you = page.you;
-        if (view.field) drawField(context, view, view.field, page.now, you);
+        if (view.field) drawField(context, view, view.field, page.now, you, isBuilt);
         const spot = you === undefined ? undefined : page.positions?.[you];
         if (you === undefined || !spot) return;
-        drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: view.endedAt === null && view.out.includes(you) ? alphas.faded : 1 }]);
+        drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize, alpha: 1 - (1 - alphas.faded) * glideOf("trapped", view.endedAt === null && view.out.includes(you), page.now) }]);
     },
 
     outs: (view) => view.out,

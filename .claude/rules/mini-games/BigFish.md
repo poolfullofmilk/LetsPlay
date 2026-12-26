@@ -1,6 +1,7 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/BigFish.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/BigFish.ts"
   - "Tests/Games/BigFish.ts"
 ---
 
@@ -14,7 +15,7 @@ paths:
 - Food counts in full up to 15 kg, then `(15 / weight) ** 1.4` of it, so the light catch up.
 - A fish 1.3 times as heavy bites a fifth (at least 1 kg). The victim is pushed away, stunned 0.6 s and safe 3 s, 4 with 3 or 4 players and 6 with 2. The biter chews 2.5 s before its next bite. A fish at 10 kg is too small to bite. No bumps.
 - The shark comes at 6 s, then every 9 s outside a happening. Its red lane shows 1.2 s ahead, aimed at where the heaviest fish was. It swims 760 px/s and takes a third, never from a 10 kg or safe fish.
-- 3 of 6 happenings (`happenings`) a game, at 11, 30 and 49 s, each told in a few words: a pack of three sharks after the three heaviest, a whale that drags along whoever swims beside it and leaves fry behind, 11 jellyfish that sting a tenth off, golden shoals worth 3 a fry, 30 sinking crumbs, and a puffer fish that takes a fifth within 300 px when it bursts 2.6 s later.
+- 3 of 6 happenings (`happenings`) a game, at 11, 30 and 49 s, each told as it begins, a second before it can bite: a pack of three sharks after the three heaviest, a whale that drags along whoever swims beside it and leaves fry behind, 11 jellyfish that sting a tenth off, golden shoals worth 3 a fry, 30 sinking crumbs, and a puffer fish that takes a fifth within 300 px when it bursts 2.6 s later.
 - Everything moving is judged at the moment the slowest page shows, 100 ms at most.
 - Ranked by weight; the most bites, 1 at least, feed Food Chain. A lucky star lands in open water.
-- The place: sunlit water with light shafts over a painted sea floor, a passing turtle, ray or penguin, and swaying kelp at the reef and the pier.
+- The place (`Toy/Places/BigFish.ts`, corals, rocks and swimmers in `Toy/SeaLand.ts`, fish in `Toy/SeaFolk.ts`, finds in `Toy/SeaFinds.ts`): each water a front of its own, its land mirrored as a whole with the rocks. The rocks and the hiding place are built from the rectangles of the rules, and all that swims is a kept toy. A guest of its own passes far behind each water: turtle, manta, sea cow, small whale, penguins, submarine, sunfish.

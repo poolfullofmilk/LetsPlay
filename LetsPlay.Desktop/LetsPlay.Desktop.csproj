@@ -5,7 +5,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <DebugType>embedded</DebugType>
         <Description>Party Games to Play with Friends Who Are Far Away</Description>
-        <Version>1.0.33</Version>
+        <Version>1.0.34</Version>
         <Product>LetsPlay</Product>
         <ScriptOutput>Party.js</ScriptOutput>
     </PropertyGroup>

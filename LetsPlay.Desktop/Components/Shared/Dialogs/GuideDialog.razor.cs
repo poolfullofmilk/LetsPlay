@@ -18,10 +18,13 @@ public partial class GuideDialog
             [
                 "You play 5 to 50 of the 76 mini games",
                 "Everyone takes turns to pick one of two",
-                "You win a star for every player you beat",
+                "A game pays 1 star and 1 for each rival you beat",
                 "The last game pays double",
+                "Surprise rounds bring a twist like Lights Out",
                 "A boss comes halfway for all of you to beat",
-                "The last winner wears the crown until someone beats them",
+                "The last winner wears the crown",
+                "Finish above the crown for 1 star more",
+                "Touch a lucky star first for 1 star more",
                 "Hold Tab for the scoreboard and press 1 to 6 to react",
             ]
         ),
@@ -36,6 +39,7 @@ public partial class GuideDialog
                 "A red bomb costs 3",
                 "Three hits in a row double the next one",
                 "A miss locks your clicks for a moment",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -73,6 +77,7 @@ public partial class GuideDialog
                 "Everyone on it shares its points",
                 "Right click dashes to shove rivals off",
                 "From 6 players there are two hills",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -84,6 +89,7 @@ public partial class GuideDialog
                 "Run over cells to paint them your color",
                 "Fresh paint stays wet so nobody can cover it at once",
                 "Buckets splash a big patch",
+                "A roller paints wider for 3s",
                 "The most cells wins",
             ]
         ),
@@ -103,7 +109,7 @@ public partial class GuideDialog
             "meteorShower",
             "Meteor Shower",
             true,
-            ["45s", "Runner"],
+            ["40s", "Runner"],
             [
                 "A red shadow shows where each meteor lands",
                 "Most are aimed at a runner",
@@ -115,11 +121,12 @@ public partial class GuideDialog
             "lightTrails",
             "Light Trails",
             true,
-            ["3 Rounds", "Runner"],
+            ["5 Rounds", "Runner"],
             [
                 "Your runner never stops and leaves a trail",
                 "Your mouse only steers it",
-                "Touching a trail or the wall puts you out",
+                "Touching a trail or a red wall puts you out",
+                "From round 2 red walls stand inside too",
                 "Every rival you outlast scores a point",
             ]
         ),
@@ -127,9 +134,10 @@ public partial class GuideDialog
             "sumoRing",
             "Sumo Ring",
             true,
-            ["3 Rounds", "Runner"],
+            ["3 or 5 Rounds", "Runner"],
             [
                 "Stay inside the shrinking ring",
+                "It closes in on a chalk circle somewhere new each round",
                 "Right click dashes to shove rivals out",
                 "Every rival you outlast scores a point",
             ]
@@ -150,12 +158,13 @@ public partial class GuideDialog
             "colorCall",
             "Color Call",
             true,
-            ["45s", "Runner"],
+            ["2 Rounds", "Runner"],
             [
                 "Stand on a tile of the called kind",
                 "The other tiles drop",
                 "From the third call some are tricks",
                 "Calls come quicker each time",
+                "Every rival you outlast scores a point",
             ]
         ),
         new(
@@ -166,26 +175,29 @@ public partial class GuideDialog
             [
                 "Grab coins as they appear",
                 "Gold ones pay 3",
-                "Dash into a rival to knock their coins loose",
+                "A magnet pulls coins to you for 3s",
+                "Dash into a rival to knock some of their coins loose",
+                "Points count double in the last 8s",
             ]
         ),
         new(
             "steadyHand",
             "Steady Hand",
             true,
-            ["28s", "Pointer"],
+            ["45s", "Pointer"],
             [
                 "Keep your pointer inside the gliding ring",
                 "Staying in for 2s doubles your points",
                 "Staying in for 5s triples them",
                 "The ring speeds up and shrinks",
+                "Points count double in the last 8s",
             ]
         ),
         new(
             "quickDraw",
             "Quick Draw",
             true,
-            ["7 Rounds", "Pointer"],
+            ["12 Rounds", "Pointer"],
             [
                 "Click the moment the light turns green",
                 "The three fastest score",
@@ -202,17 +214,17 @@ public partial class GuideDialog
                 "Watch the pads light up",
                 "Click them back in the same order",
                 "Each round adds a light",
-                "A wrong pad puts you out",
+                "A wrong pad or running out of time puts you out",
             ]
         ),
         new(
             "oddOneOut",
             "Odd One Out",
             true,
-            ["8 Rounds", "Pointer"],
+            ["11 Rounds", "Pointer"],
             [
                 "Click the one shape that differs",
-                "It differs in shape and later in shade or turn",
+                "It differs in shape and later in shade, size or turn",
                 "The first three to find it score",
                 "A wrong click locks you for a second",
             ]
@@ -227,6 +239,7 @@ public partial class GuideDialog
                 "A gem slows you down",
                 "Dash into a carrier to steal theirs",
                 "From 6 players there are two gems",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -244,30 +257,31 @@ public partial class GuideDialog
             "statues",
             "Statues",
             true,
-            ["1m", "Runner"],
+            ["3 Rounds", "Runner"],
             [
                 "Run for the finish while the music plays",
                 "Freeze when it stops",
                 "Moving while it is quiet sends you back to the start",
+                "Every rival you beat scores a point",
             ]
         ),
         new(
             "wordTrap",
             "Word Trap",
             true,
-            ["10 Rounds", "Pointer"],
+            ["14 Rounds", "Pointer"],
             [
                 "Click the shape you see or the shape the word says",
                 "The task above tells you which",
                 "The first three right answers score",
-                "A wrong one sits the round out",
+                "A wrong one and you sit the round out",
             ]
         ),
         new(
             "blindStop",
             "Blind Stop",
             true,
-            ["6 Rounds", "Pointer"],
+            ["10 Rounds", "Pointer"],
             [
                 "Click the moment the ball reaches the flag",
                 "It rolls on hidden in the fog",
@@ -291,26 +305,28 @@ public partial class GuideDialog
             "towerStack",
             "Tower Stack",
             true,
-            ["40s", "Pointer"],
+            ["3 Rounds", "Pointer"],
             [
-                "Click to drop your sliding block",
+                "Click to drop your moving block",
+                "Each round has its own width and crane",
                 "What hangs over the edge is cut off",
                 "Land it dead center to keep its width",
-                "Miss your tower and you are out",
-                "The tallest one wins",
+                "Miss your tower and it is done",
+                "All three towers count together",
             ]
         ),
         new(
             "spinJump",
             "Spin Jump",
             true,
-            ["50s", "Pointer"],
+            ["2 Rounds", "Pointer"],
             [
                 "Click to jump over the red bars",
                 "Stay down under the blue one",
                 "Amber means the bars are about to turn back",
                 "Jump to catch a heart",
                 "Three hits and you are out",
+                "Every rival you outlast scores a point",
             ]
         ),
         new(
@@ -330,7 +346,7 @@ public partial class GuideDialog
             "loneWolf",
             "Lone Wolf",
             true,
-            ["8 Rounds", "Pointer"],
+            ["12 Rounds", "Pointer"],
             [
                 "Pick one prize each round",
                 "A prize nobody else picked is yours",
@@ -360,6 +376,9 @@ public partial class GuideDialog
                 "Steer it round one of five racetracks",
                 "Stay close behind a rival or hit a pad for speed",
                 "Right click uses the item from a box",
+                "The further back you are the stronger your item",
+                "A magnet or a rocket goes for the next rival ahead",
+                "A storm slows everyone ahead of you",
                 "The most laps wins",
             ]
         ),
@@ -371,9 +390,10 @@ public partial class GuideDialog
             [
                 "Everyone is a plain walker in a crowd",
                 "Only your own screen shows which one is you",
-                "Walk onto a lit star to score",
+                "Stars light up anywhere on the square",
+                "Walk onto one to score",
                 "Right click tackles a rival for 2 points",
-                "Tackling a bot costs 1 and gives you away",
+                "Tackling anyone else costs 1 and gives you away",
             ]
         ),
         new(
@@ -385,7 +405,7 @@ public partial class GuideDialog
                 "Cross six lanes of traffic and back again",
                 "Every crossing scores",
                 "A car knocks you back to the curb you left",
-                "The cars speed up as the game goes",
+                "The cars speed up as the game goes on",
             ]
         ),
         new(
@@ -406,10 +426,11 @@ public partial class GuideDialog
             true,
             ["8 Rounds", "Pointer"],
             [
+                "The target and the pucks lie somewhere else each round",
                 "Point where your puck should stop",
                 "All pucks slide at once",
                 "Pucks knock each other away",
-                "The three closest to the target score",
+                "The three closest on the target score",
             ]
         ),
         new(
@@ -422,14 +443,14 @@ public partial class GuideDialog
                 "Redraw it from memory in one line",
                 "Click to start your line and again to finish it",
                 "The closer your line the more points",
-                "The shape counts most even a little off its place",
+                "Your shape counts more than its place",
             ]
         ),
         new(
             "caveFlight",
             "Cave Flight",
             true,
-            ["3 Rounds", "Pointer"],
+            ["4 Rounds", "Pointer"],
             [
                 "Click to flap through the cave",
                 "Touch the rock and you are out",
@@ -444,7 +465,8 @@ public partial class GuideDialog
             ["3 Rounds", "Runner"],
             [
                 "You never stop gliding",
-                "Every tile you cross cracks and then opens",
+                "Tiles crack and open after a few crossings",
+                "Later rounds begin with ponds in the ice",
                 "Right click leaps over open water",
                 "Every rival you outlast scores a point",
             ]
@@ -482,17 +504,18 @@ public partial class GuideDialog
                 "Sheep run from your dog so get behind them",
                 "Every sheep in your own pen is a point",
                 "The black one is worth 3",
-                "Right click barks and scares them all",
+                "Right click barks and scares every sheep near you",
             ]
         ),
         new(
             "fairShare",
             "Fair Share",
             true,
-            ["8 Rounds", "Pointer"],
+            ["10 Rounds", "Pointer"],
             [
                 "One click cuts the treat through the pin",
                 "Make both halves as equal as you can",
+                "Some have holes and some lie there in pieces",
                 "You have 7s and no second try",
                 "The three closest score",
             ]
@@ -507,31 +530,33 @@ public partial class GuideDialog
                 "A hit is a point and 2 from far away",
                 "Tables stop pies",
                 "Grab the cake for a throw that splashes",
+                "Points count double in the last 8s",
             ]
         ),
         new(
             "fruitSlice",
             "Fruit Slice",
             true,
-            ["1m5s", "Pointer"],
+            ["1m20s", "Pointer"],
             [
                 "Swipe quickly through the fruit without clicking",
                 "From the third fruit in one swipe each counts 2",
                 "The small golden one pays 5",
                 "A bomb costs 3 points",
+                "Points count double in the last 8s",
             ]
         ),
         new(
             "goldenGoal",
             "Golden Goal",
             true,
-            ["3 Halves", "Runner"],
+            ["6 Rounds", "Runner"],
             [
                 "Run into the ball to kick it",
                 "Right click dashes to shoot or to shove a rival",
                 "A goal pays your team 1 and the scorer 2",
                 "Goals in the last 5s count double",
-                "Every half draws new teams",
+                "Every round draws new teams",
             ]
         ),
         new(
@@ -565,7 +590,7 @@ public partial class GuideDialog
             "chainReaction",
             "Chain Reaction",
             true,
-            ["5 Rounds", "Pointer"],
+            ["7 Rounds", "Pointer"],
             [
                 "One click a round lights a firework",
                 "Every lantern it touches goes up too",
@@ -609,7 +634,7 @@ public partial class GuideDialog
                 "The last round asks only once they are gone",
                 "Your pointer hides while you count",
                 "Pick your number within 6s",
-                "An exact count pays 5 points",
+                "An exact count pays 5 points and each one off costs 1",
             ]
         ),
         new(
@@ -629,12 +654,13 @@ public partial class GuideDialog
             "tugOfWar",
             "Tug of War",
             true,
-            ["3 Rounds", "Pointer"],
+            ["5 Rounds", "Pointer"],
             [
                 "Click anywhere as the ring meets the drum",
                 "The closer to the beat the harder you pull",
                 "A click off the beat slips",
-                "A round pays your side 3 points",
+                "Everyone on the winning side gets 3 points",
+                "The best puller of each side gets 1 more",
             ]
         ),
         new(
@@ -647,21 +673,25 @@ public partial class GuideDialog
                 "Catch whoever your sign beats for a point",
                 "Green rings can be caught and red rings catch you",
                 "Whoever you catch comes back with a sign that beats you",
-                "Everyone gets a new sign every 12s",
+                "Signs change every 12s or every 6s with 2 players",
                 "Every game has another playground to run round",
+                "Points count double in the last 8s",
             ]
         ),
         new(
             "miniGolf",
             "Mini Golf",
             true,
-            ["6 Holes", "Pointer"],
+            ["10 Holes", "Pointer"],
             [
                 "Point where the ball should roll and click",
                 "Further away means a harder putt",
-                "The fewest putts on a hole pay 6",
+                "One putt pays 6 and every further one takes 1 off",
                 "The first ball in earns 1 extra",
-                "Arrows pull the ball and pipes carry it on",
+                "Arrows and fans push the ball and pipes carry it on",
+                "Kickers shoot it back and bowls pull it in",
+                "Hit a ramp hard to fly over water and walls",
+                "The last hole has wheels that carry the ball round",
                 "Water puts the ball back where you putted",
             ]
         ),
@@ -677,6 +707,7 @@ public partial class GuideDialog
                 "A line of 5 or more pays double",
                 "Swim through a rival's line to cut it loose",
                 "Every game has another pond to swim round",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -705,6 +736,7 @@ public partial class GuideDialog
                 "Only fish up to 20 kg fit in the hiding place",
                 "Leave the red lane before the shark comes",
                 "Three of six happenings come by in every game",
+                "The heaviest fish wins",
             ]
         ),
         new(
@@ -758,8 +790,10 @@ public partial class GuideDialog
                 "Right click fires three balls from each side",
                 "A hit scores 1 and sinking a ship 2 more",
                 "Islets stop cannonballs and crates pay 2",
+                "A crate with a heart mends your ship too",
                 "Two of six perils come up in every game",
                 "A sunk ship is back after 1.5s",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -788,6 +822,7 @@ public partial class GuideDialog
                 "The sea draws back in the shape of the next wave",
                 "A wave takes everything you carry",
                 "Rocks, piers and boats break a wave",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -802,6 +837,7 @@ public partial class GuideDialog
                 "Old shoes are worth nothing and come up slowly",
                 "What stings or pinches holds your line for 1.5s",
                 "Every water has its own fish and its own trick",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -810,6 +846,7 @@ public partial class GuideDialog
             true,
             ["1m10s", "Runner"],
             [
+                "Everything in a ring of light can be eaten",
                 "Crumbs are worth 1 and the cheese 4",
                 "Stay out of the cats' light",
                 "Hide behind the furniture or in a mouse hole",
@@ -824,12 +861,13 @@ public partial class GuideDialog
             true,
             ["1m6s", "Pointer"],
             [
-                "Click a group of the same jellies that touch",
-                "Hold the pointer on a group to see what it pays",
-                "Two pay 1 and six pay 9",
-                "A bomb takes all around it and a rainbow joins any kind",
-                "A lone jelly stops your clicks for 0.4s",
-                "Every 22s another box comes in and slides another way",
+                "Click two neighbors or drag one onto the other to swap them",
+                "A row of three pays 1, four pay 3 and five pay 6",
+                "Each step of a chain pays one more",
+                "A swap that makes no row goes back and stops you for 1s",
+                "Four leave a bomb and five a rainbow that joins any kind",
+                "Everyone gets the same jellies and a new box every 22s",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -843,7 +881,7 @@ public partial class GuideDialog
                 "Without a balloon you are out for the round",
                 "Everyone you outlast is a point too",
                 "From 12s a bird pops a balloon of whoever has most",
-                "Wind, thorns and small rings change every round",
+                "Later rounds bring wind, thorns and a small ring",
             ]
         ),
         new(
@@ -872,6 +910,7 @@ public partial class GuideDialog
                 "Sudden moves tip your glasses over",
                 "Bump a rival to spill their tray",
                 "Rain, wind, a dog or dancers get in your way",
+                "Points count double in the last 8s",
             ]
         ),
         new(
@@ -927,7 +966,8 @@ public partial class GuideDialog
                 "A wind of 3 is 3 rings so aim that far against it",
                 "Your aim sways so time your click",
                 "Every round has another target",
-                "The wind turns in every even round from 4",
+                "In every even round from 4 the wind turns once",
+                "The small sign shows the wind to come and when",
             ]
         ),
         new(
@@ -942,18 +982,20 @@ public partial class GuideDialog
                 "More balls come in and each flies its own way",
                 "Twins part at the first kick and then count as two",
                 "A ball in the water is gone for 2.5s",
+                "Points count double in the last 8s",
             ]
         ),
         new(
             "untangle",
             "Untangle",
             true,
-            ["5 Rounds", "Pointer"],
+            ["8 Rounds", "Pointer"],
             [
                 "Click a button to lift it and click again to drop it",
                 "Red threads cross or run under a button",
                 "Be done when no thread is red",
                 "Buttons with stitches around them are sewn fast",
+                "Lead every thread around the pincushion where one lies",
                 "The first three get 4, 3 and 2 and the rest 1",
                 "A tie goes to the fewest crossings left",
             ]
@@ -969,7 +1011,7 @@ public partial class GuideDialog
                 "Click where it swings most to slide a bolt back",
                 "A wrong click jams the dial for 0.8s",
                 "Each bolt is a point and the first three get 3, 2 and 1",
-                "Every safe has a trick of its own",
+                "Every safe after the first has a trick of its own",
             ]
         ),
         new(
@@ -994,11 +1036,12 @@ public partial class GuideDialog
             [
                 "Run into the glowing crystals to hit the golem",
                 "Dash into them for 3 hits",
-                "It gets quicker and angrier in each of its 4 stages",
+                "It gets quicker and angrier in each of its 5 stages",
                 "Stand in a green lane when it stomps",
                 "Run along with its beam",
                 "Step out of everything red before it bursts",
                 "Keep away from the boulder that rolls after you",
+                "In its last stage storms leave only the green ground safe",
                 "Beating it gives everyone a star",
             ]
         ),
@@ -1006,14 +1049,16 @@ public partial class GuideDialog
             "treasureTrail",
             "Treasure Trail",
             false,
-            ["2 to 10 Players", "5 Boards"],
+            ["2 to 10 Players", "6 Boards"],
             [
-                "Walk a board between the mini games",
-                "The most treasures wins",
+                "Collect the most treasures on a board between mini games",
+                "The host picks the board or the player count does",
+                "Use one of 35 items before you roll",
                 "Click to roll and pick your way at every fork",
-                "Walk past a shop or the merchant to spend your stars",
+                "Pass a shop or the merchant to spend your stars",
                 "Bring the key to the chest for 3 treasures",
-                "Stop where a rival stands to duel for stars",
+                "Once a round rivals who meet play one of 6 duels for stars",
+                "A ghost hunts whoever leads and takes a treasure",
                 "At 0 hearts you drop a treasure",
                 "Hover anything to see what it does",
             ]

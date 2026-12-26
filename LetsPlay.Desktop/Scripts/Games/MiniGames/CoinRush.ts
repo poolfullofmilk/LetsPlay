@@ -1,12 +1,15 @@
-import type { Effect, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
-import { apart, clamp, inBand, roomiest } from "../Geometry.ts";
+import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Positions, Random, BySlot, SomeSlots } from "../Contract.ts";
+import { apart, clamp, fenceOf, inBand, mix, roomiest } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun, nearestTo } from "../Runner.ts";
-import { block, disc, flame, glint, line, type Paint, shadow, shape, type Spot, torch, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShadows, ease, fadeFor, fadeOutFor, hudHeight, popFor, strokes, terrain } from "../Theme.ts";
+import { aloft, block, disc, flame, glint, line, type Paint, shadow, shape, type Spot, torch, vignette, flood, ring } from "../Scenery.ts";
+import { alpha, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawProgressRing, drawShadows, ease, fadeFor, fadeOutFor, hudHeight, popFor, ringGap, strokes, terrain } from "../Theme.ts";
 import { knockedMarks, lead, zeros } from "../Rounds.ts";
+import { drawTomb, showCoin, stirTomb } from "../Toy/Places/CoinRush.ts";
+import { layAhead } from "../Toy/Toys.ts";
+import { drawProp } from "../TreasureTrail/Props.ts";
 
 export const kinds = {
     silver: { radius: 18, points: 1, life: 12000 },
@@ -27,6 +30,11 @@ export interface Coin extends Point {
 
 type CoinView = Omit<Coin, "id">;
 
+interface Magnet extends Point {
+    born: number;
+    ends: number;
+}
+
 export interface CoinRushGame extends MiniGameState {
     endsAt: number;
     random: Random;
@@ -34,6 +42,9 @@ export interface CoinRushGame extends MiniGameState {
     nextAt: number;
     nextId: number;
     coins: Coin[];
+    magnet: Magnet | null;
+    magnetAt: number;
+    pulls: SomeSlots;
     held: BySlot;
     loosened: BySlot;
     knocked: { [slot: number]: number | undefined };
@@ -44,6 +55,8 @@ interface CoinRushView {
     endsAt: number;
     starts: { [slot: number]: Point };
     coins: { [id: string]: CoinView };
+    magnet: Magnet | null;
+    pulls: SomeSlots;
     held: BySlot;
 }
 
@@ -58,8 +71,11 @@ const dropShare = 0.2;
 export const dropMost = 5;
 export const scatter: [number, number] = [80, 140];
 
+export const magnet = { radius: 28, first: 7000, every: 10000, life: 6000, reach: 130, lasts: 3000 };
+
 export const flyFor = 400;
 const spotTries = 8;
+const walls = fenceOf(hudHeight, boardHeight - hudHeight);
 
 export const rateOf = (present: number) => baseRate + perPlayer * Math.max(0, present - 2);
 
@@ -67,13 +83,22 @@ const onBoard = (coin: Coin, now: number) => coin.takenAt === undefined && now <
 
 const readyAt = (coin: Coin) => coin.born + (coin.from ? flyFor : 0);
 
+const spotIn = (random: Random, radius: number): Point => ({ x: between(random, radius, boardWidth - radius), y: between(random, hudHeight + radius, boardHeight - hudHeight - radius) });
+
 const spawn = (game: CoinRushGame, now: number, positions: Positions) => {
     const kind: CoinKind = game.random() < goldShare ? "gold" : "silver";
     const { radius, life } = kinds[kind];
     const others = [...game.slots.flatMap((slot) => positions[slot] ?? []), ...game.coins.filter((coin) => onBoard(coin, now))];
-    const best = roomiest(spotTries, others, () => ({ x: between(game.random, radius, boardWidth - radius), y: between(game.random, hudHeight + radius, boardHeight - hudHeight - radius) }));
+    const best = roomiest(spotTries, others, () => spotIn(game.random, radius));
     const born = Math.round(now) + lead;
     game.coins.push({ id: game.nextId++, kind, ...inBand(best, radius), born, ends: born + life });
+};
+
+const dropMagnet = (game: CoinRushGame, positions: Positions) => {
+    const richest = Math.max(...Object.values(game.held));
+    const rich = game.slots.flatMap((slot) => (game.held[slot] === richest ? (positions[slot] ?? []) : []));
+    game.magnet = { ...inBand(roomiest(spotTries, rich, () => spotIn(game.random, magnet.radius)), magnet.radius), born: game.magnetAt, ends: game.magnetAt + magnet.life };
+    game.magnetAt += magnet.every;
 };
 
 const knockLoose = (game: CoinRushGame, by: number, victim: number, at: Point, now: number, effects: Effect[]) => {
@@ -101,7 +126,7 @@ export const coinAt = (coin: CoinView, now: number) => {
         x: from.x + (coin.x - from.x) * flown,
         y: from.y + (coin.y - from.y) * flown,
         radius: kinds[coin.kind].radius,
-        alpha: clamp((coin.ends - now) / fadeOutFor, 0, ease(age / fadeFor)),
+        alpha: clamp((coin.ends - now) / fadeOutFor, 0, coin.from ? 1 : ease(age / fadeFor)),
     };
 };
 
@@ -295,15 +320,43 @@ const drawCoins = (context: Paint, coins: readonly Shown[], gold: boolean) => {
     context.fill();
 };
 
+const pullFor = 200;
+const [lyingSize, heldSize] = [1, 0.5];
+const drawMagnets = (context: Paint, view: CoinRushView, { now, positions }: DrawPage) => {
+    layAhead("coinRush magnet", () => {
+        for (const size of [lyingSize, heldSize]) drawProp(context, "magnet", 0, 0, { size });
+    });
+    const lying = view.magnet;
+    if (lying && now >= lying.born) {
+        context.globalAlpha = clamp((lying.ends - now) / fadeOutFor, 0, ease((now - lying.born) / fadeFor));
+        drawGlow(context, lying.x, lying.y, 90, colours.danger);
+        aloft(context, lying.x, lying.y, 34, 18, 0.8);
+        drawProp(context, "magnet", lying.x, lying.y, { size: lyingSize, turn: 0.25 * Math.sin(now / 300) });
+        context.globalAlpha = 1;
+    }
+    for (const [key, until] of Object.entries(view.pulls)) {
+        const spot = positions?.[Number(key)];
+        const left = (until ?? 0) - now;
+        if (!spot || left <= 0) continue;
+        for (let wave = 0; wave < 3; wave++) {
+            const share = (now / 900 + wave / 3) % 1;
+            ring(context, alpha(colours.danger, 0.6 * share), strokes.ring, spot.x, spot.y, mix(magnet.reach, runnerRadius, share));
+        }
+        drawProgressRing(context, spot.x, spot.y, runnerRadius + ringGap, left / magnet.lasts, colours.warning);
+        aloft(context, spot.x, spot.y - runnerRadius * 2.6, 17, runnerRadius * 2.6);
+        drawProp(context, "magnet", spot.x, spot.y - runnerRadius * 2.6, { size: heldSize });
+    }
+};
+
 export default {
     id: "coinRush",
     title: "Coin Rush",
-    rules: ["Grab the most coins", "Gold pays 3", "Right click knocks coins out of rivals"],
+    rules: ["Grab coins and magnets", "Gold pays 3", "Right click knocks coins out of rivals"],
     blurb: "Grab coins and rob your rivals",
     track: "party",
     mouse: "run",
-    golden: "held",
     twists: "all",
+    golden: "held",
     level: true,
 
     start: (slots, random, goAt, spots) => ({
@@ -314,6 +367,9 @@ export default {
         nextAt: goAt,
         nextId: 0,
         coins: [],
+        magnet: null,
+        magnetAt: goAt + magnet.first,
+        pulls: {},
         held: zeros(slots),
         loosened: zeros(slots),
         knocked: {},
@@ -326,9 +382,19 @@ export default {
             if (game.coins.filter((coin) => onBoard(coin, now)).length < most) spawn(game, now, positions);
             game.nextAt += (1000 / rateOf(present)) * between(game.random, 0.5, 1.5);
         }
+        if (now >= game.magnetAt - lead && game.magnetAt < game.endsAt - magnet.lasts) dropMagnet(game, positions);
+        if (game.magnet && now >= game.magnet.born) {
+            const taker = nearestTo(game.magnet, game.slots, positions, runnerRadius + magnet.radius);
+            if (taker !== null) {
+                game.pulls[taker] = Math.round(now) + magnet.lasts;
+                effects.push({ kind: "sound", name: "magnet", slot: taker });
+            }
+            if (taker !== null || now >= game.magnet.ends) game.magnet = null;
+        }
+        const pulling = game.slots.filter((slot) => now < (game.pulls[slot] ?? 0));
         for (const coin of game.coins) {
             if (!onBoard(coin, now) || now < readyAt(coin)) continue;
-            const taker = nearestTo(coin, game.slots, positions, runnerRadius + kinds[coin.kind].radius);
+            const taker = nearestTo(coin, game.slots, positions, runnerRadius + kinds[coin.kind].radius) ?? nearestTo(coin, pulling, positions, magnet.reach);
             if (taker === null) continue;
             coin.takenBy = taker;
             coin.takenAt = Math.round(now);
@@ -346,12 +412,14 @@ export default {
         endsAt: game.endsAt,
         starts: game.starts,
         coins: Object.fromEntries(game.coins.map(({ id, ...coin }) => [id, coin])),
+        magnet: game.magnet,
+        pulls: game.pulls,
         held: game.held,
     }),
 
     marks: knockedMarks,
 
-    control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
+    control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls }),
 
     bot: (view, { slot, now, at, positions, luck }) => {
         const rich = Object.entries(positions).find(([key, spot]) => spot && Number(key) !== slot && (view.held[Number(key)] ?? 0) >= 4 && apart(spot, at) < 100 && luck(`rob ${key} ${Math.floor(now / 500)}`) < 0.3);
@@ -361,15 +429,20 @@ export default {
             const spot = coinAt(coin, now);
             return [{ spot, worth: kinds[coin.kind].points * 250 - apart(spot, at) + luck(`pick ${id}`) * 150 }];
         });
+        if (view.magnet && now >= view.magnet.born + 250 + luck(`magnet ${view.magnet.born}`) * 450) options.push({ spot: { ...view.magnet, kind: "gold", radius: magnet.radius, alpha: 1 }, worth: 900 - apart(view.magnet, at) });
         const best = options.reduce<(typeof options)[number] | null>((most, option) => (!most || option.worth > most.worth ? option : most), null);
         return best ? { x: best.spot.x, y: best.spot.y } : null;
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "coinRush", "vault", paintVault);
-        for (const [x, y] of torches) flame(context, x, y - 28, page.now);
         const coins = Object.values(view.coins);
         const spots = coins.filter((coin) => coin.takenAt === undefined && page.now >= coin.born && page.now < coin.ends).map((coin) => coinAt(coin, page.now));
+        const isBuilt = drawTomb(context);
+        if (isBuilt) stirTomb(context, page.now, Object.values(page.positions ?? {}).flatMap((spot) => spot ?? []), spots.some(({ kind }) => kind === "gold"));
+        else {
+            drawLayer(context, "coinRush", "vault", paintVault);
+            for (const [x, y] of torches) flame(context, x, y - 28, page.now);
+        }
         drawShadows(context, spots.filter((spot) => spot.alpha >= 1).map(boxOf));
         for (const spot of spots.filter((spot) => spot.alpha < 1)) {
             context.globalAlpha = spot.alpha;
@@ -381,7 +454,12 @@ export default {
             drawGlow(context, spot.x, spot.y, 74, colours.warning);
         }
         context.globalAlpha = 1;
-        for (const gold of [false, true]) {
+        const isMinted = isBuilt && [...spots].sort((one, other) => Number(one.kind === "gold") - Number(other.kind === "gold")).map(({ kind, x, y, alpha: shown }) => {
+            context.globalAlpha = shown;
+            return showCoin(context, kind, x, y);
+        }).every((isShown) => isShown);
+        context.globalAlpha = 1;
+        for (const gold of isMinted ? [] : [false, true]) {
             const kind = spots.filter((spot) => (spot.kind === "gold") === gold);
             drawCoins(context, kind.filter((spot) => spot.alpha >= 1), gold);
             for (const spot of kind.filter((spot) => spot.alpha < 1)) {
@@ -396,13 +474,19 @@ export default {
         }
         for (const coin of coins) {
             if (coin.takenAt === undefined || coin.takenBy === undefined) continue;
-            const share = (page.now - coin.takenAt) / popFor;
+            const [share, flown] = [(page.now - coin.takenAt) / popFor, (page.now - coin.takenAt) / pullFor];
+            const to = page.positions?.[coin.takenBy];
+            if (to && flown >= 0 && flown < 1 && coin.takenAt < (view.pulls[coin.takenBy] ?? 0)) {
+                const spot = { kind: coin.kind, radius: kinds[coin.kind].radius, x: mix(coin.x, to.x, flown ** 2), y: mix(coin.y, to.y, flown ** 2), alpha: 1 };
+                if (!showCoin(context, coin.kind, spot.x, spot.y)) drawCoins(context, [spot], coin.kind === "gold");
+            }
             for (let spark = 0; spark < 6 && share >= 0 && share < 1; spark++) {
                 const reach = 12 + ease(share) * 34;
                 glint(context, alpha(coin.kind === "gold" ? colours.warning : terrain.cap, 1 - share), coin.x + Math.cos(spark * 1.05 + coin.x) * reach, coin.y + Math.sin(spark * 1.05 + coin.x) * reach, 7 * (1 - share));
             }
             drawPop(context, `+${kinds[coin.kind].points}`, coin.x, coin.y, page.now - coin.takenAt, lookOf(coin.takenBy).colour);
         }
+        drawMagnets(context, view, page);
     },
 
     scoreOf: (view, slot) => String(view.held[slot] ?? 0),

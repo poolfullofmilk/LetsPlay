@@ -1,11 +1,14 @@
 import { type BySlot, type DrawPage, type MiniGame, type MiniGameState, type Point, type Random, isClick, pointing } from "../Contract.ts";
-import { clamp } from "../Geometry.ts";
+import { clamp, mix, smooth } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
-import { drawMarker, drawMarkers, drawShape, lookOf } from "../Players.ts";
+import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
 import { beam, block, disc, frame, line, shadow, shape, type Paint, type Spot, vignette, wash, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawNotice, drawPop, drawText, ease, fadeFor, pointerSize, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawPop, drawSoon, drawText, ease, fadeFor, glideOf, pointerSize, shiverOf, sizes, strokes, terrain, toldAhead, drawShadows } from "../Theme.ts";
 import { grace, lead, zeros, allHidden } from "../Rounds.ts";
+import { drawToyBall, drawToyBoard, drawToyNet } from "../Toy/Basketball.ts";
+import { alfama, drawLisbon } from "../Toy/Places/Hoops.ts";
+import { hasToys } from "../Toy/Toys.ts";
 
 interface Shot {
     spot: number;
@@ -110,8 +113,6 @@ interface Flight {
 }
 
 const hitSounds = { ring: "tick", board: "bump", floor: "kick" } as const;
-
-const rivalStrength = 0.42;
 
 const stepFor = 1000 / 120;
 const stepSeconds = 1 / 120;
@@ -358,14 +359,25 @@ const drawEvening = (context: Paint, view: HoopsView, now: number) => {
     const played = now - view.endsAt + playFor;
     for (const { x, y, lit } of panes) if (played > lit * playFor * 1.3 - 12000) block(context, alpha(colours.warning, 0.62), x, y, 10, 14, 1);
     drawCat(context, now);
-    const warm = played < 2600 ? 0 : played < 3500 ? (Math.sin(played / 23) > 0.2 ? 0.7 : 0.15) : 1;
-    disc(context, warm ? colours.warning : terrain.slab, lampAt.x - 4, lampAt.y + 2, 17, 6);
+    disc(context, warmAt(played) ? colours.warning : terrain.slab, lampAt.x - 4, lampAt.y + 2, 17, 6);
+};
+
+const warmAt = (played: number) => {
+    const up = clamp((played - 2600) / 1400, 0, 1);
+    return smooth(up) * (0.85 + 0.15 * Math.cos(up * Math.PI * 6));
+};
+const drawLamplight = (context: Paint, warm: number, isLisbon: boolean) => {
     if (!warm) return;
+    context.save();
     context.globalAlpha = warm;
-    beam(context, colours.warning, 0.26, [lampAt.x - 4, lampAt.y + 2], [lampAt.x - 250, floorY + 30], 34, 760);
+    if (isLisbon) drawGlow(context, lampAt.x - 4, lampAt.y + 4, 260, colours.warning);
+    else beam(context, colours.warning, 0.26, [lampAt.x - 4, lampAt.y + 2], [lampAt.x - 250, floorY + 30], 34, 760);
     drawGlow(context, lampAt.x - 4, lampAt.y + 4, 120, colours.warning);
-    disc(context, alpha(colours.warning, 0.1), lampAt.x - 250, floorY + 26, 400, 46);
-    context.globalAlpha = 1;
+    context.translate(lampAt.x - (isLisbon ? 120 : 250), floorY + 26);
+    context.scale(1, 0.13);
+    context.globalAlpha = warm * 0.5;
+    drawGlow(context, 0, 0, 480, colours.warning);
+    context.restore();
 };
 
 const netDeep = 84;
@@ -408,6 +420,17 @@ const drawBasketball = (context: Paint, x: number, y: number, turn: number, stre
     const base = context.globalAlpha;
     context.globalAlpha = base * strength;
     if (golden) for (const reach of [2, 3.6]) drawGlow(context, x, y, ballRadius * reach, colours.warning);
+    if (!drawToyBall(context, x, y, turn, golden)) paintBall(context, x, y, turn, golden);
+    if (slot !== null) {
+        disc(context, colours.chrome, x, y, 14);
+        drawMarker(context, slot, x, y, 8);
+    } else if (golden) {
+        disc(context, colours.warning, x, y, 15);
+        drawText(context, "3", x, y, { size: sizes.body, weight: 700, colour: colours.chrome, align: "center" });
+    }
+    context.globalAlpha = base;
+};
+const paintBall = (context: Paint, x: number, y: number, turn: number, golden: boolean) => {
     context.save();
     context.translate(x, y);
     disc(context, golden ? colours.warning : terrain.lava, 0, 0, ballRadius);
@@ -436,28 +459,20 @@ const drawBasketball = (context: Paint, x: number, y: number, turn: number, stre
     context.fillStyle = light;
     context.fillRect(-ballRadius, -ballRadius, ballRadius * 2, ballRadius * 2);
     context.restore();
-    if (slot !== null) {
-        disc(context, colours.chrome, x, y, 14);
-        drawMarker(context, slot, x, y, 8);
-    } else if (golden) {
-        disc(context, colours.warning, x, y, 15);
-        drawText(context, "3", x, y, { size: sizes.body, weight: 700, colour: colours.chrome, align: "center" });
-    }
-    context.globalAlpha = base;
 };
 
-const drawShooter = (context: Paint, slot: number, x: number, lift: number, holds: boolean, yours: boolean) => {
+const drawShooter = (context: Paint, slot: number, x: number, lift: number, up: number) => {
     const { colour } = lookOf(slot);
     const hip = floorY - 34 - lift;
-    shadow(context, x, floorY, 26 - lift * 0.2);
+    if (hasToys()) alfama.cast(context, x, floorY, 40, 78, { up: lift });
+    else shadow(context, x, floorY, 26 - lift * 0.2);
     for (const side of [-1, 1]) {
         line(context, colour, 6, [[x + side * 9, hip], [x + side * (10 + lift * 0.12), hip + 28]]);
         block(context, terrain.cap, x + side * (10 + lift * 0.12) - (side > 0 ? 6 : 10), hip + 25, 16, 8, 4);
-        line(context, colour, 6, holds ? [[x + side * 19, hip - 22], [x + side * 31, hip - 48], [x + side * 17, handsY + 14 - lift]] : [[x + side * 19, hip - 22], [x + side * 29, hip - 8], [x + side * 24, hip + 8]]);
+        const swing = Math.sin(up * Math.PI);
+        line(context, colour, 6, [[x + side * 19, hip - 22], [x + side * (mix(29, 31, up) + 5 * swing), mix(hip - 8, hip - 48, up)], [x + side * (mix(24, 17, up) + 24 * swing), mix(hip + 8, handsY + 14 - lift, up)]]);
     }
-    if (yours) return drawMarkers(context, [{ slot, x, y: hip - 20, size: 24 }]);
-    drawShape(context, lookOf(slot).shape, x, hip - 20, 27, colours.chrome);
-    drawMarker(context, slot, x, hip - 20, 24);
+    drawMarkers(context, [{ slot, x, y: hip - 20, size: 24 }]);
 };
 
 let thrown: { clickedAt: number; shot: Shot | null } | null = null;
@@ -476,18 +491,31 @@ export const yourThrow = (view: HoopsView, { now, you, clickedAt, pointer }: Pic
     return { shot: said, early: said.at < guess.at + grace ? (said.at - guess.at) * (1 - ease((now - said.at - 350) / 500)) : 0 };
 };
 
-const drawThrown = (context: Paint, path: Point[], steps: number, aside: number, tail: boolean, slot: number | null, golden: boolean) => {
-    const at = Math.floor(steps);
-    const [before, after] = [path[at], path[at + 1]];
-    if (!before || !after) return;
-    if (tail) for (let back = 6; back > 0; back--) if (at >= back * 2) disc(context, alpha(golden ? colours.warning : terrain.lava, 0.2 - back * 0.025), path[at - back * 2].x, path[at - back * 2].y, ballRadius * (0.9 - back * 0.09));
-    drawBasketball(context, before.x + (after.x - before.x) * (steps - at) + aside, before.y + (after.y - before.y) * (steps - at), steps / 18, ease((path.length - steps) / 60), slot, golden);
+const tailFor = 100;
+const drawThrown = (context: Paint, path: Point[], steps: number, aside: number, tail: number, slot: number | null, golden: boolean) => {
+    if (steps < 0 || steps >= path.length - 1) return;
+    const spotAt = (step: number): Spot => {
+        const [before, after] = [path[Math.floor(step)], path[Math.floor(step) + 1]];
+        return [mix(before.x, after.x, step % 1) + aside, mix(before.y, after.y, step % 1)];
+    };
+    const [spot, from] = [spotAt(steps), spotAt(Math.max(0, steps - Math.max(0, tail) / stepFor))];
+    if (Math.hypot(spot[0] - from[0], spot[1] - from[1]) > 4) beam(context, golden ? colours.warning : terrain.lava, 0.5, spot, from, ballRadius * 1.7, 4);
+    drawBasketball(context, ...spot, steps / 18, ease((path.length - steps) / 60), slot, golden);
 };
 
-const drawSpots = (context: Paint, view: HoopsView, at: number, tries: number) => {
-    const x = view.spots[at];
-    for (const [spot, strength] of [[at + 1, alphas.faded], [at, alphas.others]]) ring(context, alpha(view.golds.includes(spot) ? colours.warning : terrain.cap, strength), strokes.thin, view.spots[spot], floorY + 2, 40, 13);
-    for (let ball = 1; ball <= mostTries; ball++) disc(context, alpha(view.golds.includes(at) ? colours.warning : terrain.lava, ball < tries ? 0.2 : 1), x + (ball - 2) * 20, floorY + 30, 6);
+const drawSpots = (context: Paint, view: HoopsView, at: number, tries: number, now: number) => {
+    for (const stand of [at - 1, at]) {
+        const share = smooth(glideOf(`stand ${stand}`, stand === at, now, fadeFor, fadeFor, Number(!at)));
+        if (!share || stand < 0) continue;
+        context.globalAlpha = share;
+        for (const [spot, strength] of [[stand + 1, alphas.faded], [stand, alphas.others]]) ring(context, alpha(view.golds.includes(spot) ? colours.warning : terrain.cap, strength), strokes.thin, view.spots[spot], floorY + 2, 40, 13);
+        for (let ball = 1; ball <= mostTries; ball++) {
+            const x = view.spots[stand] + (ball - 2) * 20;
+            context.globalAlpha = share * mix(0.2, 1, smooth(glideOf(`ball ${stand} ${ball}`, stand === at && ball >= tries, now)));
+            disc(context, domed(context, view.golds.includes(stand) ? colours.warning : terrain.lava, x, floorY + 30, 6), x, floorY + 30, 6);
+        }
+    }
+    context.globalAlpha = 1;
 };
 
 const dotsFor = 500;
@@ -510,6 +538,7 @@ export default {
     track: "stadium",
     mouse: "point",
     air: "paper",
+    luckySpots: () => [[130, 300], [130, 420], [130, 540]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => {
         const spots = spotsOf(random);
@@ -519,9 +548,9 @@ export default {
     tick: (game, now, _positions, _lags, effects) => {
         for (const slot of game.slots) land(game, slot, now);
         const slideAt = game.endsAt - slideFor;
-        if (game.told || now < slideAt - lead) return;
+        if (game.told || now < slideAt - toldAhead - lead) return;
         game.told = true;
-        effects.push({ kind: "sound", name: "signal", at: slideAt });
+        effects.push({ kind: "sound", name: "whistle", at: slideAt - toldAhead });
     },
 
     click: (game, slot, message, now, effects) => {
@@ -573,9 +602,9 @@ export default {
 
     draw: (context, view, page) => {
         const { now, you } = page;
-        const ring = ringAt(view.endsAt, now);
-        drawLayer(context, "hoops", "court", paintCourt, 2.0);
-        drawEvening(context, view, now);
+        const slidesIn = view.endsAt - slideFor - now;
+        const ring = ringAt(view.endsAt, now) + shiverOf(slidesIn);
+        const played = now - view.endsAt + playFor;
         const shooters = Object.entries(view.shooters)
             .map(([key, { shot: said }]) => {
                 const slot = Number(key);
@@ -591,35 +620,48 @@ export default {
             return view.spots[spot] - 42 * Math.min(1, ahead) - 24 * Math.max(0, ahead - 1);
         };
         const mine = shooters.find((shooter) => shooter.yours);
-        if (mine) drawSpots(context, view, mine.spot, mine.tries);
-        drawBoard(context, ring);
-        drawRing(context, ring, false);
+        const dropped = Math.max(...shooters.map(({ flight }) => (flight?.in && now >= flight.in ? flight.in : -Infinity)));
+        const isLisbon = drawLisbon(context, now, played, now - dropped, warmAt(played), shooters.some(({ shot, readyAt }) => shot && now < readyAt));
+        if (!isLisbon) {
+            drawLayer(context, "hoops", "court", paintCourt, 2.0);
+            drawEvening(context, view, now);
+        }
+        drawLamplight(context, warmAt(played), isLisbon);
+        if (mine) drawSpots(context, view, mine.spot, mine.tries, now);
+        if (!drawToyBoard(context, hoop.x, ring)) {
+            drawBoard(context, ring);
+            drawRing(context, ring, false);
+        }
         for (const [place, { slot, yours, shot, early, spot, readyAt, flight, landed }] of [...shooters.entries()].reverse()) {
             const from = lineOn(Math.max(0, spot - 1), place);
             const x = from + (lineOn(spot, place) - from) * landed;
             const lift = Math.sin(landed * Math.PI) * 60 + (yours ? 0 : (slot % 3) * 7);
             const holds = (!shot || now >= readyAt) && now < view.endsAt;
             const worn = yours ? null : slot;
-            context.globalAlpha = yours ? 1 : mine ? rivalStrength : alphas.others;
-            drawShooter(context, slot, x, lift, holds, yours);
+            context.globalAlpha = yours ? 1 : mine ? alphas.ghost : alphas.others;
+            drawShooter(context, slot, x, lift, ease(glideOf(`hands ${slot}`, holds, now, fadeFor, armFor)));
             if (holds) drawBasketball(context, x, handsY - lift, 0, shot ? ease((now - readyAt) / fadeFor) : 1, worn, view.golds.includes(spot));
             if (shot && flight) {
                 const steps = (now + early - shot.at) / stepFor;
-                drawThrown(context, flight.path, steps, (x - view.spots[shot.spot]) * (1 - ease(steps / 40)), yours && now < (flight.in ?? Infinity), worn, view.golds.includes(shot.spot));
+                const flown = now + early - (flight.hits.findLast((hit) => hit.at <= now)?.at ?? shot.at);
+                drawThrown(context, flight.path, steps, (x - view.spots[shot.spot]) * (1 - ease(steps / 40)), yours ? Math.min(tailFor, flown, tailFor + (flight.in ?? flight.ready) - now) : 0, worn, view.golds.includes(shot.spot));
             }
-            context.globalAlpha = 1;
             if (!shot || !flight?.in) continue;
             const age = (now - flight.in) / 2;
             drawPop(context, `+${worthOf(view, shot.spot)}`, yours ? hoop.x : x, yours ? ring - 74 : handsY - 46, age, yours ? colours.good : lookOf(slot).colour);
             if (yours && !flight.hits.length) drawPop(context, "Swish", hoop.x - 110, ring - 30, age, colours.accent);
         }
-        const dropped = Math.max(...shooters.map(({ flight }) => (flight?.in && now >= flight.in ? flight.in : -Infinity)));
-        drawNet(context, ring, now - dropped);
-        drawRing(context, ring, true);
-        const slideAt = view.endsAt - slideFor;
-        if (mine && now >= slideAt && now < slideAt + 2400) drawNotice(context, { text: "The Hoop Starts to Slide" });
+        context.globalAlpha = 1;
+        if (!drawToyNet(context, hoop.x, ring, now - dropped)) {
+            drawNet(context, ring, now - dropped);
+            drawRing(context, ring, true);
+        }
+        if (mine) drawSoon(context, "The Hoop Starts to Slide", slidesIn);
         if (!mine || !page.pointer) return;
-        if (now < view.endsAt && (!mine.shot || now >= mine.readyAt)) drawAim(context, view.spots[mine.spot], page.pointer, mine.shot?.spot === mine.spot ? mine.shot : null);
+        const canThrow = now < view.endsAt && (!mine.shot || now >= mine.readyAt);
+        context.globalAlpha = glideOf("aim", canThrow, now, fadeFor, 1);
+        if (canThrow) drawAim(context, view.spots[mine.spot], page.pointer, mine.shot?.spot === mine.spot ? mine.shot : null);
+        context.globalAlpha = 1;
         drawMarkers(context, [{ slot: mine.slot, ...page.pointer, size: pointerSize }]);
     },
 

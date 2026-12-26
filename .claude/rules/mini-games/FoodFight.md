@@ -1,6 +1,7 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/FoodFight.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/FoodFight.ts"
   - "Tests/Games/FoodFight.ts"
 ---
 
@@ -12,4 +13,4 @@ paths:
 - A hit is 1 point, 2 once the pie flew 450 px. The victim is stunned 0.7 s and safe under a shield until 2 s after the hit; a pie that meets someone safe splats for nothing.
 - A cream cake is served after 6 s and then every 9 s, unless one still stands there, on the best of 8 free spots far from whoever leads. The first to touch it by their own clock carries it over their head, and their next throw is the cake: everyone but its thrower within 130 px of where it lands or hits takes a pie, 1 point each, tables or not.
 - Away players neither hit nor get hit. Ranked by points; the most pies taken, 3 at least, feed Pie Magnet.
-- The place: a school canteen at lunch, a dim chequered floor under window light, tables laid with trays, and along the kitchen wall the serving counter with steaming pans, a notice board, a vending machine and swing doors. Splats lie in their thrower's colour for 8 s, and a victim wears cream for 2 s.
+- The place (`Toy/Places/FoodFight.ts`, `Toy/Wedding.ts`): a wedding feast in a tent on a summer evening, seen from above. Everybody stands in the strip above y 150, bride and groom peep out from under their table and duck for a second after a cream cake. A table covers its rectangle to about a pixel, its cloth hangs to the floor. Pies, splats, cake and trolley are toys in plain light, so colours stay the players'. Splats are cream on a puddle of their thrower's colour and lie for 8 s, a cake's with broken slices, each in one piece over a table's edge (a step there looked like a cut picture). A victim wears cream for 2 s. A PC without WebGL2 paints the old canteen.

@@ -33,7 +33,10 @@
                                        ShowsRule />
                         </MudTd>
                         <MudTd>@context.Facts[0]</MudTd>
-                        <MudTd Class="tabular">@PicksOf(context)</MudTd>
+                        <MudTd Class="tabular mud-typography-nowrap">@PicksOf(context)</MudTd>
+                        <MudTd>
+                            <LikeButtons Game="context" />
+                        </MudTd>
                         <MudTd Class="mud-table-cell-align-right">
                             <MudSwitch T="bool"
                                        Value="IsOn(context)"

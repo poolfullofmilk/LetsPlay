@@ -1,7 +1,7 @@
 import type { DrawPage, Point, ScorePill } from "../Contract.ts";
 import { drawIcon } from "../Icons.ts";
 import { drawMarkers } from "../Players.ts";
-import { alphas, boardWidth, colours, depths, drawBoxes, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, pointerSize, radii, scoresAt, shownFor, sizes, textWidth, tileGap, noticeLog, tagHeight, pillHeight } from "../Theme.ts";
+import { alphas, boardWidth, colours, depths, drawBoxes, drawSlab, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, pointerSize, radii, scoresAt, shownFor, sizes, slabs, textWidth, tileGap, noticeLog, tagHeight, pillHeight } from "../Theme.ts";
 import { ordinal } from "./Awards.ts";
 import type { Tip } from "./Tip.ts";
 import { drawTip } from "./Tip.ts";
@@ -67,7 +67,9 @@ const drawTable = (context: CanvasRenderingContext2D, view: CursorPartyView, ran
     const top = hudHeight + gap;
     context.save();
     context.globalAlpha = strength;
-    drawBoxes(context, [{ x: left, y: top, width, height, radius: radii.panel }], { fill: colours.popover, depth: depths.panel });
+    const box = { x: left, y: top, width, height, radius: radii.panel };
+    if (view.phase === "board") drawSlab(context, box, slabs.plain, { depth: depths.panel });
+    else drawBoxes(context, [box], { fill: colours.popover, depth: depths.panel });
     drawText(context, "Scoreboard", left + inside, top + inside + gap, { size: sizes.title, weight: 700 });
     drawText(context, `Game ${view.number} of ${view.total}`, left + width - inside, top + inside + gap, { size: sizes.label, colour: colours.textSoft, align: "right" });
     const middleOf = (column: number) => left + width - inside - (columns.length - column - 0.5) * wide;
@@ -117,12 +119,13 @@ const drawTable = (context: CanvasRenderingContext2D, view: CursorPartyView, ran
 
 export const drawScoreboard = (context: CanvasRenderingContext2D, view: CursorPartyView, page: DrawPage, rankOf: (player: CursorPartyPlayer) => number): void => {
     const you = page.you ?? page.slot;
-    const { x, y, reach } = scoresAt;
+    const { y, reach } = scoresAt;
+    const x = view.phase === "board" ? scoresAt.trail : scoresAt.x;
     const busy = view.phase === "play" || view.phase === "warmUp" || view.phase === "ready";
     const over = !busy && page.pointer !== undefined && Math.abs(page.pointer.x - x) <= reach * 2 && page.pointer.y <= hudHeight;
     const open = Boolean(page.scores) || over;
     drawIcon(context, "scores", x - 22, y, 17, open ? colours.accent : colours.text);
-    drawBoxes(context, [{ x: x, y: y - 15, width: 50, height: 30, radius: radii.small }], { fill: colours.lineStrong, depth: null });
+    drawBoxes(context, [{ x, y: y - 15, width: 50, height: 30, radius: radii.small }], { fill: colours.lineStrong, depth: null });
     drawText(context, "Tab", x + 25, y, { size: sizes.label, weight: 700, colour: open ? colours.text : colours.textSoft, align: "center" });
     const age = shownFor("scoreboard", open ? 1 : null, page.now);
     if (!open) return;

@@ -18,7 +18,10 @@ paths:
 ## Menus
 
 - Menus are calm, modern and flat like `LetsShared.Look`: nothing moves behind them, no button lifts or squashes, few things at once, no random icon pairs. Playful menus were tried and undone (`wayyy too playful`) (the owner).
-- Only Ready is `Variant.Filled`, every other button `Variant.Text`. Shared dialogs keep their one filled answer (the owner).
+- Outside the Settings popup only Ready is `Variant.Filled`, every other button `Variant.Text`. Shared dialogs keep their one filled answer (the owner).
+- The Settings popup is built like LetsClip's Settings (the owner): one panel of settings, in a game a second one of what one does there, and the way out alone at the end in red.
+- The words on its buttons stay as short as `Open`, `Enter`, `Copy`, `Vote` and `Go`: MudBlazor's least width then makes them all alike.
+- Both volumes share one row, since in two rows the slider of one would open over the icon of the other.
 - The app bar holds only what a moment needs, Pause and a settings dialog in a game (the owner).
 - Ten players fit a 720p window. The Games Guide fits without scrolling from 1536 by 864 up.
 - A `transform` on a button's hover also moves a switch's thumb, which then looks switched.
@@ -55,11 +58,17 @@ paths:
 - `Scripts.targets` of the shared look compiles the scripts during the build and adds `wwwroot/JS` to the content itself.
 - Updates are offered, never forced: at start only with no party, from More at any time. An update never makes a Desktop shortcut.
 - `Updater.ShowSetup` comes right after `Updater.Use`, `EndSetup` at `ContentRendered` and on every way out of a start.
-- Uninstall refuses while a copy still runs and keeps `settings.json`.
+- Uninstall closes an open copy, refuses while one still runs and keeps all of `%AppData%\LetsPlay`.
 
 ## Data And Logs
 
 - `%AppData%\LetsPlay` holds `settings.json` and `stats.json`. `stats.json` is never deleted, a damaged file is kept beside (`JsonFile`).
+- `Graphics` in `settings.json` is null until somebody picks a quality by hand, and then a number, because one unknown word there sets the whole file aside.
+- Muted is kept beside the volume, so a click brings the former volume back. A volume of 0 is an old file's way of saying muted.
+- `likes.json` beside them holds this PC's own votes and everybody else's totals (`Likes`), kept apart so a vote counts here at once and never twice.
+- The whole list of own votes goes to LetsRelay's `/letsplay/likes` with every vote, as the app starts, as a party starts and at each game's countdown, so a lost vote arrives with the next call. A PC that never voted only asks for the totals.
+- Nothing waits for that call or shows that it failed. One runs at a time and the last one always carries the newest votes.
+- LetsRelay knows a voter by the SHA-256 of `LetsPlay Likes|<InstallId>`, never by the id or a name. The first vote keeps it beside the votes, so lost settings with a new id never count a person twice.
 - The exe is installed in `%LocalAppData%\Programs\LetsPlay` or the picked folder, the WebView2 profile and `Logs` lie in `%LocalAppData%\LetsPlay`.
 - A Debug build uses `LetsPlay Debug` folders. `LETSPLAY_ROOT` (sandbox with its own instance signal), `LETSPLAY_DEBUG_PORT`, `LETSPLAY_FORCE_TURN` and `LETSPLAY_QUIET` work in Debug only, and Release drops every `WEBVIEW2_` variable.
 - The page logs as `LetsPlay.Page` into the party log alone: its lines name players, so they never reach the day log or Report a Problem (`PrivateLogger`).

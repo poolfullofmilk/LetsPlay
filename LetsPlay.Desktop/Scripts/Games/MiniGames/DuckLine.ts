@@ -1,17 +1,18 @@
 import type { BySlot, MiniGame, MiniGameState, Point, Random, Rectangle, SomeSlots, Wall } from "../Contract.ts";
 import { apart, clamp, fenceOf, roomiest } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
-import { drawMarker, lookOf } from "../Players.ts";
+import { drawMarker, lookOf, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { bump, contactOf, keepOut, nearestTo, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
 import { knockedMarks, lead, zeros } from "../Rounds.ts";
-import { beam, block, disc, fadeDown, flood, glint, line, oak, type Paint, pool, ring, rocks, shade, shape, type Spot, tuft, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawPlate, drawPop, drawZone, ease, fadeFor, markers, popFor, strokes, terrain } from "../Theme.ts";
+import { beam, block, disc, fadeDown, flood, line, lure, oak, type Paint, pool, ring, rocks, shade, shape, type Spot, tuft, vignette } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawPlate, drawPop, drawZone, ease, fadeFor, glideOf, markers, popFor, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import { drawDuckKid, drawMotherDuck, drawNest, drawPond } from "../Toy/Places/DuckLine.ts";
 import { inside, shadeLong } from "./BalloonBash.ts";
 import { flipped, follow, followSeen, headingAt, long, nowAndThen, round, spotBack, spotsRound, type Wakes, wayRound } from "./Wake.ts";
 
-export interface Duckling extends Point {
+interface Duckling extends Point {
     born: number;
     cut?: number;
 }
@@ -62,9 +63,9 @@ export const behind = (place: number): number => firstBack + place * spacing;
 export const doubleFrom = 5;
 export const looseAtLeast = 6;
 export const most = 26;
-export const spawnEvery = (count: number): number => 2000 / Math.max(1, count);
+const spawnEvery = (count: number): number => 2000 / Math.max(1, count);
 export const shyFor = 1000;
-export const ducklingRadius = 16;
+const ducklingRadius = 16;
 const judgeMost = 100;
 const reach = runnerRadius + ducklingRadius;
 const spotTries = 8;
@@ -73,7 +74,7 @@ const wakeKept = behind(most + 1);
 
 const pond = { left: 110, top: 118, right: 1810, bottom: 1004 };
 const banks = fenceOf(pond.top, pond.bottom, pond.left, pond.right);
-export const middle: Point = { x: 960, y: 561 };
+const middle: Point = { x: 960, y: 561 };
 const [wide, high] = [730, 358];
 
 type Kind = "island" | "rock" | "reeds" | "log" | "raft" | "jetty" | "boat";
@@ -108,7 +109,7 @@ export const solidsOf = ({ pond, turn }: Pick<Plan, "pond" | "turn">): Solid[] =
 };
 export const nestsOf = (slots: readonly number[], plan: Pick<Plan, "pond" | "turn">) => spotsRound(slots, middle, wide, high, solidsOf(plan), nestRadius + 22);
 
-export const inPond = ({ x, y }: Point) => Math.abs((x - 960) / 790) ** 5 + Math.abs((y - 561) / 385) ** 5 < 1;
+const inPond = ({ x, y }: Point) => Math.abs((x - 960) / 790) ** 5 + Math.abs((y - 561) / 385) ** 5 < 1;
 
 const paddle = { wide: 26, pace: 900 };
 export const paddledAt = ({ x, y, born }: Duckling, now: number): Point & { angle: number } => {
@@ -151,7 +152,19 @@ const loosen = (game: DuckLineGame, slot: number, kept: number, now: number) => 
 const worth = (count: number) => count * (count >= doubleFrom ? 2 : 1);
 
 const fluff = "#ffc93c";
-const drawDuckling = (context: Paint, x: number, y: number, angle: number, size = 1.15) => {
+const drawFoam = (context: Paint, colour: string, [middle, rim]: Spot, x: number, y: number, angle: number, long: number, wide: number) => {
+    context.save();
+    context.translate(x, y);
+    context.rotate(angle);
+    context.scale(long, wide);
+    const light = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [share, strength] of [[0, middle], [0.6, middle], [0.8, rim], [1, 0]] as const) light.addColorStop(share, alpha(colour, strength));
+    context.fillStyle = light;
+    context.fillRect(-1, -1, 2, 2);
+    context.restore();
+};
+const drawDuckling = (context: Paint, x: number, y: number, angle: number, gone: number, size = 1.15) => {
+    if (drawDuckKid(context, x, y, angle, gone, size)) return;
     const at = (forth: number, side: number): Spot => [x + (Math.cos(angle) * forth - Math.sin(angle) * side) * size, y + (Math.sin(angle) * forth + Math.cos(angle) * side) * size];
     disc(context, fluff, ...at(-13, 0), 6 * size, 4 * size, angle);
     disc(context, fluff, ...at(-2, 0), 13 * size, 10.5 * size, angle);
@@ -163,10 +176,11 @@ const drawDuckling = (context: Paint, x: number, y: number, angle: number, size 
     for (const side of [-1, 1]) disc(context, colours.chrome, ...at(11.5, side * 4), 1.5 * size);
 };
 
-const drawMother = (context: Paint, x: number, y: number, angle: number, now: number) => {
+const drawMother = (context: Paint, x: number, y: number, angle: number, gone: number, now: number) => {
     const at = (forth: number, side: number): Spot => [x + Math.cos(angle) * forth - Math.sin(angle) * side, y + Math.sin(angle) * forth + Math.cos(angle) * side];
     const breath = Math.sin(now / 420);
-    ring(context, alpha("#ffffff", 0.28), strokes.thin, ...at(-4, 0), 45 + breath * 1.5, 31 + breath, angle);
+    drawFoam(context, "#ffffff", [0, 0.26], ...at(-4, 0), angle, 56 + breath * 1.5, 40 + breath);
+    if (drawMotherDuck(context, { x, y }, angle, gone)) return;
     shape(context, terrain.trunk, [at(-30, -12), at(-50, -5), at(-50, 5), at(-30, 12)], 8);
     disc(context, terrain.plaster, ...at(-5, 0), 36, 26, angle);
     disc(context, alpha("#ffffff", 0.24), x - 11, y - 9, 18, 11, -0.5);
@@ -256,6 +270,8 @@ const shore = (grown: number): Spot[] => {
         return [960 + Math.cos(angle) * ((850 + grown) * square + wobble), 561 + Math.sin(angle) * ((443 + grown) * square + wobble)];
     });
 };
+
+const shoreline = shore(4);
 
 const pads: [x: number, y: number, size: number, turn: number, flower: number][] = [[300, 190, 40, 0.4, 1], [366, 222, 28, 2, 0], [246, 238, 24, 4, 0], [1556, 932, 42, 1.2, 1], [1486, 956, 27, 3, 0], [1620, 968, 25, 5, 0], [1626, 196, 36, 2.6, 0], [1692, 236, 44, 0.9, 1], [1586, 244, 22, 4.4, 0], [300, 900, 38, 5.2, 1], [362, 942, 30, 1, 0], [232, 862, 24, 2.4, 0], [826, 172, 24, 1.4, 0], [780, 196, 32, 3.4, 1], [1118, 952, 34, 0.2, 0], [1172, 930, 24, 2.2, 1]];
 
@@ -387,6 +403,19 @@ const paintPond = (context: Paint, plan: Plan) => {
     vignette(context, 0.3);
 };
 
+const nestFits = 9;
+const seatOf = ({ x, y }: Point, home: number): Point & { angle: number } => {
+    const angle = ((home % nestFits) * Math.PI * 2) / nestFits + 0.4;
+    return { x: x + Math.cos(angle) * 38, y: y + Math.sin(angle) * 38, angle: (home % nestFits) * 2.1 };
+};
+const drawHomes = (context: Paint, slot: number, nest: Point, count: number) => {
+    drawMarker(context, slot, nest.x, nest.y, markers.card * 1.3, alphas.soft);
+    for (let home = 0; home < count; home++) {
+        const { x, y, angle } = seatOf(nest, home);
+        drawDuckling(context, x, y, angle, home * 13, 0.8);
+    }
+};
+
 const paintNest = (context: Paint, slot: number, { x, y }: Point, count: number) => {
     const { colour } = lookOf(slot);
     const random = seeded(slot + 5);
@@ -403,13 +432,8 @@ const paintNest = (context: Paint, slot: number, { x, y }: Point, count: number)
         line(context, alpha(terrain.crop, 0.7), strokes.hair, [[strawX - Math.cos(lean) * 8, strawY - Math.sin(lean) * 8], [strawX + Math.cos(lean) * 8, strawY + Math.sin(lean) * 8]]);
     }
     drawZone(context, x, y, nestRadius - strokes.bold / 2, colour, alpha(colour, 0.12));
-    drawMarker(context, slot, x, y, markers.card * 1.3, alphas.soft);
-    for (let home = 0; home < count; home++) {
-        const angle = (home * Math.PI * 2) / nestFits + 0.4;
-        drawDuckling(context, x + Math.cos(angle) * 38, y + Math.sin(angle) * 38, home * 2.1, 0.8);
-    }
+    drawHomes(context, slot, { x, y }, count);
 };
-const nestFits = 9;
 
 const drawWheel = (context: Paint, now: number) => {
     const { x, y, radius } = wheel;
@@ -428,14 +452,14 @@ const drawWheel = (context: Paint, now: number) => {
     disc(context, domed(context, terrain.plank, x, y, 12), x, y, 12);
 };
 
-const drawWater = (context: Paint, now: number) => {
+const drawWater = (context: Paint, solids: readonly Solid[], now: number) => {
     for (let rise = 0; rise < 7; rise++) {
         const pass = now / 3400 + rise * 0.43;
         const random = seeded(Math.floor(pass) * 31 + rise);
-        const [x, y, share] = [between(random, 240, 1680), between(random, 210, 920), pass % 1];
+        const [x, y, share] = [between(random, 440, 1480), between(random, 270, 860), pass % 1];
+        if (touchesAny({ x, y }, 66, solids)) continue;
         for (const late of [0, 0.22]) if (share > late) ring(context, alpha("#ffffff", 0.2 * (1 - share)), strokes.hair, x, y, (share - late) * 64, (share - late) * 44);
     }
-    for (let spark = 0; spark < 10; spark++) glint(context, alpha("#fff3cf", 0.6), 900 + ((spark * 397) % 820), 170 + ((spark * 211) % 560), 10 * Math.max(0, Math.sin(now / 620 + spark * 2.3)) ** 4);
 };
 
 const flies: [x: number, y: number, tone: string][] = [[330, 220, terrain.macaw], [1640, 230, terrain.leaf], [1540, 900, terrain.macaw], [310, 880, terrain.bloom]];
@@ -446,7 +470,7 @@ const drawFlies = (context: Paint, now: number) => {
         const [[x, y], [aheadX, aheadY]] = [at(time), at(time + 0.02)];
         const angle = Math.atan2(aheadY - y, aheadX - x);
         const from = (forth: number, side: number): Spot => [x + Math.cos(angle) * forth - Math.sin(angle) * side, y + Math.sin(angle) * forth + Math.cos(angle) * side];
-        shade(context, x + 10, y + 26, 14, 5, 0, 0.2);
+        shade(context, x + 18, y + 25, 15, 6, 0, 0.36);
         for (const forth of [4, -3]) for (const side of [-1, 1]) disc(context, alpha("#ffffff", 0.5), ...from(forth, side * 10), 3.2 + Math.abs(Math.sin(now / 34 + index)) * 1.2, 11, angle + side * forth * 0.06);
         line(context, tone, 4.5, [from(8, 0), from(-20, 0)]);
         disc(context, tone, ...from(10, 0), 4.5);
@@ -463,20 +487,22 @@ const joinFor = 320;
 const hopFor = 420;
 const kids = new Map<string, Kid>();
 const slides = new Map<string, Point>();
-let hops: (Point & { to: Point; at: number })[] = [];
+let hops: (Point & { slot: number; to: Point & { angle: number }; at: number; pays: number })[] = [];
 let strays: (Point & { at: number })[] = [];
 
 const partKids = (view: DuckLineView, slot: number, now: number) => {
-    const wentHome = view.homes.some((home) => home.slot === slot && now < home.at + popFor);
+    const home = view.homes.findLast((each) => each.slot === slot && now < each.at + popFor);
+    const pays = home && home.pays >= doubleFrom * 2 ? 2 : 1;
     for (let place = view.lines[slot] ?? 0; kids.has(`${slot} ${place}`); place++) {
         const { x, y } = kids.get(`${slot} ${place}`)!;
-        if (wentHome) hops.push({ x, y, to: view.starts[slot], at: now + place * 45 });
+        if (home) hops.push({ x, y, slot, to: seatOf(view.starts[slot], view.points[slot] - home.pays + place * pays), at: now + place * 45, pays });
         else strays.push({ x, y, at: now });
         kids.delete(`${slot} ${place}`);
     }
     strays = strays.filter((stray) => Math.abs(now - stray.at) < fadeFor);
 };
 
+const goneOf = (wakes: Wakes, slot: number): number => wakes.get(slot)?.at(-1)?.gone ?? 0;
 const drawLine = (context: Paint, view: DuckLineView, wakes: Wakes, slot: number, head: Point, now: number) => {
     const spots = lineOf(wakes, slot, view.lines[slot] ?? 0);
     for (let place = spots.length - 1; place >= 0; place--) {
@@ -485,16 +511,17 @@ const drawLine = (context: Paint, view: DuckLineView, wakes: Wakes, slot: number
         const left = 1 - ease((now - kid.since) / joinFor);
         kids.set(key, Object.assign(kid, { x: spot.x + kid.fromX * left, y: spot.y + kid.fromY * left }));
         const angle = headingAt(wakes, slot, behind(place));
-        disc(context, alpha(lookOf(slot).colour, alphas.faded), kid.x, kid.y, 20, 17, angle);
-        drawDuckling(context, kid.x, kid.y - Math.sin(left * Math.PI) * 16, angle);
+        drawFoam(context, lookOf(slot).colour, [0.4, 0.4], kid.x, kid.y, angle, 27, 23);
+        drawDuckling(context, kid.x, kid.y - Math.sin(left * Math.PI) * 16, angle, goneOf(wakes, slot) - behind(place));
     }
 };
 
 const drawHops = (context: Paint, now: number) => {
     hops = hops.filter((hop) => Math.abs(now - hop.at) < hopFor * 3 && now < hop.at + hopFor);
     for (const { x, y, to, at } of hops) {
-        const share = ease((now - at) / hopFor);
-        drawDuckling(context, x + (to.x - x) * share, y + (to.y - y) * share - Math.sin(share * Math.PI) * 46, Math.atan2(to.y - y, to.x - x), 1.15 - share * 0.35);
+        const [share, flown] = [ease((now - at) / hopFor), Math.atan2(to.y - y, to.x - x)];
+        const turn = Math.atan2(Math.sin(to.angle - flown), Math.cos(to.angle - flown)) * clamp(share * 2 - 1, 0, 1);
+        drawDuckling(context, x + (to.x - x) * share, y + (to.y - y) * share - Math.sin(share * Math.PI) * 46, flown + turn, now / 5, 1.15 - share * 0.35);
     }
 };
 
@@ -506,16 +533,23 @@ const slideOf = (duckling: Duckling): Point => {
     return from;
 };
 
-const drawLoose = (context: Paint, duckling: Duckling, now: number) => {
+const drawLight = (context: Paint, duckling: Duckling, now: number) => {
+    const age = now - duckling.born;
+    const { x, y } = paddledAt(duckling, now);
+    context.globalAlpha = 0.7 * (duckling.cut === undefined ? ease(age / fadeFor) : clamp((age + lead) / popFor, 0, 1));
+    lure(context, x, y, 28, now);
+    context.globalAlpha = 1;
+    return Math.sin(now / 320 + duckling.x) * 3 - 3;
+};
+
+const drawLoose = (context: Paint, duckling: Duckling, bob: number, now: number) => {
     const age = now - duckling.born;
     if (age < 0 && duckling.cut === undefined) return;
     const { x, y, angle } = paddledAt(duckling, now);
-    const bob = Math.sin(now / 300 + duckling.x);
     const loosed = duckling.cut === undefined ? 1 : clamp((age + lead) / popFor, 0, 1);
     const slide = loosed < 1 ? slideOf(duckling) : duckling;
     context.globalAlpha = duckling.cut === undefined ? ease(age / fadeFor) : 1;
-    ring(context, alpha("#ffffff", 0.24), strokes.hair, x, y, 21 + bob * 2, 16 + bob * 1.6);
-    drawDuckling(context, x + (slide.x - duckling.x) * (1 - ease(loosed)), y + (slide.y - duckling.y) * (1 - ease(loosed)) - Math.sin(loosed * Math.PI) * 20, angle);
+    drawDuckling(context, x + (slide.x - duckling.x) * (1 - ease(loosed)), y + (slide.y - duckling.y) * (1 - ease(loosed)) - Math.sin(loosed * Math.PI) * 20 + bob, angle, now / 20);
     context.globalAlpha = 1;
 };
 
@@ -527,9 +561,9 @@ export default {
     track: "shanty",
     mouse: "run",
     air: "petals",
-    level: true,
     twists: "all",
     golden: "points",
+    level: true,
 
     start: (slots, random, goAt): DuckLineGame => {
         const plan = { pond: Math.floor(random() * ponds.length), turn: Math.floor(random() * 4), tone: Math.floor(random() * tones) };
@@ -610,31 +644,43 @@ export default {
 
     draw: (context, view, page) => {
         const { now } = page;
-        const nests = Object.entries(view.starts).map(([key, nest]) => ({ slot: Number(key), nest, home: Math.min(nestFits, view.points[Number(key)] ?? 0) }));
-        drawLayer(context, "duckLine", `${view.pond} ${view.turn} ${view.tone}`, (layer) => paintPond(layer, view));
-        drawWater(context, now);
-        drawWheel(context, now);
-        drawLayer(context, "duckLineNests", JSON.stringify(nests.map(({ slot, nest, home }) => [nest, home, lookOf(slot)])), (layer) => {
+        for (const key of Object.keys(view.starts)) partKids(view, Number(key), now);
+        const nests = Object.entries(view.starts).map(([key, nest]) => ({ slot: Number(key), nest, home: Math.min(nestFits, hops.reduce((left, hop) => left - (hop.slot === Number(key) && now < hop.at + hopFor ? hop.pays : 0), view.points[Number(key)] ?? 0)) }));
+        const key = `${view.pond} ${view.turn} ${view.tone}`;
+        const isToy = drawPond(context, { key, tone: view.tone, solids: solidsOf(view), shore: shoreline, pads }, now, now - view.endsAt + length);
+        if (!isToy) drawLayer(context, "duckLine", key, (layer) => paintPond(layer, view));
+        drawWater(context, solidsOf(view), now);
+        if (!isToy) drawWheel(context, now);
+        if (isToy && nests.every(({ slot, nest }) => drawNest(context, lookOf(slot).colour, nest))) for (const { slot, nest, home } of nests) drawHomes(context, slot, nest, home);
+        else drawLayer(context, "duckLineNests", JSON.stringify(nests.map(({ slot, nest, home }) => [nest, home, lookOf(slot)])), (layer) => {
             for (const { slot, nest, home } of nests) paintNest(layer, slot, nest, home);
         }, 1.2);
         for (const { slot, nest } of nests) {
             const led = view.lines[slot] ?? 0;
-            if (!led) continue;
-            context.globalAlpha = 0.6 + 0.35 * Math.sin(now / 170);
-            drawGlow(context, nest.x, nest.y, nestRadius * 1.7, led >= doubleFrom ? colours.warning : lookOf(slot).colour);
+            const light = glideOf(`duck nest ${slot}`, led > 0, now);
+            const gold = glideOf(`duck gold ${slot}`, led >= doubleFrom, now);
+            if (!light) continue;
+            for (const [share, tone] of [[1 - gold, lookOf(slot).colour], [gold, colours.warning]] as const) {
+                if (!share) continue;
+                context.globalAlpha = share * light * (0.6 + 0.35 * Math.sin(now / 170));
+                drawGlow(context, nest.x, nest.y, nestRadius * 1.7, tone);
+            }
             context.globalAlpha = 1;
         }
         const wakes = followSeen(view.endsAt, page.positions, wakeKept);
-        const runners = Object.entries(page.positions ?? {}).flatMap(([key, spot]) => (spot && view.starts[Number(key)] ? [{ slot: Number(key), spot }] : []));
-        for (const { slot } of runners) partKids(view, slot, now);
-        for (const duckling of Object.values(view.ducklings)) drawLoose(context, duckling, now);
+        const runners = yoursLast(page.positions, page.you).flatMap(([key, spot]) => (spot && view.starts[Number(key)] ? [{ slot: Number(key), spot }] : []));
+        const loose = Object.values(view.ducklings);
+        const bobs = loose.map((duckling) => drawLight(context, duckling, now));
+        loose.forEach((duckling, place) => drawLoose(context, duckling, bobs[place], now));
         for (const { slot, spot } of runners) drawLine(context, view, wakes, slot, spot, now);
         for (const { slot, spot } of runners) {
-            drawMother(context, spot.x, spot.y, headingAt(wakes, slot, 0), now);
-            if ((view.lines[slot] ?? 0) >= doubleFrom) drawPlate(context, "x2", spot.x, spot.y - 60, undefined, colours.warningTonal);
+            drawMother(context, spot.x, spot.y, headingAt(wakes, slot, 0), goneOf(wakes, slot), now);
+            context.globalAlpha = ease(glideOf(`duck gold ${slot}`, (view.lines[slot] ?? 0) >= doubleFrom, now));
+            if (context.globalAlpha) drawPlate(context, "x2", spot.x, spot.y - 60, undefined, colours.warningTonal);
+            context.globalAlpha = 1;
         }
         drawHops(context, now);
-        drawFlies(context, now);
+        if (!isToy) drawFlies(context, now);
         for (const { slot, pays, at } of view.homes) {
             const { x, y } = view.starts[slot];
             drawBurst(context, x, y, nestRadius * 1.6, lookOf(slot).colour, (now - at) / popFor);

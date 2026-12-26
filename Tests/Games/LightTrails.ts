@@ -1,8 +1,7 @@
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Point, Positions, SoundEffect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import LightTrails, { type LightTrailsGame, brush, cellSize, columns, forgiveFor, gridTop, ownFor, rimGap, roundFor, rounds, rows, speed, stallFor, turn } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LightTrails.ts";
-import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { newRunner, runnerRadius, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
+import LightTrails, { type LightTrailsGame, barriers, brush, cellSize, columns, ellipse, forgiveFor, gridTop, ownFor, rimGap, roundFor, rounds, rows, speed, stallFor, turn } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/LightTrails.ts";
+import { nearestIn, newRunner, runnerRadius, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import type { Runner } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardWidth, hudHeight, revealFor } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { type Timed, frame, goAt, playersOf, slotsOf, survivesJson } from "../Shared.ts";
@@ -10,7 +9,7 @@ import { roundBreak } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
 
 const gridBottom = gridTop + rows * cellSize;
 
-const gameOf = (count: number): LightTrailsGame => LightTrails.start(slotsOf(count), seeded(1), goAt);
+const gameOf = (count: number): LightTrailsGame => LightTrails.start(slotsOf(count), () => 0.999, goAt);
 
 const gameAt = (spots: { [slot: number]: Point }): LightTrailsGame => {
     const game = gameOf(Object.keys(spots).length);
@@ -165,6 +164,16 @@ const outChecks = (check: Check) => {
     const leftOut = leftward(rim.out[1] ?? 0).x - runnerRadius;
     check("the wall puts you out within 2 px of touching it", rimGap === 2 && upOut <= rimGap && upOut > rimGap - 0.9 * frame && leftOut <= rimGap && leftOut > rimGap - 0.9 * frame, `ceiling ${upOut.toFixed(1)} px away, side ${leftOut.toFixed(1)}`);
 
+    const walled = Object.assign(gameAt({ 0: { x: 500, y: 540 }, 1: { x: 300, y: 900 }, 2: { x: 300, y: 200 } }), { round: 2, plans: [0, 1, 2, 3] });
+    const inward = line({ x: 500, y: 540 }, { x: 900, y: 540 }, goAt);
+    const before = LightTrails.view({ ...walled, round: 1 }, goAt).plan;
+    play(walled, goAt, goAt + 900, (now) => ({ 0: inward(now), 1: creep({ x: 300, y: 900 }, 0, goAt)(now), 2: creep({ x: 300, y: 200 }, 0, goAt)(now) }));
+    const gap = barriers[0][0].x - inward(walled.out[0] ?? 0).x - runnerRadius;
+    const ring = Array.from({ length: 180 }, (_, turned) => ({ x: ellipse.x + Math.cos((turned * Math.PI) / 90) * ellipse.across, y: ellipse.y + Math.sin((turned * Math.PI) / 90) * ellipse.down }));
+    const room = Math.min(...barriers.flat().flatMap((barrier) => ring.map((spot) => Math.hypot(nearestIn(barrier, spot).x - spot.x, nearestIn(barrier, spot).y - spot.y))));
+    const plans = gameOf(3).plans;
+    check("from the second round on barriers stand inside, clear of the ring of starts, none twice, and put you out within 2 px too", before === null && LightTrails.view(walled, goAt).plan === 0 && walled.out[1] === undefined && gap <= rimGap && gap > rimGap - 0.9 * frame && room > 100 && new Set(plans.slice(0, rounds - 1)).size === rounds - 1, `${gap.toFixed(1)} px away, ${room.toFixed(0)} px from the ring`);
+
     const still = gameAt({ 0: { x: 500, y: 500 }, 1: { x: 900, y: 500 }, 2: { x: 900, y: 800 } });
     const stillEffects = play(still, goAt, goAt + 1500, (now) => ({ 0: { x: 500, y: 500 }, 1: creep({ x: 900, y: 500 }, 0, goAt)(now), 2: creep({ x: 900, y: 800 }, 0, goAt)(now) }));
     check("1 s without moving 20 px puts you out, counted from go", stallFor === 1000 && still.out[0] !== undefined && Math.abs(still.out[0] - goAt - stallFor) <= frame && still.out[1] === undefined && sounds(stillEffects, "out").length === 1, `out at ${((still.out[0] ?? 0) - goAt).toFixed(0)} ms`);
@@ -190,7 +199,7 @@ const roundChecks = (check: Check) => {
     const first = play(lanes, goAt, goAt + roundFor + frame * 2, lanesAt);
     const endedAt = lanes.endedAt ?? 0;
     const next = endedAt + roundBreak;
-    check("a round runs out after 20 s, nobody scores when nobody goes out", Math.abs(endedAt - goAt - roundFor) <= frame && lanes.winner === null && [0, 1, 2].every((slot) => lanes.points[slot] === 0), JSON.stringify(lanes.points));
+    check("a round runs out after 18 s, nobody scores when nobody goes out", Math.abs(endedAt - goAt - roundFor) <= frame && lanes.winner === null && [0, 1, 2].every((slot) => lanes.points[slot] === 0), JSON.stringify(lanes.points));
     const counts = sounds(first, "count").map((effect) => effect.at);
     check("the next count plays together on every page", counts.join() === [next - 3000, next - 2000, next - 1000].join() && sounds(first, "go")[0]?.at === next && sounds(first, "finish").length === 1, counts.join());
     const ended = LightTrails.view(lanes, endedAt + 10);
@@ -209,10 +218,12 @@ const roundChecks = (check: Check) => {
     play(lanes, next + 2000, next + 2100, (now) => ({ 2: late[2](now) }));
     check("away players are out, leaving one standing who outlasted nobody", lanes.endedAt !== null && lanes.winner === 2 && lanes.points[2] === 0);
     lanes.away = new Set();
-    const lastGo = (lanes.endedAt ?? 0) + roundBreak;
-    const last = [0, 1, 2].map((slot) => creep(lanes.starts[slot], lane(slot), lastGo));
-    play(lanes, lanes.endedAt ?? 0, lastGo + roundFor + frame * 2, (now) => Object.fromEntries(last.map((path, slot) => [slot, path(now)])));
-    check("three rounds, then the game is done after the last result", lanes.round === rounds && lanes.endedAt !== null && !LightTrails.done(lanes, lanes.endedAt + revealFor - 1) && LightTrails.done(lanes, lanes.endedAt + revealFor));
+    while (lanes.round < rounds) {
+        const go = (lanes.endedAt ?? 0) + roundBreak;
+        const last = [0, 1, 2].map((slot) => creep(lanes.starts[slot], lane(slot), go));
+        play(lanes, lanes.endedAt ?? 0, go + roundFor + frame * 2, (now) => Object.fromEntries(last.map((path, slot) => [slot, path(now)])));
+    }
+    check("five rounds, then the game is done after the last result", lanes.round === rounds && lanes.endedAt !== null && !LightTrails.done(lanes, lanes.endedAt + revealFor - 1) && LightTrails.done(lanes, lanes.endedAt + revealFor));
 
     const sitting = gameOf(3);
     sitting.away = new Set([2]);

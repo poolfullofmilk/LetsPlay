@@ -1,12 +1,13 @@
 import type { BotMove, Control, DrawPage, Effect, Lags, MiniGame, MiniGameState, Point, Position, Positions, Random, Rectangle, BySlot } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
-import { lookOf } from "../Players.ts";
+import { lookOf, yoursLast } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
 import { runnerRadius, touches, touchesAny } from "../Runner.ts";
-import { block, disc, glint, line, type Paint, shape, smoke, type Spot, vignette, flood } from "../Scenery.ts";
+import { aloft, block, disc, glint, line, type Paint, shade, shape, smoke, type Spot, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawShield, drawZone, ease, fadeFor, gap, hudHeight, popFor, ringGap, strokes, terrain } from "../Theme.ts";
 import { lead, zeros } from "../Rounds.ts";
+import { creamy, drawFeast, showCake, showPie, showSplat, showTrolley } from "../Toy/Places/FoodFight.ts";
 
 export interface Pie extends Point {
     slot: number;
@@ -343,19 +344,35 @@ const drawCream = (context: Paint, colour: string, x: number, y: number, size: n
     context.fill();
 };
 
-const splatFor = 8000;
+const splashFor = 420;
+const drawSplash = (context: Paint, colour: string, x: number, y: number, age: number, cake?: true) => {
+    const flown = age / splashFor;
+    if (flown < 0 || flown >= 1) return;
+    for (let drop = 0; drop < (cake ? 20 : 9); drop++) {
+        const [turn, far] = [drop * 2.4 + y, (cake ? burstReach : 36) * (0.5 + (0.75 + 0.35 * Math.sin(drop * 5.3 + x)) * ease(flown))];
+        disc(context, drop % 3 ? creamy : colour, x + Math.cos(turn) * far, y + Math.sin(turn) * far - 24 * Math.sin(flown * Math.PI), (cake ? 8 : 5) * (1 - flown ** 2));
+    }
+};
 
+const splatFor = 8000;
+const spreadAt = (age: number, cake?: true): number => (cake ? burstReach : 36) * (0.5 + ease(age / 160) / 2);
+
+const felt = new Map<string, Pick<Splat, "slot" | "x" | "y" | "at">>();
 const mess = new Map<string, Splat>();
 const drawMess = (context: Paint, splats: readonly Splat[], now: number) => {
-    for (const splat of splats) mess.set(`${splat.at} ${splat.x} ${splat.y}`, splat);
+    for (const splat of splats) {
+        const key = `${splat.at} ${splat.x} ${splat.y}`;
+        if (!mess.has(key)) mess.set(key, { ...splat, ...[...felt.values()].find((hit) => hit.slot === splat.slot && Math.abs(hit.at - splat.at) < 500 && apart(hit, splat) < 120) });
+    }
     for (const [key, { slot, x, y, at, cake }] of mess) {
         const age = now - at;
         if (age < -1000 || age >= splatFor) {
             mess.delete(key);
             continue;
         }
-        const size = (cake ? burstReach : 36) * (0.5 + ease(age / 160) / 2);
+        const size = spreadAt(age, cake);
         context.globalAlpha = clamp((splatFor - age) / 3000, 0, 1);
+        if (showSplat(context, lookOf(slot).colour, x, y, size, x + y)) continue;
         drawCream(context, alpha(lookOf(slot).colour, 0.5), x, y, size, x + y);
         drawCream(context, alpha(terrain.sail, 0.62), x - size * 0.04, y - size * 0.06, size * 0.66, x * 3 + y);
     }
@@ -363,7 +380,8 @@ const drawMess = (context: Paint, splats: readonly Splat[], now: number) => {
 };
 
 const drawPie = (context: Paint, x: number, y: number, size: number, colour: string, turn: number) => {
-    disc(context, terrain.shadow, x - 3, y + size * 0.7, size, size * 0.7);
+    if (showPie(context, colour, x, y, size, turn)) return;
+    shade(context, x + 4, y + 6, size, size * 0.9, 0, 0.5);
     disc(context, colour, x, y, size);
     disc(context, terrain.thatch, x, y, size * 0.84);
     disc(context, terrain.sail, x, y, size * 0.62);
@@ -373,6 +391,7 @@ const drawPie = (context: Paint, x: number, y: number, size: number, colour: str
 };
 
 const drawCake = (context: Paint, x: number, y: number, size: number, now: number) => {
+    if (showCake(context, x, y - 4, size)) return;
     const at = (across: number, up: number): Spot => [x + across * size, y - up * size];
     const tier = (wide: number, low: number, high: number) => {
         block(context, terrain.bloom, x - wide * size, y - high * size, wide * 2 * size, (high - low) * size, 4 * size);
@@ -390,17 +409,18 @@ const drawCake = (context: Paint, x: number, y: number, size: number, now: numbe
 const drawTrolley = (context: Paint, { x, y, born }: Point & { born: number }, now: number) => {
     context.globalAlpha = ease((now - born) / fadeFor);
     drawGlow(context, x, y, 120 + Math.sin(now / 240) * 12, colours.warning);
-    disc(context, terrain.shadow, x, y + 30, 38, 10);
-    for (const wheel of [-26, 26]) disc(context, colours.chrome, x + wheel, y + 28, 5);
-    for (const post of [-28, 25]) block(context, terrain.drift, x + post, y - 4, 3, 30, 1);
-    for (const shelf of [18, 2]) block(context, terrain.capShade, x - 32, y + shelf, 64, 6, 2);
-    drawCake(context, x, y, 1, now);
+    if (!showTrolley(context, x, y)) {
+        disc(context, terrain.shadow, x, y + 30, 38, 10);
+        for (const wheel of [-26, 26]) disc(context, colours.chrome, x + wheel, y + 28, 5);
+        for (const post of [-28, 25]) block(context, terrain.drift, x + post, y - 4, 3, 30, 1);
+        for (const shelf of [18, 2]) block(context, terrain.capShade, x - 32, y + shelf, 64, 6, 2);
+        drawCake(context, x, y, 1, now);
+    }
     context.globalAlpha = 1;
 };
 
 const hands = new Map<number, { aim: Aim; thrown: number; pie?: Pie }>();
 
-const felt = new Map<string, number>();
 let handsOf = 0;
 const handOf = (slot: number, spot: Position, view: FoodFightView, now: number) => {
     if (handsOf !== view.endsAt) for (const kept of [hands, felt]) kept.clear();
@@ -430,42 +450,49 @@ const drawPies = (context: Paint, view: FoodFightView, { now, positions, you }: 
     for (const pie of pies) {
         const { x, y } = pieAt(pie, now);
         const key = `${pie.slot} ${pie.at}`;
-        if (spot && pie.slot !== you && now < pie.until && now >= safeUntil(view.struck[you!]) && Math.hypot(spot.x - x, spot.y - y) < hitReach && !felt.has(key)) felt.set(key, now);
+        if (spot && pie.slot !== you && now < pie.until && now >= safeUntil(view.struck[you!]) && Math.hypot(spot.x - x, spot.y - y) < hitReach && !felt.has(key)) felt.set(key, { slot: pie.slot, x: spot.x, y: spot.y, at: now });
         const { colour } = lookOf(pie.slot);
-        if (now >= pie.until || now - (felt.get(key) ?? -Infinity) < 300) {
-            const [creamX, creamY] = now >= pie.until ? [pie.toX, pie.toY] : [spot!.x, spot!.y];
-            drawCream(context, alpha(colour, 0.5), creamX, creamY, pie.cake ? burstReach : 36, creamX + creamY);
+        const own = felt.get(key);
+        const hit = own && now - own.at < 300 ? own : now >= pie.until ? { x: Math.round(pie.toX), y: Math.round(pie.toY), at: pie.until } : null;
+        if (hit) {
+            const size = spreadAt(now - hit.at, pie.cake);
+            if (!showSplat(context, colour, hit.x, hit.y, size, hit.x + hit.y)) drawCream(context, alpha(colour, 0.5), hit.x, hit.y, size, hit.x + hit.y);
+            drawSplash(context, colour, hit.x, hit.y, now - hit.at, pie.cake);
             continue;
         }
         const turn = Math.atan2(pie.toY - pie.y, pie.toX - pie.x);
+        aloft(context, x, y, pie.cake ? 44 : pieRadius * 1.2, 24, 0.55);
         for (let drop = 1; drop < 6; drop++) disc(context, alpha(drop % 2 ? terrain.sail : colour, alphas.others - drop * 0.12), x - Math.cos(turn) * (8 + drop * 14), y - Math.sin(turn) * (8 + drop * 14) + Math.sin(now / 40 + drop * 2) * 3, 8.5 - drop * 1.3);
         if (pie.cake) {
             drawGlow(context, x, y, 70, colours.warning);
             drawCake(context, x, y + 14, 1, now);
         } else drawPie(context, x, y, pieRadius, colour, now / 70);
     }
-    for (const [key, at] of felt) if (Math.abs(now - at) > splatFor) felt.delete(key);
+    for (const [key, { at }] of felt) if (Math.abs(now - at) > splatFor) felt.delete(key);
 };
 
 const drawCanteen = (context: Paint, view: FoodFightView, page: DrawPage) => {
     const { now, you } = page;
-    drawLayer(context, "foodFight", JSON.stringify(view.tables), (layer) => paintRoom(layer, view.tables));
-    for (const pan of [0, 2, 5, 7]) smoke(context, 542 + pan * 121, 88, now + pan * 900, 1.7);
+    const burstAt = Math.max(-Infinity, ...Object.values(view.splats).map(({ at, cake }) => (cake ? at : -Infinity)));
+    if (!drawFeast(context, view.tables, Object.keys(view.points).map((slot) => lookOf(Number(slot)).colour), now, burstAt)) {
+        drawLayer(context, "foodFight", JSON.stringify(view.tables), (layer) => paintRoom(layer, view.tables));
+        for (const pan of [0, 2, 5, 7]) smoke(context, 542 + pan * 121, 88, now + pan * 900, 1.7);
+    }
     drawMess(context, Object.values(view.splats), now);
     if (view.cake) drawTrolley(context, view.cake, now);
-    const runners = Object.entries(page.positions ?? {}).flatMap(([key, spot]) => (spot ? [{ slot: Number(key), spot, hand: handOf(Number(key), spot, view, now) }] : []));
+    const runners = yoursLast(page.positions, you).flatMap(([key, spot]) => (spot ? [{ slot: Number(key), spot, hand: handOf(Number(key), spot, view, now) }] : []));
     for (const { slot, spot, hand } of runners) if (slot === you) drawAim(context, slot, spot, hand.aim, view, now);
     for (const { slot, spot: { x, y }, hand: { aim, thrown } } of runners) {
         const { colour } = lookOf(slot);
         const struck = view.struck[slot] ?? -Infinity;
         const age = now - struck;
-        disc(context, terrain.shadow, x - 2, y + 14, 22, 12);
+        shade(context, x + 6, y + 13, 22, 14, 0, 0.45);
         if (age >= 0 && age < safeFor) {
             context.globalAlpha = clamp((safeFor - age) / 400, 0, 1);
-            drawCream(context, terrain.sail, x, y + 3, 33, struck);
-            drawShield(context, x, y, runnerRadius + ringGap + 6);
+            if (!showSplat(context, creamy, x, y + 3, 33, struck)) drawCream(context, terrain.sail, x, y + 3, 33, struck);
             context.globalAlpha = 1;
         }
+        drawShield(context, slot, struck + safeFor, now, x, y, runnerRadius + ringGap + 6);
         const grown = now - thrown < 0 ? 1 : ease((now - thrown - throwEvery * 0.6) / (throwEvery * 0.4));
         const [pieX, pieY] = [x + aim.wayX * 33, y + aim.wayY * 33];
         for (const hand of [-1, 1]) line(context, alpha(colour, alphas.others), 6, [[x - aim.wayY * hand * 13, y + aim.wayX * hand * 13], [pieX - aim.wayY * hand * 9, pieY + aim.wayX * hand * 9]]);
@@ -476,6 +503,7 @@ const drawCanteen = (context: Paint, view: FoodFightView, page: DrawPage) => {
     }
     drawPies(context, view, page);
     for (const { slot, x, y, at, points, cake } of mess.values()) {
+        drawSplash(context, lookOf(slot).colour, x, y, now - at, cake);
         if (points) drawPop(context, `+${points}`, x, y - runnerRadius - gap, now - at, lookOf(slot).colour);
         if (cake && now >= at && now - at < popFor) glint(context, alpha(terrain.cap, 1 - (now - at) / popFor), x, y, burstReach * ease((now - at) / popFor));
     }

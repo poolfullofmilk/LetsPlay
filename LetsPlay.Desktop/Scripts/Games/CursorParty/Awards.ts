@@ -172,7 +172,7 @@ export const drawAwards = (context: CanvasRenderingContext2D, view: CursorPartyV
         const room = (textRight - textLeft) * 0.55;
         context.globalAlpha = shown;
         drawBoxes(context, [box]);
-        drawMarkers(context, [{ slot: award.slot, x: box.x + height / 2, y: box.y + height / 2, size: 26 }]);
+        drawMarkers(context, [{ slot: award.slot, x: box.x + height / 2, y: box.y + height / 2, size: 26, mood: "win" }]);
         drawText(context, fitText(context, award.title, room, sizes.title, 700), textLeft, upper, { size: sizes.title, weight: 700 });
         drawText(context, fitText(context, award.line, textRight - textLeft - textWidth(context, award.text, sizes.label, 700) - gap, sizes.label), textLeft, lower, { size: sizes.label, colour: colours.textSoft });
         drawText(context, fitText(context, award.name, textRight - textLeft - room - gap, sizes.title, 700), textRight, upper, { size: sizes.title, weight: 700, align: "right" });

@@ -1,6 +1,8 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/MemoryLights.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/MemoryLights.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/ElfWood.ts"
   - "Tests/Games/MemoryLights.ts"
 ---
 
@@ -11,4 +13,7 @@ paths:
 - Playback lasts 1.5 s a light plus 2 s, every pointer hidden from just before it until the round settles. A wrong pad puts you out at once, not finishing in time puts you out, and a click before playback or off the pads is nothing; finishing early waits for the others. Away players are not put out while Away.
 - A round starts only if its lights and a brisk playback (0.5 s a light) fit before 60 s; the game also ends once everyone present is out. The music rests the whole game, so every tone is heard.
 - Ranked by rounds completed, then by less time over them; the longest sequence played back feeds Elephant.
-- The place: a forest clearing at night; the pads are mushrooms round a pond that glow far when lit.
+- The place (`Toy/Places/MemoryLights.ts`, models in `Toy/ElfWood.ts`): a fairy ring in an old wood at night, the pads six giant toadstools round a black pond with the crescent moon in it, round them elder trees with doors, lit windows, a rope bridge and a root for a staircase.
+- The place stays dark so a lit pad is the brightest thing there is: its light multiplies the moss (`color-dodge`), so a brighter ground would swallow the glow.
+- A cap's rim is exactly the circle of the rules, its foot stands 95 px below. Six frogs on a log each play while their pad is lit, a beetle with a post bag climbs the stairs, a snail carries a lantern: all beside the ring, never in it.
+- The signs on the caps are players' tokens without a face (`drawLook`), so they never stand painted for a moment and are as clear as the bar below. Lucky stars land on five free places on the moss (`luckySpots`), or one lay on a cap.

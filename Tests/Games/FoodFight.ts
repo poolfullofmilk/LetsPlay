@@ -26,7 +26,7 @@ const simulate = (game: FoodFightGame, from: number, to: number, positionsAt: (n
 };
 
 const thrower = { x: 400, y: 600 };
-const throwing = (now: number, spot = thrower) => ({ x: spot.x - Math.max(0, 5000 - now) * 0.56, y: spot.y, dashing: (now >= 5000 && now < 5300) || undefined });
+const throwing = (now: number) => ({ x: thrower.x - Math.max(0, 5000 - now) * 0.56, y: thrower.y, dashing: (now >= 5000 && now < 5300) || undefined });
 const passes = (distance: number) => 5000 + ((distance - runnerRadius) / flight.speed) * 1000;
 
 const roomChecks = (check: Check) => {
@@ -67,9 +67,9 @@ const throwChecks = (check: Check) => {
 };
 
 const hitChecks = (check: Check) => {
-    const thrown = (distance: number, aside: number, lags: Lags = {}) => {
+    const thrown = (distance: number, aside: number) => {
         const game = quietGame();
-        const effects = simulate(game, 4500, 6200, (now) => ({ 0: throwing(now), 1: { x: thrower.x + distance, y: thrower.y + aside } }), lags);
+        const effects = simulate(game, 4500, 6200, (now) => ({ 0: throwing(now), 1: { x: thrower.x + distance, y: thrower.y + aside } }));
         return { points: game.points[0], taken: game.taken[1], effects, game };
     };
     const [inside, outside] = [thrown(300, hitReach - 1), thrown(300, hitReach + 1)];

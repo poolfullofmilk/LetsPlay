@@ -147,7 +147,7 @@ const serveChecks = (check: Check) => {
 };
 
 const happenChecks = (check: Check) => {
-    const during = (kind: keyof typeof happenings, count = 4) => Object.assign(gameOf(count), { happens: [{ kind, at: goAt + 1000 }] });
+    const during = (kind: keyof typeof happenings) => Object.assign(gameOf(4), { happens: [{ kind, at: goAt + 1000 }] });
     const toast = during("toast");
     const told = sounds(tickAt(toast, goAt + 1000 - 100, {}));
     const all = litTables(toast).length;

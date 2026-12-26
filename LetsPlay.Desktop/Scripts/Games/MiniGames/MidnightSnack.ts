@@ -1,12 +1,15 @@
 import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Positions, Random, Rectangle, Wall } from "../Contract.ts";
 import { angleBetween, apart, clamp, fenceOf, mix, roomiest, smooth } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
-import { lookOf } from "../Players.ts";
+import { lookOf, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { lead, zeros } from "../Rounds.ts";
 import { nearestTo, runnerRadius, touchesAny } from "../Runner.ts";
-import { block, disc, dust, flood, frame, glint, line, luckAt, moon, type Paint, ring, shade, shape, type Spot, stars, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, domed, drawGlow, drawLayer, drawNotice, drawPop, drawText, ease, fadeFor, popFor, strokes, terrain } from "../Theme.ts";
+import { block, disc, dust, flood, frame, line, litOnce, luckAt, lure, moon, type Paint, ring, shade, shape, shine, type Spot, stars, vignette } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countText, domed, drawGlow, drawLayer, drawPop, drawSoon, drawText, ease, fadeFor, popFor, strokes, terrain, toldAhead } from "../Theme.ts";
+import { drawTreat } from "../Toy/Kitchen.ts";
+import { kitchenAt, layKitchen, nightKitchen, stirKitchen } from "../Toy/Places/MidnightSnack.ts";
+import { drawToyLayer } from "../Toy/Toys.ts";
 import { gapBetween } from "./FoodFight.ts";
 
 export const pieces = {
@@ -51,6 +54,7 @@ export interface Cat extends Point {
     gaze: number;
     walks: boolean;
     asleep: boolean;
+    shines: number;
     cone: number;
     sight: number;
 }
@@ -78,7 +82,7 @@ interface Caught extends Point {
     lost: number;
 }
 
-export interface MidnightSnackView {
+interface MidnightSnackView {
     goAt: number;
     endsAt: number;
     starts: { [slot: number]: Point };
@@ -111,7 +115,7 @@ export const nearSight = 58;
 export const noticeFor = 150;
 export const stunFor = 800;
 export const caughtCost = 3;
-export const judgeMost = 100;
+const judgeMost = 100;
 export const twoFrom = 5;
 export const newcomerAt = 37000;
 export const lightAfter = 1500;
@@ -203,6 +207,7 @@ const loopOf = (random: Random, ways: Ways, from: Point): Point[] | null => {
 };
 
 const runPace = 520;
+const catRoom = 110;
 const roundOf = (random: Random, ways: Ways, temper: Temper, from: Point, first: number, others: readonly Walker[], happens: readonly Happening[]): Stop[] => {
     const round: Stop[] = [];
     const { pace, turn } = tempers[temper];
@@ -210,6 +215,30 @@ const roundOf = (random: Random, ways: Ways, temper: Temper, from: Point, first:
     const calls = happens.filter(({ kind, at }) => (kind === "plate" || kind === "lullaby") && at > first);
     let [spot, at, steps] = [from, first, 0];
     let face = Math.atan2((room.top + room.bottom) / 2 - from.y, boardWidth / 2 - from.x);
+    const metFrom = (since: number) => {
+        const cat: Walker = { temper, round: [...round, [spot.x, spot.y, at, at, at, face, face]] };
+        let met = 0;
+        for (let time = since; time < at + 4000; time += 200) met += others.filter((other) => apart(catAt(other, time), catAt(cat, time)) < catRoom).length;
+        return met;
+    };
+    const tryEach = (ideas: readonly (() => void)[]) => {
+        const kept = { count: round.length, spot, at, face, calls: [...calls] };
+        const back = () => {
+            round.length = kept.count;
+            [spot, at, face] = [kept.spot, kept.at, kept.face];
+            calls.splice(0, calls.length, ...kept.calls);
+        };
+        let [best, least] = [ideas[0], Infinity];
+        for (const idea of ideas) {
+            back();
+            idea();
+            const met = metFrom(kept.at);
+            if (!met) return;
+            if (met < least) [best, least] = [idea, met];
+        }
+        back();
+        best();
+    };
     const stay = (look: number, facing: number, turned: number, leave: number, asleep?: 1) => {
         const [turnedAt, leaveAt] = [at + Math.round(turned), at + Math.round(turned) + Math.round(leave)];
         const stop: Stand = [Math.round(spot.x), Math.round(spot.y), at, turnedAt, leaveAt, tidy(look), tidy(facing)];
@@ -237,30 +266,53 @@ const roundOf = (random: Random, ways: Ways, temper: Temper, from: Point, first:
         stay(face + glance, face, 250, 250);
         const route = [next, ...routeOf(ways, next, [...ways.keys()].find((stand) => apart(stand, call) < 1)!)];
         for (const [place, stand] of route.entries()) {
-            const near = place === route.length - 1 && apart(spot, stand) > 110 ? 100 / apart(spot, stand) : 0;
-            walk({ x: mix(stand.x, spot.x, near), y: mix(stand.y, spot.y, near) }, runPace, 7, 0);
+            const far = apart(spot, stand);
+            const before = (away: number) => ({ x: mix(stand.x, spot.x, away / far), y: mix(stand.y, spot.y, away / far) });
+            const isFree = (away: number) => away < far && others.every((other) => apart(catAt(other, call.at + happenings.plate - 500), before(away)) > catRoom);
+            walk(place === route.length - 1 && far > 110 ? before([100, 230].find(isFree) ?? 100) : stand, runPace, 7, 0);
         }
         const stare = face + angleBetween(face, Math.atan2(call.y - spot.y, call.x - spot.x));
         if (at < call.at + happenings.plate - 400) stay(stare, stare, 300, call.at + happenings.plate - at - 300);
-        walk(route.at(-1)!, 200, 4, 0);
+        walk(route.at(-2) ?? route[0], 200, 4, 0);
     };
     while (at < length) {
         const wild = Math.min(1, at / length);
         const quick = (1.5 + 1.2 * wild) * turn;
         const idle = !calls.length || calls[0].at > at + 5000;
-        if (temper === "sleepy" && idle && steps && random() < 0.4) stay(face, face, 300, between(random, 2300, 3400), 1);
-        if (temper === "listener" && idle && random() < 0.7) for (const side of shuffle(random, [-1, 1])) stay(face + side * 1.2, face, 450, 650);
+        if (temper === "sleepy" && idle && steps && random() < 0.4) {
+            const nap = between(random, 2300, 3400);
+            tryEach([() => stay(face, face, 300, nap, 1), () => {}]);
+        }
+        if (temper === "listener" && idle && random() < 0.7) {
+            const sides = shuffle(random, [-1, 1]);
+            tryEach([() => sides.forEach((side) => stay(face + side * 1.2, face, 450, 650)), () => {}]);
+        }
         if (temper === "watcher" && idle && steps) {
             const quarter = (pick(random, [-1, 1]) * Math.PI) / 2;
-            for (let turns = 0; turns < 4; turns++) stay(face + quarter, face + quarter, 1150 - 250 * wild, 60);
+            tryEach(
+                [4, 2, 0].map((turns) => () => {
+                    for (let turned = 0; turned < turns; turned++) stay(face + quarter, face + quarter, 1150 - 250 * wild, 60);
+                }),
+            );
         }
-        const next = loop ? (loop.includes(spot) ? loop[(loop.indexOf(spot) + 1) % loop.length] : routeOf(ways, spot, loop[0])[0]) : roomiest(spotTries, [...round.slice(-4).map(([x, y]) => ({ x, y })), ...others.map((other) => catAt(other, at + 2500))], () => pick(random, ways.get(spot)!));
-        walk(next, (135 + 125 * wild) * pace, quick, between(random, 0.35, 0.6 + 0.7 * wild));
+        const next = loop
+            ? [loop.includes(spot) ? loop[(loop.indexOf(spot) + 1) % loop.length] : routeOf(ways, spot, loop[0])[0]]
+            : [roomiest(spotTries, [...round.slice(-4).map(([x, y]) => ({ x, y })), ...others.map((other) => catAt(other, at + 2500))], () => pick(random, ways.get(spot)!)), ...ways.get(spot)!];
+        const [speed, aside] = [(135 + 125 * wild) * pace, between(random, 0.35, 0.6 + 0.7 * wild)];
+        tryEach(
+            [0, 900, 2000, 3500, 5000].flatMap((wait) =>
+                next.map((to) => () => {
+                    if (wait) stay(face, face, 0, wait);
+                    walk(to, speed, quick, aside);
+                }),
+            ),
+        );
         steps++;
     }
     return round;
 };
 
+const wakesFor = 600;
 const onAt = (happens: readonly Happening[], kind: keyof typeof happenings, time: number): boolean => happens.some((each) => each.kind === kind && time >= each.at + (kind === "light" ? lightAfter : 0) && time < each.at + happenings[kind]);
 
 export const catAt = ({ temper, round }: Walker, time: number, happens: readonly Happening[] = []): Cat => {
@@ -279,6 +331,7 @@ export const catAt = ({ temper, round }: Walker, time: number, happens: readonly
         body: mix(came, face, smooth(shareOf(at, leave, time))),
         walks: walked > 0 && walked < 1 && Math.hypot(next[0] - x, next[1] - y) > 2,
         asleep: asleep === 1 && time >= turned && time < leave,
+        shines: asleep === 1 && time >= turned ? clamp(Math.max(1 - (time - turned) / 180, 1 - (leave - time) / wakesFor), 0, 1) : 1,
         cone: lightOn ? Math.PI : (cone * Math.PI) / 180,
         sight: lightOn ? boardWidth : onAt(happens, "dark", time) ? darkSight : sight,
     };
@@ -335,14 +388,17 @@ const rings = { light: "flip", plate: "crash", jar: "again", lullaby: "heal", da
 const happen = (game: MidnightSnackGame, now: number, effects: Effect[]) => {
     for (const happening of game.happens) {
         const at = game.goAt + happening.at;
-        if (now < at - lead || now >= at - lead + 1000 || game.happened.includes(happening.kind)) continue;
+        const toldAt = at - toldAhead;
+        if (now < toldAt - lead || now >= toldAt - lead + 1000 || game.happened.includes(happening.kind)) continue;
         game.happened.push(happening.kind);
+        if (happening.kind === "light") effects.push({ kind: "sound", name: "whistle", at: toldAt });
         effects.push({ kind: "sound", name: rings[happening.kind], at });
         if (happening.kind === "jar") spill(game, happening, at);
     }
-    if (now >= game.goAt + newcomerAt - lead && !game.joined) {
+    const joinsAt = game.goAt + newcomerAt;
+    if (now >= joinsAt - toldAhead - lead && !game.joined) {
         game.joined = true;
-        effects.push({ kind: "sound", name: "spawn", at: game.goAt + newcomerAt });
+        effects.push({ kind: "sound", name: "whistle", at: joinsAt - toldAhead }, { kind: "sound", name: "spawn", at: joinsAt });
     }
 };
 
@@ -520,22 +576,21 @@ const paintSides = (context: Paint, cats: readonly Walker[]) => {
     const [left, right] = [36, boardWidth - 36];
     disc(context, terrain.cap, left, 396, 30);
     disc(context, terrain.capShade, left, 396, 20);
-    shape(context, terrain.gold, [[left - 12, 404], [left + 14, 400], [left - 2, 382]], 5);
     block(context, terrain.trunk, left - 26, 452, 52, 84, 12);
-    for (const loaf of [478, 504]) disc(context, terrain.thatch, left, loaf, 18, 14);
+    for (const cloth of [478, 504]) disc(context, terrain.slate, left, cloth, 18, 14);
     for (const slash of [474, 486, 500, 512]) line(context, alpha(terrain.sail, 0.7), strokes.thin, [[left - 8, slash + 3], [left + 8, slash - 3]]);
     disc(context, terrain.tile, left, 740, 26);
     for (let leaf = 0; leaf < 7; leaf++) disc(context, leaf % 2 ? terrain.leaf : terrain.frond, left + Math.cos(leaf * 0.9) * 17, 740 + Math.sin(leaf * 0.9) * 17, 15, 8, leaf * 0.9);
     disc(context, terrain.slate, right, 400, 28);
     disc(context, colours.chrome, right, 400, 21);
     line(context, terrain.slate, 11, [[right, 430], [right, 476]]);
-    for (const [tone, x, y] of [[terrain.tile, -12, 716], [terrain.gold, 10, 728], [terrain.leaf, -8, 742]] as const) disc(context, tone, right + x, y, 14);
+    for (const [tone, x, y] of [[terrain.frond, -12, 716], [terrain.moss, 10, 728], [terrain.leaf, -8, 742]] as const) disc(context, tone, right + x, y, 14);
     for (const [place, { temper }] of cats.entries()) {
         const [x, y, { name }] = [place === 1 ? right : left, place === 2 ? 924 : 838, coats[temper]];
         block(context, [terrain.tile, terrain.slate, terrain.frond][place], x - 35, y - 4, 70, 34, [10, 10, 17, 17]);
         disc(context, terrain.capShade, x, y - 2, 35, 12);
         disc(context, terrain.timber, x, y - 2, 28, 8);
-        for (const bite of [-14, -3, 9]) disc(context, terrain.thatch, x + bite, y - 5, 7, 5);
+        for (const bite of [-14, -3, 9]) disc(context, terrain.crag, x + bite, y - 5, 7, 5);
         drawText(context, name, x, y + 18, { size: 18, weight: 700, align: "center" });
     }
 };
@@ -574,8 +629,6 @@ const paintIsland = (context: Paint, wide: number, high: number, random: Random)
     for (const [tone, reach] of [[terrain.tile, 25], [terrain.timber, 19], [terrain.lava, 16]] as const) disc(context, tone, potX, potY, reach);
     const [boardX, boardY] = at(1 - hob, 0.5);
     block(context, terrain.plank, boardX - 40, boardY - 30, 80, 60, 12);
-    disc(context, terrain.gold, boardX - 10, boardY, 22, 19);
-    for (const [x, y] of [[-18, -6], [-4, 6], [-8, -9]]) disc(context, terrain.thatch, boardX + x, boardY + y, 4);
     block(context, terrain.cap, boardX + 20, boardY - 22, 8, 30, 4);
     block(context, terrain.timber, boardX + 20, boardY + 6, 8, 18, 4);
 };
@@ -595,10 +648,10 @@ const paintTable = (context: Paint, wide: number, high: number, random: Random) 
         const [x, y] = [along * wide, across * high];
         disc(context, terrain.slab, x, y, 25);
         disc(context, terrain.plaster, x, y, 18);
-        if (random() < 0.7) disc(context, pick(random, [terrain.leaf, terrain.crop, terrain.bloom, terrain.thatch]), x, y, 12, 9, random() * 3);
+        if (random() < 0.7) disc(context, pick(random, [terrain.leaf, terrain.moss, terrain.slate]), x, y, 12, 9, random() * 3);
     }
     disc(context, terrain.macaw, wide / 2, high / 2, 18);
-    for (let petal = 0; petal < 6; petal++) disc(context, petal % 2 ? terrain.bloom : terrain.sail, wide / 2 + Math.cos(petal) * 10, high / 2 + Math.sin(petal) * 10, 8);
+    for (let petal = 0; petal < 6; petal++) disc(context, petal % 2 ? terrain.frond : terrain.leaf, wide / 2 + Math.cos(petal) * 10, high / 2 + Math.sin(petal) * 10, 8);
 };
 
 const paintCrate = (context: Paint, wide: number, high: number, kind: Kind, random: Random) => {
@@ -607,7 +660,7 @@ const paintCrate = (context: Paint, wide: number, high: number, kind: Kind, rand
     for (let y = 22; y < high - 14; y += 25) {
         for (let x = 22; x < wide - 14; x += 25) {
             if (kind === "apples") {
-                disc(context, pick(random, [terrain.tile, terrain.tile, terrain.leaf]), x, y, 12);
+                disc(context, pick(random, [terrain.leaf, terrain.moss]), x, y, 12);
                 disc(context, alpha(terrain.cap, 0.4), x - 4, y - 5, 4, 3, -0.6);
                 line(context, terrain.timber, strokes.thin, [[x + 1, y - 2], [x + 4, y - 8]]);
             } else for (const [tone, reach] of [[pick(random, [terrain.frond, terrain.pine, terrain.macaw]), 12], [terrain.sail, 6], [terrain.gold, 4]] as const) disc(context, tone, x, y, reach);
@@ -624,9 +677,7 @@ const paintRound = (context: Paint, kind: Kind, radius: number) => {
             disc(context, terrain.rock, ...at(plate * 2, radius - 22), 15);
             disc(context, terrain.slab, ...at(plate * 2, radius - 22), 10);
         }
-        for (const [tone, reach] of [[terrain.timber, 35], [terrain.bloom, 32], [terrain.plaster, 23]] as const) disc(context, tone, 0, 0, reach);
-        for (let cherry = 0; cherry < 10; cherry++) disc(context, terrain.tile, ...at(cherry, 27), 4.5);
-        disc(context, terrain.gold, 0, 0, 7);
+        for (const [tone, reach] of [[terrain.crag, 35], [terrain.water, 32], [terrain.slate, 23], [terrain.crag, 7]] as const) disc(context, tone, 0, 0, reach);
         return;
     }
     if (kind === "barrel") {
@@ -683,10 +734,10 @@ const paintLong = (context: Paint, kind: Kind, long: number, high: number, rando
         for (const x of [14, long - 14]) for (const y of [4, high - 4]) disc(context, colours.chrome, x, y, 9);
         block(context, terrain.crag, 0, 4, long, high - 8, 16);
         block(context, terrain.drift, 6, 10, long - 12, high - 20, 12);
-        disc(context, terrain.bloom, 48, high / 2, 24);
-        disc(context, terrain.plaster, 48, high / 2, 15);
-        disc(context, terrain.tile, 48, high / 2, 5);
-        line(context, terrain.bloom, 10, [[70, high / 2 - 4], [86, high / 2 - 12]]);
+        disc(context, terrain.macaw, 48, high / 2, 24);
+        disc(context, terrain.slate, 48, high / 2, 15);
+        disc(context, terrain.drift, 48, high / 2, 5);
+        line(context, terrain.macaw, 10, [[70, high / 2 - 4], [86, high / 2 - 12]]);
         for (const [x, y] of [[106, 30], [124, 58], [94, 64]]) {
             disc(context, terrain.plaster, x, y, 13);
             disc(context, terrain.trunk, x, y, 8);
@@ -738,23 +789,34 @@ const paintKitchen = (context: Paint, view: MidnightSnackView) => {
     vignette(context, 0.35);
 };
 
+const dull = (context: Paint, furniture: readonly Piece[]) => {
+    for (const { x, y, radius } of furniture.filter((piece) => piece.radius !== undefined)) shade(context, x, y, radius! * 0.76);
+    context.fillStyle = "rgba(14, 20, 48, 0.075)";
+    for (let inset = 1; inset < 14; inset += 4) {
+        context.beginPath();
+        for (const piece of furniture) if (piece.radius === undefined) context.roundRect(piece.x + inset, piece.y + inset, piece.width - inset * 2, piece.height - inset * 2, 12);
+        context.fill();
+    }
+};
+
 const drawLetterZ = (context: Paint, x: number, y: number, reach: number, strength: number) => {
     context.globalAlpha = strength;
     line(context, terrain.cap, strokes.thin, [[x - reach, y - reach], [x + reach, y - reach], [x - reach, y + reach], [x + reach, y + reach]]);
     context.globalAlpha = 1;
 };
 
-const drawNight = (context: Paint, now: number) => {
+const nightAt = { clock: clockAt, oven: ovenAt, tap: { x: 1466, y: 80 } };
+const drawNight = (context: Paint, now: number, { clock, oven, tap }: typeof nightAt) => {
     for (let letter = 0; letter < 3; letter++) {
         const rise = (now / 3200 + letter / 3) % 1;
-        const [x, y, reach] = [clockAt.x + 34 + rise * 34, clockAt.y - 8 - rise * 36, 5 + rise * 5];
+        const [x, y, reach] = [clock.x + 34 + rise * 34, clock.y - 8 - rise * 36, 5 + rise * 5];
         drawLetterZ(context, x, y, reach, Math.sin(rise * Math.PI) * alphas.soft);
     }
     context.globalAlpha = 0.5 + 0.2 * Math.sin(now / 700);
-    drawGlow(context, ovenAt.x, ovenAt.y, 90, terrain.lava);
+    drawGlow(context, oven.x, oven.y, 90, terrain.lava);
     context.globalAlpha = 1;
     const fallen = (now / 1500) % 1;
-    if (fallen < 0.4) disc(context, colours.accent, 1466, 80 + (fallen / 0.4) ** 2 * 18, 2.5, 3.5);
+    if (fallen < 0.4) disc(context, colours.accent, tap.x, tap.y + (fallen / 0.4) ** 2 * 18, 2.5, 3.5);
 };
 
 const traceLight = (context: Paint, cat: Cat, furniture: readonly Piece[]) => {
@@ -785,6 +847,7 @@ const drawLight = (context: Paint, cat: Cat, { furniture, starts }: MidnightSnac
     }
     context.clip("evenodd");
     traceLight(context, cat, furniture);
+    context.globalAlpha = cat.shines;
     const glow = context.createRadialGradient(cat.x, cat.y, 0, cat.x, cat.y, cat.sight);
     for (const [share, strength] of cat.cone > 1 ? [[0, 0.5], [0.4, 0.34], [1, 0.3]] : [[0, 0.8], [0.5, 0.6], [1, 0.42]]) glow.addColorStop(share, alpha(colours.warning, strength));
     context.fillStyle = glow;
@@ -796,18 +859,42 @@ const drawLight = (context: Paint, cat: Cat, { furniture, starts }: MidnightSnac
     context.restore();
 };
 
+const [hindReach, hindEdge] = [92, 34];
+const bodies = new Map<Temper, { turn: number; at: number }>();
+const bodyOf = ({ x, y, body }: Cat, temper: Temper, now: number): number => {
+    const last = bodies.get(temper);
+    if (last?.at === now) return last.turn;
+    const isFree = (turn: number) => {
+        const [hindX, hindY] = [x - Math.cos(turn) * hindReach, y - Math.sin(turn) * hindReach];
+        return hindX > room.left + hindEdge && hindX < room.right - hindEdge && hindY > room.top + hindEdge && hindY < room.bottom - hindEdge;
+    };
+    const lean = last && angleBetween(body, last.turn) < 0 ? -1 : 1;
+    let turn = body;
+    for (let off = 0; off < Math.PI && !isFree(turn); off += 0.02) turn = isFree(body + lean * off) ? body + lean * off : body - lean * off;
+    const since = last ? now - last.at : 0;
+    if (last && since > 0 && since < 300) turn = last.turn + clamp(angleBetween(last.turn, turn), -since * 0.008, since * 0.008);
+    bodies.set(temper, { turn, at: now });
+    return turn;
+};
+
 const drawCat = (context: Paint, { x, y, body, gaze, walks, asleep }: Cat, temper: Temper, landed: number, now: number) => {
     const { fur, dark, ears = 1, eyes = 1 } = coats[temper];
-    const wag = Math.sin(now / 520);
     const size = ease(landed / 350);
     if (size <= 0) return;
     context.save();
     context.translate(x, y - (1 - size) * 90);
     context.scale(0.6 + size * 0.4, 0.6 + size * 0.4);
+    shade(context, 9 - 50 * Math.cos(body), 13 - 50 * Math.sin(body), 74, 40, body, 0.55);
     context.rotate(body);
-    shade(context, -52, 3, 72, 36, 0, 0.4);
-    line(context, dark, 15, [[-92, 0], [-124, wag * 14], [-142, wag * 34], [-164, wag * 22]]);
-    line(context, fur, 9, [[-92, 0], [-124, wag * 14], [-142, wag * 34], [-160, wag * 24]]);
+    context.save();
+    context.translate(-90, 0);
+    for (let part = 0; part < 7; part++) {
+        context.rotate(0.3 * Math.sin(now / 520 - part * 0.55));
+        line(context, part === 6 ? dark : fur, 15 - part * 0.8, [[0, 0], [-12, 0]]);
+        if (part % 2) line(context, alpha(dark, alphas.others), 5, [[-4, part * 0.4 - 6], [-4, 6 - part * 0.4]]);
+        context.translate(-11.5, 0);
+    }
+    context.restore();
     for (const [along, side, phase] of [[-12, -1, 0], [-12, 1, Math.PI], [-84, -1, Math.PI], [-84, 1, 0]]) disc(context, fur, along + (walks ? Math.sin(now / 130 + phase) * 11 : 0), side * 25, 14, 9);
     disc(context, domed(context, fur, -50, 0, 52), -50, 0, 54, 30);
     for (const [along, wide] of [[-84, 13], [-64, 17], [-44, 18], [-26, 15]]) line(context, alpha(dark, alphas.others), 9, [[along - 5, -wide], [along + 4, 0], [along - 5, wide]]);
@@ -842,15 +929,9 @@ const drawCat = (context: Paint, { x, y, body, gaze, walks, asleep }: Cat, tempe
 };
 
 const told = { light: "Lights On", plate: "Plate Down", jar: "Cookie Jar", lullaby: "Lullaby", dark: "Lights Out" } as const;
-const tellFor = 2200;
 const drawHappenings = (context: Paint, view: MidnightSnackView, time: number) => {
-    for (const { kind, at } of [...view.happens, { kind: null, at: newcomerAt - 900 }]) {
-        const age = time - at;
-        if (age < 0 || age > tellFor) continue;
-        context.globalAlpha = Math.min(1, age / fadeFor, (tellFor - age) / fadeFor);
-        drawNotice(context, { text: kind ? told[kind] : "New Cat" });
-        context.globalAlpha = 1;
-    }
+    for (const { kind, at } of view.happens) drawSoon(context, told[kind], at - time, toldAhead, kind === "light" ? undefined : colours.tonal);
+    drawSoon(context, "New Cat", newcomerAt - time);
 };
 
 const drawUnder = (context: Paint, happens: readonly Happening[], time: number) => {
@@ -890,6 +971,7 @@ const drawUnder = (context: Paint, happens: readonly Happening[], time: number) 
 
 const drawCheese = (context: Paint, now: number) => {
     drawGlow(context, 0, 0, 62 + Math.sin(now / 260) * 6, colours.warning);
+    if (drawTreat(context, 4, 0)) return;
     shade(context, 0, 10, 26, 13);
     context.translate(0, Math.sin(now / 420) * 3);
     shape(context, colours.coin, [[-25, 2], [25, -4], [24, 16], [-24, 16]], 7);
@@ -902,39 +984,41 @@ const drawCheese = (context: Paint, now: number) => {
     context.quadraticCurveTo(26, 4, 18, 4);
     context.fill();
     for (const [x, y, reach] of [[-5, -1, 4], [10, -9, 5], [14, 10, 3.5], [-9, 11, 3]]) disc(context, alpha(terrain.tile, alphas.others), x, y, reach, reach * 0.8);
-    glint(context, "#ffffff", -14, -12, 10 * Math.max(0, Math.sin(now / 330)) ** 3);
 };
 
 const foods = [colours.warning, terrain.cap, terrain.bloom, terrain.lava];
+const paintCrumb = (context: Paint, food: number, turned: number, light: CanvasGradient) => {
+    shade(context, 0, 5, 18, 12);
+    context.rotate(turned);
+    if (food === 1) {
+        for (const [x, y, size] of [[-7, 3, 8], [7, 3, 8], [0, -7, 9], [0, 3, 8]]) disc(context, light, x, y, size);
+        for (const [x, y] of [[-5, 4], [6, 1], [0, -5]]) disc(context, colours.warning, x, y, 2.6);
+    } else if (food === 3) {
+        shape(context, terrain.lava, [[-13, -8], [13, -8], [0, 17]], 13);
+        disc(context, light, 0, -2, 12, 10);
+        for (const [x, y] of [[-5, -1], [4, -2], [0, 6]]) disc(context, colours.warning, x, y, 1.6);
+        for (const lean of [-0.7, 0, 0.7]) disc(context, terrain.leaf, lean * 11, -10, 7, 3.5, lean);
+    } else {
+        disc(context, light, 0, 0, 14, 13);
+        if (food === 2) disc(context, terrain.timber, 0, 0, 4.5);
+        for (let chip = 0; chip < (food ? 6 : 4); chip++) disc(context, food ? [colours.warning, colours.accent, terrain.sail][chip % 3] : terrain.timber, Math.cos(chip * (food ? 1.05 : 2.1)) * (food ? 9 : chip * 3), Math.sin(chip * (food ? 1.05 : 2.1)) * (food ? 8.5 : chip * 3), food ? 1.7 : 2.5);
+    }
+};
 const drawCrumb = (context: Paint, crumb: Crumb, lights: readonly CanvasGradient[], now: number) => {
     const grown = ease((now - crumb.born) / 260);
     if (grown <= 0) return;
+    const bob = lure(context, crumb.x, crumb.y, reachFor(crumb), now, grown);
     context.save();
-    context.translate(crumb.x, crumb.y);
-    context.scale(grown * 1.2, grown * 1.2);
+    context.translate(crumb.x, crumb.y + bob);
+    context.scale(grown * 1.32, grown * 1.32);
     if (crumb.cheese) drawCheese(context, now);
     else {
         const random = luckAt(crumb.x, crumb.y);
-        const food = whole(random, 0, 3);
-        drawGlow(context, 0, 0, 38, colours.warning);
-        shade(context, 0, 5, 18, 12);
-        context.rotate(between(random, -0.8, 0.8));
-        const light = lights[food];
-        if (food === 1) {
-            for (const [x, y, size] of [[-7, 3, 8], [7, 3, 8], [0, -7, 9], [0, 3, 8]]) disc(context, light, x, y, size);
-            for (const [x, y] of [[-5, 4], [6, 1], [0, -5]]) disc(context, colours.warning, x, y, 2.6);
-        } else if (food === 3) {
-            shape(context, terrain.lava, [[-13, -8], [13, -8], [0, 17]], 13);
-            disc(context, light, 0, -2, 12, 10);
-            for (const [x, y] of [[-5, -1], [4, -2], [0, 6]]) disc(context, colours.warning, x, y, 1.6);
-            for (const lean of [-0.7, 0, 0.7]) disc(context, terrain.leaf, lean * 11, -10, 7, 3.5, lean);
-        } else {
-            disc(context, light, 0, 0, 14, 13);
-            if (food === 2) disc(context, terrain.timber, 0, 0, 4.5);
-            for (let chip = 0; chip < (food ? 6 : 4); chip++) disc(context, food ? [colours.warning, colours.accent, terrain.sail][chip % 3] : terrain.timber, Math.cos(chip * (food ? 1.05 : 2.1)) * (food ? 9 : chip * 3), Math.sin(chip * (food ? 1.05 : 2.1)) * (food ? 8.5 : chip * 3), food ? 1.7 : 2.5);
-        }
+        const [food, turned] = [whole(random, 0, 3), between(random, -0.8, 0.8)];
+        if (!drawTreat(context, food, Math.round(turned * 1.25))) paintCrumb(context, food, turned, lights[food]);
     }
     context.restore();
+    if (crumb.cheese) shine(context, crumb.x, crumb.y + bob, 34, litOnce(now - crumb.born - 260));
 };
 
 const tails = new Map<number, Point>();
@@ -946,7 +1030,7 @@ const drawMouse = (context: Paint, slot: number, { x, y }: Point, now: number) =
     tails.set(slot, { x: x + wayX * tailLength, y: y + wayY * tailLength });
     const wag = Math.sin(now / 160 + slot) * 7;
     const at = (far: number, aside: number): Spot => [x + wayX * far - wayY * aside, y + wayY * far + wayX * aside];
-    line(context, alpha(terrain.bloom, alphas.others), strokes.ring, [[x, y], at(tailLength / 2, wag), at(tailLength, -wag)]);
+    line(context, alpha(terrain.bloom, alphas.others), strokes.ring, [at(18, 0), at(tailLength * 0.7, wag), at(tailLength, -wag)]);
     const light = domed(context, lookOf(slot).colour, x, y - 15, 26);
     for (const side of [-17, 17]) {
         disc(context, light, x + side, y - 15, 11);
@@ -976,7 +1060,7 @@ export default {
         const stands = [...ways.keys()].filter((stand) => ways.get(stand)!.length > 3);
         const homes: Point[] = [];
         while (homes.length < (slots.length < twoFrom ? 2 : 3)) homes.push(roomiest(spotTries, [...holes, ...homes], () => pick(random, stands)));
-        const moods = shuffle(random, Object.keys(tempers) as Temper[]);
+        const moods = shuffle(random, Object.keys(tempers) as Temper[]).slice(0, homes.length).sort((one, other) => Number(other === "patrol") - Number(one === "patrol"));
         const happens = shuffle(random, Object.keys(happenings) as Happening["kind"][]).slice(0, 3).map((kind, place) => ({ kind, at: [13000, 25000, 51000][place] + whole(random, 0, 4000), ...roomiest(spotTries, holes, () => pick(random, stands)) }));
         const game: MidnightSnackGame = {
             random,
@@ -1064,25 +1148,38 @@ export default {
 
     draw: (context, view, page: DrawPage) => {
         const { now, you = -1, positions } = page;
-        drawLayer(context, "midnightSnack", JSON.stringify([view.look, view.cats.map(({ temper }) => temper), view.furniture, Object.entries(view.starts).map(([slot, hole]) => [hole.x, hole.y, lookOf(Number(slot)).colour])]), (layer) => paintKitchen(layer, view), 1.9);
-        drawNight(context, now);
         const time = now - view.goAt;
-        drawUnder(context, view.happens, time);
+        const holes = Object.entries(view.starts).map(([slot, hole]) => [hole.x, hole.y, lookOf(Number(slot)).colour] as const);
+        const names = view.cats.map(({ temper }) => coats[temper].name);
+        const key = JSON.stringify([view.look, names, view.furniture, holes]);
         const cats = catsAt(view, time);
-        for (const cat of cats) if (!cat.asleep) drawLight(context, cat, view);
+        drawTreat(context, 4, 0);
+        if (time < 0 && cats[0]) drawCat(context, { ...cats[0], asleep: true }, view.cats[0].temper, 1000, now);
+        const toys = drawToyLayer(context, "midnightSnack", key, (place) => layKitchen(place, view.look, names, view.furniture, holes), nightKitchen);
+        if (toys) stirKitchen(context, view.look, now, cats);
+        else drawLayer(context, "midnightSnack", key, (layer) => paintKitchen(layer, view), 1.9);
+        dull(context, view.furniture);
+        drawNight(context, now, toys ? kitchenAt : nightAt);
+        drawUnder(context, view.happens, time);
+        for (const cat of cats) if (cat.shines) drawLight(context, cat, view);
         const own = positions?.[you];
         const lights = foods.map((colour) => domed(context, colour, 0, 0, 16));
         for (const crumb of view.crumbs) if (!own || now < crumb.born || apart(own, crumb) >= reachFor(crumb)) drawCrumb(context, crumb, lights, now);
-        for (const [place, cat] of cats.entries()) drawCat(context, cat, view.cats[place].temper, view.cats[place].round[0][2] ? time - newcomerAt : 1000, now);
+        for (const [place, cat] of cats.entries()) {
+            const { temper, round } = view.cats[place];
+            drawCat(context, { ...cat, body: bodyOf(cat, temper, now) }, temper, round[0][2] ? time - newcomerAt : 1000, now);
+        }
         for (const { slot, x, y, at, worth } of view.eaten) {
             const share = (now - at) / popFor;
             for (let bit = 0; bit < 7 && share >= 0 && share < 1; bit++) disc(context, alpha(bit % 2 ? colours.warning : lookOf(slot).colour, 1 - share), x + Math.cos(bit * 0.9) * 34 * ease(share), y + Math.sin(bit * 0.9) * 34 * ease(share), 4 * (1 - share));
             if (worth > 1 || slot === you) drawPop(context, `+${worth}`, x, y - 34, now - at, lookOf(slot).colour);
         }
-        for (const [key, spot] of Object.entries(positions ?? {})) {
+        for (const [key, spot] of yoursLast(positions, you)) {
             if (!spot) continue;
             const caught = view.caught[Number(key)];
+            if (caught) context.globalAlpha = clamp((now - caught.at) / fadeFor, 0, 1);
             drawMouse(context, Number(key), spot, now);
+            context.globalAlpha = 1;
             if (!isStunned(caught, now) && isLit(view, spot, now, cats)) drawAlarm(context, spot);
             if (!caught) continue;
             dust(context, terrain.cap, caught.x, caught.y, 46, (now - caught.at) / popFor);

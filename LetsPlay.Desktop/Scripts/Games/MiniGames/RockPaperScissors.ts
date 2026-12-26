@@ -1,18 +1,19 @@
 import type { BySlot, Marks, MiniGame, MiniGameState, Point, Random, Rectangle, SomeSlots, Wall } from "../Contract.ts";
-import { apart, fenceOf } from "../Geometry.ts";
+import { apart, clamp, fenceOf, smooth } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import { traceSoft, type Corner } from "../Outline.ts";
-import { lookOf } from "../Players.ts";
+import { lookOf, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { bump, bumpSpeed, contactOf, dashFactor, runnerRadius, shoveStun, touchesAny } from "../Runner.ts";
 import { lead, zeros } from "../Rounds.ts";
-import { block, disc, fadeDown, flood, frame, line, oak, ring, shade, shape, type Paint, type Spot, vignette } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, countText, depths, domed, drawCue, drawLayer, drawPop, drawProgressRing, drawShadowOf, drawShield, drawText, drawZone, ease, fadeFor, popFor, ringGap, sizes, strokes, terrain } from "../Theme.ts";
+import { aloft, block, disc, fadeDown, flood, frame, line, oak, ring, shade, shape, type Paint, type Spot, vignette } from "../Scenery.ts";
+import { alpha, belowCue, boardHeight, boardWidth, colours, countText, depths, domed, drawLayer, drawPop, drawProgressRing, drawShadowOf, drawShield, drawSoon, drawText, drawZone, ease, fadeFor, glideOf, popFor, ringGap, sizes, strokes, tagHeight, terrain, toldAhead } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import { drawStone, drawYard } from "../Toy/Places/RockPaperScissors.ts";
 import { inside, paintHedge, shadeLong } from "./BalloonBash.ts";
 import { flipped, long, nowAndThen, round, spotsRound, wayRound } from "./Wake.ts";
 
-export type Sign = 0 | 1 | 2;
+type Sign = 0 | 1 | 2;
 export const [rock, paper, scissors]: [Sign, Sign, Sign] = [0, 1, 2];
 const signs = [rock, paper, scissors];
 
@@ -67,13 +68,13 @@ export const settleFor = 500;
 export const stunFor = 600;
 export const safeFor = 1500;
 export const cooldown = 2500;
-export const judgeMost = 100;
+const judgeMost = 100;
 const touchDistance = runnerRadius * 2;
 const dealTries = 6;
 
 const court = { left: 130, top: 142, right: 1790, bottom: 1000 };
 const walls = fenceOf(court.top, court.bottom, court.left, court.right);
-export const middle: Point = { x: 960, y: 571 };
+const middle: Point = { x: 960, y: 571 };
 const [wide, high] = [742, 370];
 
 type Kind = "bench" | "hedge" | "bricks" | "dome" | "planter" | "table" | "tyres" | "pool" | "roundabout" | "sandpit" | "tube" | "cube";
@@ -133,6 +134,7 @@ const blade: readonly Corner[] = [[-0.13, 0.28], [-0.14, -0.6], [0.04, -1.16], [
 const paintRock = (context: Paint, reach: number) => {
     const trace = () => traceSoft(context, boulder, 0.34, 0, 0, reach);
     drawShadowOf(context, depths.slight, trace);
+    if (drawStone(context, reach)) return;
     context.beginPath();
     trace();
     context.fillStyle = domed(context, terrain.plaster, 0, 0, reach);
@@ -184,7 +186,7 @@ const paintScissors = (context: Paint, reach: number, open: number) => {
     disc(context, terrain.cap, -reach * 0.03, reach * 0.13, reach * 0.05);
 };
 
-export const drawSign = (context: Paint, sign: Sign, x: number, y: number, reach: number, turned = 1, now = 0): void => {
+const drawSign = (context: Paint, sign: Sign, x: number, y: number, reach: number, turned: number, now: number) => {
     context.save();
     context.translate(x, y);
     context.scale(Math.max(0.05, Math.abs(turned)), 1);
@@ -194,11 +196,11 @@ export const drawSign = (context: Paint, sign: Sign, x: number, y: number, reach
     context.restore();
 };
 
-const chalk = (context: Paint, x: number, y: number, turn: number, tone: string, paint: () => void) => {
+const chalk = (context: Paint, x: number, y: number, turn: number, tone: string, bold: number, paint: () => void) => {
     context.save();
     context.translate(x, y);
     context.rotate(turn);
-    Object.assign(context, { strokeStyle: alpha(tone, 0.42), lineWidth: 6, lineCap: "round", lineJoin: "round" });
+    Object.assign(context, { strokeStyle: alpha(tone, bold), lineWidth: 6, lineCap: "round", lineJoin: "round" });
     context.beginPath();
     paint();
     context.stroke();
@@ -212,38 +214,44 @@ export const guideOf = (plan: Pick<Plan, "yard" | "turn">): { spot: Point; size:
     return [1, 0.8, 0.62].flatMap(roomy)[0] ?? null;
 };
 
-const paintGuide = (context: Paint, plan: Plan) => {
+const paintGuide = (context: Paint, plan: Plan, bold = 0.42) => {
     const found = guideOf(plan);
     if (!found) return;
     context.save();
     context.translate(found.spot.x, found.spot.y);
     context.scale(found.size, found.size);
-    disc(context, alpha(terrain.water, 0.5), 0, 0, guide.radius + 26);
-    for (const [grown, width] of [[26, 7], [10, 3]]) ring(context, alpha(terrain.sail, 0.5), width, 0, 0, guide.radius + grown);
+    context.globalCompositeOperation = "destination-out";
+    if (bold > 0.5) disc(context, "#000000", 0, 0, guide.radius + 26);
+    context.globalCompositeOperation = "source-over";
+    disc(context, alpha(terrain.water, bold > 0.5 ? 0.42 : 0.5), 0, 0, guide.radius + 26);
+    for (const [grown, width] of [[26, 7], [10, 3]]) ring(context, alpha(terrain.sail, bold + 0.08), width, 0, 0, guide.radius + grown);
     for (const sign of signs) {
         const [from, to] = [0.34, 1.66].map((along) => -Math.PI / 2 - ((sign - along / 2) * Math.PI * 2) / 3);
         const reach = guide.radius * 0.74;
         const at = (angle: number, out = reach): Spot => [Math.cos(angle) * out, Math.sin(angle) * out];
-        context.strokeStyle = alpha(terrain.sail, 0.4);
+        context.strokeStyle = alpha(terrain.sail, bold * 0.95);
         context.lineWidth = 8;
         context.beginPath();
         context.arc(0, 0, reach, from, to - 0.12);
         context.stroke();
-        line(context, alpha(terrain.sail, 0.4), 8, [at(to - 0.24, reach - 17), at(to - 0.1), at(to - 0.24, reach + 17)]);
+        line(context, alpha(terrain.sail, bold * 0.95), 8, [at(to - 0.24, reach - 17), at(to - 0.1), at(to - 0.24, reach + 17)]);
     }
-    chalk(context, ...guide.spot(rock), 0, terrain.sail, () => {
-        traceSoft(context, boulder, 0.34, 0, 0, 40);
-        context.moveTo(-22, 10);
-        context.quadraticCurveTo(-8, 14, -8, 26);
+    chalk(context, ...guide.spot(rock), 0, terrain.sail, bold, () => {
+        traceSoft(context, [[-1, 0.5], [-0.84, -0.16], [-0.3, -0.78], [0.36, -0.7], [0.74, -0.16], [1.04, 0.44], [0.8, 0.8], [-0.76, 0.8]], 0.1, 0, 0, 43);
+        context.moveTo(-12, -32);
+        context.lineTo(2, -5);
+        context.lineTo(31, -7);
+        context.moveTo(2, -5);
+        context.lineTo(-13, 16);
     });
-    chalk(context, ...guide.spot(paper), -0.14, terrain.sail, () => {
+    chalk(context, ...guide.spot(paper), -0.14, terrain.sail, bold, () => {
         traceSoft(context, sheet, 0.16, 0, 0, 40);
         for (const row of [-14, 2, 18]) {
             context.moveTo(-15, row);
             context.lineTo(15, row);
         }
     });
-    chalk(context, ...guide.spot(scissors), 0, terrain.sail, () => {
+    chalk(context, ...guide.spot(scissors), 0, terrain.sail, bold, () => {
         for (const side of [-1, 1]) {
             traceBlade(context, side, 0.4, 40);
             traceHandle(context, side, 0.4, 40);
@@ -332,16 +340,16 @@ const paintSandbox = (context: Paint) => {
     line(context, terrain.tile, 7, [[84, 762], [98, 784]]);
 };
 
-const paintChalk = (context: Paint, plan: Plan) => {
+const paintChalk = (context: Paint, plan: Plan, bold = 0.42) => {
     const guided = guideOf(plan);
     const drawing = (x: number, y: number, turn: number, tone: string, paint: () => void) => {
         const spot = { x, y };
-        if (!touchesAny(spot, 84, solidsOf(plan)) && !(guided && apart(guided.spot, spot) < 84 + guide.radius * guided.size)) chalk(context, x, y, turn, tone, paint);
+        if (!touchesAny(spot, 84, solidsOf(plan)) && !(guided && apart(guided.spot, spot) < 84 + guide.radius * guided.size)) chalk(context, x, y, turn, tone, bold, paint);
     };
     drawing(330, 850, -0.32, terrain.sail, () => {
         for (const [box, side] of [[0, 0], [1, -0.5], [1, 0.5], [2, 0], [3, -0.5], [3, 0.5], [4, 0]]) context.roundRect(box * 50, side * 50 - 25, 48, 48, 8);
     });
-    drawing(420, 316, 0.1, terrain.thatch, () => {
+    drawing(420, 316, 0.1, colours.warning, () => {
         context.arc(0, 0, 38, 0, Math.PI * 2);
         for (let ray = 0; ray < 12; ray++) {
             const angle = (ray * Math.PI) / 6;
@@ -621,8 +629,14 @@ const paintPlayground = (context: Paint, plan: Plan) => {
     vignette(context, 0.3);
 };
 
+const paintMarks = (context: Paint, plan: Plan) => {
+    paintLines(context, yards[plan.yard].lines, floors[plan.ground][1]);
+    paintChalk(context, plan, 0.7);
+    paintGuide(context, plan, 0.8);
+};
+
 const drawClouds = (context: Paint, now: number) => {
-    for (const [pace, y, wide, high] of [[46, 380, 330, 120], [31, 800, 420, 150]]) shade(context, ((now * pace) / 1000 + y * 3) % 2900 - 490, y, wide, high, -0.1, 0.16);
+    for (const [pace, y, wide, high] of [[46, 390, 540, 185], [31, 790, 600, 200]]) shade(context, ((now * pace) / 1000 + y * 3) % 3520 - 800, y, wide, high, -0.1, 0.11);
 };
 
 const drawSwingSeats = (context: Paint, now: number) => {
@@ -653,7 +667,16 @@ const drawSparrows = (context: Paint, now: number) => {
 
 const signReach = 27;
 const signAbove = 60;
+const signOver = (y: number): number => signAbove + (tagHeight + 4) * clamp((y - 844) / 60, 0, 1);
 const flipFor = 400;
+
+const faces = new Map<number, { sign: Sign; was: Sign; at: number }>();
+const faceOf = (slot: number, sign: Sign, turned: number, now: number): Sign => {
+    const face = faces.get(slot);
+    if (face?.sign !== sign) faces.set(slot, { sign, was: face?.sign ?? sign, at: now });
+    const { was, at } = faces.get(slot)!;
+    return turned >= 0 && turned < 0.25 && Math.abs(now - at) < flipFor ? was : sign;
+};
 
 export default {
     id: "rockPaperScissors",
@@ -666,6 +689,7 @@ export default {
     level: true,
     twists: "all",
     golden: "points",
+    noticeTop: belowCue,
 
     start: (slots, random, goAt, _, away) => {
         const plan = { yard: Math.floor(random() * yards.length), turn: Math.floor(random() * 4), ground: Math.floor(random() * grounds) };
@@ -674,7 +698,7 @@ export default {
             random,
             slots,
             endsAt: goAt + length,
-            starts: startsOf(slots, plan),
+            starts: startsOf(shuffle(random, slots), plan),
             signs: deal(random, slots, away),
             next: null,
             every: everyFor(slots.length),
@@ -696,8 +720,7 @@ export default {
         if (!game.warned && present.length > 1 && present.every((slot) => game.signs[slot] === game.signs[present[0]])) game.dealAt = Math.min(game.dealAt, Math.round(now) + warnFor);
         if (!game.warned && now >= game.dealAt - warnFor && game.dealAt < game.endsAt) {
             game.warned = true;
-            for (const early of [1000, 500]) effects.push({ kind: "sound", name: "tick", at: game.dealAt - early });
-            effects.push({ kind: "sound", name: "flip", at: game.dealAt });
+            effects.push({ kind: "sound", name: "whistle", at: game.dealAt - toldAhead }, { kind: "sound", name: "flip", at: game.dealAt });
         }
         if (game.warned && !game.next && now >= game.dealAt - lead) game.next = deal(game.random, game.slots, game.away, game.signs);
         if (game.next && seen >= game.dealAt) Object.assign(game, { signs: game.next, next: null, warned: false, dealAt: game.dealAt + game.every });
@@ -772,41 +795,44 @@ export default {
 
     draw: (context, view, page) => {
         const { now } = page;
-        drawLayer(context, "rockPaperScissors", `${view.yard} ${view.turn} ${view.ground}`, (layer) => paintPlayground(layer, view));
-        drawRoundabouts(context, view, now);
+        const key = `${view.yard} ${view.turn} ${view.ground}`;
+        if (!drawYard(context, { solids: solidsOf(view), key, ground: view.ground, endsAt: view.endsAt }, now, (print) => paintMarks(print, view))) {
+            drawLayer(context, "rockPaperScissors", key, (layer) => paintPlayground(layer, view));
+            drawRoundabouts(context, view, now);
+            drawSwingSeats(context, now);
+            drawSparrows(context, now);
+        }
         drawClouds(context, now);
-        drawSwingSeats(context, now);
-        drawSparrows(context, now);
         const [held, dealt] = [signsAt(view, now), dealtAt(view, now)];
         const mine = page.you === undefined ? undefined : held[page.you];
         const warning = now < view.dealAt && now >= view.dealAt - warnFor && view.dealAt < view.endsAt;
-        for (const [key, sign] of Object.entries(held)) {
+        for (const [key, sign] of yoursLast(held, page.you)) {
             const slot = Number(key);
             const spot = page.positions?.[slot];
             if (!spot) continue;
             const safeLeft = safeUntil(view, slot, now) - now;
             const prey = mine !== undefined && beats(mine, sign) && safeLeft <= 0;
             const hunter = mine !== undefined && beats(sign, mine) && now >= safeUntil(view, page.you!, now);
-            if (prey || hunter) drawZone(context, spot.x, spot.y, runnerRadius + ringGap + strokes.bold + 2 * Math.sin(now / 160), prey ? colours.good : colours.danger, prey ? colours.goodTonal : colours.dangerTonal);
-            if (safeLeft > 0) {
-                context.globalAlpha = ease(safeLeft / fadeFor);
-                drawShield(context, spot.x, spot.y, runnerRadius + ringGap);
-                context.globalAlpha = 1;
+            for (const [role, isOn, colour, tint] of [["prey", prey, colours.good, colours.goodTonal], ["hunter", hunter, colours.danger, colours.dangerTonal]] as const) {
+                context.globalAlpha = smooth(glideOf(`${role} ${slot}`, isOn, now));
+                if (context.globalAlpha) drawZone(context, spot.x, spot.y, runnerRadius + ringGap + strokes.bold + 2 * Math.sin(now / 160), colour, tint);
             }
+            context.globalAlpha = 1;
+            drawShield(context, slot, now + safeLeft, now, spot.x, spot.y, runnerRadius + ringGap);
             const turnedAt = Math.max(dealt, ...view.catches.filter((each) => each.slot === slot).map((each) => each.at));
             const turned = (now - turnedAt) / flipFor;
-            const y = spot.y - signAbove + Math.sin(now / 320 + slot * 1.7) * 2.5;
-            drawSign(context, sign, spot.x, y, signReach * (turned >= 0 && turned < 1 ? 1 + 0.35 * Math.sin(turned * Math.PI) : 1), turned >= 0 && turned < 1 ? Math.cos(turned * Math.PI * 2) : 1, now + slot * 300);
+            const y = spot.y - signOver(spot.y) + Math.sin(now / 320 + slot * 1.7) * 2.5;
+            aloft(context, spot.x, y, signReach * 0.8, signOver(spot.y));
+            drawSign(context, faceOf(slot, sign, turned, now), spot.x, y, signReach * (turned >= 0 && turned < 1 ? 1 + 0.35 * Math.sin(turned * Math.PI) : 1), turned >= 0 && turned < 1 ? Math.cos(turned * Math.PI * 2) : 1, now + slot * 300);
             if (warning) drawProgressRing(context, spot.x, y, signReach, (view.dealAt - now) / warnFor, colours.warning);
         }
         for (const { by, x, y, at } of view.catches) {
             drawBurst(context, x, y, 90, lookOf(by).colour, (now - at) / popFor);
-            drawPop(context, "+1", x, y - signAbove - signReach, now - at, lookOf(by).colour);
+            drawPop(context, "+1", x, y - signOver(y) - signReach, now - at, lookOf(by).colour);
         }
-        if (warning) {
-            const box = drawCue(context, "New Signs for Everyone", colours.text, null, strokes.ring * 4);
-            drawProgressRing(context, box.x + box.height / 2, box.y + box.height / 2, 8, (view.dealAt - now) / warnFor, colours.warning);
-        }
+        context.globalAlpha = ease((view.dealAt - now) / fadeFor);
+        if (warning) drawSoon(context, "New Signs for Everyone", view.dealAt - now, warnFor);
+        context.globalAlpha = 1;
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

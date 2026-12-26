@@ -1,13 +1,18 @@
 import type { DrawPage, Effect, MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import { luckyFor } from "../CursorParty/Lucky.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { behindHost } from "../Lag.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded, freshOf } from "../Random.ts";
-import { closeness, curveOf, extend, mostInk, outlines } from "./Drawings.ts";
+import { closeness, curveOf, drawChalk, evenly, extend, finish, mostInk, outlines, upTo } from "./Drawings.ts";
+import { bodyOf } from "./Pictures.ts";
 import { type Paint, block, disc, line, nightfall, shadow, shape, smoke, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, pointerSize, radii, shownFor, ringGap, sizes, softLines, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import type { Box } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawBoxes, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, padding, pointerSize, radii, shownFor, ringGap, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
 import { firstAfter, grace, lead, clickBehind, zeros, allHidden } from "../Rounds.ts";
+import { camp, drawCard, lamplit, layCamp, layPaper, readyCards, stirCamp } from "../Toy/Places/SketchIt.ts";
+import { drawToyLayer, layAhead } from "../Toy/Toys.ts";
 
 export interface Sketch {
     round: number;
@@ -52,13 +57,14 @@ interface SketchItView {
     points: BySlot;
 }
 
+const pictured = [["Pillow", "Sausage"], ["Bone", "Lips", "Sock", "Tooth"], ["Boot", "Mustache", "Underpants", "Whale"], ["Frog", "Shark"], []];
 const levels = ([
     ["zigzag", "heart", "moon", "lightning", "wave", "drop"],
     ["fish", "arrow", "crown", "mushroom", "spiral", "bell", "apple"],
     ["star", "house", "sailboat", "cat", "mug", "rocket", "cactus"],
     ["key", "umbrella", "duck", "pine", "rabbit", "car", "plane"],
     ["dinosaur", "castle", "butterfly", "snail", "robot", "octopus"],
-] satisfies (keyof typeof outlines)[][]).map((names) => names.map((name) => outlines[name]));
+] satisfies (keyof typeof outlines)[][]).map((names, level) => [...names.map((name) => outlines[name]), ...pictured[level].map(bodyOf)]);
 
 export const drawings = [0, 1, 1, 2, 2, 3, 3, 4].map((level) => levels[level]);
 export const rounds = drawings.length;
@@ -88,7 +94,7 @@ const onPaper = (spot: Point): Point => ({ x: clamp(spot.x, paper.x, paper.x + p
 export const lineOf = (sketch: Pick<Sketch, "round" | "drawing" | "mirrored" | "turn">): Point[] => {
     const angle = (sketch.turn * Math.PI) / 180;
     const scale = drawingSize / 100;
-    return curveOf(drawings[sketch.round - 1][sketch.drawing]).map(({ x, y }) => {
+    return curveOf(drawings[sketch.round - 1][sketch.drawing], 6).map(({ x, y }) => {
         const [across, down] = [(x - 50) * scale * (sketch.mirrored ? -1 : 1), (y - 50) * scale];
         return { x: middle.x + across * Math.cos(angle) - down * Math.sin(angle), y: middle.y + across * Math.sin(angle) + down * Math.cos(angle) };
     });
@@ -165,15 +171,10 @@ export const penOf = (sketch: Sketch, page: Pick<DrawPage, "secret" | "clickedAt
     return { from, to: pen.to ?? (from !== null && clicked !== null && clicked >= from + holdLeast ? clicked : null) };
 };
 
-const strokeLine = (context: CanvasRenderingContext2D, spots: readonly Point[], colour: string) => {
+const strokeLine = (context: CanvasRenderingContext2D, spots: readonly Point[], colour: string, traced = 1, isDrawing = false) => {
     if (!spots.length) return;
-    context.beginPath();
-    context.moveTo(spots[0].x, spots[0].y);
-    for (const spot of spots) context.lineTo(spot.x, spot.y);
-    context.lineWidth = inkWidth;
-    softLines(context);
-    context.strokeStyle = colour;
-    context.stroke();
+    const line = evenly(spots);
+    drawChalk(context, traced < 1 ? upTo([line], line.length * traced) : [line], colour, inkWidth, isDrawing);
 };
 
 interface Step extends Point {
@@ -189,11 +190,9 @@ const drawOwn = (context: CanvasRenderingContext2D, sketch: Sketch, page: DrawPa
     const { from, to } = penOf(sketch, page);
     if (from === null) return;
     const start = Math.max(0, trail.steps.findLastIndex((step) => step.at <= from));
-    strokeLine(
-        context,
-        trail.steps.filter((step, index) => index >= start && step.at <= (to ?? sketch.until)),
-        lookOf(you).colour,
-    );
+    const steps: Point[] = trail.steps.filter((step, index) => index >= start && step.at <= (to ?? sketch.until));
+    const isDrawing = to === null && page.now < sketch.until;
+    strokeLine(context, isDrawing ? [...steps, spot] : steps, lookOf(you).colour, 1, isDrawing);
 };
 
 const pencil = (context: Paint, x: number, y: number, length: number, turn: number, paint: string) => {
@@ -345,7 +344,9 @@ const drawLife = (context: Paint, now: number) => {
     smoke(context, 1806, 738, now, 1.9);
 };
 
-const drawPaper = (context: CanvasRenderingContext2D) =>
+const dotsAlong = (from: number, long: number, home: number): number[] => Array.from({ length: Math.ceil(boardWidth / dotGap) }, (_, step) => (home % dotGap) + step * dotGap).filter((at) => at >= from + gap && at < from + long - gap);
+const drawPaper = (context: CanvasRenderingContext2D) => {
+    if (drawToyLayer(context, "sketchIt", "paper", (toys) => layPaper(toys, paper, dotsAlong(paper.x, paper.width, middle.x).flatMap((x) => dotsAlong(paper.y, paper.height, middle.y).map((y) => [x, y] as const))), lamplit)) return;
     drawLayer(context, "sketchIt", "paper", (layer) => {
         layer.save();
         layer.translate(middle.x, middle.y);
@@ -371,33 +372,39 @@ const drawPaper = (context: CanvasRenderingContext2D) =>
             }
         layer.fill();
     }, 2.5);
+};
+
+const cardsFor = (count: number): Box[] => {
+    const rows = count > 5 ? 2 : 1;
+    const columns = Math.ceil(count / rows);
+    const top = belowRound;
+    const room = boardHeight - hudHeight - gap - top;
+    const size = Math.floor(Math.min(widestCard, (boardWidth - edge * 2 - (columns - 1) * gap) / columns, (room - (rows - 1) * gap) / rows - captionHeight));
+    return Array.from({ length: count }, (_, place) => {
+        const row = Math.floor(place / columns);
+        const inRow = Math.min(columns, count - row * columns);
+        return { x: boardWidth / 2 + ((place % columns) - inRow / 2) * (size + gap) + gap / 2, y: top + (room - rows * (size + captionHeight) - (rows - 1) * gap) / 2 + row * (size + captionHeight + gap), width: size, height: size + captionHeight, radius: radii.panel };
+    });
+};
 
 const drawSheets = (context: CanvasRenderingContext2D, sketch: Sketch, sheets: { [slot: number]: Sheet }, age: number, page: DrawPage) => {
     const slots = Object.keys(sheets).map(Number).sort((first, second) => sheets[second].percent - sheets[first].percent);
     if (!slots.length) return;
-    const rows = slots.length > 5 ? 2 : 1;
-    const columns = Math.ceil(slots.length / rows);
-    const top = belowRound;
-    const room = boardHeight - hudHeight - gap - top;
-    const size = Math.floor(Math.min(widestCard, (boardWidth - edge * 2 - (columns - 1) * gap) / columns, (room - (rows - 1) * gap) / rows - captionHeight));
     const traced = ease(age / traceFor);
     const settled = ease((age - traceFor) / fadeFor);
     const most = sheets[slots[0]].percent;
     const line = lineOf(sketch);
     const base = context.globalAlpha;
-    const boxes = slots.map((slot, place) => {
-        const row = Math.floor(place / columns);
-        const inRow = Math.min(columns, slots.length - row * columns);
-        return { x: boardWidth / 2 + ((place % columns) - inRow / 2) * (size + gap) + gap / 2, y: top + (room - rows * (size + captionHeight) - (rows - 1) * gap) / 2 + row * (size + captionHeight + gap), width: size, height: size + captionHeight, radius: radii.panel };
-    });
-    drawBoxes(context, boxes, { fill: colours.surface });
+    const boxes = cardsFor(slots.length);
+    const size = boxes[0].width;
+    if (!boxes.map((box) => drawCard(context, box, false)).every(Boolean)) drawBoxes(context, boxes, { fill: colours.surface });
     slots.forEach((slot, place) => {
         const box = boxes[place];
         const { percent, ink } = sheets[slot];
         const won = percent === most && percent > 0;
         if (won) {
             context.globalAlpha = base * settled;
-            drawBoxes(context, [box], { fill: colours.goodTonal, depth: null });
+            if (!drawCard(context, box, true)) drawBoxes(context, [box], { fill: colours.goodTonal, depth: null });
             context.globalAlpha = base;
         }
         context.save();
@@ -409,7 +416,7 @@ const drawSheets = (context: CanvasRenderingContext2D, sketch: Sketch, sheets: {
         context.translate(-middle.x, -middle.y);
         strokeLine(context, line, colours.textFaint);
         const spots = Array.from({ length: ink.length / 2 }, (value, index) => ({ x: paper.x + ink[index * 2], y: paper.y + ink[index * 2 + 1] }));
-        strokeLine(context, spots.slice(0, Math.ceil(spots.length * traced)), lookOf(slot).colour);
+        strokeLine(context, spots, lookOf(slot).colour, traced);
         context.restore();
         const name = page.players?.find((player) => player.slot === slot)?.name ?? "";
         const text = `${Math.round(percent * traced)}%`;
@@ -434,6 +441,7 @@ export default {
     blurb: "Draw it again from memory",
     track: "think",
     mouse: "point",
+    luckySpots: ({ sketch, endedAt }, now) => (sketch && endedAt === null && now < sketch.until - luckyFor ? [[232, 175], [398, 400], [1510, 640], [1745, 680]].map(([x, y]) => ({ x, y })) : []),
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
@@ -479,7 +487,7 @@ export default {
             game.inks[slot] = [{ x: Math.round(spot.x), y: Math.round(spot.y) }];
             effects.push({ kind: "sound", name: "tick", slot });
         } else if (pen.to === null && seen >= pen.from! + holdLeast) {
-            extend(game.inks[slot], onPaper(message));
+            finish(game.inks[slot], onPaper(message));
             pen.to = seen;
             effects.push({ kind: "sound", name: "hit", slot });
         }
@@ -516,33 +524,38 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "sketchItDesk", "desk", paintDesk, 1.9);
-        drawLife(context, page.now);
-        drawRound(context, Math.max(view.round, 1), rounds);
         const { sketch, endedAt } = view;
         const you = page.you;
         const spot = you === undefined ? undefined : page.positions?.[you];
+        const drawing = sketch && endedAt === null && page.now >= sketch.drawAt && penOf(sketch, page).to === null;
+        layAhead("sketchIt", () => drawPaper(context));
+        if (drawToyLayer(context, "sketchItDesk", "camp", layCamp, camp)) {
+            stirCamp(context, page.now, (drawing && spot) || null);
+            readyCards(context, cardsFor(Object.keys(view.points).length)[0]);
+        } else {
+            drawLayer(context, "sketchItDesk", "desk", paintDesk, 1.9);
+            drawLife(context, page.now);
+        }
+        drawRound(context, Math.max(view.round, 1), rounds);
         const base = context.globalAlpha;
-        const revealed = endedAt === null ? 0 : Math.min(ease((page.now - endedAt) / fadeFor), ease((endedAt + revealFor - lead - page.now) / fadeFor));
-        const paperShown = endedAt === null ? ease((page.now - (sketch?.at ?? Infinity)) / fadeFor) : 1 - ease((page.now - endedAt) / fadeFor);
-        if (sketch && paperShown > 0) {
+        const revealed = endedAt === null ? 0 : Math.min(ease((page.now - endedAt) / fadeFor), view.round === rounds ? 1 : ease((endedAt + revealFor - lead - page.now) / fadeFor));
+        const inked = endedAt === null ? ease((page.now - (sketch?.at ?? Infinity)) / fadeFor) : 1 - ease((page.now - endedAt) / fadeFor);
+        const since = page.now - (endedAt ?? page.now);
+        const paperShown = endedAt === null ? (view.round > 1 ? 1 : inked) : Math.max(1 - ease(since / fadeFor - 1), view.round === rounds ? 0 : ease((since - revealFor + lead) / fadeFor + 2));
+        if (paperShown > 0) {
             context.globalAlpha = base * paperShown;
             drawPaper(context);
+        }
+        if (sketch && inked > 0) {
             const hint = hintOf(sketch, page);
-            context.globalAlpha = base * paperShown * ease(shownFor("sketchItHint", hint, page.now) / fadeFor);
+            context.globalAlpha = base * inked * ease(shownFor("sketchItHint", hint, page.now) / fadeFor);
             drawText(context, hint, middle.x, paper.y + gap + sizes.body / 2, { size: sizes.body, weight: 700, align: "center" });
             const shown = clamp((sketch.drawAt - page.now) / vanishFor, 0, 1);
-            context.globalAlpha = base * paperShown * shown;
+            context.globalAlpha = base * inked * shown;
             if (shown > 0) strokeLine(context, lineOf(sketch), colours.text);
-            context.globalAlpha = base * paperShown;
+            context.globalAlpha = base * inked;
             if (you !== undefined && spot && page.now >= sketch.drawAt) drawOwn(context, sketch, page, you, onPaper(spot));
-            if (endedAt === null && view.finished.length)
-                drawFinds(
-                    context,
-                    view.finished.map((slot) => ({ slot })),
-                    middle.x,
-                    belowRound,
-                );
+            drawFinds(context, view.finished.map((slot) => ({ slot })), middle.x, belowRound);
         }
         if (sketch && view.sheets && endedAt !== null && revealed > 0) {
             context.globalAlpha = base * revealed;
@@ -550,7 +563,6 @@ export default {
         }
         context.globalAlpha = base;
         if (you === undefined || !spot) return;
-        const drawing = sketch && endedAt === null && page.now >= sketch.drawAt && penOf(sketch, page).to === null;
         drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
         if (drawing) drawProgressRing(context, spot.x, spot.y, pointerSize, (sketch.until - page.now) / drawFor, sketch.until - page.now < 2500 ? colours.warning : colours.accent);
     },

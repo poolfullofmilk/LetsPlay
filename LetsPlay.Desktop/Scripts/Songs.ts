@@ -126,6 +126,15 @@ export const songs: { [name: string]: Song | undefined } = {
         kick: [0, 4],
         hat: [2, 6],
     },
+    breeze: {
+        step: 0.17,
+        wave: "triangle",
+        chords: [F, Am, Bb, C, Dm, Am, Gm, C],
+        pattern: [0, -1, 1, 2, -1, 1, 2, -1],
+        bass: [0, 4],
+        tune: ["C6 - A5 F5 . A5 C6 .", "E6 - C6 . A5 . . .", "D6 - Bb5 F5 . Bb5 D6 .", "C6 - G5 . E5 . G5 .", "A5 - D6 . F6 . E6 D6", "C6 - A5 . E5 . A5 .", "Bb5 - A5 G5 . A5 Bb5 D6", "C6 . E6 . C6 - . ."],
+        hat: [2, 6],
+    },
     western: {
         step: 0.17,
         wave: "triangle",

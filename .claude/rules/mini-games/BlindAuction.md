@@ -1,6 +1,7 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/BlindAuction.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/BlindAuction.ts"
   - "Tests/Games/BlindAuction.ts"
 ---
 
@@ -14,4 +15,5 @@ paths:
 - The view says who bid and who locked, `secret` your own bid; everyone's coins are shown. Hidden pointers.
 - The reveal (3.4 s) raises the paddles from the lowest bid up, crosses the canceled ones at 1.15 s and drops the gavel at 1.5 s; scores and coins wait for the gavel.
 - After the last lot every 20 coins left pay 1. Ranked by points; the most points for each coin in one buy feed Bargain Hunter. A lucky star lands on the paintings, the clock or beside the carpet.
-- The place: an old auction room in one of four colors by seed, with the lot on velvet under a lamp, a walrus with a gavel, paintings, a grandfather clock and chairs seen from behind.
+- The place: an old London auction house on a foggy evening in one of four colors by seed, seen from the last row: a walrus with a gavel, the lot on velvet under a lamp, a stuffed ostrich with a price tag, the gear of a one man band, paintings, a grandfather clock and red chairs with hats and coats.
+- Board, table and clock stand on the layer at the numbers of `boardAt`, `stand` and `clockAt`, a lot is `puffedToy` of its picture.

@@ -93,6 +93,11 @@ public sealed class Peer : IAsyncDisposable
         return (peer, ice);
     }
 
+    public static string AddressOf(Uri server, string path) =>
+        server.Scheme == "wss" || (server.Scheme == "ws" && IsNearby(server))
+            ? $"{server.AbsoluteUri.TrimEnd('/')}/{path}"
+            : throw new InsecureServerException();
+
     public static bool IsNetworkFailure(Exception exception) =>
         exception
             is WebSocketException
@@ -266,11 +271,7 @@ public sealed class Peer : IAsyncDisposable
         CancellationToken cancellation
     )
     {
-        if (server.Scheme != "wss" && !(server.Scheme == "ws" && IsNearby(server)))
-        {
-            throw new InsecureServerException();
-        }
-
+        var address = new Uri(AddressOf(server, path));
         var socket = new ClientWebSocket();
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.KeepAliveInterval = s_keepAlive;
@@ -280,10 +281,7 @@ public sealed class Peer : IAsyncDisposable
         limit.CancelAfter(s_connectLimit);
         try
         {
-            await socket.ConnectAsync(
-                new Uri($"{server.AbsoluteUri.TrimEnd('/')}/{path}"),
-                limit.Token
-            );
+            await socket.ConnectAsync(address, limit.Token);
             return new Peer(socket);
         }
         catch

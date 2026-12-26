@@ -8,11 +8,13 @@ import type { Paint } from "../Scenery.ts";
 import { beam, block, disc, line, shadow, shape, vignette, wash, flood, ring, shade } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawProgressRing, drawRound, ease, fadeFor, gap, hudHeight, pointerSize, revealFor, shownFor, strokes, tagHeight, terrain } from "../Theme.ts";
 import { firstAfter, lead, zeros, allHidden, placePoints } from "../Rounds.ts";
+import { drawTank } from "../Toy/Places/OddOneOut.ts";
 
-type OddKind = "shape" | "shade" | "turn";
+type OddKind = "shape" | "size" | "shade" | "turn";
 
 interface Look {
     shape: Shape;
+    size: number;
     alpha: number;
     turn: number;
 }
@@ -41,7 +43,6 @@ interface Find {
 
 export interface OddOneOutGame extends MiniGameState {
     random: Random;
-    goAt: number;
     round: number;
     field: Field | null;
     found: number[];
@@ -70,9 +71,12 @@ const plan: { kind: OddKind; by: number }[] = [
     { kind: "shape", by: 0 },
     { kind: "shape", by: 0 },
     { kind: "shade", by: 0.3 },
-    { kind: "shade", by: 0.22 },
-    { kind: "shade", by: 0.15 },
+    { kind: "size", by: 0.28 },
     { kind: "turn", by: 30 },
+    { kind: "shade", by: 0.22 },
+    { kind: "size", by: 0.2 },
+    { kind: "turn", by: 25 },
+    { kind: "shade", by: 0.15 },
     { kind: "turn", by: 20 },
 ];
 
@@ -95,6 +99,7 @@ const shapeSize = 40;
 export const reach = 64;
 const shadeAlpha = 0.7;
 const ringRadius = shapeSize + 24;
+const luckyPlaces = [...[180, 320, 460, 600, 740, 1180, 1320, 1460, 1600, 1740].map((x) => ({ x, y: 144 })), ...[48, 1872].flatMap((x) => [260, 400, 540, 680].map((y) => ({ x, y })))];
 const shapes: Shape[] = ["circle", "square", "triangle", "diamond", "star", "hexagon", "plus", "ring"];
 
 const turnable: Shape[] = ["square", "triangle", "diamond", "star", "hexagon", "plus"];
@@ -103,10 +108,10 @@ const fieldColours = [colours.accent, colours.good, colours.warning, colours.tex
 export const fieldOf = (random: Random, round: number, at: number): Field => {
     const { kind, by } = plan[round - 1];
     const shape = pick(random, kind === "turn" ? turnable : shapes);
-    const look = { shape, alpha: kind === "shade" ? shadeAlpha : 1, turn: kind === "turn" ? whole(random, 0, 359) : 0 };
+    const look = { shape, size: 1, alpha: kind === "shade" ? shadeAlpha : 1, turn: kind === "turn" ? whole(random, 0, 359) : 0 };
     const away = random() < 0.5 ? -by : by;
     const oddLook =
-        kind === "shape" ? { ...look, shape: pick(random, shapes.filter((other) => other !== shape)) } : kind === "shade" ? { ...look, alpha: Math.round((look.alpha + away) * 100) / 100 } : { ...look, turn: look.turn + away };
+        kind === "shape" ? { ...look, shape: pick(random, shapes.filter((other) => other !== shape)) } : kind === "size" ? { ...look, size: 1 + away } : kind === "shade" ? { ...look, alpha: Math.round((look.alpha + away) * 100) / 100 } : { ...look, turn: look.turn + away };
     const count = Math.round(fewest + ((most - fewest) * (round - 1)) / (rounds - 1));
     const spots = shuffle(random, [...Array(columns * rows).keys()])
         .slice(0, count)
@@ -345,7 +350,7 @@ const drawBubbles = (context: Paint, spots: readonly Point[]) => {
 };
 
 const drawField = (context: Paint, view: OddOneOutView, field: Field, now: number, you: number | undefined) => {
-    const fade = Math.min(ease((now - field.at) / fadeFor), view.endedAt === null ? 1 : ease((view.endedAt + revealFor - lead - now) / fadeFor));
+    const fade = Math.min(ease((now - field.at) / fadeFor), view.endedAt === null || view.round === rounds ? 1 : 1 - ease((now + fadeFor + lead - view.endedAt - revealFor) / fadeFor));
     if (fade <= 0) return;
     const settled = view.endedAt === null ? 0 : ease((now - view.endedAt) / fadeFor);
     context.globalAlpha = fade;
@@ -355,7 +360,7 @@ const drawField = (context: Paint, view: OddOneOutView, field: Field, now: numbe
         context.save();
         context.translate(spot.x, spot.y);
         context.rotate((look.turn * Math.PI) / 180);
-        drawShape(context, look.shape, 0, 0, shapeSize, field.colour, look.alpha * (index === field.odd ? 1 : 1 - (1 - alphas.faded) * settled));
+        drawShape(context, look.shape, 0, 0, shapeSize * look.size, field.colour, look.alpha * (index === field.odd ? 1 : 1 - (1 - alphas.faded) * settled));
         context.restore();
     });
     const odd = field.spots[field.odd];
@@ -389,7 +394,6 @@ export default {
     start: (slots, random, goAt) => ({
         random,
         slots,
-        goAt,
         round: 0,
         field: null,
         found: [],
@@ -445,6 +449,8 @@ export default {
 
     marks: allHidden,
 
+    luckySpots: () => luckyPlaces,
+
     control: () => pointing,
 
     bot: (view, page) => {
@@ -460,8 +466,10 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "oddOneOut", "tank", paintTank, 2.3);
-        drawWater(context, page.now);
+        if (!drawTank(context, page.now, page.now - (view.field?.at ?? page.now))) {
+            drawLayer(context, "oddOneOut", "tank", paintTank, 2.3);
+            drawWater(context, page.now);
+        }
         drawRound(context, Math.max(view.round, 1), rounds);
         const you = page.you;
         if (view.field) drawField(context, view, view.field, page.now, you);

@@ -4,12 +4,15 @@ import { isClick, pointing } from "../Contract.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded, freshOf } from "../Random.ts";
-import { type Paint, type Spot, block, disc, line, nightfall, pool, shape, vignette, flood } from "../Scenery.ts";
+import { type Paint, type Spot, block, disc, line, nightfall, pool, shade, shape, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, drawText, ease, fadeFor, gap, markers, pointerSize, shownFor, sizes, strokes, terrain, drawShadows, drawPlate } from "../Theme.ts";
 import { curveOf, curveSteps } from "./Drawings.ts";
 import { pointsOf } from "./QuickDraw.ts";
-import { treats } from "./Treats.ts";
+import { type Knot, treats } from "./Treats.ts";
 import { firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
+import { drawBakery, keepTreat, showTreat, treatToy } from "../Toy/Places/FairShare.ts";
+import { drawPlume, steam } from "../Toy/Smoke.ts";
+import { hasToys, layAhead } from "../Toy/Toys.ts";
 
 export interface Cake {
     round: number;
@@ -32,6 +35,7 @@ export interface FairShareGame extends MiniGameState {
     random: Random;
     round: number;
     cake: Cake | null;
+    next: Cake | null;
     cuts: Cuts;
     endedAt: number | null;
     nextAt: number;
@@ -43,6 +47,7 @@ interface FairShareView {
     endsAt: number | null;
     round: number;
     cake: Cake | null;
+    next: Cake | null;
     done: number[];
     cuts: Cuts | null;
     endedAt: number | null;
@@ -64,22 +69,62 @@ const pinClear = 46;
 export const middle = { x: boardWidth / 2, y: 490 };
 export const reach = 280;
 
+type Lies = Pick<Cake, "round" | "treat" | "turn" | "mirrored">;
+
+const turnsRight = (loop: readonly Point[]) => loop.reduce((sum, { x, y }, index) => sum + x * loop[(index + 1) % loop.length].y - loop[(index + 1) % loop.length].x * y, 0) > 0;
+const isInside = (outline: readonly Point[], spot: Point) =>
+    outline.reduce((inside, corner, index) => {
+        const next = outline[(index + 1) % outline.length];
+        return corner.y > spot.y !== next.y > spot.y && spot.x < corner.x + ((next.x - corner.x) * (spot.y - corner.y)) / (next.y - corner.y) ? !inside : inside;
+    }, false);
+
+const softened = (knots: readonly Knot[]): Point[] => {
+    const curve = curveOf([knots.at(-1)!, ...knots, knots[0], knots[1]]).slice(curveSteps, -curveSteps - 1);
+    const corners = knots.map(([, , sharp], index) => {
+        const corner = curve[index * curveSteps];
+        if (!sharp) return { corner, cut: 0, bend: [corner] };
+        const [before, after] = [-1, 1].map((way) => {
+            const next = curve.at((index * curveSteps + way * 4) % curve.length)!;
+            return { x: (next.x - corner.x) / apart(next, corner), y: (next.y - corner.y) / apart(next, corner) };
+        });
+        const half = Math.acos(before.x * after.x + before.y * after.y) / 2;
+        const cut = Math.min(3.2 / Math.tan(half), 4.5 / Math.max(0.01, 1 / Math.sin(half) - 1) / Math.tan(half), ...[-1, 1].map((way) => 0.45 * apart(corner, curve.at(((index + way) * curveSteps) % curve.length)!)));
+        const bend = Array.from({ length: 7 }, (_, step) => {
+            const [near, far] = [(1 - step / 6) ** 2 * cut, (step / 6) ** 2 * cut];
+            return { x: corner.x + before.x * near + after.x * far, y: corner.y + before.y * near + after.y * far };
+        });
+        return { corner, cut, bend };
+    });
+    return corners.flatMap(({ corner, cut, bend }, index) => {
+        const next = corners[(index + 1) % corners.length];
+        return [...bend, ...curve.slice(index * curveSteps + 1, (index + 1) * curveSteps).filter((spot) => apart(spot, corner) > cut && apart(spot, next.corner) > next.cut)];
+    });
+};
+
 const shapes = treats.map((pair) =>
-    pair.map(({ knots }) => {
-        const outline = curveOf([knots.at(-1)!, ...knots, knots[0], knots[1]]).slice(curveSteps, -curveSteps - 1);
-        const [across, down] = [outline.map((spot) => spot.x), outline.map((spot) => spot.y)];
+    pair.map(({ knots, more = [] }) => {
+        const [first, ...others] = [knots, ...more].map(softened);
+        const loops = [first, ...others.map((loop) => ((turnsRight(loop) === turnsRight(first)) === isInside(first, loop[0]) ? loop.toReversed() : loop))];
+        const [across, down] = [loops.flat().map((spot) => spot.x), loops.flat().map((spot) => spot.y)];
         const heart = { x: (Math.min(...across) + Math.max(...across)) / 2, y: (Math.min(...down) + Math.max(...down)) / 2 };
-        return { outline, heart, scale: reach / Math.max(...outline.map((spot) => apart(spot, heart))) };
+        return { loops, heart, scale: reach / Math.max(...loops.flat().map((spot) => apart(spot, heart))) };
     }),
 );
 
-export const outlineOf = ({ round, treat, turn, mirrored }: Pick<Cake, "round" | "treat" | "turn" | "mirrored">): Point[] => {
-    const { outline, heart, scale } = shapes[round - 1][treat];
+const loopsOf = ({ round, treat, turn, mirrored }: Lies): Point[][] => {
+    const { loops, heart, scale } = shapes[round - 1][treat];
     const angle = (turn * Math.PI) / 180;
-    return outline.map((spot) => {
-        const [across, down] = [(spot.x - heart.x) * scale * (mirrored ? -1 : 1), (spot.y - heart.y) * scale];
-        return { x: middle.x + across * Math.cos(angle) - down * Math.sin(angle), y: middle.y + across * Math.sin(angle) + down * Math.cos(angle) };
-    });
+    return loops.map((loop) =>
+        loop.map((spot) => {
+            const [across, down] = [(spot.x - heart.x) * scale * (mirrored ? -1 : 1), (spot.y - heart.y) * scale];
+            return { x: middle.x + across * Math.cos(angle) - down * Math.sin(angle), y: middle.y + across * Math.sin(angle) + down * Math.cos(angle) };
+        }),
+    );
+};
+
+export const outlineOf = (lies: Lies): Point[] => {
+    const [first, ...others] = loopsOf(lies);
+    return [...first, ...others.flatMap((loop) => [first[0], ...loop, loop[0]])];
 };
 
 const measure = (corners: readonly Point[]) => {
@@ -108,14 +153,8 @@ const sideOf = (outline: readonly Point[], pin: Point, angle: number): Point[] =
 
 export const shareOf = (outline: readonly Point[], pin: Point, angle: number): number => measure(sideOf(outline, pin, angle)).area / measure(outline).area;
 
-const isInside = (outline: readonly Point[], spot: Point) =>
-    outline.reduce((inside, corner, index) => {
-        const next = outline[(index + 1) % outline.length];
-        return corner.y > spot.y !== next.y > spot.y && spot.x < corner.x + ((next.x - corner.x) * (spot.y - corner.y)) / (next.y - corner.y) ? !inside : inside;
-    }, false);
-
 export const swingOf = (outline: readonly Point[], pin: Point): number => {
-    const shares = Array.from({ length: 36 }, (value, step) => shareOf(outline, pin, (step * Math.PI) / 36));
+    const shares = Array.from({ length: 36 }, (_, step) => shareOf(outline, pin, (step * Math.PI) / 36));
     return 2 * Math.max(...shares.map((share) => Math.abs(share - 0.5)));
 };
 
@@ -146,18 +185,21 @@ export const missOf = ({ share }: Cut): number => Math.abs(share - 500);
 const percentText = (thousandths: number) => `${(thousandths / 10).toFixed(1)}%`;
 const missesOf = (cuts: Cuts): BySlot => Object.fromEntries(Object.entries(cuts).map(([slot, cut]) => [slot, missOf(cut)]));
 
+const cakeOf = (random: Random, round: number, at: number, before?: number): Cake => {
+    const lies = { round, treat: freshOf(random, treats, round, before), turn: Math.floor(random() * 360), mirrored: random() < 0.5 };
+    return { ...lies, pin: pinOf(random, outlineOf(lies)), at, until: at + cutFor };
+};
+
 const startRound = (game: FairShareGame, effects: Effect[]) => {
     game.round += 1;
-    const lies = { round: game.round, treat: freshOf(game.random, treats, game.round, game.cake?.treat), turn: Math.floor(game.random() * 360), mirrored: game.random() < 0.5 };
-    game.cake = { ...lies, pin: pinOf(game.random, outlineOf(lies)), at: game.nextAt, until: game.nextAt + cutFor };
-    game.cuts = {};
-    game.endedAt = null;
+    Object.assign(game, { cake: game.next, next: null, cuts: {}, endedAt: null });
     effects.push({ kind: "sound", name: "ready", at: game.nextAt }, { kind: "note", text: `Started Round ${game.round}` });
 };
 
 const settle = (game: FairShareGame, now: number, effects: Effect[]) => {
     game.endedAt = Math.round(now);
     game.nextAt = game.endedAt + revealFor;
+    game.next = game.round < rounds ? cakeOf(game.random, game.round + 1, game.nextAt, game.cake?.treat) : null;
     game.cuts = Object.fromEntries(Object.entries(game.cuts).filter(([slot]) => game.slots.includes(Number(slot))));
     const misses = missesOf(game.cuts);
     for (const slot of Object.keys(misses).map(Number)) {
@@ -173,25 +215,32 @@ const angleTo = (pin: Point, spot: Point) => (apart(spot, pin) < aimLeast ? null
 const openAfter = 1000;
 const openFor = 450;
 
-const trace = (context: Paint, corners: readonly Point[]) => {
+const trace = (context: Paint, loops: readonly (readonly Point[])[]) => {
     context.beginPath();
-    traceSoft(context, corners.map(({ x, y }) => [x, y]), 9);
+    for (const [place, loop] of loops.entries()) traceSoft(context, loop.map(({ x, y }) => [x, y]), place && turnsRight(loop) !== turnsRight(loops[0]) ? 1 : 9);
 };
 
-const paintTreat = (context: Paint, { round, treat, turn, mirrored }: Cake, outline: readonly Point[]) => {
-    const { crust, edge, top, piped, finish } = treats[round - 1][treat];
-    const { heart, scale, outline: plain } = shapes[round - 1][treat];
-    context.save();
-    trace(context, outline);
-    context.clip();
-    context.save();
-    context.translate(middle.x, middle.y);
+const paintFilling = (context: Paint | OffscreenCanvasRenderingContext2D, { round, treat, turn, mirrored }: Cake) => {
+    const { top, finish } = treats[round - 1][treat];
+    const { heart, scale } = shapes[round - 1][treat];
     context.rotate((turn * Math.PI) / 180);
     context.scale(mirrored ? -scale : scale, scale);
     context.translate(-heart.x, -heart.y);
     context.fillStyle = top;
     context.fillRect(-20, -20, 140, 140);
-    finish(context);
+    finish(context as Paint);
+};
+const toyOf = (cake: Cake) => treatToy(`${cake.round} ${cake.treat} ${cake.turn} ${cake.mirrored}`, loopsOf(cake).map((loop) => loop.map(({ x, y }) => [x - middle.x, y - middle.y])), treats[cake.round - 1][cake.treat], (print) => paintFilling(print, cake));
+
+const paintTreat = (context: Paint, cake: Cake, loops: readonly (readonly Point[])[]) => {
+    const { crust, edge, piped } = treats[cake.round - 1][cake.treat];
+    const plain = shapes[cake.round - 1][cake.treat].loops;
+    context.save();
+    trace(context, loops);
+    context.clip();
+    context.save();
+    context.translate(middle.x, middle.y);
+    paintFilling(context, cake);
     trace(context, plain);
     context.lineCap = "round";
     context.lineJoin = "round";
@@ -227,7 +276,7 @@ const drawCut = (context: Paint, pin: Point, angle: number, colour: string, wide
 };
 
 const drawPin = (context: Paint, { x, y }: Point) => {
-    disc(context, terrain.shadow, x + 4, y + 7, 14, 13);
+    shade(context, x + 6, y + 9, 15, 14, 0, 0.6);
     disc(context, colours.chrome, x, y, 14);
     disc(context, colours.text, x, y, 12);
     disc(context, colours.danger, x, y, 9);
@@ -371,7 +420,7 @@ const paintPaper = (context: Paint) => {
     const random = seeded(12);
     const [left, top, wide, high] = [middle.x - 356, middle.y - 296, 712, 592];
     const rim = (grow: number): Spot[] =>
-        Array.from({ length: 44 }, (value, step) => {
+        Array.from({ length: 44 }, (_, step) => {
             const along = step < 12 ? [step / 12, 0] : step < 22 ? [1, (step - 12) / 10] : step < 34 ? [1 - (step - 22) / 12, 1] : [0, 1 - (step - 34) / 10];
             return [left - grow + along[0] * (wide + grow * 2) + Math.sin(step * 2.1) * 4, top - grow + along[1] * (high + grow * 2) + Math.cos(step * 1.7) * 4];
         });
@@ -388,7 +437,7 @@ const paintPaper = (context: Paint) => {
     }
     for (let stain = 0; stain < 7; stain++) disc(context, alpha(sheet.under, 0.3), left + between(random, 60, wide - 60), top + between(random, 60, high - 60), between(random, 20, 60), between(random, 16, 44));
     for (let crumb = 0; crumb < 60; crumb++) disc(context, alpha("#8a6238", 0.8), left + between(random, 20, wide - 20), top + between(random, 20, high - 20), between(random, 1.4, 4), between(random, 1.2, 3));
-    trace(context, rim(3).map(([x, y]) => ({ x, y })));
+    trace(context, [rim(3).map(([x, y]) => ({ x, y }))]);
     context.clip();
     const dim = context.createRadialGradient(middle.x, middle.y, reach * 0.8, middle.x, middle.y, reach * 1.7);
     dim.addColorStop(0, alpha(colours.chrome, 0.08));
@@ -404,7 +453,8 @@ const drawLife = (context: Paint, now: number) => {
     block(context, alpha(terrain.lava, 0.5 * flicker), 1836, 272, 100, 496, 12);
     block(context, alpha(colours.warning, 0.45 * flicker), 1850, 400, 90, 340, 12);
     for (const y of [400, 520, 640]) block(context, alpha(colours.chrome, alphas.soft), 1836, y, 100, 5, 0);
-    for (let puff = 0; puff < 5; puff++) {
+    if (hasToys()) drawPlume(context, steam, 1816, 338, now, 1.35, { wind: -2, strong: 0.5, takes: 6400 });
+    else for (let puff = 0; puff < 5; puff++) {
         const rise = (now / 5200 + puff / 5) % 1;
         context.globalAlpha = 0.75 * Math.sin(rise * Math.PI);
         drawGlow(context, 1812 - rise * 150 + Math.sin(rise * 7 + puff) * 16, 330 - rise * 190, 46 + rise * 70, "#ffffff");
@@ -447,14 +497,16 @@ const markersOf = (pin: Point, cuts: Cuts) => {
     return ends.map(({ slot, from, turn }) => ({ slot, from, x: middle.x + Math.cos(turn) * (ring + 34), y: middle.y + Math.sin(turn) * (ring + 34) }));
 };
 
-const drawTreat = (context: Paint, cake: Cake) =>
+const drawTreat = (context: Paint, cake: Cake) => {
+    if (showTreat(context, toyOf(cake), middle)) return;
     drawLayer(context, "fairShareTreat", String(cake.at), (layer) => {
-        const outline = outlineOf(cake);
-        drawShadowOf(layer, depths.panel, () => trace(layer, outline));
-        paintTreat(layer, cake, outline);
+        const loops = loopsOf(cake);
+        drawShadowOf(layer, depths.panel, () => trace(layer, loops));
+        paintTreat(layer, cake, loops);
     }, 1.22);
+};
 
-const drawReveal = (context: Paint, cake: Cake, cuts: Cuts, age: number) => {
+const drawReveal = (context: Paint, cake: Cake, cuts: Cuts, age: number, you: number | undefined) => {
     const base = context.globalAlpha;
     const outline = outlineOf(cake);
     const order = Object.keys(cuts).map(Number).sort((first, second) => missOf(cuts[first]) - missOf(cuts[second]));
@@ -463,18 +515,21 @@ const drawReveal = (context: Paint, cake: Cake, cuts: Cuts, age: number) => {
     if (!opened) drawTreat(context, cake);
     else
         for (const [side, share] of [[best.angle, best.share], [best.angle + Math.PI, 1000 - best.share]]) {
-            const half = sideOf(outline, cake.pin, side);
+            const half = loopsOf(cake).map((loop) => sideOf(loop, cake.pin, side)).filter((loop) => loop.length > 2);
             const [alongX, alongY] = [-Math.sin(side) * 34 * opened, Math.cos(side) * 34 * opened];
             context.save();
             context.translate(alongX, alongY);
-            drawShadowOf(context, depths.panel, () => trace(context, half));
+            drawShadowOf(context, depths.panel, () => {
+                context.translate(9, 13);
+                trace(context, half);
+            });
             trace(context, half);
             context.clip();
             drawTreat(context, cake);
             line(context, "#e8cf9f", 18, endsOf(cake.pin, side));
             line(context, "#a93650", 6, endsOf(cake.pin, side));
             context.restore();
-            const heart = measure(half);
+            const heart = measure(sideOf(outline, cake.pin, side));
             context.globalAlpha = base * opened;
             drawPlate(context, percentText(share), heart.x + alongX, heart.y + alongY, sizes.heading);
             context.globalAlpha = base;
@@ -482,8 +537,9 @@ const drawReveal = (context: Paint, cake: Cake, cuts: Cuts, age: number) => {
     for (const { slot, from, x, y } of markersOf(cake.pin, cuts)) {
         const place = order.indexOf(slot);
         const shown = ease((age - 60 * (order.length - 1 - place)) / fadeFor);
-        context.globalAlpha = base * shown * (1 - opened);
-        if (opened < 1) drawCut(context, cake.pin, cuts[slot].angle, lookOf(slot).colour, place ? strokes.thin : strokes.bold);
+        const isOwn = slot === you;
+        context.globalAlpha = base * (isOwn ? 1 : shown) * (1 - opened);
+        if (opened < 1) drawCut(context, cake.pin, cuts[slot].angle, lookOf(slot).colour, place ? strokes.thin + (isOwn ? (strokes.bold - strokes.thin) * (1 - shown) : 0) : strokes.bold);
         context.globalAlpha = base * shown;
         line(context, alpha(lookOf(slot).colour, alphas.soft), strokes.thin, [from, [x, y]]);
         drawMarkers(context, [{ slot, x, y, size: markers.small }]);
@@ -521,12 +577,14 @@ export default {
     mouse: "point",
     air: "steam",
     noticeTop: belowRound,
+    luckySpots: () => [[95, 640], [405, 325], [1665, 690], [1860, 640]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => ({
         random,
         slots,
         round: 0,
         cake: null,
+        next: cakeOf(random, 1, Math.round(goAt) + firstAfter),
         cuts: {},
         endedAt: null,
         nextAt: Math.round(goAt) + firstAfter,
@@ -558,6 +616,7 @@ export default {
         endsAt: game.endedAt === null && game.cake ? game.cake.until : game.nextAt,
         round: game.round,
         cake: game.cake,
+        next: game.next,
         done: game.slots.filter((slot) => game.cuts[slot]),
         cuts: game.endedAt === null ? null : game.cuts,
         endedAt: game.endedAt,
@@ -580,18 +639,22 @@ export default {
 
     draw: (context, view, page) => {
         const now = page.now;
-        drawLayer(context, "fairShare", "table", (layer) => {
-            paintTable(layer);
-            paintPaper(layer);
-        });
-        drawLife(context, now);
+        if (!drawBakery(context, middle, now)) {
+            drawLayer(context, "fairShare", "table", (layer) => {
+                paintTable(layer);
+                paintPaper(layer);
+            });
+            drawLife(context, now);
+        }
         drawRound(context, Math.max(view.round, 1), rounds);
-        const { cake, cuts, endedAt } = view;
+        const { cake, next, cuts, endedAt } = view;
+        if (cake) keepTreat(context, toyOf(cake));
+        if (next) layAhead(`fairShare ${next.round}`, () => keepTreat(context, toyOf(next)));
         const you = page.you;
         const spot = you === undefined ? undefined : page.positions?.[you];
         if (cake && cuts && endedAt !== null) {
-            context.globalAlpha = ease((endedAt + revealFor - lead - now) / fadeFor);
-            drawReveal(context, cake, cuts, now - endedAt);
+            context.globalAlpha = view.round === rounds ? 1 : ease((endedAt + revealFor - lead - now) / fadeFor);
+            drawReveal(context, cake, cuts, now - endedAt, you);
             const misses = missesOf(cuts);
             const order = Object.keys(view.points).map(Number).sort((first, second) => (misses[first] ?? Infinity) - (misses[second] ?? Infinity) || first - second);
             context.save();
@@ -607,28 +670,27 @@ export default {
             context.restore();
             context.globalAlpha = 1;
         } else if (cake && now >= cake.at) {
-            const shown = ease((now - cake.at) / fadeFor);
-            context.globalAlpha = shown;
+            context.globalAlpha = ease((now - cake.at) / fadeFor);
             drawTreat(context, cake);
             if (you !== undefined && spot) {
                 const cut = cutBy(cake, page, spot);
                 const aim = now < cake.until ? angleTo(cake.pin, spot) : null;
                 if (cut !== null) drawCut(context, cake.pin, cut, lookOf(you).colour, strokes.bold);
                 else if (aim !== null) drawCut(context, cake.pin, aim, colours.text, strokes.thin, [16, 14]);
-                const hint = cut === null ? "Click to cut" : "Done";
-                context.globalAlpha = shown * ease(shownFor("fairShareHint", hint, now) / fadeFor);
-                drawText(context, hint, middle.x, 836, { size: sizes.title, weight: 700, align: "center" });
-                context.globalAlpha = shown;
             }
             drawPin(context, cake.pin);
-            drawFinds(
-                context,
-                view.done.map((slot) => ({ slot })),
-                middle.x,
-                836 + gap * 2,
-            );
-            context.globalAlpha = 1;
         }
+        const asked = cake ? ease((now - cake.at) / fadeFor) * (1 - ease((now - (endedAt ?? now)) / fadeFor)) : 0;
+        if (cake && asked) {
+            if (you !== undefined && spot) {
+                const hint = cutBy(cake, page, spot) === null ? "Click to cut" : "Done";
+                context.globalAlpha = asked * ease(shownFor("fairShareHint", hint, now) / fadeFor);
+                drawText(context, hint, middle.x, 836, { size: sizes.title, weight: 700, align: "center" });
+            }
+            context.globalAlpha = asked;
+            drawFinds(context, view.done.map((slot) => ({ slot })), middle.x, 836 + gap * 2);
+        }
+        context.globalAlpha = 1;
         if (you !== undefined && spot) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
     },
 

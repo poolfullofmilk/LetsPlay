@@ -2,12 +2,16 @@ import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Point, Position
 import { apart, clamp, fenceOf, tilesOf } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import { type Corner, outlinesOf, traceSoft } from "../Outline.ts";
-import { lookOf } from "../Players.ts";
+import { lookOf, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { endRound, lead, startRound, zeros } from "../Rounds.ts";
 import { nearestTo, runnerRadius } from "../Runner.ts";
-import { block, disc, fadeDown, flood, glint, line, moon, type Paint, ring, shade, shadow, shape, type Spot, stars, tuft, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countFrom, countText, domed, drawBetweenRounds, drawGlow, drawLayer, drawPop, drawProgressRing, drawShield, ease, popFor, revealFor, ringGap, strokes, terrain } from "../Theme.ts";
+import { block, disc, fadeDown, flood, line, moon, type Paint, ring, shade, shadow, shape, type Spot, stars, tuft, vignette } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, castShadows, colours, countFrom, countText, domed, drawBetweenRounds, drawGlow, drawLayer, drawPop, drawProgressRing, drawShield, ease, fadeFor, glideOf, popFor, pressFor, revealFor, ringGap, strokes, terrain } from "../Theme.ts";
+import { glintAt } from "../Toon.ts";
+import { drawManor, layGarden } from "../Toy/Places/GhostMunch.ts";
+import { keepSpooks, showEyes, showLantern, showPearls, showSnore, showSpook } from "../Toy/Spooks.ts";
+import { layAhead } from "../Toy/Toys.ts";
 
 interface Step {
     cell: number;
@@ -49,9 +53,11 @@ export interface GhostMunchView {
     hits: { [slot: number]: Hit | undefined };
     meals: Meal[];
     points: BySlot;
+    next: Pick<GhostMunchView, "look" | "hedges" | "tempers"> | null;
 }
 
-export interface GhostMunchGame extends MiniGameState, Omit<GhostMunchView, "endsAt"> {
+export interface GhostMunchGame extends MiniGameState, Omit<GhostMunchView, "endsAt" | "next"> {
+    next: ReturnType<typeof freshMaze> | null;
     starts: { [slot: number]: Point };
     random: Random;
     spots: { [slot: number]: Point };
@@ -319,7 +325,7 @@ const paintManor = (context: Paint) => {
     const lit = (x: number, y: number, wide: number, high: number) => {
         block(context, terrain.shade, x - wide / 2 - 4, y - 4, wide + 8, high + 8, [wide, wide, 5, 5]);
         block(context, random() < 0.78 ? colours.warning : terrain.water, x - wide / 2, y, wide, high, [wide, wide, 3, 3]);
-        for (const bar of [x - 1.5]) block(context, terrain.shade, bar, y, 3, high, 0);
+        block(context, terrain.shade, x - 1.5, y, 3, high, 0);
         block(context, terrain.shade, x - wide / 2, y + high * 0.48, wide, 3, 0);
     };
     block(context, wall, 660, 84, 600, 112, 6);
@@ -530,13 +536,22 @@ const drawFog = (context: Paint, now: number) => {
     context.globalAlpha = 1;
 };
 
+const lastThere = new Map<number, number>();
 const drawDots = (context: Paint, view: GhostMunchView, own: Point | undefined, now: number) => {
-    const spots = dotsIn(dotsAt(view, now)).flatMap((cell) => {
+    const maze = view.round * columns * rows;
+    for (const cell of dotsIn(dotsAt(view, now))) if (!own || apart(own, centreOf(cell)) >= dotReach) lastThere.set(maze + cell, now);
+    const spots = [...lastThere].flatMap(([key, last]) => {
+        const [cell, left] = [key - maze, 1 - (now - last) / pressFor];
+        if (left <= 0 || left > 1 || cell < 0 || cell >= columns * rows) {
+            lastThere.delete(key);
+            return [];
+        }
         const { x, y } = centreOf(cell);
         const age = now - Math.max(view.grownAt, view.growsAt !== null && now >= view.growsAt ? view.growsAt : -Infinity) - apart({ x, y }, centreOf(crypt)) * 0.35;
-        const grown = ease(age / 220);
-        return grown <= 0 || (own && apart(own, { x, y }) < dotReach) ? [] : [{ x, y, size: grown * (7 + Math.sin(now / 300 + cell) * 0.6) }];
+        const grown = ease(age / 220) * left;
+        return grown <= 0 ? [] : [{ x, y, size: grown * (7 + Math.sin(now / 300 + cell) * 0.6) }];
     });
+    if (showPearls(context, spots.map(({ x, y, size }) => ({ x, y, size: size / 7 })))) return;
     for (const [colour, aside, share] of [[alpha(colours.warning, alphas.faded), 0, 1.9], [colours.coin, 0.8, 1], [`color-mix(in srgb, ${colours.warning} 55%, white)`, 0, 0.92], ["#ffffff", -2, 0.36]] as const) {
         context.fillStyle = colour;
         context.beginPath();
@@ -548,8 +563,9 @@ const drawDots = (context: Paint, view: GhostMunchView, own: Point | undefined, 
     }
 };
 
-const drawLantern = (context: Paint, x: number, y: number, since: number, now: number) => {
-    const lit = ease((now - since) / 300);
+const drawLantern = (context: Paint, x: number, y: number, since: number, goAt: number, now: number, isToy: boolean) => {
+    const taken = since - lanternAgain;
+    const lit = now >= since ? ease((now - since) / 300) : taken < goAt ? 0 : 1 - ease((now - taken) / 300);
     const sway = Math.sin(now / 480 + x) * 0.12;
     shade(context, x, y + 24, 26, 11);
     context.globalAlpha = lit;
@@ -558,6 +574,15 @@ const drawLantern = (context: Paint, x: number, y: number, since: number, now: n
     context.save();
     context.translate(x, y - 28);
     context.rotate(sway);
+    if (isToy) {
+        context.globalAlpha = 1;
+        if (lit < 1) showLantern(context, false);
+        context.globalAlpha = lit;
+        if (lit > 0) showLantern(context, true);
+        context.restore();
+        context.globalAlpha = 1;
+        return;
+    }
     context.scale(1.35, 1.35);
     context.strokeStyle = terrain.drift;
     context.lineWidth = strokes.thin;
@@ -624,18 +649,7 @@ const drawHat = (context: Paint, temper: Temper, size: number, now: number) => {
     }
 };
 
-const drawGhost = (context: Paint, temper: Temper, spot: Point, way: Point, scared: boolean, risen: number, now: number) => {
-    const naps = temper === "dozer" && !scared && !way.x && !way.y;
-    const size = 27 * risen;
-    const bob = Math.sin(now / 260 + spot.x * 0.01) * 3;
-    const off = Math.hypot(way.x, way.y) || 1;
-    const [lookX, lookY] = [(way.x / off) * 4, (way.y / off) * 4];
-    const sheet = scared ? colours.accent : sheets[temper];
-    context.globalAlpha = temper === "fader" && !scared ? clamp(0.6 + 0.9 * Math.sin(now / 520), 0.14, 1) : 1;
-    shade(context, spot.x, spot.y + 24, 22 * risen, 8 * risen);
-    drawGlow(context, spot.x, spot.y, 66 * risen, sheet);
-    context.save();
-    context.translate(spot.x, spot.y - 3 + bob);
+const paintGhost = (context: Paint, temper: Temper, sheet: string, [lookX, lookY]: Spot, size: number, scared: boolean, naps: boolean, now: number) => {
     for (const side of [-1, 1]) disc(context, sheet, side * size * 0.98, size * (scared ? -0.5 : 0.12), size * 0.3, size * 0.22, side * (scared ? -0.9 : 0.5));
     traceSheet(context, size, now);
     context.fillStyle = domed(context, sheet, 0, -size * 0.2, size * 1.1);
@@ -648,31 +662,67 @@ const drawGhost = (context: Paint, temper: Temper, spot: Point, way: Point, scar
     if (scared) line(context, colours.chrome, strokes.thin, [-0.3, -0.15, 0, 0.15, 0.3].map((along, place): Spot => [along * size + lookX, size * (place % 2 ? 0.1 : 0.22) + lookY]));
     else disc(context, colours.chrome, lookX, size * 0.1 + lookY, size * 0.12, size * 0.16);
     drawHat(context, temper, size, now);
-    context.restore();
-    for (let letter = 0; naps && letter < 2; letter++) {
+};
+
+const drawGhost = (context: Paint, temper: Temper, spot: Point, way: Point, fear: number, risen: number, now: number, isToy: boolean) => {
+    const naps = temper === "dozer" && !way.x && !way.y;
+    const bob = Math.sin(now / 260 + spot.x * 0.01) * 3;
+    const off = Math.hypot(way.x, way.y) || 1;
+    const look: Spot = [(way.x / off) * 4, (way.y / off) * 4];
+    const size = risen * (1 + 0.16 * Math.sin(fear * Math.PI));
+    const seen = temper === "fader" ? fear + (1 - fear) * clamp(0.6 + 0.9 * Math.sin(now / 520), 0.14, 1) : 1;
+    context.globalAlpha = seen;
+    shade(context, spot.x + 13, spot.y + 34, 28 * size, 14 * size, 0, 0.5);
+    for (const [mien, share] of [[naps ? "asleep" : "awake", 2 - 2 * fear], ["scared", 2 * fear]] as const) {
+        if (share <= 0) continue;
+        const isBlue = mien === "scared";
+        const sheet = isBlue ? colours.accent : sheets[temper];
+        context.save();
+        context.translate(spot.x, spot.y - 3 + bob);
+        context.globalAlpha = seen * (isBlue ? fear : 1 - fear);
+        drawGlow(context, 0, 0, 66 * size, sheet);
+        context.globalAlpha = seen * Math.min(1, share);
+        if (isToy) showSpook(context, temper, mien, look, size, now);
+        else paintGhost(context, temper, sheet, look, 27 * size, isBlue, naps, now);
+        context.restore();
+    }
+    for (let letter = 0; naps && isToy && letter < 2; letter++) {
         const rise = (now / 1400 + letter / 2) % 1;
-        const [x, y, reach] = [spot.x + 26 + rise * 16, spot.y - 34 - rise * 30, 4 + rise * 4];
-        context.globalAlpha = Math.sin(rise * Math.PI);
-        line(context, terrain.cap, strokes.thin, [[x - reach, y - reach], [x + reach, y - reach], [x - reach, y + reach], [x + reach, y + reach]]);
+        context.globalAlpha = Math.sin(rise * Math.PI) * (1 - fear);
+        showSnore(context, spot.x + 26 + rise * 18, spot.y - 34 - rise * 32, 0.7 + rise * 0.6, 0.2 * Math.sin(now / 400 + letter * 3));
     }
     context.globalAlpha = 1;
 };
 
-const drawGhosts = (context: Paint, view: GhostMunchView, { positions = {}, now }: DrawPage) => {
+const drawGhosts = (context: Paint, view: GhostMunchView, { positions = {}, now }: DrawPage, isToy: boolean) => {
     const home = centreOf(crypt);
     for (const { x, y, at } of view.meals.filter((meal) => meal.ghost)) {
-        const share = ease((now - at - 200) / (ghostBack - 700));
-        if (now < at || now > at + ghostBack - 500) continue;
+        const [age, share] = [now - at, ease((now - at - 200) / (ghostBack - 700))];
+        if (age < 0 || age > ghostBack - 500) continue;
+        const [middle, up] = [x + (home.x - x) * share, y + (home.y - y) * share + Math.sin(now / 90) * 2];
+        if (isToy) {
+            if (age < fadeFor) {
+                context.save();
+                context.translate(x, y - 3);
+                context.globalAlpha = 1 - age / fadeFor;
+                showSpook(context, "scared", "scared", [0, 0], 1 + (0.5 * age) / fadeFor, now);
+                context.restore();
+            }
+            context.globalAlpha = Math.min(1, age / fadeFor, (ghostBack - 500 - age) / fadeFor);
+            showEyes(context, middle, up);
+            context.globalAlpha = 1;
+            continue;
+        }
         for (const side of [-1, 1]) {
-            disc(context, "#ffffff", x + (home.x - x) * share + side * 9, y + (home.y - y) * share + Math.sin(now / 90) * 2, 7, 9);
-            disc(context, colours.chrome, x + (home.x - x) * share + side * 9, y + (home.y - y) * share + Math.sin(now / 90) * 2, 3.5, 5);
+            disc(context, "#ffffff", middle + side * 9, up, 7, 9);
+            disc(context, colours.chrome, middle + side * 9, up, 3.5, 5);
         }
     }
     for (const [ghost, steps] of Object.entries(view.ghosts)) {
         const risen = ease((now - steps[0].at + 450) / 450);
         if (risen <= 0) continue;
         const [spot, ahead] = [ghostAt(steps, now), ghostAt(steps, now + 120)];
-        drawGhost(context, view.tempers[Number(ghost)], spot, { x: ahead.x - spot.x, y: ahead.y - spot.y }, isScared(view.glows, spot, positions, now), risen, now);
+        drawGhost(context, view.tempers[Number(ghost)], spot, { x: ahead.x - spot.x, y: ahead.y - spot.y }, glideOf(`spook ${ghost}`, isScared(view.glows, spot, positions, now), now), risen, now, isToy);
     }
 };
 
@@ -710,18 +760,22 @@ export default {
             looks: shuffle(random, [...looks.keys()]).slice(0, mazes),
             moods: shuffle(random, tempers),
         };
-        return { random, slots, ...order, ...freshMaze(random, slots, order, 1, goAt), points: zeros(slots), ghostsEaten: zeros(slots) };
+        return { random, slots, ...order, ...freshMaze(random, slots, order, 1, goAt), next: null, points: zeros(slots), ghostsEaten: zeros(slots) };
     },
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
-            if (game.round === mazes || now < game.endedAt + showFor) return;
-            Object.assign(game, freshMaze(game.random, game.slots, game, game.round + 1, game.endedAt + breakFor));
+            if (!game.next || now < game.endedAt + showFor) return;
+            Object.assign(game, game.next, { next: null });
             startRound(game.slots, game.starts, `Maze ${game.round}`, effects);
             return;
         }
         if (now < game.goAt) return;
-        if (now >= game.goAt + mazeFor) return endRound(game, mazes, breakFor, now, effects);
+        if (now >= game.goAt + mazeFor) {
+            endRound(game, mazes, breakFor, now, effects);
+            game.next = game.round < mazes ? freshMaze(game.random, game.slots, game, game.round + 1, now + breakFor) : null;
+            return;
+        }
         const here = game.slots.filter((slot) => positions[slot] && !game.away?.has(slot));
         const present = here.filter((slot) => !isStunned(game.hits[slot], now));
         const standing = Object.fromEntries(here.map((slot) => [slot, positions[slot]]));
@@ -765,7 +819,7 @@ export default {
         if (game.meals.length) game.meals = game.meals.filter((meal) => now < meal.at + ghostBack);
     },
 
-    view: ({ round, goAt, endedAt, starts, look, hedges, dots, growsAt, grownAt, lanterns, tempers: moods, ghosts, glows, hits, meals, points }, now) => ({
+    view: ({ round, goAt, endedAt, starts, look, hedges, dots, growsAt, grownAt, lanterns, tempers: moods, ghosts, glows, hits, meals, points, next }, now) => ({
         round,
         goAt,
         endedAt,
@@ -783,6 +837,7 @@ export default {
         hits,
         meals,
         points,
+        next: next && { look: next.look, hedges: next.hedges, tempers: next.tempers },
     }),
 
     marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => isStunned(game.hits[slot], now)).map((slot) => [slot, { stunned: true }])),
@@ -816,25 +871,33 @@ export default {
 
     draw: (context, view, page) => {
         const { now, positions = {}, you = -1 } = page;
-        drawLayer(context, "ghostMunch", `${view.look} ${view.hedges}`, (layer) => paintGarden(layer, view.hedges, looks[view.look]), 2);
-        drawBats(context, now);
+        const { next } = view;
+        if (next) layAhead(`ghostMunch ${view.goAt}`, () => layGarden(context, { ...next, round: view.round + 1 }) && keepSpooks(context, next.tempers));
+        if (!drawManor(context, view, now)) {
+            drawLayer(context, "ghostMunch", `${view.look} ${view.hedges}`, (layer) => paintGarden(layer, view.hedges, looks[view.look]), 2);
+            drawBats(context, now);
+        }
         drawFog(context, now);
+        const isToy = keepSpooks(context, view.tempers);
         drawDots(context, view, positions[you], now);
-        for (const [cell, since] of Object.entries(view.lanterns)) drawLantern(context, centreOf(Number(cell)).x, centreOf(Number(cell)).y, since, now);
-        for (const [key, spot] of Object.entries(positions)) {
+        for (const [cell, since] of Object.entries(view.lanterns)) drawLantern(context, centreOf(Number(cell)).x, centreOf(Number(cell)).y, since, view.goAt, now, isToy);
+        for (const [key, spot] of yoursLast(positions, you)) {
             const [glows, hit] = [(view.glows[Number(key)] ?? -Infinity) - now, view.hits[Number(key)]];
             if (!spot) continue;
             if (glows > 0) {
+                context.globalAlpha = clamp(Math.min(glows, glowFor - glows) / fadeFor, 0, 1);
                 drawGlow(context, spot.x, spot.y, 120 + Math.sin(now / 130) * 10, colours.warning);
                 drawProgressRing(context, spot.x, spot.y, runnerRadius + ringGap, glows / glowFor, colours.warning);
-                for (const [turn, far] of [[0, 34], [2.1, 40], [4.2, 36]]) glint(context, alpha("#ffffff", alphas.others), spot.x + Math.cos(now / 500 + turn) * far, spot.y + Math.sin(now / 500 + turn) * far, 7);
-            } else if (isSafe(hit, now)) drawShield(context, spot.x, spot.y, runnerRadius + ringGap);
+                for (const [turn, far] of [[0, 34], [2.1, 40], [4.2, 36]]) glintAt(context, "#fef9c3", 4, spot.x + Math.cos(now / 500 + turn) * far, spot.y + Math.sin(now / 500 + turn) * far, 0.5);
+                context.globalAlpha = 1;
+            }
+            drawShield(context, key, glows > 0 || !hit ? 0 : hit.at + safeFor, now, spot.x, spot.y, runnerRadius + ringGap);
             if (hit) drawPop(context, hit.lost ? `-${hit.lost}` : "Caught", hit.x, hit.y - 34, now - hit.at, colours.danger);
         }
-        drawGhosts(context, view, page);
+        drawGhosts(context, view, page, isToy);
         for (const { slot, x, y, at, worth } of view.meals) {
             const share = (now - at) / popFor;
-            for (let spark = 0; spark < 9 && share >= 0 && share < 1; spark++) glint(context, alpha(spark % 2 ? colours.accent : "#ffffff", 1 - share), x + Math.cos(spark * 0.7) * 60 * ease(share), y + Math.sin(spark * 0.7) * 60 * ease(share), 12 * (1 - share));
+            for (let spark = 0; spark < 9 && share >= 0 && share < 1; spark++) glintAt(context, spark % 2 ? colours.accent : "#fef9c3", 4, x + Math.cos(spark * 0.7) * 60 * ease(share), y + Math.sin(spark * 0.7) * 60 * ease(share), 0.9 * (1 - share));
             drawPop(context, `+${worth}`, x, y - 34, now - at, lookOf(slot).colour);
         }
         drawBetweenRounds(context, { ...view, winner: null, out: {} }, page, mazes);

@@ -63,6 +63,7 @@ export const botOf = (slot: number, seed: number, send: (message: GameMessage) =
             if (effect.kind === "snap") {
                 Object.assign(runner, { x: effect.x, y: effect.y });
                 delete runner.heading;
+                if (!effect.correction) delete runner.slide;
             } else if (effect.kind === "push") shove(runner, effect.x, effect.y, time);
             else if (effect.kind === "stun") runner.stunUntil = effect.until;
         },

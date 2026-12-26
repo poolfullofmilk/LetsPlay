@@ -1,11 +1,13 @@
 import type { MiniGame, MiniGameState, Pillar, Point, Random } from "../Contract.ts";
 import { lagOf } from "../Lag.ts";
-import { apart, clamp } from "../Geometry.ts";
+import { apart, clamp, fenceOf } from "../Geometry.ts";
 import { between, seeded, shuffle, whole } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
 import { block, disc, frame, lamp, line, pool, shadow, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, durationText, hudHeight, strokes, terrain } from "../Theme.ts";
+import { alpha, boardHeight, boardWidth, colours, drawGlow, drawLayer, durationText, ease, glideOf, hudHeight, strokes, terrain } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
+import { drawParkLife, layPark, october } from "../Toy/Places/CursorTag.ts";
+import { drawToyLayer } from "../Toy/Toys.ts";
 
 interface It {
     slot: number;
@@ -39,7 +41,7 @@ export interface CursorTagView {
     itTime: { [slot: number]: number | undefined };
 }
 
-export const length = 60000;
+const length = 60000;
 export const itFactor = 1.15;
 
 const itGrowth = 0.005;
@@ -54,6 +56,7 @@ export const pillarRadii: [number, number] = [48, 88];
 
 export const pillarGap = 110;
 const spotGap = 90;
+const walls = fenceOf(hudHeight, boardHeight - hudHeight);
 
 const placePillars = (random: Random, spots: { [slot: number]: Point }) => {
     const wanted = whole(random, ...pillarCounts);
@@ -372,7 +375,7 @@ export default {
 
     control: (view, slot, now) => {
         const it = view.its.find((entry) => entry.slot === slot);
-        return { mode: "run", walls: view.pillars, at: view.starts[slot], speed: it ? itSpeedOf(it, now) : runnerSpeed, frozen: Boolean(it) && now < it!.frozenUntil };
+        return { mode: "run", walls: [...walls, ...view.pillars], at: view.starts[slot], speed: it ? itSpeedOf(it, now) : runnerSpeed, frozen: Boolean(it) && now < it!.frozenUntil };
     },
 
     bot: (view, { slot, now, at, positions, luck }) => {
@@ -394,12 +397,16 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "cursorTag", view.pillars.map((pillar) => `${pillar.x} ${pillar.y} ${pillar.radius}`).join(), (layer) => paintPark(layer, view.pillars), 1.9);
-        drawDucks(context, page.now);
-        drawDrift(context, view.pillars, page.now);
-        for (const it of view.its) {
-            const position = page.positions?.[it.slot];
-            if (position) for (const reach of [5, 3]) drawGlow(context, position.x, position.y, runnerRadius * reach, colours.danger);
+        const key = view.pillars.map((pillar) => `${pillar.x} ${pillar.y} ${pillar.radius}`).join();
+        if (drawToyLayer(context, "cursorTag", key, (toys) => layPark(toys, view.pillars), october)) drawParkLife(context, view.pillars, page.now, Object.values(page.positions ?? {}).flatMap((position) => position ?? []));
+        else {
+            drawLayer(context, "cursorTag", key, (layer) => paintPark(layer, view.pillars), 1.9);
+            drawDucks(context, page.now);
+            drawDrift(context, view.pillars, page.now);
+        }
+        for (const slot of Object.keys(view.itTime).map(Number)) {
+            const [position, lit] = [page.positions?.[slot], glideOf(`tag it ${slot}`, isIt(view.its, slot), page.now)];
+            if (position && lit) for (const reach of [5, 3]) drawGlow(context, position.x, position.y, runnerRadius * reach * ease(lit), colours.danger);
         }
     },
 

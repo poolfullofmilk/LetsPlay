@@ -40,8 +40,8 @@ const simulate = (game: CaveFlightGame, from: number, to: number, act: (now: num
     return { effects, now };
 };
 
-const steady = (game: CaveFlightGame, slot: number, now: number, lag = 0) => {
-    if (CaveFlight.bot(CaveFlight.view(game, now), { slot, now, at: { x: 960, y: 540 }, positions: {}, luck: () => 0.5 })?.click) clickAt(game, slot, now + lag, lag);
+const steady = (game: CaveFlightGame, now: number) => {
+    if (CaveFlight.bot(CaveFlight.view(game, now), { slot: 0, now, at: { x: 960, y: 540 }, positions: {}, luck: () => 0.5 })?.click) clickAt(game, 0, now);
 };
 
 const waysThrough = (cave: Cave) => {
@@ -94,7 +94,7 @@ const caveChecks = (check: Check) => {
             Object.assign(game, { cave, round });
             game.away = new Set([1]);
             for (let now = goAt; game.out[0] === undefined && now < goAt + roundFor; now += frame) {
-                steady(game, 0, now);
+                steady(game, now);
                 game.out[1] = undefined;
                 CaveFlight.tick(game, now, {}, {}, []);
                 game.endedAt = null;
@@ -128,7 +128,7 @@ const fairChecks = (check: Check) => {
         while (late.length && now - late[0] >= 149) clickAt(game, 1, now, now - late.shift()!);
         const before = game.flaps[0].length;
         const last = game.flaps[0].at(-1);
-        if (now < goAt + 6000) steady(game, 0, now);
+        if (now < goAt + 6000) steady(game, now);
         if (game.flaps[0].length !== before || game.flaps[0].at(-1) !== last) late.push(now);
     });
     check("the same clicks fly the same way whatever the lag, crashing in the same moment", isDeepStrictEqual(game.flaps[0], game.flaps[1]) && game.beats[1] > 8 && game.out[0] === game.out[1] && game.out[0]! > goAt + 6000 && game.winner === null, `${game.beats[1]} flaps, out ${game.out[0]! - goAt} and ${game.out[1]! - goAt}`);
@@ -151,7 +151,7 @@ const fairChecks = (check: Check) => {
 const roundChecks = (check: Check) => {
     const game = gameOf(4, 5);
     game.away = new Set([3]);
-    const { effects } = simulate(game, goAt, goAt + 2000, (now) => steady(game, 0, now));
+    const { effects } = simulate(game, goAt, goAt + 2000, (now) => steady(game, now));
     const named = (name: string) => effects.filter((effect) => effect.kind === "sound" && effect.name === name);
     const counts = effects.flatMap((effect) => (effect.kind === "sound" && (effect.name === "count" || effect.name === "go") ? [Math.round(effect.at! - effect.now)] : []));
     check(
@@ -178,7 +178,7 @@ const roundChecks = (check: Check) => {
     const alone = gameOf(3, 6);
     alone.slots = [2];
     const { now } = simulate(alone, goAt, goAt + 60000);
-    check("leavers are waited for by nobody, the last one left ends it", CaveFlight.done(alone, now) && now < goAt + 15000 && CaveFlight.standings(alone).length === 1, `${((now - goAt) / 1000).toFixed(1)} s`);
+    check("leavers are waited for by nobody, the last one left ends it", CaveFlight.done(alone, now) && now < goAt + 5000 * rounds && CaveFlight.standings(alone).length === 1, `${((now - goAt) / 1000).toFixed(1)} s`);
 
     const ranked = gameOf(3, 6);
     Object.assign(ranked.points, { 0: 4, 1: 1, 2: 0 });

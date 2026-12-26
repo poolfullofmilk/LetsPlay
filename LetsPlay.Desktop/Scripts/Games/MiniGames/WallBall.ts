@@ -3,11 +3,13 @@ import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
-import { between, pick } from "../Random.ts";
-import { type Paint, block, disc, glint, line, stands, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardWidth, colours, countText, drawCross, drawGlow, drawLayer, durationText, ease, fadeFor, pointerSize, strokes, terrain, strokeGlow } from "../Theme.ts";
+import { between, pick, shuffle } from "../Random.ts";
+import { type Paint, aloft, block, disc, glint, line, stands, vignette, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, boardWidth, colours, countText, drawCross, drawGlow, drawLayer, drawProgressRing, durationText, ease, fadeFor, pointerSize, strokes, terrain, strokeGlow, toldAhead } from "../Theme.ts";
+import { closed, drawArena, layArena, noon, postToy } from "../Toy/Places/WallBall.ts";
+import { drawToyLayer, hasToys } from "../Toy/Toys.ts";
 import { pointing } from "../Contract.ts";
-import { lead, stillIn, zeros, allHidden } from "../Rounds.ts";
+import { stillIn, zeros, allHidden } from "../Rounds.ts";
 
 export interface Leg extends Point {
     speedX: number;
@@ -47,7 +49,6 @@ export interface WallBallGame extends MiniGameState {
     balls: Ball[];
     nextId: number;
     launched: number;
-    relaunches: { at: number; avoid: number }[];
     lives: BySlot;
     out: SomeSlots;
     saves: BySlot;
@@ -78,7 +79,7 @@ export const quicken = 1.05;
 
 export const launchAfter = [1000, 10000, 20000, 30000];
 export const launchNeeds = [0, 0, 4, 7];
-export const relaunchAfter = 1000;
+export const relaunchAfter = toldAhead;
 
 export const sinkFor = 500;
 
@@ -110,6 +111,7 @@ const kickFor = 150;
 const flashFor = 600;
 const sparkFor = 420;
 const squashFor = 130;
+const pullBack = 18;
 const tailSteps = 14;
 const tailEvery = 16;
 const tagOut = 34;
@@ -251,11 +253,12 @@ const judge = (game: WallBallGame, ball: Ball, owner: number, effects: Effect[])
         ball.goneAt = touched;
         game.goals[ball.side] = touched;
         game.lives[owner] -= 1;
-        game.relaunches.push({ at: touched + relaunchAfter, avoid: ball.side });
         effects.push({ kind: "sound", name: "boom", slot: owner, at: touched });
-        if (game.lives[owner] > 0) return;
-        game.out[owner] = touched;
-        effects.push({ kind: "sound", name: "out", at: touched });
+        if (game.lives[owner] <= 0) {
+            game.out[owner] = touched;
+            effects.push({ kind: "sound", name: "out", at: touched });
+        }
+        if (stillIn(game).length > 1) launch(game, touched + relaunchAfter, ball.side);
         return;
     }
     game.saves[owner] += 1;
@@ -467,7 +470,9 @@ const drawTouches = (context: Paint, touches: readonly Touch[], sides: readonly 
         const side = sides[index];
         for (let spark = 0; spark < 7; spark++) {
             const [aside, out] = [(spark - 3) * 13 * (0.4 + gone), (10 + (spark % 3) * 14) * (0.5 + gone * 1.6)];
-            disc(context, terrain.cap, side.x + side.alongX * (along + aside) + side.inX * out, side.y + side.alongY * (along + aside) + side.inY * out, 3.5 * (1 - share));
+            const [x, y] = [side.x + side.alongX * (along + aside) + side.inX * out, side.y + side.alongY * (along + aside) + side.inY * out];
+            if (hasToys()) drawGlow(context, x, y, 15 * (1 - share), "#ffe2a4");
+            disc(context, hasToys() ? "#fff3d2" : terrain.cap, x, y, (hasToys() ? 2.4 : 3.5) * (1 - share));
         }
     }
     context.globalAlpha = 1;
@@ -478,36 +483,40 @@ const sunkAt = (ball: BallView, now: number) => (ball.goneAt === null ? 0 : clam
 const drawBalls = (context: CanvasRenderingContext2D, balls: readonly (BallView & { off: Point })[], sides: readonly Side[], now: number) => {
     const shown = balls.flatMap((ball) => {
         const sunk = sunkAt(ball, now);
-        const strength = ease((now - ball.legs[0].at + lead) / fadeFor) * (1 - ease((sunk - 0.7) / 0.3));
+        const wait = ball.legs[0].at - now;
+        const strength = ease((toldAhead - wait) / fadeFor) * (1 - ease((sunk - 0.7) / 0.3));
         if (strength <= 0) return [];
         const { time, leg } = flightAt(ball, now);
         const spot = spotOn(leg, time);
         const speed = Math.hypot(leg.speedX, leg.speedY);
-        const deep = sunk > 0 ? (netDepth + 6) * ease(sunk * 2) : 0;
-        return [{ ball, leg, speed, strength, x: spot.x + ball.off.x + (leg.speedX / speed) * deep, y: spot.y + ball.off.y + (leg.speedY / speed) * deep }];
+        const deep = sunk > 0 ? (netDepth + 6) * ease(sunk * 2) : wait > 0 ? -pullBack * ease(1 - wait / toldAhead) * Math.min(1, wait / 80) : 0;
+        return [{ ball, leg, speed, strength, wait, x: spot.x + ball.off.x + (leg.speedX / speed) * deep, y: spot.y + ball.off.y + (leg.speedY / speed) * deep }];
     });
     for (const { ball, strength } of shown) {
         if (ball.goneAt !== null && now >= ball.goneAt) continue;
-        for (let step = tailSteps; step > 0; step--) {
+        for (let step = tailSteps; step > 0; step -= 2) {
             const time = now - step * tailEvery;
             if (time < ball.legs[0].at) continue;
             const spot = ballAt(ball, time);
             const left = 1 - step / (tailSteps + 1);
-            disc(context, alpha(terrain.cap, strength * left * 0.13), spot.x + ball.off.x * left, spot.y + ball.off.y * left, ballRadius * (0.2 + 0.7 * left));
+            context.globalAlpha = strength * left * 0.8;
+            drawGlow(context, spot.x + ball.off.x * left, spot.y + ball.off.y * left, ballRadius * (0.3 + 1.1 * left), terrain.cap);
         }
     }
+    context.globalAlpha = 1;
     const shade = context.createRadialGradient(-ballRadius * 0.4, -ballRadius * 0.5, ballRadius * 0.2, 0, 0, ballRadius);
     shade.addColorStop(0, alpha("#ffffff", 0.5));
     shade.addColorStop(0.5, alpha("#ffffff", 0));
     shade.addColorStop(1, alpha(colours.chrome, 0.5));
-    for (const { leg, speed, strength, x, y } of shown) {
+    for (const { leg, speed, strength, wait, x, y } of shown) {
+        if (wait > 0) drawProgressRing(context, leg.x, leg.y, ballRadius + pullBack, wait / toldAhead, colours.warning);
         const age = now - leg.at;
         const side = age >= 0 && age < squashFor ? sides.find((each) => isOn(each, leg)) : undefined;
         const press = side ? (1 - age / squashFor) ** 2 * 0.34 : 0;
         const heading = Math.atan2(leg.speedY, leg.speedX);
         context.save();
         context.globalAlpha = strength;
-        disc(context, terrain.shadow, x + 5, y + 8, ballRadius * 1.05, ballRadius * 0.9);
+        aloft(context, x, y, ballRadius * 1.2, 8, 0.6);
         context.translate(x, y);
         if (side) {
             const angle = Math.atan2(side.inY, side.inX);
@@ -558,7 +567,7 @@ export default {
     air: "paper",
 
     start: (slots, random, goAt) => {
-        const arena = arenaOf(slots.length);
+        const [arena, seats] = [arenaOf(slots.length), shuffle(random, slots)];
         return {
             random,
             slots,
@@ -567,11 +576,10 @@ export default {
             arena,
             sides: sidesOf(arena),
             centre: shapeOf(arena.length).centre,
-            owners: slots.length > 2 ? [...slots] : [null, slots[1] ?? null, null, slots[0] ?? null],
+            owners: seats.length > 2 ? seats : [null, seats[1] ?? null, null, seats[0] ?? null],
             balls: [],
             nextId: 0,
             launched: 0,
-            relaunches: [],
             lives: Object.fromEntries(slots.map((slot) => [slot, startLives])),
             out: {},
             saves: zeros(slots),
@@ -586,12 +594,13 @@ export default {
         });
         for (const slot of game.slots) game.swept[slot] = sweepOf(game.swept[slot], positions[slot], now);
         game.balls = game.balls.filter((ball) => ball.goneAt === null || now < ball.goneAt + sinkFor);
-        while (game.launched < launchAfter.length && now >= game.goAt + launchAfter[game.launched] - lead) {
-            if (stillIn(game).length >= launchNeeds[game.launched]) launch(game, Math.round(game.goAt + launchAfter[game.launched]), null);
+        while (game.launched < launchAfter.length && now >= game.goAt + launchAfter[game.launched] - toldAhead) {
+            if (stillIn(game).length >= launchNeeds[game.launched]) {
+                launch(game, Math.round(game.goAt + launchAfter[game.launched]), null);
+                if (game.launched) effects.push({ kind: "sound", name: "whistle" });
+            }
             game.launched += 1;
         }
-        for (const due of game.relaunches.filter((relaunch) => now >= relaunch.at - lead)) launch(game, due.at, due.avoid);
-        game.relaunches = game.relaunches.filter((relaunch) => now < relaunch.at - lead);
         for (const ball of game.balls) {
             if (ball.goneAt !== null) continue;
             chain(game, ball, now);
@@ -644,12 +653,19 @@ export default {
         const you = page.you;
         const sides = sidesOf(view.arena);
         const guarded = view.owners.map((owner) => owner !== null && !outAt(view, owner, now) && !view.away.includes(owner));
-        drawLayer(context, "wallBall", String(view.arena.length), (layer) => paintHall(layer, view.arena), 2.5);
-        drawFlashes(context, shapeOf(view.arena.length).centre, now);
+        const { outer, centre } = shapeOf(view.arena.length);
+        const arena = { sides: view.arena.length, inner: outer * Math.cos(Math.PI / view.arena.length), outer, ...centre };
+        const isLaid = drawToyLayer(context, "wallBall", `arena ${arena.sides}`, (toys) => layArena(toys, arena), noon);
+        if (isLaid) drawArena(context, now, arena, sides.map((_, side) => view.goals[side]));
+        else {
+            drawLayer(context, "wallBall", String(arena.sides), (layer) => paintHall(layer, view.arena), 2.5);
+            drawFlashes(context, centre, now);
+        }
         const balls = seeBalls(view, sides, page);
         const touches = touchesOf(balls, sides, now);
         context.lineCap = "round";
-        for (const [width, colour, lift] of [[strokes.bold * 2, terrain.cliff, 0], [strokes.thin, terrain.drift, 2]] as const) {
+        const [stone, edge] = isLaid ? closed : [terrain.cliff, terrain.drift];
+        for (const [width, colour, lift] of [[strokes.bold * 2, stone, 0], [strokes.thin, edge, 2]] as const) {
             context.beginPath();
             sides.forEach((side, index) => {
                 if (!guarded[index]) traceAlong(context, { ...side, x: side.x - side.inX * (strokes.thin - lift), y: side.y - side.inY * (strokes.thin - lift) }, 0, side.length);
@@ -682,7 +698,10 @@ export default {
         });
         context.globalAlpha = 1;
         drawTouches(context, touches, sides);
+        const isIn = (ball: BallView) => ball.goneAt !== null && now >= ball.goneAt;
+        drawBalls(context, balls.filter(isIn), sides, now);
         for (const corner of view.arena) {
+            if (postToy(context, corner.x, corner.y)) continue;
             disc(context, terrain.shadow, corner.x + 2, corner.y + 4, 15);
             disc(context, terrain.cliff, corner.x, corner.y, 13);
             disc(context, terrain.drift, corner.x - 1, corner.y - 2, 9);
@@ -699,7 +718,7 @@ export default {
             drawPaddle(context, side, paddle, lookOf(owner).colour, kick);
         });
         context.globalAlpha = 1;
-        drawBalls(context, balls, sides, now);
+        drawBalls(context, balls.filter((ball) => !isIn(ball)), sides, now);
         const spot = you === undefined ? undefined : page.positions?.[you];
         if (you !== undefined && spot) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
     },

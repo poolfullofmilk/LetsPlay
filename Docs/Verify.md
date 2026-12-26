@@ -20,7 +20,7 @@ Which tests a change needs is in `CLAUDE.md`, Build And Check.
 Relay first, in its `bin/Debug/net11.0`, then the copies from this repository:
 
 ```powershell
-dotnet LetsRelay.dll --urls http://localhost:5181 --Apps:LetsPlay:Latest=0.1
+dotnet LetsRelay.dll --urls http://localhost:5181 --Apps:LetsPlay:Latest=0.1 "--Data=$env:TEMP\LetsRelay"
 powershell -File Tests/Start-Copies.ps1 -Friends 3 -Server ws://localhost:5181/letsplay -Display Right
 node Tests/party.mjs <screenshot folder> 3 cursorParty
 node Tests/rejoin.mjs <screenshot folder>
@@ -29,10 +29,10 @@ node Tests/frames.mjs
 ```
 
 - `Start-Copies.ps1` builds Debug (`-NoBuild` skips it). Copies read `wwwroot/JS` from disk, so a script change needs a build.
-- Each copy is sandboxed under `%Temp%\LetsPlay Tests`, muted, DevTools on 9401 and up. Without `-Server` they use the Azure relay. `-ForceTurn` is relay only through Cloudflare TURN, which a local relay does not hand out.
+- Each copy is sandboxed under `%Temp%\LetsPlay Tests`, muted, DevTools on 9401 and up. Without `-Server` they use the Azure relay and keep their likes to themselves, or tests would vote for good (`Likes.Ask`). `-ForceTurn` is relay only through Cloudflare TURN, which a local relay does not hand out.
 - `party.mjs <folder> <friends> <game> [route]` wants route `Direct|Relayed` unless given: give `Relayed` for `-ForceTurn` copies.
 - `rejoin.mjs <folder> [1 for -ForceTurn]` and `handover.mjs <folder>` need the same four copies.
-- `frames.mjs [titles] [width] [height] [seconds]` needs one copy (`-Friends 0`) and a calm PC, and wants 57 frames a second at full sharpness. Graphics time a frame says more than frames on a fast PC: on the work laptop 5 to 12 ms is normal, over 15 drops frames.
+- `frames.mjs [titles] [width] [height] [seconds] [quality]` (Maximum unless given) needs one copy (`-Friends 0`) and a calm PC, and wants 57 frames a second at full sharpness. Graphics time a frame says more than frames on a fast PC: on the work laptop 5 to 12 ms is normal, over 15 drops frames.
 - `cdp.mjs` moves the real DevTools mouse before clicks: a click from script and game reports are no input, so copies would go Away at 60 s.
 - A low dot rate on battery or with four copies on the work laptop is Windows throttling the PC, not the page.
 - Ten copies: relay with `--Limits:PerAddress=40` (one address, limit 20), `-Friends 9`. Leave a minute between runs: the relay takes 10 joins a minute from one address.
@@ -40,12 +40,16 @@ node Tests/frames.mjs
 
 ## The Guide's Pictures
 
-- `node Tests/guide.mjs` draws each game in headless Edge on a fake clock with bots, at the moment its `shots` entry sets, into `wwwroot/Guide`.
+- `node Tests/guide.mjs` draws each game, then each map, in headless Edge on a fake clock with bots, at the moment its `shots` entry sets, into `wwwroot/Guide`.
 - Cursor Party is drawn last, its screen shows two other pictures: with `--out`, draw it again once they are copied into `wwwroot/Guide`.
-- `--only` picks games, `--out` a folder, `--wait` and `--seed` another moment or layout. `--time [--count 10]` prints what a frame and a host beat cost.
+- `--only` picks games and maps, `--out` a folder, `--wait`, `--seed`, `--count`, `--map` and `--weather night` another moment, layout, party, board or weather, `--quality Low` another quality (else Medium), `--full` a PNG as large as the board.
+- `--old` draws the painting a PC without WebGL2 shows, as `<id>-old.webp`: with the same `--out` it lies beside the picture with toys. A place or a rule is looked at in both.
+- `--worker` (games only) lets a worker send the toys as in the app and prints what play asked it for, by the second: all that is not laid ahead on purpose stands there painted at first. `--wait 60000` plays a whole game.
+- `--time` prints what a frame and a host beat cost in script, with `--worker` as in the app, without it the toys are built within the frames.
 - `guide.html` links `Look.css` for Nunito, or text silently falls back to Segoe UI.
 - A shot waits for a real frame every 250 ms of play, or Edge's GPU queue fills and Treasure Trail comes out black.
-- Its ports start at 9500, clear of the copies'.
+- `node Tests/bench.mjs <script> <folder>` runs a script beside the modules of `Games/Toy` in headless Edge and saves the `pictures` it returns: the quickest look at one model.
+- `bench.mjs` uses ports from 9500 on, clear of the copies', `guide.mjs` any free one.
 - Check that no guide lines run past the dialog in a copy at 1536 by 864 (`Emulation.setDeviceMetricsOverride`).
 
 ## The Screenshots
@@ -60,4 +64,4 @@ Only when the shared updater or install code changed. It uses Release exes on a 
 - Build the previous version with `dotnet publish LetsPlay.Desktop -c Release -p:Version=<previous> -p:SourceRevisionId=<the owner's SeenCommit>` into its own folder. Started through `explorer.exe` it installs over the owner's copy.
 - To place its window change only the settings' `Window` block, and put it back.
 - The copy offers the release at start about 1.5 minutes after it is out. The log reads `Checked For Updates`, `Downloaded An Update`, `Started An Update`, `Deleted An Older Version`.
-- `--uninstall` closes an open copy and leaves only `settings.json`. Windows 11's message box shows no button to UI Automation, so a `WM_CLOSE` answers it.
+- `--uninstall` closes an open copy and leaves only `%AppData%\LetsPlay`. Windows 11's message box shows no button to UI Automation, so a `WM_CLOSE` answers it.

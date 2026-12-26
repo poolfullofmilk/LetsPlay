@@ -1,12 +1,13 @@
 import type { MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
-import { apart, roomiest } from "../Geometry.ts";
+import { apart, fenceOf, mix, roomiest } from "../Geometry.ts";
 import { drawMarker, lookOf } from "../Players.ts";
 import { between, seeded } from "../Random.ts";
 import { bump, runnerRadius, shoveStun, nearestTo } from "../Runner.ts";
-import { block, disc, fadeDown, frame, glint, line, shape, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGem, drawGlow, drawLayer, drawPop, drawShadowOf, drawShield, drawZone, ease, fadeFor, gap, hudHeight, markers, popFor, ringGap, strokes, terrain } from "../Theme.ts";
+import { aloft, block, disc, fadeDown, frame, glint, line, litOnce, shape, shine, type Paint, type Spot, vignette, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawGem, drawGlow, drawLayer, drawPop, drawShadowOf, drawShield, drawZone, ease, fadeFor, gap, glideOf, hudHeight, markers, popFor, ringGap, shownFor, strokes, terrain } from "../Theme.ts";
 import { traceSoft } from "../Outline.ts";
 import { knockedMarks, lead, zeros } from "../Rounds.ts";
+import { drawHeist, drawTreasury } from "../Toy/Places/GemHeist.ts";
 
 interface Gem extends Point {
     born: number;
@@ -54,6 +55,8 @@ export const middle = { x: boardWidth / 2, y: boardHeight / 2, width: 420, heigh
 const spotTries = 6;
 
 const carryAbove = 52;
+const sinkFor = 280;
+const rail = fenceOf(112, 1012, 84, 1836);
 
 const spawn = (game: GemHeistGame, positions: Positions, born: number) => {
     const others = [...game.slots.flatMap((slot) => positions[slot] ?? []), ...game.gems];
@@ -250,7 +253,22 @@ const paintMat = (context: Paint, slot: number, pad: Point) => {
     drawMarker(context, slot, pad.x, pad.y, markers.card, alphas.soft);
 };
 
-const drawMotes = (context: Paint, now: number) => {
+interface Flight extends Point {
+    up: number;
+}
+
+const flights = new Map<number, { born: number; from: Flight; at: Flight }>();
+const flownTo = (place: number, { born, since }: Gem, to: Flight, now: number): Flight => {
+    const age = shownFor(`heist gem ${place}`, `${born} ${since}`, now);
+    const last = flights.get(place);
+    const from = last?.born !== born ? to : age ? last.from : last.at;
+    const share = ease(age / fadeFor);
+    const at = { x: mix(from.x, to.x, share), y: mix(from.y, to.y, share), up: mix(from.up, to.up, share) };
+    flights.set(place, { born, from, at });
+    return at;
+};
+
+const drawMotes = (context: Paint, now: number, windows: readonly number[]) => {
     context.fillStyle = alpha(colours.accent, 0.4);
     context.beginPath();
     for (let mote = 0; mote < 28; mote++) {
@@ -346,11 +364,11 @@ export default {
 
     marks: knockedMarks,
 
-    control: (view, slot) => (view.gems.some((gem) => gem.carrier === slot) ? { mode: "run", at: view.starts[slot], speed: carrySpeed } : { mode: "run", at: view.starts[slot] }),
+    control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls: rail, ...(view.gems.some((gem) => gem.carrier === slot) && { speed: carrySpeed }) }),
 
     bot: (view, page) => {
         if (view.gems.some((gem) => gem.carrier === page.slot)) return view.starts[page.slot];
-        const wanted = view.gems.filter((gem) => page.now >= gem.born + 250 + page.luck(`late ${gem.born}`) * 450 && (gem.carrier === null ? page.luck(`want ${gem.born}`) < 0.75 : page.luck(`chase ${gem.since}`) >= 0.5));
+        const wanted = view.gems.filter((gem) => page.now >= gem.born + 250 + page.luck(`late ${gem.born}`) * 450 && (gem.carrier === null ? page.luck(`want ${gem.born} ${Math.floor((page.now - gem.born) / 3000)}`) < 0.75 : page.luck(`chase ${gem.since}`) >= 0.5));
         const gem = wanted.sort((one, other) => apart(one, page.at) - apart(other, page.at))[0];
         if (!gem) return null;
         if (gem.carrier === null) return { x: gem.x + (page.luck(`x ${gem.born}`) - 0.5) * 30, y: gem.y };
@@ -362,47 +380,55 @@ export default {
 
     draw: (context, view, page) => {
         const pads = Object.entries(view.starts).map(([key, pad]) => ({ slot: Number(key), pad }));
-        drawLayer(context, "gemHeist", pads.map(({ slot, pad }) => `${pad.x} ${pad.y} ${lookOf(slot).colour} ${lookOf(slot).shape}`).join(), (layer) => {
-            paintMuseum(layer);
-            for (const { slot, pad } of pads) paintMat(layer, slot, pad);
-        }, 2.5);
-        drawMotes(context, page.now);
+        const carriers = new Set(view.gems.map((gem) => gem.carrier));
+        const alarm = glideOf("heist alarm", pads.some(({ slot }) => carriers.has(slot)), page.now, fadeFor, 700);
+        drawGem(context, 0, 0, gemRadius);
+        const isTreasury = drawTreasury(context, page.now, pads.map(({ slot, pad }) => ({ x: pad.x, y: pad.y, colour: lookOf(slot).colour })));
+        if (isTreasury) {
+            for (const { slot, pad } of pads) drawMarker(context, slot, pad.x, pad.y, markers.card, alphas.soft);
+            drawHeist(context, page.now, alarm);
+        } else
+            drawLayer(context, "gemHeist", pads.map(({ slot, pad }) => `${pad.x} ${pad.y} ${lookOf(slot).colour} ${lookOf(slot).shape}`).join(), (layer) => {
+                paintMuseum(layer);
+                for (const { slot, pad } of pads) paintMat(layer, slot, pad);
+            }, 2.5);
+        drawMotes(context, page.now, isTreasury ? [170, 300, 1290, 1420, 1550] : windows);
         const pulse = 0.5 + 0.5 * Math.sin(page.now / 160);
-        const carried = view.gems.filter((gem) => gem.carrier !== null && view.starts[gem.carrier]);
-        if (carried.length) {
-            context.globalAlpha = pulse;
-            for (const [x, y] of alarms) {
-                disc(context, colours.danger, x, y, 8);
-                drawGlow(context, x, y, 110, colours.danger);
-            }
-            context.globalAlpha = 0.5 + pulse / 2;
-            for (const { carrier } of carried) drawGlow(context, view.starts[carrier!].x, view.starts[carrier!].y, padRadius * 1.8, lookOf(carrier!).colour);
-            context.globalAlpha = 1;
+        context.globalAlpha = pulse * alarm;
+        for (const [x, y] of alarms) {
+            if (!isTreasury) disc(context, colours.danger, x, y, 8);
+            drawGlow(context, x, isTreasury ? 80 : y, 110, colours.danger);
         }
-        for (const gem of view.gems) {
+        for (const { slot, pad } of pads) {
+            context.globalAlpha = (0.5 + pulse / 2) * glideOf(`heist pad ${slot}`, carriers.has(slot), page.now);
+            if (context.globalAlpha) drawGlow(context, pad.x, pad.y, padRadius * 1.8, lookOf(slot).colour);
+        }
+        context.globalAlpha = 1;
+        for (const [place, gem] of view.gems.entries()) {
             if (page.now < gem.born) continue;
             const carrier = gem.carrier === null ? null : page.positions?.[gem.carrier];
-            if (gem.carrier === null || !carrier) {
-                context.globalAlpha = ease((page.now - gem.born) / fadeFor);
-                drawSpotlight(context, gem.x, gem.y);
-                drawGlow(context, gem.x, gem.y, 70, colours.warning);
-                drawGem(context, gem.x, gem.y, gemRadius);
-            } else {
-                drawSpotlight(context, carrier.x, carrier.y);
-                const safe = gem.since + protectFor - page.now;
-                if (safe > 0) {
-                    context.globalAlpha = Math.min(ease((page.now - gem.since) / fadeFor), ease(safe / fadeFor));
-                    drawShield(context, carrier.x, carrier.y, runnerRadius + ringGap);
-                    context.globalAlpha = 1;
-                }
-                drawGlow(context, carrier.x, carrier.y - carryAbove, 60, colours.warning);
-                drawGem(context, carrier.x, carrier.y - carryAbove, gemRadius);
-            }
-            const [x, y] = carrier ? [carrier.x, carrier.y - carryAbove] : [gem.x, gem.y];
-            for (const [turn, sparkX, sparkY] of [[0, -14, -12], [2.1, 15, -8], [4.2, 3, 14]]) glint(context, "#ffffff", x + sparkX, y + sparkY, 11 * Math.max(0, Math.sin(page.now / 330 + turn)) ** 3);
+            const { x, y, up } = flownTo(place, gem, carrier ? { x: carrier.x, y: carrier.y, up: carryAbove } : { x: gem.x, y: gem.y, up: 0 }, page.now);
+            context.globalAlpha = ease((page.now - gem.born) / fadeFor);
+            drawSpotlight(context, x, y);
+            const holder = carrier ?? gem;
+            drawShield(context, `gem ${place}`, carrier ? gem.since + protectFor : 0, page.now, holder.x, holder.y, runnerRadius + ringGap);
+            drawGlow(context, x, y - up, 66, colours.warning);
+            aloft(context, x, y - up, gemRadius * 0.9, Math.max(12, up), 0.46);
+            drawGem(context, x, y - up, gemRadius);
+            shine(context, x, y - up, gemRadius, litOnce(page.now - gem.since));
             context.globalAlpha = 1;
         }
         for (const delivery of view.deliveries) {
+            const by = page.positions?.[delivery.slot];
+            const sunk = (page.now - delivery.at) / sinkFor;
+            if (by && sunk < 1) {
+                const [x, y] = [mix(by.x, delivery.x, ease(sunk)), mix(by.y, delivery.y, ease(sunk))];
+                context.globalAlpha = 1 - ease(sunk);
+                drawSpotlight(context, x, y);
+                context.globalAlpha = 1 - sunk ** 4;
+                drawGem(context, x, y - carryAbove * (1 - ease(sunk)), gemRadius * (1 - ease(sunk) * 0.6));
+                context.globalAlpha = 1;
+            }
             const share = (page.now - delivery.at) / popFor;
             for (let spark = 0; spark < 12 && share >= 0 && share < 1; spark++) {
                 const reach = padRadius * (0.4 + ease(share) * 0.9);

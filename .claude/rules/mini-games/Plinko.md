@@ -1,6 +1,7 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/Plinko.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/Plinko.ts"
   - "Tests/Games/Plinko.ts"
 ---
 
@@ -14,4 +15,5 @@ paths:
 - The whole fall is worked out once at 120 steps a second (`fallOf`), so every page draws the same one: about 3.5 s a ball, 9 s at most. Dots show your ball's first 1 s without the others.
 - A modified client's limit: it could work out the fall before it picks.
 - A ball pays as it lands, results stay 2 s. Ranked by points; the most balls in the best slot, 1 at least, feed High Roller.
-- The place: a penny arcade on a pier at sunset, with chasing bulbs, a claw machine, two arcade machines playing by themselves and a ferris wheel in the window.
+- The place (`Places/Plinko.ts`, from the front): a penny arcade on an English pier at sunset. The board hangs in a carved red fairground front with chasing bulbs. Only here: a wax fortune teller who lays a card, a coin pusher, an old lady asleep in the change booth. A ferris wheel turns in the left window, the sun sinks in the right one.
+- The board is a layer of its own that takes turns (`plinkoBoard 0/1`) and is laid ahead from `view.next`, so a round starts without a build. Wheels, sliders, balls and the numbers stay in the frame.

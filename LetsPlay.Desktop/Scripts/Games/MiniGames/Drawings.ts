@@ -1,5 +1,7 @@
 import type { Point } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
+import { seeded } from "../Random.ts";
+import { alpha, alphas } from "../Theme.ts";
 
 type Knot = [x: number, y: number, sharp?: 1];
 
@@ -17,6 +19,10 @@ export const extend = (ink: Point[], to: Point): Point[] => {
     }
 };
 
+export const finish = (ink: Point[], to: Point): void => {
+    if (apart(extend(ink, to)[ink.length - 1], to) > 2 && ink.length < mostInk) ink.push({ x: Math.round(to.x), y: Math.round(to.y) });
+};
+
 export const closeness = (spots: readonly Point[], others: readonly Point[], far = 70): number => {
     let sum = 0;
     for (const spot of spots) {
@@ -27,8 +33,93 @@ export const closeness = (spots: readonly Point[], others: readonly Point[], far
     return sum / spots.length;
 };
 
+const towards = (from: Point, to: Point, share: number): Point => ({ x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share });
+
+export const evenly = (line: readonly Point[]): Point[] => [...line.reduce(extend, [line[0]]), line[line.length - 1]];
+
+export const upTo = (strokes: readonly Point[][], spots: number): Point[][] => {
+    let left = spots;
+    return strokes.flatMap((stroke) => {
+        const own = Math.min(left, stroke.length);
+        left -= own;
+        const whole = Math.max(1, Math.floor(own));
+        return own <= 0 ? [] : whole < stroke.length ? [[...stroke.slice(0, whole), towards(stroke[whole - 1], stroke[whole], Math.max(0, own - whole))]] : [stroke];
+    });
+};
+
+const traceDrawn = (context: CanvasPath, stroke: readonly Point[], isDone: boolean): void => {
+    const start = stroke[0];
+    const isRing = isDone && stroke.length > 5 && apart(start, stroke[stroke.length - 1]) < spacing * 1.5;
+    const spots = isRing ? stroke.slice(0, stroke.findLastIndex((spot) => apart(spot, start) >= near) + 1) : stroke;
+    const at = (index: number): Point | undefined => (isRing ? spots.at(index % spots.length) : spots[index]);
+    const soft = spots.map((spot, index) => {
+        const [before, after] = [at(index - 1), at(index + 1)];
+        return before && after ? towards(spot, towards(before, after, 0.5), Math.min(spacing, apart(spot, before), apart(spot, after)) / spacing / 2) : spot;
+    });
+    const end = soft[soft.length - 1];
+    const first = isRing ? towards(end, soft[0], 0.5) : start;
+    context.moveTo(first.x, first.y);
+    for (let index = isRing ? 0 : 1; index < soft.length - (isRing ? 0 : 1); index++) {
+        const [spot, next] = [soft[index], soft[(index + 1) % soft.length]];
+        const { x, y } = towards(spot, next, !isRing && index === soft.length - 2 ? 1 - Math.min(1, apart(spot, next) / spacing) / 2 : 0.5);
+        context.quadraticCurveTo(spot.x, spot.y, x, y);
+    }
+    if (isRing) context.closePath();
+    else context.lineTo(end.x + 0.01, end.y);
+};
+
+const grain = 128;
+const grainsOf = (): OffscreenCanvas[] => {
+    const random = seeded(17);
+    const rough = Float32Array.from({ length: grain * grain }, () => random() - 0.5);
+    const height = (index: number) => {
+        let sum = 0;
+        for (let down = -2; down <= 2; down++) for (let across = -2; across <= 2; across++) sum += rough[(index + down * grain + across) & (rough.length - 1)] * (down * down + across * across < 3 ? 0.25 : 0.05);
+        return sum;
+    };
+    const heights = rough.map((_, index) => height(index));
+    return [[0.03, 0.6], [-0.4, 1]].map(([least, most]) => {
+        const sheet = new OffscreenCanvas(grain, grain).getContext("2d")!;
+        const picture = sheet.createImageData(grain, grain);
+        for (const [index, high] of heights.entries()) picture.data[index * 4 + 3] = 255 * most * clamp((high - least) * 3, 0, 1);
+        sheet.putImageData(picture, 0, 0);
+        return sheet.canvas;
+    });
+};
+
+let grains: OffscreenCanvas[] | undefined;
+const chalks = new Map<string, readonly (CanvasPattern | string)[]>();
+const chalkOf = (context: CanvasRenderingContext2D, colour: string): readonly (CanvasPattern | string)[] => {
+    if (typeof OffscreenCanvas === "undefined") return [alpha(colour, alphas.tint), colour];
+    grains ??= grainsOf();
+    const chalk = chalks.get(colour) ?? grains.map((grainy) => {
+        const sheet = new OffscreenCanvas(grain, grain).getContext("2d")!;
+        sheet.drawImage(grainy, 0, 0);
+        for (const [mix, paint] of [["source-in", colour], ["source-atop", alpha("#ffffff", 0.2)]] as const) {
+            sheet.globalCompositeOperation = mix;
+            sheet.fillStyle = paint;
+            sheet.fillRect(0, 0, grain, grain);
+        }
+        return context.createPattern(sheet.canvas, "repeat")!;
+    });
+    chalks.set(colour, chalk);
+    return chalk;
+};
+
+export const drawChalk = (context: CanvasRenderingContext2D, strokes: readonly Point[][], colour: string, width: number, isDrawing: boolean): void => {
+    if (!strokes.length) return;
+    context.beginPath();
+    strokes.forEach((stroke, index) => traceDrawn(context, stroke, !isDrawing || index < strokes.length - 1));
+    context.lineCap = context.lineJoin = "round";
+    chalkOf(context, colour).forEach((chalk, layer) => {
+        context.strokeStyle = chalk;
+        context.lineWidth = layer ? width : width * 1.6;
+        context.stroke();
+    });
+};
+
 export const curveSteps = 12;
-export const curveOf = (knots: readonly Readonly<Knot>[]): Point[] => {
+export const curveOf = (knots: readonly Readonly<Knot>[], round = 0): Point[] => {
     const spots = knots.map(([x, y]) => ({ x, y }));
     const curve = [spots[0]];
     for (let index = 0; index + 1 < spots.length; index++) {
@@ -39,6 +130,18 @@ export const curveOf = (knots: readonly Readonly<Knot>[]): Point[] => {
             const share = step / curveSteps;
             const along = (start: number, first: number, second: number, end: number) => 0.5 * (2 * first + (second - start) * share + (2 * start - 5 * first + 4 * second - end) * share ** 2 + (3 * first - start - 3 * second + end) * share ** 3);
             curve.push({ x: along(before.x, from.x, to.x, after.x), y: along(before.y, from.y, to.y, after.y) });
+        }
+    }
+    for (let index = 1; index < knots.length - 1; index++) {
+        if (!round || !knots[index][2]) continue;
+        const at = index * curveSteps;
+        let [from, to] = [at, at];
+        while (from > at - curveSteps / 2 && apart(curve[from], spots[index]) < round) from--;
+        while (to < at + curveSteps / 2 && apart(curve[to], spots[index]) < round) to++;
+        const [start, end] = [curve[from], curve[to]];
+        for (let step = from + 1; step < to; step++) {
+            const share = (step - from) / (to - from);
+            curve[step] = towards(towards(start, spots[index], share), towards(spots[index], end, share), share);
         }
     }
     return curve;

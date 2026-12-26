@@ -14,7 +14,7 @@ Party games for 2 to 10 friends, each with their own mouse: WPF, `BlazorWebView`
 | Where | Holds |
 |---|---|
 | `LetsPlay.Data` | Helpers, view models, enums |
-| `LetsPlay.Services` | `Session` (the party, links, codes, the page's calls back), `Storage` |
+| `LetsPlay.Services` | `Session` (the party, links, codes, likes, the page's calls back), `Storage` |
 | `LetsPlay.Desktop` | The window, the menus, `Scripts` (the games), `wwwroot` (`JS` is build output) |
 | `LetsShared.*` | Copies pinned by `LetsShared.pin`, never edited here: change `../LetsShared`, commit there, then `powershell -File ..\LetsShared\Sync.ps1 -App .` |
 | `Tests` | The session, the games, the whole app on copies, the Guide pictures |
@@ -26,6 +26,7 @@ Each file in `.claude/rules/` loads with its area. Read it whole before you chan
 | File | Area |
 |---|---|
 | `games.md` | How a game runs, the contract, drawing, fair play, the bot, Cursor Party |
+| `toy.md` | How every place looks: the toy renderer, building a place, kept toys, light, water, weather, faces, maps, quality, cost |
 | `mini-games.md`, `mini-games/<Game>.md` | Shared words, then one file a mini game |
 | `treasure-trail.md` | The board game |
 | `app.md` | The party, host handover, lobby, menus, installing, data, security |
@@ -60,5 +61,5 @@ The menus' shared look, dialogs, updater and installer: `../LetsShared/CLAUDE.md
 | `Scripts`, game tests | `npm run check`, `npm test` (`node Tests/games.ts <part>` for one file) |
 | The session | `dotnet run Tests/Party.cs` |
 | The party, page, board or a game | `party.mjs` on one game; both games, `rejoin.mjs` and `handover.mjs` for a link, relay or protocol change |
-| A game's look or rules | Its Games Guide lines (`GuideDialog.razor.cs`) and picture (`node Tests/guide.mjs --only <id>`) |
+| A game's look or rules | Its Games Guide lines (`GuideDialog.razor.cs`), its picture (`node Tests/guide.mjs --only <id>`), its painting (`--old`) and what comes late (`--worker`) |
 | Anything shared | `powershell -File ..\LetsShared\Sync.ps1 -App . -Check` |

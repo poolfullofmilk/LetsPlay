@@ -59,13 +59,13 @@ await shot(friends[0], "Playing");
 await shot(host, "Hosting");
 
 const leaver = friends.at(-1);
-await leaver.leave("Leave", () => shot(leaver, "Confirm"));
+await leaver.leave("Leave Party", () => shot(leaver, "Confirm"));
 const freed = await host.until(`window.letsPlay.peek()?.players === ${pages.length - 1}`, 10).catch(() => false);
 check("Frees A Seat When A Friend Leaves", Boolean(freed));
 
-for (const friend of friends.slice(1, -1)) await friend.leave("Leave");
+for (const friend of friends.slice(1, -1)) await friend.leave("Leave Party");
 await host.until(`window.letsPlay.peek()?.players === 2`, 10).catch(() => false);
-await host.leave("End");
+await host.leave("End Party");
 const home = await friends[0].until(`!document.getElementById("board")`, 15).catch(() => false);
 check("Sends The Last Friend Home", Boolean(home));
 

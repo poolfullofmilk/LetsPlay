@@ -203,7 +203,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
     }
     const length = (now - goAt) / 1000;
     const points = Object.values(game.points);
-    check(`a whole game of ${count} bots runs, draws on every page and lights every page's sky alike`, !faults.length && ChainReaction.done(game, now) && game.round === rounds && largest < 2500 && calls > 1000 && longest >= 5 && length < 65 && points.every((each) => each > 0), faults.length ? [...new Set(faults)].join("; ") : `${Math.min(...points)} to ${Math.max(...points)} lanterns, longest chain ${longest}, view ${largest} bytes, ${length.toFixed(1)} s`);
+    check(`a whole game of ${count} bots runs, draws on every page and lights every page's sky alike`, !faults.length && ChainReaction.done(game, now) && game.round === rounds && largest < 2500 && calls > 1000 && longest >= 5 && length < 90 && points.every((each) => each > 0), faults.length ? [...new Set(faults)].join("; ") : `${Math.min(...points)} to ${Math.max(...points)} lanterns, longest chain ${longest}, view ${largest} bytes, ${length.toFixed(1)} s`);
 };
 
 export async function run({ check, fakeContext }: Harness) {

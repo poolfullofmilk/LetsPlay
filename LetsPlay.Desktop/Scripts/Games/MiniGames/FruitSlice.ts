@@ -3,10 +3,11 @@ import { apart, clamp } from "../Geometry.ts";
 import { behindHost } from "../Lag.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
-import { type Paint, type Spot, block, disc, dust, fadeDown, glint, line, nightfall, pool, shadow, shape, stars, tuft, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawRim, drawText, ease, edge, fadeFor, gap, hitFor, hudHeight, pointerSize, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { type Paint, type Spot, block, disc, dust, fadeDown, fireball, glint, line, litFor, litOnce, nightfall, pool, shadow, shape, shine, stars, tuft, vignette, wash } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawRim, ease, edge, fadeFor, gap, hitFor, hudHeight, pointerSize, popFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
 import { pointing } from "../Contract.ts";
 import { lead, zeros, allHidden } from "../Rounds.ts";
+import { bay, drawBang, drawBayLife, fruitToy, layBay, readyFruit } from "../Toy/Places/FruitSlice.ts";
 
 export const kinds = { melon: 80, orange: 58, apple: 56, peach: 54, lime: 46, gold: 38, bomb: 50 };
 export type Kind = keyof typeof kinds;
@@ -54,7 +55,7 @@ interface FruitSliceView {
     points: BySlot;
 }
 
-export const length = 65000;
+export const length = 80000;
 export const sliceSpeed = 600;
 export const swipeGap = 250;
 const doubleFrom = 3;
@@ -70,7 +71,7 @@ export const spare = { reach: 8, speed: 100 };
 const longestStep = 50;
 
 const ground = boardHeight + 100;
-const waves = 30;
+const waves = 37;
 
 const clearFor = 700;
 export const placeOf = (flight: Flight, time: number): Point => {
@@ -97,7 +98,7 @@ const waveOf = (random: Random, at: number, share: number): Flight[] => {
     const form = pick(random, ["fan", "row", "cross", "stream"] as const);
     const way = random() < 0.5 ? 1 : -1;
     const [middle, top, lasts] = [between(random, 620, 1300), between(random, 190, 400), 2350 - 600 * share];
-    return Array.from({ length: count }, (value, place) => {
+    return Array.from({ length: count }, (_, place) => {
         const aside = place - (count - 1) / 2;
         const side = place % 2 ? way : -way;
         const [x, to, after] = {
@@ -116,9 +117,9 @@ export const flightsOf = (random: Random): Flight[] => {
     const flights: Flight[] = [];
     for (let wave = 0; wave < waves; wave++) {
         const share = wave / (waves - 1);
-        const at = 300 + 78000 * share - 16200 * share ** 2;
+        const at = 300 + 96840 * share - 20040 * share ** 2;
         let launches = waveOf(random, at, share);
-        const fair = () => [...flights.slice(-12), ...launches].every((flight, place, near) => flight.kind === "bomb" || clearOf(flight, near) >= clearFor);
+        const fair = () => [...flights.slice(-12), ...launches].every((flight, _, near) => flight.kind === "bomb" || clearOf(flight, near) >= clearFor);
         for (let attempt = 0; attempt < 20 && !fair(); attempt++) launches = waveOf(random, at, share);
         flights.push(...launches);
     }
@@ -173,7 +174,7 @@ const tones: { [kind in Kind]: readonly [skin: string, pith: string, flesh: stri
     bomb: ["#1b1b21", "#33333c", "#5b5b66"],
 };
 
-const leaf = (context: Paint, colour: string, x: number, y: number, long: number, turn: number, wide = long * 0.16) => {
+const leaf = (context: Paint, colour: string, x: number, y: number, long: number, turn: number, wide: number) => {
     const [alongX, alongY] = [Math.cos(turn), Math.sin(turn)];
     context.fillStyle = colour;
     context.beginPath();
@@ -197,18 +198,21 @@ const drawSkin = (context: Paint, kind: Kind) => {
     } else if (kind === "orange" || kind === "lime") for (let dimple = 1; dimple < 15; dimple++) disc(context, terrain.shadow, Math.cos(dimple * 2.4) * Math.sqrt(dimple) * 23, Math.sin(dimple * 2.4) * Math.sqrt(dimple) * 23, 4);
 };
 
-const drawStalk = (context: Paint, kind: Kind, now: number) => {
+const drawSparks = (context: Paint, x: number, y: number, now: number) => {
+    for (let spark = 0; spark < 7; spark++) {
+        const turn = spark * 0.9 + now / 60;
+        const reach = 16 + 22 * Math.abs(Math.sin(now / 43 + spark * 2));
+        line(context, spark % 2 ? colours.warning : "#fff1c9", 5, [[x, y], [x + Math.cos(turn) * reach, y + Math.sin(turn) * reach]]);
+    }
+    disc(context, "#ffffff", x, y, 9);
+};
+
+const drawStalk = (context: Paint, kind: Kind) => {
     if (kind === "orange" || kind === "lime") for (let point = 0; point < 5; point++) leaf(context, terrain.frond, 10, -72, 24, point * 1.257, 9);
     else if (kind === "bomb") {
         for (const turn of [-0.78, 0.78]) line(context, colours.warning, 12, [[-Math.sin(turn) * 40, 8 - Math.cos(turn) * 40], [Math.sin(turn) * 40, 8 + Math.cos(turn) * 40]]);
         block(context, tones.bomb[2], -24, -118, 48, 30, 7);
         line(context, terrain.plank, 10, [[0, -116], [8, -150], [38, -156]]);
-        for (let spark = 0; spark < 7; spark++) {
-            const turn = spark * 0.9 + now / 60;
-            const reach = 16 + 22 * Math.abs(Math.sin(now / 43 + spark * 2));
-            line(context, spark % 2 ? colours.warning : "#fff1c9", 5, [[40, -156], [40 + Math.cos(turn) * reach, -156 + Math.sin(turn) * reach]]);
-        }
-        disc(context, "#ffffff", 40, -156, 9);
     } else if (kind !== "melon") {
         disc(context, alpha("#5a1f1c", 0.5), 2, -84, 26, 9);
         line(context, terrain.timber, 9, [[2, -84], [0, -108], [12, -126]]);
@@ -216,10 +220,13 @@ const drawStalk = (context: Paint, kind: Kind, now: number) => {
     }
 };
 
+export const glintOf = ({ kind, at, lasts }: Flight, now: number): number => (kind === "bomb" ? 0 : litOnce(now - at - (lasts - litFor) / 2));
+
 const drawFlight = (context: Paint, flight: Flight, now: number) => {
     const { kind, at } = flight;
     const { x, y } = placeOf(flight, now);
     const size = kinds[kind] / 100;
+    const light = glintOf(flight, now);
     const turn = ((at % 9) - 4) * 0.00035 * (now - at);
     context.save();
     context.translate(x, y);
@@ -227,19 +234,25 @@ const drawFlight = (context: Paint, flight: Flight, now: number) => {
     if (kind === "bomb") drawGlow(context, 0, 0, 165 + 14 * Math.sin(now / 90), colours.warning);
     if (kind === "gold") drawGlow(context, 0, 0, 230, colours.warning);
     disc(context, terrain.shadow, 0, 5, 106);
-    disc(context, kind === "bomb" ? colours.warning : tones[kind][0], 0, 0, 100);
-    if (kind === "bomb") disc(context, tones.bomb[0], 0, 0, 90);
+    if (kind === "bomb") disc(context, colours.warning, 0, 0, 100);
+    context.scale(1 / size, 1 / size);
+    const isToy = fruitToy(context, kind, false, 0, 0, turn);
+    context.scale(size, size);
+    if (!isToy) {
+        disc(context, tones[kind][0], 0, 0, kind === "bomb" ? 90 : 100);
+        context.rotate(turn);
+        drawSkin(context, kind);
+        context.rotate(-turn);
+        const light = context.createRadialGradient(-34, -38, 8, -14, -16, 118);
+        for (const [share, tone] of [[0, alpha("#ffffff", 0.36)], [0.45, alpha("#ffffff", 0.07)], [0.68, alpha("#000000", 0.05)], [1, alpha("#000000", 0.5)]] as const) light.addColorStop(share, tone);
+        disc(context, light, 0, 0, kind === "bomb" ? 90 : 100);
+        disc(context, alpha("#ffffff", 0.55), -46, -50, 18, 9, -0.75);
+    }
     context.rotate(turn);
-    drawSkin(context, kind);
-    context.rotate(-turn);
-    const light = context.createRadialGradient(-34, -38, 8, -14, -16, 118);
-    for (const [share, tone] of [[0, alpha("#ffffff", 0.36)], [0.45, alpha("#ffffff", 0.07)], [0.68, alpha("#000000", 0.05)], [1, alpha("#000000", 0.5)]] as const) light.addColorStop(share, tone);
-    disc(context, light, 0, 0, kind === "bomb" ? 90 : 100);
-    disc(context, alpha("#ffffff", 0.55), -46, -50, 18, 9, -0.75);
-    context.rotate(turn);
-    drawStalk(context, kind, now);
+    if (!isToy) drawStalk(context, kind);
+    if (kind === "bomb") drawSparks(context, 40, isToy ? -126 : -156, now);
     context.restore();
-    if (kind === "gold") for (const [alongX, alongY, beat] of [[-38, -30, 0], [40, -14, 2], [24, 36, 4]]) glint(context, "#fff6dc", x + alongX, y + alongY, 13 * Math.abs(Math.sin(now / 260 + beat)));
+    shine(context, x, y, size * 100, light);
 };
 
 const drawInside = (context: Paint, kind: Kind) => {
@@ -291,6 +304,7 @@ const drawHalves = (context: Paint, { flight, at, angle }: Cut, now: number) => 
     const radius = kinds[flight.kind];
     for (const side of [-1, 1]) {
         const apart = side * (radius * 0.1 + 200 * seconds);
+        if (fruitToy(context, flight.kind, true, place.x - Math.sin(angle) * apart, place.y + Math.cos(angle) * apart + 340 * seconds ** 2, angle + side * 2.4 * seconds + (side < 0 ? Math.PI : 0))) continue;
         context.save();
         context.translate(place.x - Math.sin(angle) * apart, place.y + Math.cos(angle) * apart + 340 * seconds ** 2);
         context.rotate(angle + side * 2.4 * seconds);
@@ -311,12 +325,19 @@ const drawJuice = (context: Paint, { flight, at, angle, x, y }: Cut, now: number
     const radius = kinds[flight.kind];
     context.globalAlpha = 1 - share;
     drawGlow(context, x, y, radius * 2.2, flesh);
-    context.globalAlpha = 1;
+    context.globalAlpha = Math.min(1, 1.6 * (1 - share));
+    const wet = domed(context, flesh, 0, 0, 1);
     for (let drop = 0; drop < 22; drop++) {
         const turn = angle + (drop % 2 ? Math.PI : 0) + between(random, -1, 1) * between(random, 0.2, 1.1);
         const [far, size] = [radius * 0.4 + between(random, 60, 330) * ease(share * 1.6), between(random, 3, 9) * (1 - share * 0.7)];
-        disc(context, alpha(flesh, Math.min(1, 1.6 * (1 - share))), x + Math.cos(turn) * far, y + Math.sin(turn) * far + 330 * share ** 2, size * (1 + 1.6 * (1 - share) ** 3), size, turn);
+        context.save();
+        context.translate(x + Math.cos(turn) * far, y + Math.sin(turn) * far + 330 * share ** 2);
+        context.rotate(turn);
+        context.scale(size * (1 + 1.6 * (1 - share) ** 3), size);
+        disc(context, wet, 0, 0, 1);
+        context.restore();
     }
+    context.globalAlpha = 1;
     const flash = (now - at) / fadeFor;
     if (flash < 1) leaf(context, alpha("#ffffff", 1 - flash ** 2), x - Math.cos(angle) * radius * 2.1, y - Math.sin(angle) * radius * 2.1, radius * 4.2, angle, 11 * (1 - flash));
 };
@@ -324,12 +345,14 @@ const drawJuice = (context: Paint, { flight, at, angle, x, y }: Cut, now: number
 const drawBlast = (context: Paint, { at, x, y }: Cut, now: number) => {
     const share = (now - at) / juiceFor;
     if (share >= 1) return;
+    if (drawBang(context, x, y, share)) return;
     const burst = ease((now - at) / 260);
     dust(context, terrain.drift, x, y, 150, share);
+    context.globalAlpha = 1 - ease(share);
     drawGlow(context, x, y, 260 * burst + 1, colours.warning);
+    context.globalAlpha = 1;
     if (burst >= 1) return;
-    disc(context, alpha(colours.warning, 1 - burst), x, y, 130 * burst);
-    disc(context, alpha("#fff1c9", 1 - burst), x, y, 84 * burst);
+    fireball(context, x, y, 150 * burst, 1 - burst);
     glint(context, alpha("#ffffff", 1 - burst), x, y, 210 * burst);
 };
 
@@ -343,7 +366,7 @@ const stems = { far: ["#2a4243", "#35514e", "#1f3335"], near: ["#3f6b45", "#6b95
 const stem = (context: Paint, random: Random, x: number, foot: number, wide: number, [body, lit, dark]: readonly string[]) => {
     const lean = between(random, -46, 46);
     const joint = wide * between(random, 3.6, 4.6);
-    const at = (up: number, aside = 0): Spot => [x + aside * wide + lean * (up / 1000) ** 1.6, foot - up];
+    const at = (up: number, aside: number): Spot => [x + aside * wide + lean * (up / 1000) ** 1.6, foot - up];
     for (let up = random() * joint - joint; up < foot + joint; up += joint) {
         for (const [colour, aside, share] of [[body, 0, 1], [dark, 0.33, 0.34], [lit, -0.24, 0.2]] as const) line(context, colour, wide * share, [at(Math.max(up, 0), aside), at(Math.max(up + joint, 0), aside)], "butt");
         if (up < 0) continue;
@@ -488,6 +511,12 @@ const drawLantern = (context: Paint, [x, y, size]: (typeof lanterns)[number], no
     context.restore();
 };
 
+const drawBay = (context: CanvasRenderingContext2D, flights: Flights, now: number): boolean => {
+    if (!bay.sky(context, "fruitSlice", now, 3) || !bay.layer(context, "fruitSlice", "bay", layBay)) return false;
+    drawBayLife(context, Object.entries(flights).filter(([id]) => !own.cuts.has(Number(id))).map(([, flight]) => placeOf(flight, now)), now);
+    return true;
+};
+
 const drawLife = (context: Paint, now: number) => {
     for (const lantern of lanterns) drawLantern(context, lantern, now);
     for (let ripple = 0; ripple < 5; ripple++) {
@@ -506,7 +535,7 @@ const drawLife = (context: Paint, now: number) => {
     }
 };
 
-let own: { key: string; steps: Step[]; angle: number; cuts: Map<number, Cut>; swipe: Swipe | undefined } = { key: "", steps: [], angle: 0, cuts: new Map(), swipe: undefined };
+let own: { key: string; steps: Step[]; angle: number; cuts: Map<number, Cut>; swipe: Swipe | undefined; told: Point & { at: number } } = { key: "", steps: [], angle: 0, cuts: new Map(), swipe: undefined, told: { x: 0, y: 0, at: 0 } };
 const bladeFor = 140;
 
 const answerWithin = 500;
@@ -516,11 +545,12 @@ const bluntLeft = (now: number) => Math.max(0, ...[...own.cuts.values()].map((cu
 const follow = (view: FruitSliceView, page: DrawPage, you: number | undefined) => {
     const now = page.now;
     const key = `${you} ${view.endsAt}`;
-    if (own.key !== key) own = { key, steps: [], angle: 0, cuts: new Map(), swipe: undefined };
+    if (own.key !== key) own = { key, steps: [], angle: 0, cuts: new Map(), swipe: undefined, told: { x: 0, y: 0, at: 0 } };
     const bits = you === undefined ? ~0 : 1 << you;
     const take = (id: number) => {
         const flight = view.flights[id];
         own.swipe = flight.kind === "bomb" ? undefined : swipeOn(own.swipe, now);
+        if (own.swipe?.count === doubleFrom) own.told = { ...placeOf(flight, now), at: now };
         own.cuts.set(id, { ...placeOf(flight, now), flight, at: now, angle: you === undefined ? id * 2.4 : own.angle, count: own.swipe?.count ?? 0 });
     };
     for (const [id, { at }] of own.cuts) {
@@ -557,7 +587,7 @@ const drawBlade = (context: CanvasRenderingContext2D, you: number, now: number) 
                     return [step.x - ((after.y - before.y) / far) * half, step.y + ((after.x - before.x) / far) * half];
                 }),
             );
-            shape(context, paint, [...sides[0], ...sides[1].reverse()]);
+            shape(context, paint, [...sides[0], ...sides[1].reverse()], boardWidth);
         }
     drawMarkers(context, [{ slot: you, x: tip.x, y: tip.y, size: pointerSize, alpha: blunt ? alphas.soft : 1 }]);
     if (!blunt) return;
@@ -575,12 +605,14 @@ const drawGains = (context: CanvasRenderingContext2D, now: number) => {
     const age = now - (longest?.at ?? -Infinity);
     if (!longest || age > 900) return;
     const text = `${longest.count} in One Swipe`;
-    const half = textWidth(context, text, sizes.heading, 700) / 2;
-    const [x, y] = [clamp(longest.x, edge + half, boardWidth - edge - half), Math.max(longest.y - 120, hudHeight + 50)];
-    const size = Math.round(sizes.heading * (1 + 0.35 * (1 - ease(age / fadeFor))));
-    context.globalAlpha = Math.min(1, (900 - age) / fadeFor);
-    drawText(context, text, x, y, { size, weight: 700, colour: colours.warning, align: "center" });
-    context.globalAlpha = 1;
+    const half = textWidth(context, text, sizes.heading, 700) / 2 + sizes.heading;
+    context.save();
+    context.translate(clamp(own.told.x, edge + half, boardWidth - edge - half), own.told.y < hudHeight + 218 ? own.told.y + 150 : Math.max(own.told.y - 178, hudHeight + 116));
+    const size = 1 + 0.1 * (1 - ease(age / popFor));
+    context.scale(size, size);
+    context.globalAlpha = Math.min(1, (900 - age) / fadeFor, (now - own.told.at) / fadeFor);
+    drawPlate(context, text, 0, 0, sizes.heading, null, colours.warning);
+    context.restore();
 };
 
 export default {
@@ -658,8 +690,11 @@ export default {
     draw: (context, view, page) => {
         const now = page.now;
         const you = page.you !== undefined && page.positions?.[page.you] ? page.you : undefined;
-        drawLayer(context, "fruitSlice", "garden", paintGarden, 2.4);
-        drawLife(context, now);
+        readyFruit(context);
+        if (!drawBay(context, view.flights, now)) {
+            drawLayer(context, "fruitSlice", "garden", paintGarden, 2.4);
+            drawLife(context, now);
+        }
         follow(view, page, you);
         const cuts = [...own.cuts.values()];
         for (const cut of cuts) if (cut.flight.kind !== "bomb") drawHalves(context, cut, now);

@@ -1,4 +1,4 @@
-import type { MiniGame, MiniGameState, Point, Random, BySlot } from "../Contract.ts";
+import type { DrawPage, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { apart, clamp, roomiest, tilesOf } from "../Geometry.ts";
 import type { Corner } from "../Outline.ts";
 import { outlinesOf, traceSoft } from "../Outline.ts";
@@ -6,13 +6,17 @@ import { lookOf, trace } from "../Players.ts";
 import { between, seeded, whole } from "../Random.ts";
 import { nearestTo, runnerRadius } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
-import { beam, block, disc, lamp, line, pool, shadow, shape, underfoot, vignette, wash, shade } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, ease, edge, gap, hudHeight, strokes, terrain } from "../Theme.ts";
+import { beam, block, disc, lamp, line, lure, pool, shadow, shape, underfoot, vignette, wash, shade } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawLayer, drawProgressRing, ease, edge, gap, hudHeight, ringGap, shownFor, strokes, swell, terrain } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
+import { bounceIn } from "../Toon.ts";
+import { bucketToy, drawLoftLife, dropToy, rollerToy, showLoft } from "../Toy/Places/PaintGrab.ts";
+import { keepPaint, layPaint } from "../Toy/WetPaint.ts";
 
 interface Bucket extends Point {
     column: number;
     row: number;
+    rolls: boolean;
 }
 
 export interface PaintGrabGame extends MiniGameState {
@@ -25,6 +29,7 @@ export interface PaintGrabGame extends MiniGameState {
     counts: BySlot;
     buckets: Bucket[];
     nextBucketAt: number;
+    rolling: SomeSlots;
 }
 
 export interface PaintGrabView {
@@ -32,6 +37,7 @@ export interface PaintGrabView {
     starts: { [slot: number]: Point };
     grid: string;
     buckets: Bucket[];
+    rolling: SomeSlots;
     counts: BySlot;
 }
 
@@ -44,8 +50,10 @@ export const gridTop = boardHeight - rows * cellSize;
 const { tileAt, centreOf } = tilesOf(0, gridTop, cellSize, columns, rows);
 const ceiling = { x: 0, y: 0, width: boardWidth, height: gridTop };
 const wetFor = 1500;
-const bucketEvery = 10000;
+const bucketFirst = 10000;
+const bucketEvery = 5000;
 const bucketRadius = 26;
+export const roller = { reach: 40, lasts: 3000 };
 export const splashReach = 2;
 const spotTries = 16;
 const shareHeight = 16;
@@ -54,8 +62,10 @@ const dry = 97;
 const wet = 65;
 const empty = 46;
 
+const isCloth = (index: number) => index % columns > 0 && index % columns < columns - 1;
+
 const paint = (game: PaintGrabGame, index: number, slot: number, now: number) => {
-    if (game.owners[index] === slot || now < game.wetUntil[index]) return;
+    if (!isCloth(index) || game.owners[index] === slot || now < game.wetUntil[index]) return;
     if (game.owners[index] >= 0) game.counts[game.owners[index]] -= 1;
     game.owners[index] = slot;
     game.counts[slot] += 1;
@@ -86,8 +96,8 @@ export const covered = (position: Point, radius: number, grid: Grid = paintGrid)
 const dropBucket = (game: PaintGrabGame) => {
     const leader = game.slots.reduce((best, slot) => (game.counts[slot] > game.counts[best] ? slot : best));
     const leaderCells = game.owners.flatMap((owner, index) => (owner === leader ? [{ x: index % columns, y: Math.floor(index / columns) }] : []));
-    const { x: column, y: row } = roomiest(spotTries, leaderCells, () => ({ x: whole(game.random, splashReach, columns - 1 - splashReach), y: whole(game.random, splashReach, rows - 1 - splashReach) }));
-    game.buckets.push({ column, row, ...centreOf(row * columns + column) });
+    const { x: column, y: row } = roomiest(spotTries, leaderCells, () => ({ x: whole(game.random, splashReach + 1, columns - 2 - splashReach), y: whole(game.random, splashReach, rows - 1 - splashReach) }));
+    game.buckets.push({ column, row, rolls: ((game.nextBucketAt - game.goAt) / bucketEvery) % 2 === 1, ...centreOf(row * columns + column) });
 };
 
 const splash = (game: PaintGrabGame, bucket: Bucket, slot: number, now: number) => {
@@ -98,15 +108,15 @@ const splash = (game: PaintGrabGame, bucket: Bucket, slot: number, now: number) 
     }
 };
 
-export const outlined = (cells: readonly number[], grid: Grid = paintGrid) =>
+const outlined = (cells: readonly number[]) =>
     outlinesOf(
         cells.map((index) => {
-            const [x, y] = [(index % grid.columns) * grid.cell, grid.top + Math.floor(index / grid.columns) * grid.cell];
-            return [[x, y], [x + grid.cell, y], [x + grid.cell, y + grid.cell], [x, y + grid.cell]];
+            const [x, y] = [(index % columns) * cellSize, gridTop + Math.floor(index / columns) * cellSize];
+            return [[x, y], [x + cellSize, y], [x + cellSize, y + cellSize], [x, y + cellSize]];
         }),
     );
 
-export const fillOutlines = (context: Paint, outlines: readonly (readonly Corner[])[], colour: string, reach: number) => {
+const fillOutlines = (context: Paint, outlines: readonly (readonly Corner[])[], colour: string, reach: number) => {
     context.fillStyle = colour;
     context.beginPath();
     for (const corners of outlines) traceSoft(context, corners, reach);
@@ -311,7 +321,7 @@ let splashes: (Point & { at: number; colour: string })[] = [];
 const noteSplashes = (view: PaintGrabView, now: number) => {
     for (const bucket of seen) {
         const owner = view.grid.toLowerCase().charCodeAt(bucket.row * columns + bucket.column) - dry;
-        if (owner >= 0 && !view.buckets.some((other) => other.x === bucket.x && other.y === bucket.y)) splashes.push({ x: bucket.x, y: bucket.y, at: now, colour: lookOf(owner).colour });
+        if (owner >= 0 && !bucket.rolls && !view.buckets.some((other) => other.x === bucket.x && other.y === bucket.y)) splashes.push({ x: bucket.x, y: bucket.y, at: now, colour: lookOf(owner).colour });
     }
     seen = view.buckets;
     splashes = splashes.filter((each) => now >= each.at && now - each.at < splashFor);
@@ -323,38 +333,66 @@ const drawSplashes = (context: Paint, now: number) => {
         for (let drop = 0; drop < 16; drop++) {
             const angle = drop * 2.4;
             const reach = (50 + (drop % 4) * 26) * ease(share);
-            disc(context, each.colour, each.x + Math.cos(angle) * reach, each.y + Math.sin(angle) * reach - Math.sin(share * Math.PI) * (20 + (drop % 3) * 16), (9 - (drop % 3) * 2) * (1 - share));
+            const [x, y, size] = [each.x + Math.cos(angle) * reach, each.y + Math.sin(angle) * reach - Math.sin(share * Math.PI) * (20 + (drop % 3) * 16), (9 - (drop % 3) * 2) * (1 - share)];
+            if (!dropToy(context, each.colour, x, y, size / 9)) disc(context, each.colour, x, y, size);
         }
     }
 };
 
-const drawBucket = (context: Paint, bucket: Bucket, now: number) => {
+const paintRoller = (context: Paint, x: number, y: number, size: number) => {
+    context.save();
+    context.translate(x, y);
+    context.scale(size, size);
+    line(context, terrain.crag, 4, [[28, -18], [36, -18], [36, 2], [0, 2], [0, 14]]);
+    block(context, terrain.plank, -6, 12, 12, 30, 5);
+    block(context, colours.accentBlue, -28, -30, 56, 24, 7);
+    context.restore();
+};
+
+const drawRoller = (context: Paint, { x, y: rest }: Bucket, now: number) => {
+    const y = rest + lure(context, x, rest, bucketRadius * 1.8, now);
+    if (!rollerToy(context, x, y, 1)) paintRoller(context, x, y, 1);
+};
+
+const drawRolling = (context: Paint, { rolling }: PaintGrabView, { now, positions }: DrawPage) => {
+    for (const [key, until] of Object.entries(rolling)) {
+        const spot = positions?.[Number(key)];
+        const left = (until ?? 0) - now;
+        if (!spot || left <= 0) continue;
+        drawProgressRing(context, spot.x, spot.y, runnerRadius + ringGap, left / roller.lasts, colours.warning);
+        const y = spot.y - runnerRadius * 2.8;
+        if (!rollerToy(context, spot.x, y, 0.6)) paintRoller(context, spot.x, y, 0.6);
+    }
+};
+
+const drawBucket = (context: Paint, { x, y: rest }: Bucket, now: number) => {
     const side = cellSize * (splashReach * 2 + 1);
-    const [left, top] = [bucket.x - side / 2, bucket.y - side / 2];
+    const [left, top] = [x - side / 2, rest - side / 2];
     block(context, colours.tonal, left, top, side, side, 14);
     context.strokeStyle = colours.accent;
     context.lineWidth = strokes.bold;
     context.beginPath();
-    for (const [x, y, alongX, alongY] of [
+    for (const [cornerX, cornerY, alongX, alongY] of [
         [left, top, 1, 1],
         [left + side, top, -1, 1],
         [left + side, top + side, -1, -1],
         [left, top + side, 1, -1],
     ]) {
-        context.moveTo(x + alongX * 3, y + alongY * 38);
-        context.lineTo(x + alongX * 3, y + alongY * 3);
-        context.lineTo(x + alongX * 38, y + alongY * 3);
+        context.moveTo(cornerX + alongX * 3, cornerY + alongY * 38);
+        context.lineTo(cornerX + alongX * 3, cornerY + alongY * 3);
+        context.lineTo(cornerX + alongX * 38, cornerY + alongY * 3);
     }
     context.stroke();
-    drawGlow(context, bucket.x, bucket.y, 84 + 8 * Math.sin(now / 260), colours.accent);
-    shade(context, bucket.x, bucket.y + 22, bucketRadius, 12, 0, 0.5);
-    const [x, lip] = [bucket.x, bucket.y - 11];
+    const y = rest + lure(context, x, rest, bucketRadius * 1.8, now);
+    if (bucketToy(context, x, y)) return;
+    shade(context, x, y + 22, bucketRadius, 12, 0, 0.5);
+    const lip = y - 11;
     const tin = (colour: string, from: number, to: number) =>
         shape(context, colour, [
             [x + from, lip],
             [x + to, lip],
-            [x + to * 0.74, bucket.y + bucketRadius],
-            [x + from * 0.74, bucket.y + bucketRadius],
+            [x + to * 0.74, y + bucketRadius],
+            [x + from * 0.74, y + bucketRadius],
         ]);
     tin(terrain.capShade, -bucketRadius, bucketRadius);
     tin(terrain.cap, -bucketRadius + 5, -8);
@@ -371,7 +409,7 @@ const drawBucket = (context: Paint, bucket: Bucket, now: number) => {
     ]);
 };
 
-const drawPaint = (context: Paint, grid: string) => {
+const cellsOf = (grid: string) => {
     const owned = new Int8Array(grid.length);
     const fresh = new Int8Array(grid.length);
     for (let index = 0; index < grid.length; index++) {
@@ -379,40 +417,25 @@ const drawPaint = (context: Paint, grid: string) => {
         owned[index] = code === empty ? -1 : code >= dry ? code - dry : code - wet;
         fresh[index] = code === empty || code >= dry ? -1 : code - wet;
     }
+    return { owned, fresh };
+};
+
+const drawToyPaint = (layer: Paint, grid: string, before = "") => {
+    const changed: number[] = [];
+    for (let index = 0; index < grid.length; index++) if (grid.charCodeAt(index) !== (before.charCodeAt(index) || empty)) changed.push(index);
+    if (changed.length) layPaint(layer, { ...paintGrid, ...cellsOf(grid) }, changed);
+};
+
+const drawPaint = (context: Paint, grid: string) => {
+    const { owned, fresh } = cellsOf(grid);
     const soft = cellSize * 0.4;
     const fill = (cells: Int8Array) => {
         for (const [slot, own] of Map.groupBy(cells.keys(), (index) => cells[index])) if (slot >= 0) fillOutlines(context, outlined(own), lookOf(slot).colour, soft);
     };
     context.globalAlpha = 0.66;
     fill(owned);
-    context.globalAlpha = 1;
     fill(fresh);
-
-    for (const [above, colour] of [
-        [true, alpha("#ffffff", 0.42)],
-        [false, alpha(colours.chrome, 0.28)],
-    ] as const) {
-        context.fillStyle = colour;
-        context.beginPath();
-        for (let index = 0; index < fresh.length; index++) {
-            if (fresh[index] < 0) continue;
-            const [x, y] = [(index % columns) * cellSize, gridTop + Math.floor(index / columns) * cellSize];
-            if (fresh[above ? index - columns : index + columns] === fresh[index]) continue;
-            const [first, last] = [fresh[index - 1] !== fresh[index], fresh[index + 1] !== fresh[index]];
-            context.rect(x + (first ? soft : 0), above ? y + 4 : y + cellSize - 5, cellSize - (first ? soft : 0) - (last ? soft : 0), above ? 4 : 5);
-        }
-        context.fill();
-    }
-
-    context.fillStyle = alpha("#ffffff", 0.24);
-    context.beginPath();
-    for (let index = 0; index < fresh.length; index++) {
-        if (fresh[index] < 0 || (index * 7) % 11) continue;
-        const [x, y] = [(index % columns) * cellSize, gridTop + Math.floor(index / columns) * cellSize];
-        context.roundRect(x + 4, y + 15, 20, 6, 3);
-        context.roundRect(x + 28, y + 15, 7, 6, 3);
-    }
-    context.fill();
+    context.globalAlpha = 1;
 
     context.fillStyle = alpha(colours.chrome, 0.5);
     context.beginPath();
@@ -429,7 +452,7 @@ const drawPaint = (context: Paint, grid: string) => {
 export default {
     id: "paintGrab",
     title: "Paint Grab",
-    rules: ["Paint the most cells", "Grab the buckets"],
+    rules: ["Paint the most cells", "Grab buckets and rollers"],
     blurb: "Paint the most cells",
     track: "club",
     mouse: "run",
@@ -448,7 +471,8 @@ export default {
         wetUntil: new Array<number>(columns * rows).fill(0),
         counts: zeros(slots),
         buckets: [],
-        nextBucketAt: goAt + bucketEvery,
+        nextBucketAt: goAt + bucketFirst,
+        rolling: {},
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -458,12 +482,13 @@ export default {
         }
         for (const slot of game.slots) {
             const position = positions[slot];
-            if (position) for (const index of covered(position, runnerRadius)) paint(game, index, slot, now);
+            if (position) for (const index of covered(position, now < (game.rolling[slot] ?? 0) ? roller.reach : runnerRadius)) paint(game, index, slot, now);
         }
         for (const bucket of [...game.buckets]) {
             const taker = nearestTo(bucket, game.slots, positions, runnerRadius + bucketRadius);
             if (taker === null) continue;
-            splash(game, bucket, taker, now);
+            if (bucket.rolls) game.rolling[taker] = Math.round(now) + roller.lasts;
+            else splash(game, bucket, taker, now);
             game.buckets = game.buckets.filter((other) => other !== bucket);
             effects.push({ kind: "sound", name: "splat", slot: taker });
         }
@@ -474,6 +499,7 @@ export default {
         starts: game.starts,
         grid: game.owners.map((owner, index) => (owner < 0 ? "." : String.fromCharCode((now < game.wetUntil[index] ? wet : dry) + owner))).join(""),
         buckets: game.buckets,
+        rolling: game.rolling,
         counts: game.counts,
     }),
 
@@ -484,7 +510,7 @@ export default {
         if (bucket) return { x: bucket.x, y: bucket.y };
         const unpainted = (spot: Point) => {
             const cell = tileAt(spot);
-            return cell < 0 || view.grid[cell].toLowerCase() === String.fromCharCode(dry + slot) ? 0 : 1;
+            return cell < 0 || !isCloth(cell) || view.grid[cell].toLowerCase() === String.fromCharCode(dry + slot) ? 0 : 1;
         };
         const ways = [...Array(12).keys()].map((index) => {
             const angle = (index * Math.PI) / 6;
@@ -496,12 +522,16 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "paintGrab", "loft", paintLoft);
-        drawLayer(context, "paintGrabPaint", view.grid, (layer) => drawPaint(layer, view.grid), null);
-        for (const bucket of view.buckets) drawBucket(context, bucket, page.now);
+        const isToy = showLoft(context);
+        if (isToy) drawLoftLife(context, page.now);
+        else drawLayer(context, "paintGrab", "loft", paintLoft);
+        if (keepPaint(context, Object.keys(view.counts).map(Number)) && isToy) drawLayer(context, "paintGrabWet", view.grid, (layer) => drawToyPaint(layer, view.grid), null, (layer, before) => drawToyPaint(layer, view.grid, before));
+        else drawLayer(context, "paintGrabPaint", view.grid, (layer) => drawPaint(layer, view.grid), null);
+        for (const bucket of view.buckets) swell(context, bucket.x, bucket.y, Math.max(0.01, bounceIn(shownFor(`paintGrab ${bucket.x} ${bucket.y}`, view.endsAt, page.now) / 300)), () => (bucket.rolls ? drawRoller : drawBucket)(context, { ...bucket, x: 0, y: 0 }, page.now));
         noteSplashes(view, page.now);
         drawSplashes(context, page.now);
         underfoot(context, page.positions);
+        drawRolling(context, view, page);
         const total = Object.values(view.counts).reduce((sum, count) => sum + count, 0);
         const top = hudHeight + (gridTop - hudHeight - shareHeight) / 2;
         const width = boardWidth - edge * 2;
@@ -517,12 +547,10 @@ export default {
             const look = lookOf(Number(slot));
             context.fillStyle = look.colour;
             context.fillRect(left, top, share, shareHeight);
-            if (share > 28) {
-                context.fillStyle = alpha(colours.chrome, alphas.soft);
-                context.beginPath();
-                trace(context, look.shape, left + share / 2, top + shareHeight / 2, 5);
-                context.fill();
-            }
+            context.fillStyle = alpha(colours.chrome, alphas.soft);
+            context.beginPath();
+            trace(context, look.shape, left + share / 2, top + shareHeight / 2, clamp((share - 14) / 4, 0, 5));
+            context.fill();
             left += share;
         }
         context.restore();

@@ -1,15 +1,18 @@
-import { block, church, coveTree, disc, flame, house, line, road, rocks, shadow, shape, smoke } from "../../Scenery.ts";
+import { clamp } from "../../Geometry.ts";
+import { block, church, coveTree, disc, flame, house, line, ring, road, rocks, shadow, shape, smoke } from "../../Scenery.ts";
 import type { Paint, Spot } from "../../Scenery.ts";
-import { colours, drawGlow, strokes, terrain } from "../../Theme.ts";
+import { alpha, colours, drawGlow, drawStill, ease, strokes, terrain } from "../../Theme.ts";
+import { coveLamps, coveLife } from "../../Toy/CoveLife.ts";
+import { berths, coveSpace, pirateIsle } from "../../Toy/PirateIsle.ts";
 import { bandWidth, landWidth, shoreWidth } from "./Board.ts";
-import type { BoardSpec } from "./Board.ts";
-import { campfire, cloudShadows, ship, tide } from "./Pieces.ts";
+import type { BoardSpec, Stir } from "./Board.ts";
+import { bird, campfire, cloudShadows, day, folk, gustAt, ship, shy, tide } from "./Pieces.ts";
 import { ferry } from "./Tricks.ts";
 
 const rowboat = (context: Paint, x: number, y: number, tilt = 0) => {
     disc(context, terrain.foam, x, y + 3, 25, 11, tilt);
-    disc(context, terrain.trunk, x, y, 22, 9, tilt);
-    disc(context, terrain.timber, x, y - 1, 17, 5, tilt);
+    disc(context, day.trunk, x, y, 22, 9, tilt);
+    disc(context, day.timber, x, y - 1, 17, 5, tilt);
 };
 
 const tower = (context: Paint, x: number, y: number, height: number) => {
@@ -19,12 +22,126 @@ const tower = (context: Paint, x: number, y: number, height: number) => {
     block(context, colours.chrome, x - 2, y - height + 14, 4, 11, 2);
 };
 
-const sheep = (context: Paint, x: number, y: number, faces: 1 | -1) => {
-    disc(context, terrain.shadow, x, y, 13, 4);
-    for (const leg of [-6, 5]) block(context, colours.chrome, x + leg, y - 6, 2.5, 6, 0);
-    disc(context, terrain.sail, x, y - 10, 12, 8);
-    disc(context, terrain.cap, x - 3, y - 13, 7, 5);
-    disc(context, colours.chrome, x + faces * 12, y - 11, 4.5, 4);
+const sheep = (context: Paint, now: number, stir: Stir) => {
+    for (const [x, y] of [[214, 545], [207, 562], [200, 579]]) block(context, day.plank, x - 2, y - 17, 4, 18, 1.5);
+    for (const up of [13, 6]) line(context, day.plank, 3, [[214, 545 - up], [200, 579 - up]]);
+    for (let each = 0; each < 3; each++) {
+        const trip = now / 8000;
+        const crossed = clamp((trip % 1) * 8 - 0.6 - each * 0.8, 0, 1);
+        const faces = Math.floor(trip) % 2 ? -1 : 1;
+        const [x, y] = [212 - each * 6 + faces * (crossed - 0.5) * [48, 82, 54][each], 548 + each * 17];
+        const hop = Math.sin(crossed * Math.PI) * 21 + Math.abs(Math.sin(now / 160 + each)) * stir.joy(x, y) * 12;
+        const graze = crossed % 1 ? 0 : Math.max(0, Math.sin(now / 1100 + each * 2)) * 6;
+        disc(context, "rgba(0, 0, 0, 0.2)", x, y, 13, 4);
+        drawStill(context, `pirateCove sheep ${each}`, [x, y - hop, 34, 36, 10], (still) => {
+            for (const leg of [-6, 4]) block(still, "#3b3540", leg, -7, 3, 7, 1);
+            for (const [along, up, reach] of [[-7, 10, 6], [7, 10, 6], [-3, 14, 6.5], [4, 14.5, 6 + each * 0.5], [0, 10, 8]]) disc(still, ["#ffffff", "#fff4e2", "#e9edf6"][each], along, -up, reach);
+        });
+        disc(context, "#3b3540", x + faces * 12, y - hop - 12 + graze, 4.8, 4.2);
+        disc(context, "#ffffff", x + faces * 12.6, y - hop - 13 + graze, 1.2);
+    }
+};
+
+const crow = (context: Paint, [restX, restY]: Spot, now: number, stir: Stir) => {
+    const gone = shy(stir.since(restX, restY + 34));
+    const [x, y] = [restX + gone * 84, restY - gone * 74];
+    if (gone) {
+        context.save();
+        context.globalAlpha *= 1 - gone;
+        bird(context, "#2b2836", x, y, Math.sin(now / 45) * 8);
+        return context.restore();
+    }
+    const peck = Math.max(0, Math.sin(now / 640)) ** 10 * 5;
+    disc(context, "#2b2836", x, y, 5.6, 4, -0.35);
+    line(context, "#2b2836", 3.2, [[x - 4, y + 2], [x - 9, y + 5]]);
+    disc(context, "#2b2836", x + 5, y - 4 + peck, 3.3);
+    line(context, "#ffb52e", 2, [[x + 7.5, y - 4 + peck], [x + 11, y - 3 + peck]]);
+    disc(context, "#ffffff", x + 5.8, y - 5 + peck, 1);
+};
+
+const digger = (context: Paint, now: number, stir: Stir) => {
+    const age = now % 11000;
+    const digs = age < 7000;
+    const beat = (age / 1000) % 1;
+    const lift = digs ? Math.sin(beat * Math.PI) ** 2 : 0;
+    const [x, y] = [1362, 354];
+    const hop = Math.abs(Math.sin(now / 150)) * stir.joy(x, y) * 13;
+    const at = (alongX: number, up: number): Spot => [x + alongX, y - up - hop];
+    disc(context, "rgba(0, 0, 0, 0.2)", x, y, 11, 4);
+    for (const leg of [-4, 2]) block(context, "#3d3a55", x + leg, y - 8 - hop, 4, 8, 1.5);
+    const bend = digs ? -5 + lift * 4 : 0;
+    line(context, "#ffffff", 11, [at(0, 10), at(bend, 19)]);
+    for (const up of [11, 16]) line(context, "#ff6b6b", 2.4, [at(-5 + bend * 0.5, up), at(5 + bend * 0.5, up)]);
+    disc(context, "#f6cfa4", ...at(bend * 1.5, 27), 6);
+    shape(context, "#ff5f6d", [at(bend * 1.5 - 7, 28), at(bend * 1.5 - 4, 34), at(bend * 1.5 + 4, 34), at(bend * 1.5 + 7, 28)], 4);
+    disc(context, "#ff5f6d", ...at(bend * 1.5 + 8, 28), 2.4);
+    disc(context, "#2b2836", ...at(bend * 1.5 - 3, 26), 1.5);
+    if (digs) {
+        const [tipX, tipY] = at(-24 + lift * 8, -1 + lift * 13);
+        line(context, day.trunk, 3, [at(5, 21), [tipX + 4, tipY - 3]]);
+        disc(context, "#dfe6ee", tipX, tipY, 5, 3.6, 0.7);
+        for (const reach of [0, 1, 2]) if (beat > 0.4) disc(context, day.sand, tipX + (beat - 0.4) * (28 + reach * 16), tipY - Math.sin((beat - 0.4) * 5.2) * (22 + reach * 6), 2.8 * (1.4 - beat));
+        return;
+    }
+    const thrown = clamp((age - 8700) / 900, 0, 1);
+    const [bootX, bootY] = [x + thrown * 40, y - 46 - Math.sin(thrown * Math.PI) * 34 + thrown * thrown * 86];
+    if (thrown < 1) {
+        context.save();
+        context.translate(bootX, bootY);
+        context.rotate(thrown * 7);
+        block(context, "#8a5a3c", -5, -9, 7, 13, 2);
+        block(context, "#8a5a3c", -5, 0, 14, 6, 3);
+        context.restore();
+        if (!thrown) for (const side of [-1, 1]) line(context, "#f6cfa4", 3, [at(side * 5, 18), at(side * 6, 38)]);
+        return;
+    }
+    const rippled = clamp((age - 9600) / 1200, 0, 1);
+    ring(context, alpha("#ffffff", 0.7 * (1 - rippled)), 2.4, x + 40, y + 40, 5 + rippled * 20, 2 + rippled * 9);
+};
+
+const bunting = (context: Paint, now: number) => {
+    const at = (share: number): Spot => [488 + share * 52, 422 - share * 20 + Math.sin(share * Math.PI) * 9];
+    line(context, "#fff6e0", 1.6, [at(0), at(0.5), at(1)].map(([x, y], index) => [x, y + (index === 1 ? 5 : 0)] as const));
+    for (const [index, tone] of ["#ff6b6b", "#ffd166", "#4fc3f7", "#ff9f43", "#7ee081"].entries()) {
+        const [x, y] = at((index + 0.6) / 5.2);
+        const blown = gustAt(now, x) * (6 + Math.sin(now / 90 + index) * 3) + Math.sin(now / 700 + index) * 1.2;
+        shape(context, tone, [[x - 4, y], [x + 4, y], [x + blown, y + 11]], 1);
+    }
+};
+
+const juggled = (context: Paint, [left, right]: readonly [Spot, Spot], now: number) => {
+    for (const lead of [0, 900]) {
+        const toss = ((now % 19000) - lead) / 1800;
+        if (toss < 0 || toss >= 4) continue;
+        const [from, to] = Math.floor(toss) % 2 ? [right, left] : [left, right];
+        const share = toss % 1;
+        const [x, y] = [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share - Math.sin(share * Math.PI) * 58];
+        context.save();
+        context.globalAlpha *= Math.min(1, toss * 6, (4 - toss) * 6);
+        context.translate(x, y);
+        context.rotate(toss * 5);
+        block(context, day.trunk, -7, -9, 14, 18, 5);
+        for (const band of [-5, 3]) block(context, "#5b5f73", -7.4, band, 14.8, 2.4, 0);
+        context.restore();
+    }
+};
+
+const kraken = (context: Paint, now: number) => {
+    const [skin, light] = ["#a8508a", "#ff9fcf"];
+    const tips = [[-26, 46, 0], [0, 66, 1.4], [27, 40, 2.6]].map(([reach, high, beat]): Spot => {
+        const sway = Math.sin(now / 1100 + beat) * 9;
+        const [rootX, rootY] = [1112 + reach, 618 + Math.abs(reach) * 0.2];
+        disc(context, terrain.foam, rootX, rootY, 15, 6);
+        line(context, skin, 11, [[rootX, rootY], [rootX - 6, rootY - high * 0.6], [rootX + 6 + sway, rootY - high], [rootX + 20 + sway * 1.6, rootY - high * 0.82]]);
+        line(context, light, 3, [[rootX + 4, rootY - 6], [rootX - 1, rootY - high * 0.6], [rootX + 9 + sway, rootY - high + 6]]);
+        return [rootX + 20 + sway * 1.6, rootY - high * 0.82 - 6];
+    });
+    juggled(context, [tips[0], tips[2]], now);
+};
+
+const people = (context: Paint, [one, other]: readonly [Spot, Spot], now: number, stir: Stir) => {
+    folk(context, ...one, "#4fa3ff", "#ffd166", now, stir.joy(...one));
+    folk(context, ...other, "#ff8f6b", "#7a5638", now, stir.joy(...other));
 };
 
 const barrel = (context: Paint, x: number, y: number) => {
@@ -109,13 +226,16 @@ export default {
     lane: { from: "camp", to: "farm", bends: [[190, 985], [125, 880]] },
     lair: "skull",
     portals: [[[125, 660], [1840, 760]]],
-    die: [935, 300],
+    die: [842, 424],
     homes: {
         gift: [[430, 250], [520, 210], [560, 330], [480, 650], [590, 790], [1480, 700], [1650, 940], [1330, 900], [1050, 960], [1480, 300], [280, 550], [1810, 700], [760, 640], [1640, 450]],
         lucky: [[130, 300], [330, 870], [730, 930], [1010, 500], [1230, 380], [1590, 880], [1680, 600], [1390, 500], [300, 200]],
         again: [[250, 430], [660, 550], [530, 640], [1180, 940], [860, 760], [1530, 830], [1750, 470], [130, 650], [410, 480]],
         heal: [[540, 240], [180, 700], [560, 920], [1820, 780], [1400, 880]],
     },
+    sea: "rgba(255, 255, 255, 0.55)",
+    birds: ["#ffffff", "#ffffff", "#dfe9ef"],
+    sheds: "#b6f28a",
     ground: {
         open: terrain.water,
         bands: [
@@ -127,7 +247,7 @@ export default {
         ],
         patch: terrain.meadow,
         tuft: terrain.tuft,
-        speck: terrain.wave,
+        speck: "rgba(255, 255, 255, 0.2)",
         trail: terrain.sand,
     },
     grow: {
@@ -332,7 +452,6 @@ export default {
                 shape(context, terrain.timber, [[x - 10, y - 36], [x - 4, y - 46], [x + 5, y - 45], [x + 10, y - 36]]);
             },
         },
-        ...([[204, 552, 1], [232, 572, -1], [196, 584, -1]] as const).map(([x, y, faces]) => ({ x, y, room: 18, paint: (context: Paint) => sheep(context, x, y, faces) })),
         {
             x: 1596,
             y: 668,
@@ -351,8 +470,6 @@ export default {
             paint: (context, x, y) => {
                 disc(context, terrain.sand, x, y, 20, 10);
                 for (const lean of [-1, 1]) line(context, colours.danger, 5, [[x - 10, y - 5 * lean], [x + 10, y + 5 * lean]]);
-                line(context, terrain.trunk, 3, [[x + 22, y + 2], [x + 29, y - 24]]);
-                shape(context, terrain.rock, [[x + 17, y], [x + 26, y + 2], [x + 22, y + 12]]);
             },
         },
         {
@@ -372,8 +489,18 @@ export default {
         [212, 650, 56],
         [45, 660, 80],
         [1610, 790, 30],
+        [204, 548, 18],
+        [232, 568, 18],
+        [196, 580, 18],
     ],
-    moving: (context, now) => {
+    toy: {
+        land: pirateIsle,
+        life: coveLife,
+        lamps: coveLamps,
+        berths,
+        space: coveSpace,
+    },
+    moving: (context, now, stir) => {
         const share = (now / 70000 + 0.35) % 1;
         const [x, y] = [1960 - share * 1220, 158 + Math.sin(now / 1100) * 2];
         context.globalAlpha = Math.min(1, share * 12, (1 - share) * 8);
@@ -382,35 +509,35 @@ export default {
             [124, 26],
             [160, 16],
         ]) line(context, terrain.foam, 3, [[x + behind, y + 9], [x + behind + width, y + 12]]);
-        ship(context, x, y, 0.62, -1, colours.warning);
+        ship(context, x, y, 0.62, -1, colours.warning, day);
         context.globalAlpha = 1;
         const rock = 690 + Math.sin(now / 900) * 3;
+        const salute = stir.joy(1250, 690);
         disc(context, terrain.foam, 1255, 708, 92, 13);
-        ship(context, 1250, rock, 1, 1, colours.danger);
+        ship(context, 1250, rock, 1, 1, colours.danger, day);
+        if (salute) for (const [index, port] of [1214, 1236, 1258, 1280].entries()) {
+            const puffed = (1 - salute) * 2.4 - index * 0.22;
+            if (puffed > 0 && puffed < 1) for (const [reach, size] of [[16, 9], [30, 13], [46, 8]]) disc(context, alpha("#ffffff", 0.85 * (1 - puffed)), port + (index - 1.5) * 8 * puffed, rock + 8 + reach * ease(puffed), size * (0.5 + puffed), size * (0.4 + puffed * 0.8));
+        }
         rowboat(context, 1120, 752 + Math.sin(now / 1100) * 2, 0.2);
         rowboat(context, 742, 800 + Math.sin(now / 1000) * 2, -0.5);
-        for (const [reach, high, beat] of [[-26, 46, 0], [0, 66, 1.4], [27, 40, 2.6]]) {
-            const sway = Math.sin(now / 1100 + beat) * 9;
-            const [rootX, rootY] = [1112 + reach, 618 + Math.abs(reach) * 0.2];
-            disc(context, terrain.foam, rootX, rootY, 15, 6);
-            line(context, "#7a4a5e", 11, [[rootX, rootY], [rootX - 6, rootY - high * 0.6], [rootX + 6 + sway, rootY - high], [rootX + 20 + sway * 1.6, rootY - high * 0.82]]);
-            line(context, terrain.bloom, 3, [[rootX + 4, rootY - 6], [rootX - 1, rootY - high * 0.6], [rootX + 9 + sway, rootY - high + 6]]);
-        }
+        kraken(context, now);
         const swum = 900 + Math.sin(now / 9000) * 70;
         const way = Math.cos(now / 9000) > 0 ? 1 : -1;
         for (let hump = 0; hump < 4; hump++) {
             const rise = 15 + Math.sin(now / 700 - hump * 1.1) * 5 - hump * 2;
             const x = swum - way * hump * 42;
-            context.fillStyle = hump % 2 ? terrain.frond : terrain.moss;
+            context.fillStyle = hump % 2 ? day.frond : day.moss;
             context.beginPath();
             context.ellipse(x, 262, 19 - hump * 2, Math.max(3, rise), 0, Math.PI, 0);
             context.fill();
             disc(context, terrain.foam, x, 263, 24 - hump * 2, 3.5);
         }
         const head = 220 + Math.sin(now / 700 + 1) * 4;
-        line(context, terrain.moss, 13, [[swum + way * 26, 262], [swum + way * 38, 246], [swum + way * 34, head]]);
-        disc(context, terrain.moss, swum + way * 42, head, 14, 9);
-        disc(context, colours.warning, swum + way * 44, head - 3, 2.6);
+        line(context, day.moss, 13, [[swum + way * 26, 262], [swum + way * 38, 246], [swum + way * 34, head]]);
+        disc(context, day.moss, swum + way * 42, head, 14, 9);
+        disc(context, "#ffffff", swum + way * 44, head - 3, 3.4);
+        disc(context, "#1c3524", swum + way * 45, head - 3, 1.7);
         disc(context, terrain.foam, swum + way * 26, 263, 14, 3.5);
         context.strokeStyle = terrain.foam;
         context.lineWidth = strokes.thin;
@@ -426,18 +553,20 @@ export default {
         }
         const angle = now / 2600;
         const [finX, finY, heads] = [1480 + Math.cos(angle) * 46, 425 + Math.sin(angle) * 18, Math.sin(angle) > 0 ? -1 : 1];
-        line(context, terrain.foam, 3, [[finX - heads * 36, finY + 4], [finX - heads * 12, finY + 4]]);
-        shape(context, terrain.rock, [
-            [finX - heads * 11, finY + 4],
-            [finX + heads * 3, finY - 18],
-            [finX + heads * 11, finY + 4],
-        ]);
+        disc(context, "rgba(16, 52, 84, 0.24)", finX, finY + 9, 36, 8);
+        for (const side of [-1, 1]) line(context, terrain.foam, 2.5, [[finX - heads * 12, finY + 4], [finX - heads * 38, finY + 4 + side * 6]]);
+        context.fillStyle = "#4d6c86";
+        context.beginPath();
+        context.moveTo(finX + heads * 14, finY + 5);
+        context.quadraticCurveTo(finX + heads * 6, finY - 14, finX - heads * 9, finY - 21);
+        context.quadraticCurveTo(finX - heads * 2, finY - 8, finX - heads * 10, finY + 5);
+        context.fill();
         const sails = now / 2400;
         for (let blade = 0; blade < 4; blade++) {
             const way = sails + (blade * Math.PI) / 2;
             const [alongX, alongY] = [Math.cos(way), Math.sin(way)];
-            line(context, terrain.trunk, 3, [[292, 534], [292 + alongX * 40, 534 + alongY * 40]]);
-            line(context, terrain.sail, 9, [[292 + alongX * 14 - alongY * 5, 534 + alongY * 14 + alongX * 5], [292 + alongX * 38 - alongY * 5, 534 + alongY * 38 + alongX * 5]], "butt");
+            line(context, day.trunk, 3, [[292, 534], [292 + alongX * 40, 534 + alongY * 40]]);
+            line(context, day.sail, 9, [[292 + alongX * 14 - alongY * 5, 534 + alongY * 14 + alongX * 5], [292 + alongX * 38 - alongY * 5, 534 + alongY * 38 + alongX * 5]], "butt");
         }
         const wave = Math.sin(now / 300) * 3;
         shape(context, colours.danger, [
@@ -451,16 +580,19 @@ export default {
         smoke(context, 1857, 368, now, 1.5);
         smoke(context, 571, 396, now, 0.7);
         flame(context, 1596, 660, now, 0.8);
-        context.strokeStyle = terrain.sail;
-        context.lineWidth = strokes.hair;
-        context.beginPath();
         for (let gull = 0; gull < 4; gull++) {
             const glide = now / 5200 + gull * 1.4;
-            const [birdX, birdY, flap] = [790 + Math.cos(glide) * (70 + gull * 14), 420 + Math.sin(glide) * 26 - gull * 60, Math.sin(now / 180 + gull) * 3];
-            context.moveTo(birdX - 9, birdY - flap);
-            context.quadraticCurveTo(birdX - 4, birdY - 5, birdX, birdY);
-            context.quadraticCurveTo(birdX + 4, birdY - 5, birdX + 9, birdY - flap);
+            bird(context, "#ffffff", 810 + Math.cos(glide) * (56 + gull * 12), 420 + Math.sin(glide) * 26 - gull * 48, Math.sin(now / 180 + gull) * 4, [0.95, 0.66, 0.82, 0.74][gull]);
         }
-        context.stroke();
+        sheep(context, now, stir);
+        crow(context, [252, 586], now, stir);
+        digger(context, now, stir);
+        bunting(context, now);
+        people(context, [[500, 524], [552, 527]], now, stir);
+        const glare = Math.sin(Math.PI * Math.min(1, (now % 13000) / 1700));
+        if (glare > 0.02) for (const eye of [1131, 1149]) {
+            drawGlow(context, eye, 362, 24 * glare, colours.danger);
+            disc(context, alpha("#ff4d4d", glare), eye, 362, 3.4);
+        }
     },
 } satisfies BoardSpec;

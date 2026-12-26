@@ -1,13 +1,15 @@
 import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { clamp } from "../Geometry.ts";
+import { clamp, mix, smooth } from "../Geometry.ts";
 import { drawMarker } from "../Players.ts";
 import { whole } from "../Random.ts";
 import { endRound, grace, zeros, allHidden } from "../Rounds.ts";
 import { block, cloud, disc, dust, fadeDown, house, line, oak, type Paint, shape, type Spot, tuft, flood, ring, shade } from "../Scenery.ts";
 import { both, drawTeamBanner, drawTeams, squads, type Team, type TeamGame, type Teams } from "../Teams.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCountdown, drawGlow, drawLayer, drawPlate, drawPop, drawRound, drawText, ease, fadeFor, fitText, hudHeight, isWatching, named, popFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawCountdown, drawGlow, drawLayer, drawPlate, drawPop, drawRound, ease, fadeFor, fitText, glideOf, goFor, hudHeight, isWatching, named, popFor, pressFor, sizes, strokes, terrain } from "../Theme.ts";
 import { drawConfetti, steady } from "../Toon.ts";
+import { armsToy, boatToy, bubbleToy, dropToy, drumToy, flagsToy, layCrowd, layFence, layGreen, legsToy, lipToy, malletToy, midsummer, ragToy, reachToy, readyMud, ribbonToys, ropeToy } from "../Toy/Places/TugOfWar.ts";
+import { hasToys } from "../Toy/Toys.ts";
 import { goodWithin, perfectWithin, soundLead } from "./BeatDrop.ts";
 
 type Verdict = "perfect" | "good" | "slip";
@@ -42,7 +44,7 @@ export interface TugOfWarGame extends MiniGameState, TeamGame, Omit<TugOfWarView
     perfects: BySlot;
 }
 
-export const rounds = 3;
+export const rounds = 5;
 export const beats = 22;
 export const quickest = 440;
 const firstFrom = 700;
@@ -121,17 +123,31 @@ const ringPace = 0.32;
 const easeFor = 320;
 const tugFor = 420;
 const diveFor = 520;
+const riseFor = 340;
+const heaveFor = 700;
+const swingFor = 110;
+const neck = 78 * tall;
+const seated = 34;
 const holdFor = 900;
 const answeredWithin = 60;
 const said = { perfect: "Perfect", good: "Good", slip: "Slipped" };
 const toned = { perfect: colours.good, good: colours.accent, slip: colours.danger };
+const tints = { perfect: colours.goodTonal, good: colours.tonal, slip: colours.dangerTonal };
 const cloths = ["#45648f", "#a5a198", "#8f6f35"];
 const clothes = ["#4d6478", "#6a4c52", "#4c6657", "#71624a", "#5a5474", "#5f666c"];
 const skins = ["#a98a70", "#8a6a52", "#6a4f3e", "#b59a80"];
 const mud = ["#4a3524", "#5d4530", "#735840"];
 
+const met = new Map<number, { at: number; since: number }>();
+
 const lastOf = (view: TugOfWarView, slot: number, page: DrawPage): Last | undefined => {
     const held = view.last[slot];
+    if (held && slot !== page.you) {
+        const known = met.get(slot);
+        const since = known?.at === held.at ? known.since : page.now - held.at < heaveFor ? page.now : held.at;
+        met.set(slot, { at: held.at, since });
+        return { ...held, at: since };
+    }
     const { clickedAt } = page;
     if (slot !== page.you || view.endedAt !== null || clickedAt === undefined || clickedAt < view.goAt || page.now - clickedAt > holdFor || (held && held.at > clickedAt - answeredWithin)) return held;
     return judged(view, held, clickedAt);
@@ -200,47 +216,74 @@ const paintField = (context: Paint) => {
 };
 
 const drawPit = (context: Paint, now: number) => {
+    readyMud(context);
     for (let bubble = 0; bubble < 6; bubble++) {
-        const age = (now / (900 + bubble * 130) + steady(bubble)) % 1;
-        const [x, y] = [middle + (steady(bubble + Math.floor(now / (900 + bubble * 130) + steady(bubble)) * 7) - 0.5) * pitHalf * 1.5, groundY + 16 + (steady(bubble + 30) - 0.5) * 44];
+        const along = now / (900 + bubble * 130) + steady(bubble);
+        const age = along % 1;
+        const [x, y] = [middle + (steady(bubble + Math.floor(along) * 7) - 0.5) * pitHalf * 1.5, groundY + 16 + (steady(bubble + 30) - 0.5) * 44];
+        context.globalAlpha = Math.min(1, (1 - age) * 9);
+        const isDrawn = bubbleToy(context, x, y, 0.25 + 0.75 * ease(age));
+        context.globalAlpha = 1;
+        if (isDrawn) continue;
         disc(context, alpha(mud[2], 1 - age * 0.6), x, y - 4 * age, 5 + 11 * age, 3 + 8 * age);
         disc(context, alpha("#ffffff", 0.25 * (1 - age)), x - 3 * age, y - 7 * age, 2 + 3 * age, 1 + 2 * age);
     }
     for (const team of both) {
-        const x = middle + (team ? 1 : -1) * lineAway;
+        const way = team ? 1 : -1;
+        const x = middle + way * lineAway;
+        if (flagsToy(context, way, squads[team].colour, x, now)) continue;
         block(context, colours.chrome, x - 5, groundY - 124, 10, 104, 5);
-        shape(context, squads[team].colour, [[x, groundY - 124], [x + (team ? 1 : -1) * 52, groundY - 108], [x, groundY - 92]], 6);
+        shape(context, squads[team].colour, [[x, groundY - 124], [x + way * 52, groundY - 108], [x, groundY - 92]], 6);
     }
 };
 
-const drawDrum = (context: Paint, view: TugOfWarView, now: number, pulse: number, yours: Last | undefined) => {
+const drawDrum = (context: Paint, view: TugOfWarView, now: number, beat: number, pulse: number, yours: Last | undefined) => {
     const { x, y, radius } = drum;
     const age = yours ? now - yours.at : Infinity;
+    const isOn = view.endedAt === null;
+    const kept = ease((now - view.goAt) / fadeFor) * (isOn ? 1 : 1 - smooth(Math.min(1, (now - view.endedAt!) / 260)));
     if (yours?.verdict === "perfect" && age < popFor) {
         context.globalAlpha = 1 - ease(age / popFor);
         drawGlow(context, x, y, 260, colours.good);
         context.globalAlpha = 1;
     }
-    disc(context, alpha(colours.chrome, alphas.faded), x, y, radius + goodWithin * ringPace);
+    disc(context, alpha(colours.chrome, alphas.faded * kept), x, y, radius + goodWithin * ringPace);
     const size = radius + 5 * pulse;
     shade(context, x, y + 2, size + 14, undefined, 0, 0.6);
-    disc(context, "#b3403f", x, y, size + 4);
-    for (let peg = 0; peg < 12; peg++) disc(context, colours.warning, x + Math.cos((peg * Math.PI) / 6) * (size - 5), y + Math.sin((peg * Math.PI) / 6) * (size - 5), 4.5);
-    disc(context, "#efe0bd", x, y, size - 16);
-    disc(context, alpha("#b98d4c", 0.35 + 0.4 * pulse), x, y, (size - 16) * 0.62);
-    for (const side of [-1, 1]) {
-        const up = (1 - pulse) * 34;
-        line(context, "#8a5a33", 11, [[x + side * 150, y + 78 - up * 1.6], [x + side * 22, y + 8 - up * 0.5]]);
-        disc(context, "#efe0bd", x + side * 22, y + 8 - up * 0.5, 13);
+    if (!drumToy(context, x, y, size / radius)) {
+        disc(context, "#b3403f", x, y, size + 4);
+        for (let peg = 0; peg < 12; peg++) disc(context, colours.warning, x + Math.cos((peg * Math.PI) / 6) * (size - 5), y + Math.sin((peg * Math.PI) / 6) * (size - 5), 4.5);
+        disc(context, "#efe0bd", x, y, size - 16);
     }
-    if (view.endedAt !== null) return;
+    if (hasToys()) {
+        context.globalAlpha = pulse;
+        drawGlow(context, x, y, size * 0.8, "#8f5f24");
+        context.globalAlpha = 1;
+    } else disc(context, alpha("#b98d4c", 0.35 + 0.4 * pulse), x, y, (size - 16) * 0.62);
+    const swing = isOn && beat < beats ? clamp(1 - (beatAt(view, beat + 1) - now) / swingFor, 0, 1) ** 2 : 0;
+    for (const side of [-1, 1]) {
+        const up = (1 - Math.max(pulse, swing)) * 34;
+        const [hand, head]: Spot[] = [[x + side * 150, y + 78 - up * 1.6], [x + side * 22, y + 8 - up * 0.5]];
+        if (malletToy(context, hand, head)) continue;
+        line(context, "#8a5a33", 11, [hand, head]);
+        disc(context, "#efe0bd", ...head, 13);
+    }
+    const shown = isOn ? 1 : kept;
+    if (!shown) return;
+    context.globalAlpha = shown;
     ring(context, colours.text, strokes.bold, x, y, radius);
+    context.globalAlpha = 1;
+    if (isOn && yours && age < pressFor) {
+        context.globalAlpha = 1 - age / pressFor;
+        ring(context, { perfect: colours.good, good: colours.warning, slip: colours.danger }[yours.verdict], strokes.bold, x, y, radius + (beatAt(view, yours.beat) - yours.at) * ringPace);
+        context.globalAlpha = 1;
+    }
     const next = Math.max(view.beat, (yours?.beat ?? 0) + 1);
     for (let beat = Math.min(beats, next + 2); beat >= next; beat--) {
         const left = beatAt(view, beat) - now;
         const reach = radius + left * ringPace;
         if (left > 900 || left < -goodWithin) continue;
-        context.globalAlpha = Math.min(1, (900 - left) / 300) * (beat === next ? 1 : alphas.faded) * (left < 0 ? 1 + left / goodWithin : 1);
+        context.globalAlpha = shown * Math.min(1, (900 - left) / 300) * mix(alphas.faded, 1, glideOf(`tug ring ${beat}`, beat === next, now, pressFor)) * (left < 0 ? 1 + left / goodWithin : 1);
         ring(context, Math.abs(left) <= perfectWithin ? colours.good : colours.warning, beat === next ? strokes.bold : strokes.ring, x, y, reach);
         context.globalAlpha = 1;
     }
@@ -253,6 +296,8 @@ interface Puller {
     up: number;
     lean: number;
     fallen: number;
+    landed: number;
+    seat: Spot;
     heave: number;
     last: Last | undefined;
 }
@@ -266,69 +311,92 @@ const pullersOf = (view: TugOfWarView, page: DrawPage, shift: number, pulse: num
             const last = lastOf(view, slot, page);
             const since = last ? page.now - last.at : Infinity;
             const slipped = last?.verdict === "slip" && since < popFor ? Math.sin((since / popFor) * Math.PI) : 0;
-            const strength = last && last.verdict !== "slip" && since < 700 ? (last.verdict === "perfect" ? 1 : 0.55) * (1 - ease(since / 700)) : 0;
-            const stand = { slot, team, last, heave: strength, x: middle + shift + way * (frontAway + place * Math.min(apartMost, 460 / members.length) + 14 * strength), up: 0, lean: way * (0.3 + 0.08 * pulse + 0.3 * strength - 0.75 * slipped), fallen: 0 };
+            const strength = last && last.verdict !== "slip" && since < heaveFor ? (last.verdict === "perfect" ? 1 : 0.55) * ease(since / 90) * (1 - ease(since / heaveFor)) : 0;
+            const isBehind = members.length > 2 && place % 2 === 1;
+            const seat: Spot = [middle + (place - (members.length - 1) / 2) * Math.min(86, 290 / members.length), groundY + 2 + (isBehind ? -20 : members.length > 2 ? 18 : 6)];
+            const stand = { slot, team, last, landed: age - place * 90 - diveFor, seat, heave: strength, x: middle + shift + way * (frontAway + place * Math.min(apartMost, 460 / members.length) + 14 * strength), up: 0, lean: way * (0.3 + 0.08 * pulse + 0.3 * strength - 0.75 * slipped), fallen: 0 };
             if (age < 0 || view.winner === null) return stand;
-            if (view.winner === team) return { ...stand, lean: way * 0.3 * (1 - ease(age / 500)), up: age < tugFor ? 0 : Math.abs(Math.sin((age - tugFor) / 170 + place)) * 34 };
+            if (view.winner === team) return { ...stand, lean: stand.lean * (1 - ease(age / 500)), up: Math.abs(Math.sin(Math.max(0, age - tugFor - place * 70) / 170)) * 34 };
             const share = clamp((age - place * 90) / diveFor, 0, 1);
-            const lands = middle + (place - (members.length - 1) / 2) * Math.min(86, 290 / members.length);
-            return { ...stand, x: stand.x + (lands - stand.x) * share, up: Math.sin(share * Math.PI) * 74 - 12 * share, lean: stand.lean + (-way * 1.5 - stand.lean) * ease(share), fallen: share };
+            const lean = mix(stand.lean, -way * 1.5, smooth(Math.min(1, share * 1.25)));
+            const [bodyX, bodyY] = [mix(stand.x + Math.sin(stand.lean) * neck, seat[0], share ** 1.3), mix(groundY - Math.cos(stand.lean) * neck, seat[1] - seated + 30, share ** 2) - Math.sin(share * Math.PI) * 60];
+            return { ...stand, x: bodyX - Math.sin(lean) * neck, up: groundY - bodyY - Math.cos(lean) * neck, lean, fallen: share };
         });
     });
 };
 
-const drawSunk = (context: Paint, { slot, x }: Puller, now: number) => {
-    const [y, sway] = [groundY + 2, Math.sin(now / 260 + slot * 2)];
-    for (const side of [-1, 1]) line(context, colours.chrome, 12, [[x + side * 26, y - 18], [x + side * 46, y - 44], [x + side * (44 + 10 * sway), y - 84]]);
+const drawSunk = (context: Paint, { slot, team, seat: [x, y], landed }: Puller, now: number) => {
+    const sway = Math.sin(now / 260 + slot * 2);
+    const deep = 1 - ease(landed / riseFor);
     context.save();
-    context.translate(x, y - 34 + 3 * sway);
-    context.rotate(0.12 * sway);
-    drawMarker(context, slot, 0, 0, bodySize * tall);
-    for (const [spotX, spotY, size] of [[-20, -14, 9], [17, 4, 11], [4, -27, 8], [-6, 13, 9]]) disc(context, mud[1], spotX, spotY, size);
+    context.beginPath();
+    context.rect(0, 0, boardWidth, y + 14);
+    context.clip();
+    for (const side of [-1, 1]) if (!reachToy(context, side, x + side * 24, y + 74 * deep, side * 0.08 * sway)) line(context, colours.chrome, 12, [[x + side * 24, y - 18 + 74 * deep], [x + side * 36, y - 44 + 74 * deep], [x + side * (34 + 6 * sway), y - 82 + 74 * deep]]);
+    context.translate(x, y - seated + 30 * deep + 3 * sway);
+    context.rotate((team ? -0.98 : 0.98) * deep + 0.12 * sway);
+    drawMarker(context, slot, 0, 0, bodySize * tall, 1, "lose");
     context.restore();
+    if (lipToy(context, x, y + 14, 0.6 + 0.4 * ease(landed / 160))) return;
     disc(context, mud[1], x, y + 14, 50, 20);
     disc(context, mud[2], x, y + 10, 30 + 4 * sway, 6);
 };
 
 const drawPuller = (context: Paint, puller: Puller, you: number | undefined, now: number) => {
-    const { slot, team, x, up, lean, fallen, heave } = puller;
+    const { slot, team, x, up, lean, fallen, heave, seat } = puller;
     const way = team ? 1 : -1;
     if (fallen >= 1) return drawSunk(context, puller, now);
-    if (!fallen) disc(context, alpha(squads[team].colour, slot === you ? 0.6 : 0.3), x, groundY + 4, 52, 15);
+    if (!fallen && !hasToys()) disc(context, alpha(squads[team].colour, slot === you ? 0.6 : 0.3), x, groundY + 4, 52, 15);
+    if (hasToys()) midsummer.cast(context, fallen ? x + Math.sin(lean) * neck : x + way * 14, groundY + 1, 66, 118, { up: Math.max(0, up), strength: 0.44 * (1 - fallen) });
     context.save();
+    if (fallen > 0.6) {
+        context.beginPath();
+        context.rect(0, 0, boardWidth, mix(groundY + 60, seat[1] + 14, ease((fallen - 0.6) / 0.3)));
+        context.clip();
+    }
     context.translate(x, groundY - up);
     context.rotate(lean);
-    context.scale(tall * (1 + heave * 0.05), tall * (1 - heave * 0.1));
-    for (const [hip, foot] of [[9, -24], [-9, -4]]) {
-        line(context, colours.chrome, 12, [[hip, -52], [(hip + way * foot) / 2 - way * 8, -26], [way * foot, -5]]);
-        disc(context, mud[0], way * (foot - 6), -3, 14, 8);
+    const raised = ease(fallen * 3);
+    const [handsX, handsY] = [-way * 12, -74 - 9 * raised + 6 * heave];
+    const isStood = legsToy(context, way, 0, 0) && armsToy(context, way, handsX * tall, handsY * tall, way * 1.3 * raised);
+    context.scale(tall, tall);
+    if (!isStood) {
+        for (const [hip, foot] of [[-9, -24], [9, -4]]) {
+            line(context, colours.chrome, 12, [[way * hip, -52], [way * ((hip + foot) / 2 - 8), -26], [way * foot, -5]]);
+            disc(context, mud[0], way * (foot - 6), -3, 14, 8);
+        }
+        for (const [long, down] of [[21, 0.58], [36, 0.34]]) line(context, colours.chrome, 10, [[handsX, handsY], [handsX - way * Math.cos(down - 1.3 * raised) * long, handsY + Math.sin(down - 1.3 * raised) * long]]);
     }
-    const reach = fallen > 0 ? -44 : 0;
-    for (const hand of [-30, -46]) line(context, colours.chrome, 10, [[-way * 12, -74 + reach * 0.2], [way * hand, -62 + reach]]);
-    context.translate(0, -78);
+    context.translate(0, -78 + 6 * heave);
     context.rotate(-lean * 0.35);
-    drawMarker(context, slot, 0, 0, bodySize);
+    context.scale(1 + heave * 0.05, 1 - heave * 0.1);
+    drawMarker(context, slot, 0, 0, bodySize, 1, fallen > 0 ? "bump" : up > 0 ? "win" : undefined);
     context.restore();
-    if (heave > 0.1 && fallen === 0) dust(context, terrain.sand, x - way * 30, groundY - 4, 42, 1 - heave);
 };
 
-const drawRope = (context: Paint, pullers: readonly Puller[], shift: number, now: number, slack: number) => {
+const drawRope = (context: Paint, pullers: readonly Puller[], winner: Team | null, shift: number, now: number, slack: number) => {
     const ends = both.map((team) => {
         const way = team ? 1 : -1;
         return way * Math.max(frontAway, ...pullers.filter((each) => each.team === team && !each.fallen).map((each) => way * (each.x - middle - shift) + 52));
     });
-    const knots = [...Array(25).keys()].map((knot): Spot => {
-        const along = ends[0] + ((ends[1] - ends[0]) * knot) / 24;
-        const taut = Math.sin(now / 45 + knot * 1.7) * 1.6;
-        return [middle + shift + along, ropeY + taut + slack * 46 * Math.sin((knot / 24) * Math.PI)];
+    const loose = groundY + 2 - ropeY;
+    const sagAt = (along: number): number => slack * (winner === null ? 46 * Math.sin(((along - ends[0]) / (ends[1] - ends[0])) * Math.PI) : loose * smooth(clamp((frontAway - 70 - (winner ? along : -along)) / 170, 0, 1)));
+    const knotted = (count: number) => [...Array(count + 1).keys()].map((knot): Spot => {
+        const along = ends[0] + ((ends[1] - ends[0]) * knot) / count;
+        const taut = Math.sin(now / 45 + knot * 1.7) * 1.6 * (1 - slack);
+        return [middle + shift + along, ropeY + taut + sagAt(along)];
     });
-    for (const width of [30, 22]) line(context, "rgba(0, 0, 0, 0.12)", width, knots);
-    line(context, "#8f6f42", 14, knots);
-    context.setLineDash([2, 20]);
-    line(context, "#d9bb86", 8, knots);
-    context.setLineDash([]);
-    const [x, y] = [middle + shift, ropeY + slack * 46];
+    if (!ropeToy(context, knotted(Math.round((ends[1] - ends[0]) / 42)))) {
+        const knots = knotted(24);
+        for (const width of [30, 22]) line(context, "rgba(0, 0, 0, 0.12)", width, knots);
+        line(context, "#8f6f42", 14, knots);
+        context.setLineDash([2, 20]);
+        line(context, "#d9bb86", 8, knots);
+        context.setLineDash([]);
+    }
+    const [x, y] = [middle + shift, ropeY + sagAt(0)];
     const sway = Math.sin(now / 260) * 8;
+    if (ragToy(context, x, y, sway)) return;
     disc(context, "#c43b45", x, y, 13, 15);
     shape(context, "#e04853", [[x - 12, y + 8], [x + 12, y + 8], [x + 17 + sway, y + 62], [x + sway, y + 48], [x - 17 + sway, y + 62]], 6);
 };
@@ -342,11 +410,16 @@ const drawWords = (context: Paint, view: TugOfWarView, page: DrawPage, yours: La
     const age = yours ? now - yours.at : Infinity;
     if (age < popFor) {
         context.globalAlpha = 1 - ease(age / popFor) ** 3;
-        drawText(context, said[yours!.verdict], middle, drum.y - drum.radius - 78 - 14 * ease(age / popFor), { size: sizes.heading, weight: 700, colour: toned[yours!.verdict], align: "center" });
+        drawPlate(context, said[yours!.verdict], middle, drum.y - drum.radius - 78 - 14 * ease(age / popFor), sizes.heading, tints[yours!.verdict]);
         context.globalAlpha = 1;
-    } else if (view.round === 1 && team !== undefined && (yours?.beat ?? 0) < 4) {
-        const near = [...Array(beats).keys()].some((beat) => Math.abs(beatAt(view, beat + 1) - now) <= goodWithin);
-        drawText(context, "Click now", middle, drum.y + drum.radius + 84, { size: sizes.heading, weight: 700, colour: near ? colours.text : colours.textFaint, align: "center" });
+    }
+    const told = glideOf("tug told", view.round === 1 && team !== undefined && since > goFor && (yours?.beat ?? 0) < 4, now, fadeFor, fadeFor, 0);
+    const near = Math.max(0, ...Array.from({ length: beats }, (_, beat) => 1 - Math.abs(beatAt(view, beat + 1) - now) / (goodWithin * 1.4)));
+    for (const [share, tint, colour] of [[told, null, colours.textFaint], [told * Math.min(1, near * 2), colours.tonal, colours.text]] as const) {
+        if (share <= 0) continue;
+        context.globalAlpha = share;
+        drawPlate(context, "Click now", middle, drum.y + drum.radius + 84, sizes.heading, tint, colour);
+        context.globalAlpha = 1;
     }
 };
 
@@ -437,39 +510,63 @@ export default {
     draw: (context, view, page) => {
         const { now } = page;
         const ended = view.endedAt === null ? -1 : now - view.endedAt;
+        const played = Math.min(now, view.endedAt ?? now);
         let beat = 0;
-        while (beat < beats && beatAt(view, beat + 1) <= now) beat++;
-        const pulse = ended < 0 && beat > 0 ? 1 - ease((now - beatAt(view, beat)) / 420) : 0;
+        while (beat < beats && beatAt(view, beat + 1) <= played) beat++;
+        const struck = beat ? now - beatAt(view, beat) : Infinity;
+        const pulse = 1 - ease(struck / 420);
         const settled = view.beat > 1 ? ease((now - beatAt(view, view.beat - 1) - settleAfter) / easeFor) : 1;
         const rope = view.was + (view.rope - view.was) * settled;
-        const yank = ended > 0 && view.winner !== null ? (view.winner ? 1 : -1) * 130 * ease(ended / tugFor) : 0;
+        const yank = ended > 0 && view.winner !== null ? (view.winner ? 1 : -1) * 130 * smooth(Math.min(1, ended / tugFor)) : 0;
         const shift = (rope / crossAt) * lineAway + yank;
 
-        drawLayer(context, "tugSky", "fair", paintSky);
-        context.save();
-        context.translate(0, -9 * (ended > tugFor ? Math.abs(Math.sin(now / 150)) : pulse));
-        drawLayer(context, "tugCrowd", "fair", paintCrowd, 1.3);
-        context.restore();
-        drawLayer(context, "tugField", "fair", paintField);
+        const bounce = ended > tugFor ? Math.abs(Math.sin((ended - tugFor) / 150)) : ease(struck / 80) * (1 - ease((struck - 80) / 340));
+        const raised = (up: number, paint: () => boolean | void) => {
+            context.save();
+            context.translate(0, -9 * bounce * up);
+            const isDrawn = paint();
+            context.restore();
+            return isDrawn;
+        };
+        const isLaid = midsummer.sky(context, "tugOfWar", now) && midsummer.layer(context, "tugOfWar", "green", layGreen);
+        if (isLaid) {
+            boatToy(context, now);
+            ribbonToys(context, now, squads.map(({ colour }) => colour));
+        }
+        const isCrowded = [1, 0].map((part) => raised(part ? 0.5 : 1, () => midsummer.layer(context, `tugOfWar crowd ${part}`, "green", layCrowd(part), [0, 540, 1920, 740]))).every(Boolean);
+        if (!midsummer.layer(context, "tugOfWar fence", "green", layFence, [0, 640, 1920, 730]) || !isLaid || !isCrowded) {
+            drawLayer(context, "tugSky", "fair", paintSky);
+            raised(1, () => drawLayer(context, "tugCrowd", "fair", paintCrowd, 1.3));
+            drawLayer(context, "tugField", "fair", paintField);
+        }
         drawPit(context, now);
 
         const pullers = pullersOf(view, page, shift, pulse);
         const yours = page.you === undefined ? undefined : lastOf(view, page.you, page);
-        drawDrum(context, view, now, pulse, yours);
-        drawRope(context, pullers, shift, now, ended > 0 ? ease((ended - tugFor) / 300) : 0);
-        for (const puller of [...pullers].sort((one, other) => Number(one.slot === page.you) - Number(other.slot === page.you))) drawPuller(context, puller, page.you, now);
-        for (const { slot, team, x, up, last, fallen } of pullers) {
-            const splashed = fallen >= 1 ? ended - diveFor - view.teams[team].indexOf(slot) * 90 : -1;
-            for (const drop of splashed >= 0 && splashed < 700 ? Array(14).keys() : []) {
-                const [share, turn] = [splashed / 700, Math.PI * (1.1 + 0.8 * steady(drop + slot * 20))];
-                const far = (70 + 130 * steady(drop + slot * 20 + 7)) * ease(share);
-                disc(context, alpha(mud[drop % 3], 1 - share), x + Math.cos(turn) * far, groundY + Math.sin(turn) * far + 190 * share * share, 12 - 6 * share);
+        drawDrum(context, view, now, beat, pulse, yours);
+        drawRope(context, pullers, view.winner, shift, now, ended > 0 ? ease((ended - tugFor) / 300) : 0);
+        for (const { team, x, last, fallen } of pullers) if (last && last.verdict !== "slip" && !fallen) dust(context, terrain.sand, x - (team ? 34 : -34), groundY - 2, last.verdict === "perfect" ? 30 : 22, (now - last.at) / heaveFor);
+        for (const puller of pullers.toReversed().sort((one, other) => (one.fallen < 1 || other.fallen < 1 ? one.fallen - other.fallen : one.seat[1] - other.seat[1]))) drawPuller(context, puller, page.you, now);
+        for (const { slot, team, x, up, last, fallen, landed, seat } of pullers) {
+            for (const drop of landed >= 0 && landed < 700 ? Array(11).keys() : []) {
+                const [share, turn] = [landed / 700, Math.PI * (1.12 + 0.76 * steady(drop + slot * 20))];
+                const far = (60 + 110 * steady(drop + slot * 20 + 7)) * ease(share);
+                const [dropX, dropY, size] = [seat[0] + Math.cos(turn) * far, seat[1] + Math.sin(turn) * far + 210 * share * share, 1 - 0.4 * steady(drop + 3)];
+                context.globalAlpha = Math.min(1, (1 - share) * 3);
+                if (!dropToy(context, dropX, dropY, size)) disc(context, mud[drop % 3], dropX, dropY, 8 * size);
+                context.globalAlpha = 1;
             }
-            const name = slot === page.you ? named(slot, "You") : fitText(context, page.players?.find((player) => player.slot === slot)?.name ?? "", apartMost - sizes.label - 6, sizes.label, 700);
-            if (!fallen) drawPlate(context, name, x, groundY + 50);
-            if (ended < 0 && last && now - last.at >= 0) drawPop(context, said[last.verdict], x, groundY - 160 - up, now - last.at, toned[last.verdict]);
+            const [place, isYou] = [view.teams[team].indexOf(slot), slot === page.you];
+            const name = isYou ? named(slot, "You") : fitText(context, page.players?.find((player) => player.slot === slot)?.name ?? "", apartMost - sizes.label - 6, sizes.label, 700);
+            if (fallen < 0.25) {
+                context.globalAlpha = 1 - fallen * 4;
+                drawPlate(context, name, x, groundY + 50, sizes.label, isYou ? colours.tonal : null);
+                context.globalAlpha = 1;
+            }
+            const over = groundY - 160 - up - (view.teams[team].length > 4 ? (place % 2) * 34 : 0);
+            if (last && now - last.at >= 0) drawPop(context, said[last.verdict], x, over, now - last.at, toned[last.verdict]);
             const gained = (view.best.includes(slot) ? 1 : 0) + (view.winner === team ? teamPays : 0);
-            if (gained) drawPop(context, `+${gained}`, x, groundY - 160 - up, ended, colours.good);
+            if (gained) drawPop(context, `+${gained}`, x, over, ended - tugFor, colours.good);
         }
         if (view.winner !== null && ended > tugFor) drawConfetti(context, [squads[view.winner].colour, "#ffffff", squads[view.winner].colour, colours.accent], ended - tugFor);
         drawRound(context, view.round, rounds);

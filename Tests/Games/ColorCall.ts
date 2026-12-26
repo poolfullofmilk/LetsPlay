@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ColorCall, { type ColorCallGame, type Task, callFor, notFrom, shownOf, stays, trickyFrom, trickyShare, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ColorCall.ts";
+import { oneFloor as ColorCall, type ColorCallGame, type Task, callFor, notFrom, shownOf, stays, trickyFrom, trickyShare, centreOf, columns, downFor, firstCallFor, gridLeft, gridTop, kinds, layoutOf, length, restFor, rewindCap, rows, shortestCall, tileAt, tileSize } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ColorCall.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { runnerSpeed } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, hudHeight, pillHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -146,7 +146,7 @@ const judgeChecks = (check: Check) => {
     );
     const marks = ColorCall.marks(game);
     const view = ColorCall.view(game);
-    check("the out are ghosts showing Out, the rest show In", marks[1]?.ghost === true && marks[2]?.ghost === true && !marks[0] && ColorCall.scoreOf(view, 1) === "Out" && ColorCall.scoreOf(view, 0) === "In");
+    check("everyone is faint to the others, the out show Out, the rest In", [0, 1, 2].every((slot) => marks[slot].ghost) && ColorCall.outs(view).join() === "1,2" && ColorCall.scoreOf(view, 1) === "Out" && ColorCall.scoreOf(view, 0) === "In");
 
     const nextCall = dropAt + downFor + restFor;
     simulate(game, dropAt + 200, nextCall, () => ({ 0: safe, 3: safe }));

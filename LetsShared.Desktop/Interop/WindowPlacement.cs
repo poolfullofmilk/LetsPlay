@@ -10,9 +10,11 @@ public static partial class WindowPlacement
     private const int ShowNormal = 1;
     private const int ShowWithoutFocus = 4;
     private const int ShowMaximized = 3;
+    private const int ShowMinimizedWithoutFocus = 7;
     private const int RestoreToMaximized = 2;
 
     private const int MinimumSide = 200;
+    private const int TitleBar = 50;
 
     public static WindowBounds? Read(Window window)
     {
@@ -42,27 +44,28 @@ public static partial class WindowPlacement
 
     public static void Apply(Window window, WindowBounds bounds)
     {
-        if (bounds.Right - bounds.Left < MinimumSide || bounds.Bottom - bounds.Top < MinimumSide)
+        var titleBar = new Rectangle
+        {
+            Left = bounds.Left + TitleBar,
+            Top = bounds.Top,
+            Right = bounds.Right - TitleBar,
+            Bottom = bounds.Top + TitleBar,
+        };
+        if (
+            bounds.Right - bounds.Left < MinimumSide
+            || bounds.Bottom - bounds.Top < MinimumSide
+            || MonitorFromRect(in titleBar, 0) == 0
+        )
         {
             return;
         }
 
-        var placement = new Placement
-        {
-            Length = Marshal.SizeOf<Placement>(),
-            ShowCommand =
-                bounds.IsMaximized ? ShowMaximized
+        var placement = PlacementOf(
+            bounds,
+            bounds.IsMaximized ? ShowMaximized
                 : window.ShowActivated ? ShowNormal
-                : ShowWithoutFocus,
-            Left = bounds.Left,
-            Top = bounds.Top,
-            Right = bounds.Right,
-            Bottom = bounds.Bottom,
-            MinimizedX = -1,
-            MinimizedY = -1,
-            MaximizedX = -1,
-            MaximizedY = -1,
-        };
+                : ShowWithoutFocus
+        );
         var handle = new WindowInteropHelper(window).Handle;
         if (!SetWindowPlacement(handle, ref placement) || bounds.IsMaximized)
         {
@@ -77,6 +80,30 @@ public static partial class WindowPlacement
             window.Width = (placed.Right - placed.Left) / scale;
             window.Height = (placed.Bottom - placed.Top) / scale;
         }
+    }
+
+    public static void ApplyMinimized(Window window, WindowBounds bounds)
+    {
+        var placement = PlacementOf(bounds, ShowMinimizedWithoutFocus);
+        placement.Flags = bounds.IsMaximized ? RestoreToMaximized : 0;
+        _ = SetWindowPlacement(new WindowInteropHelper(window).Handle, ref placement);
+    }
+
+    private static Placement PlacementOf(WindowBounds bounds, int showCommand)
+    {
+        return new Placement
+        {
+            Length = Marshal.SizeOf<Placement>(),
+            ShowCommand = showCommand,
+            Left = bounds.Left,
+            Top = bounds.Top,
+            Right = bounds.Right,
+            Bottom = bounds.Bottom,
+            MinimizedX = -1,
+            MinimizedY = -1,
+            MaximizedX = -1,
+            MaximizedY = -1,
+        };
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -107,6 +134,9 @@ public static partial class WindowPlacement
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetWindowRect(nint window, out Rectangle rectangle);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromRect(in Rectangle rectangle, uint flags);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

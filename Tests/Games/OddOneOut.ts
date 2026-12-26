@@ -53,8 +53,8 @@ const botsOf = (game: OddOneOutGame, slots: number[], missEvery = 0) => (now: nu
 };
 
 const fieldChecks = (check: Check) => {
-    const counts = [16, 19, 22, 25, 27, 30, 33, 36];
-    const kinds = ["shape", "shape", "shape", "shade", "shade", "shade", "turn", "turn"];
+    const counts = [16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36];
+    const kinds = ["shape", "shape", "shape", "shade", "size", "turn", "shade", "size", "turn", "shade", "turn"];
     const symmetry: { [shape: string]: number } = { square: 90, diamond: 90, plus: 90, hexagon: 60, star: 72, triangle: 120 };
     const extent = 60;
     const noticeBottom = OddOneOut.noticeTop + pillHeight;
@@ -73,7 +73,9 @@ const fieldChecks = (check: Check) => {
             if (!inside || !apart) faults.push(`round ${round} room`);
             const turned = Math.abs(oddLook.turn - look.turn) % (symmetry[look.shape] ?? 360);
             const differs =
-                field.kind === "shape"
+                field.kind === "size"
+                    ? oddLook.shape === look.shape && Math.abs(oddLook.size - look.size) >= 0.2 - 1e-9 && oddLook.alpha === look.alpha && oddLook.turn === look.turn
+                    : field.kind === "shape"
                     ? oddLook.shape !== look.shape && oddLook.alpha === look.alpha && oddLook.turn === look.turn
                     : field.kind === "shade"
                       ? oddLook.shape === look.shape && Math.abs(oddLook.alpha - look.alpha) >= 0.15 - 1e-9 && oddLook.alpha <= 1 && oddLook.alpha >= 0.3
@@ -82,9 +84,9 @@ const fieldChecks = (check: Check) => {
             if (field.kind === "turn") narrowest = Math.min(narrowest, Math.min(turned, symmetry[look.shape] - turned));
         }
     }
-    check("fields grow from 16 to 36 shapes, odd by shape, then shade, then turn", !faults.some((fault) => fault.endsWith("shape")), faults.slice(0, 2).join("; "));
+    check("fields grow from 16 to 36 shapes, odd by shape, then by shade, size and turn", !faults.some((fault) => fault.endsWith("shape")), faults.slice(0, 2).join("; "));
     check("every field is fresh, one shape a cell, clear of label, notice, sides and pills", layouts.size === 40 * rounds && !faults.some((fault) => fault.endsWith("room")), faults.slice(0, 2).join("; "));
-    check("the odd one always differs plainly: another shape, 15% shade, 20 degrees", !faults.some((fault) => fault.includes(" odd ")), faults.length ? faults.slice(0, 2).join("; ") : `narrowest turn ${narrowest} degrees`);
+    check("the odd one always differs plainly: another shape, 20% in size, 15% shade, 20 degrees", !faults.some((fault) => fault.includes(" odd ")), faults.length ? faults.slice(0, 2).join("; ") : `narrowest turn ${narrowest} degrees`);
 };
 
 const leadChecks = (check: Check) => {

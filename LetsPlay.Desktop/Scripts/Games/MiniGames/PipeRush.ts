@@ -6,7 +6,10 @@ import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { type Paint, block, disc, line, nightfall, shape, vignette, flood } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, depths, drawBoxes, drawGlow, drawLayer, drawNotice, drawResultCards, drawRound, drawShadowOf, drawText, durationText, ease, edge, fadeFor, gap, hudHeight, markers, pointerSize, pressFor, radii, shownFor, sizes, softLines, strokes, terrain, tileGap, tagHeight } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
+import * as toy from "../Toy/Places/PipeRush.ts";
+import { hasToys, layAhead } from "../Toy/Toys.ts";
 import { firstAfter, grace, lead, answerFor, answerSlack, clickBehind, zeros, allHidden } from "../Rounds.ts";
+import { drawPuff, steam } from "../Toy/Smoke.ts";
 
 export interface Field {
     round: number;
@@ -170,7 +173,7 @@ export const fieldOf = (random: Random, round: number, at: number): Field => {
     }
 };
 
-export const layoutOf = ({ columns, rows }: Grid) => {
+export const layoutOf = ({ columns, rows }: Pick<Grid, "columns" | "rows">) => {
     const size = Math.floor(Math.min(largestTile, boardRoom.width / columns, boardRoom.height / rows));
     return { size, left: middle.x - (size * columns) / 2, top: middle.y - (size * rows) / 2 };
 };
@@ -215,12 +218,20 @@ export const tilesOn = (view: PipeRushView, field: Field, page: DrawPage, spot: 
     if (clicked === undefined || clicked <= taps.last || clicked < field.at || clicked >= field.until || view.endedAt !== null || flowOf(field, tiles).through) return tiles;
     taps.last = clicked;
     const tile = spot ? tileAt(field, spot) : -1;
-    if (tile < 0) return tiles;
+    if (tile < 0 || clicked <= (bench.heard ?? 0) + answerSlack) return tiles;
     taps.list.push({ tile, at: clicked });
     return turned(tiles, tile);
 };
 
-const shareOf = (role: string, on: boolean, now: number) => ease(shownFor(`pipeRush ${role}`, on ? 1 : null, now) / fadeFor);
+const shareOf = (role: string, what: number | null, now: number) => ease(shownFor(`pipeRush ${role}`, what, now) / fadeFor);
+
+const levels = new Map<number, { level: number; at: number }>();
+const levelOf = (slot: number, wanted: number, now: number) => {
+    const last = levels.get(slot);
+    const level = last && now >= last.at ? wanted + (last.level - wanted) * Math.exp((last.at - now) / 200) : wanted;
+    levels.set(slot, { level, at: now });
+    return level;
+};
 
 const tracePipe = (context: CanvasRenderingContext2D, mask: number, size: number) => {
     const ends = [0, 1, 2, 3].filter((side) => opens(mask, side));
@@ -281,6 +292,11 @@ const drawStream = (context: CanvasRenderingContext2D, field: Field, flow: Retur
         const exit = place + 1 < way.length ? centreOf(field, way[place + 1]) : { x: centre.x + size, y: centre.y };
         const straight = entry.x === exit.x || entry.y === exit.y;
         const length = straight ? size : (Math.PI * size) / 4;
+        const seen = size * (hasToys() ? 0.35 : 0.5);
+        context.save();
+        context.beginPath();
+        context.rect(centre.x - seen, centre.y - seen, seen * 2, seen * 2);
+        context.clip();
         context.setLineDash([length * 0.14, length * 0.36]);
         context.lineDashOffset = (-now / 900) * length;
         context.beginPath();
@@ -288,8 +304,8 @@ const drawStream = (context: CanvasRenderingContext2D, field: Field, flow: Retur
         if (straight) context.lineTo((centre.x + exit.x) / 2, (centre.y + exit.y) / 2);
         else context.arcTo(centre.x, centre.y, (centre.x + exit.x) / 2, (centre.y + exit.y) / 2, size / 2);
         context.stroke();
+        context.restore();
     });
-    context.setLineDash([]);
     context.globalAlpha = base;
 };
 
@@ -298,6 +314,7 @@ const drawWell = (context: CanvasRenderingContext2D, field: Field, side: -1 | 1,
     const y = centreOf(field, (side < 0 ? field.source : field.drain) * field.columns).y;
     const wall = side < 0 ? left - gap : left + size * field.columns + gap;
     const x = wall + side * (wellRadius + gap * 2);
+    if (toy.wellToy(context, side, wall - side * gap, x, y, size, filled)) return;
     const pipe = (width: number, colour: string) => line(context, colour, width, [[x, y], [wall - side * gap, y]], "butt");
     drawShadowOf(context, depths.slight, () => context.arc(x, y, wellRadius, 0, Math.PI * 2));
     pipe(size * 0.36, terrain.crag);
@@ -370,11 +387,11 @@ const wallPipe = (context: Paint, colour: string, width: number, corners: readon
     }
 };
 
-const valve = (context: Paint, x: number, y: number, size: number, paint: string) => {
+const valve = (context: Paint, x: number, y: number, size: number) => {
     disc(context, terrain.shadow, x + 4, y + 7, size * 1.05);
-    for (const [colour, radius] of [[paint, size], [terrain.shadow, size * 0.78]] as const) disc(context, colour, x, y, radius);
+    for (const [colour, radius] of [[terrain.tile, size], [terrain.shadow, size * 0.78]] as const) disc(context, colour, x, y, radius);
     disc(context, terrain.shade, x, y, size * 0.74);
-    for (let spoke = 0; spoke < 5; spoke++) line(context, paint, size * 0.17, [[x, y], [x + Math.cos(spoke * 1.257 - 0.4) * size * 0.84, y + Math.sin(spoke * 1.257 - 0.4) * size * 0.84]]);
+    for (let spoke = 0; spoke < 5; spoke++) line(context, terrain.tile, size * 0.17, [[x, y], [x + Math.cos(spoke * 1.257 - 0.4) * size * 0.84, y + Math.sin(spoke * 1.257 - 0.4) * size * 0.84]]);
     disc(context, terrain.gold, x, y, size * 0.22);
 };
 
@@ -420,15 +437,24 @@ const paintRoom = (context: Paint) => {
     wallPipe(context, terrain.slate, 22, [{ x: 1892, y: 850 }, { x: 1600, y: 850 }, { x: 1600, y: 1080 }]);
     boiler(context, 188, 966);
     for (const [x, y, size] of gauges) gauge(context, x, y, size);
-    valve(context, 420, 110, 34, terrain.tile);
-    valve(context, 1500, 110, 34, terrain.tile);
-    valve(context, 1808, 880, 44, terrain.tile);
+    valve(context, 420, 110, 34);
+    valve(context, 1500, 110, 34);
+    valve(context, 1808, 880, 44);
     cageLamp(context, 330, 188);
     cageLamp(context, 1580, 188);
     vignette(context, 0.4);
 };
 
 const drawRoom = (context: Paint, now: number) => {
+    if (toy.roomLayer(context)) {
+        toy.fishToys(context, now, (x, y, strength) => drawGlow(context, x, y, 52 * strength, "#bfffe6"));
+        toy.pointerToys(context, now);
+        toy.lampToys(context, now, (x, y, reach) => drawGlow(context, x, y, reach, "#ffbf66"));
+        toy.motorToys(context, now);
+        toy.leakToy(context, now);
+        toy.sleeperToy(context, now);
+        return;
+    }
     drawLayer(context, "pipeRushRoom", "room", paintRoom, 2.1);
     for (const [index, [x, y, size]] of gauges.entries()) {
         const turn = Math.PI * (1.2 + 0.28 * Math.sin(now / 2700 + index * 2) + 0.025 * Math.sin(now / 70 + index));
@@ -441,23 +467,36 @@ const drawRoom = (context: Paint, now: number) => {
         if (age >= 1) continue;
         for (let puff = 0; puff < 6; puff++) {
             const share = age * 1.5 - puff * 0.09;
-            if (share > 0 && share < 1) disc(context, alpha(terrain.cap, 0.3 * (1 - share)), x + way * ease(share) * 120, y - share * 46 + Math.sin(puff * 2.4) * 8 * share, 6 + share * 24);
+            if (share <= 0 || share >= 1) continue;
+            const [atX, atY] = [x + way * ease(share) * 120, y - share * 46 + Math.sin(puff * 2.4) * 8 * share];
+            if (hasToys()) {
+                context.globalAlpha = 0.75 * Math.min(1, share * 6) * (1 - share);
+                drawPuff(context, steam, puff, atX, atY, 9 + share * 38, share * way);
+                context.globalAlpha = 1;
+            } else disc(context, alpha(terrain.cap, 0.3 * (1 - share)), atX, atY, 6 + share * 24);
         }
     }
 };
 
-const drawTanks = (context: CanvasRenderingContext2D, view: PipeRushView, field: Field, now: number) => {
-    const slots = Object.keys(view.reach).map(Number);
+const inGlass = (context: CanvasRenderingContext2D, isGreen: boolean, left: number, right: number): CanvasGradient => {
+    const light = context.createLinearGradient(left, 0, right, 0);
+    for (const [at, tone] of (isGreen ? ["#07825c", "#25cf97", "#0bb27d", "#067352"] : ["#2468b4", "#56adf8", "#3a94e6", "#1f5da6"]).entries()) light.addColorStop([0, 0.34, 0.62, 1][at], tone);
+    return light;
+};
+
+const drawTanks = (context: CanvasRenderingContext2D, view: PipeRushView, now: number) => {
+    const slots = Object.keys(view.field ? view.reach : view.points).map(Number);
     const onLeft = Math.ceil(slots.length / 2);
-    const steps = field.columns + 1;
+    const steps = (view.field ?? plan[0]).columns + 1;
     const boxes = slots.map((slot, place) => {
         const [spot, count, side] = place < onLeft ? [place, onLeft, 0] : [place - onLeft, slots.length - onLeft, 1];
-        const room = layoutOf({ ...field, columns: 8, rows: 5 }).left - gap - wellRadius * 2 - gap * 3 - edge;
+        const room = layoutOf({ columns: 8, rows: 5 }).left - gap - wellRadius * 2 - gap * 3 - edge;
         const width = count * tank.width + (count - 1) * tank.gap;
         const left = side ? boardWidth - edge - room : edge;
         return { x: left + (room - width) / 2 + spot * (tank.width + tank.gap), y: middle.y - tank.height / 2, width: tank.width, height: tank.height, radius: radii.inner };
     });
-    drawBoxes(context, boxes);
+    const isToy = boxes.every(({ x, y }) => toy.tankToy(context, false, x + tank.width / 2, y + tank.height / 2));
+    if (!isToy) drawBoxes(context, boxes);
     drawBoxes(
         context,
         slots.map((slot, place) => ({ x: boxes[place].x + tank.width / 2 - tagHeight / 2, y: boxes[place].y - gap - markers.small - tagHeight / 2, width: tagHeight, height: tagHeight, radius: radii.pill })),
@@ -472,20 +511,24 @@ const drawTanks = (context: CanvasRenderingContext2D, view: PipeRushView, field:
         const through = slot in view.times;
         const inset = strokes.ring;
         const height = (tank.height - inset * 2) / steps;
-        let filled = 0;
-        for (let step = 0; step < steps; step++) filled += height * shareOf(`tank ${slot} ${step}`, (view.reach[slot] ?? 0) > step, now);
+        const filled = levelOf(slot, height * Math.min(view.reach[slot] ?? 0, steps), now);
         const [left, right, foot] = [box.x + inset, box.x + tank.width - inset, box.y + tank.height - inset];
-        if (filled > 0) {
+        const shown = shareOf(`time ${slot}`, through ? 1 : null, now);
+        if (filled > 1) {
             const top = foot - filled;
             const sway = 2.5 * Math.sin(now / 330 + slot * 1.7);
-            context.fillStyle = through ? colours.good : colours.accent;
             context.beginPath();
             context.moveTo(left, top + sway);
             context.quadraticCurveTo((left + right) / 2, top - sway, right, top - sway);
             context.lineTo(right, foot);
             context.lineTo(left, foot);
-            context.fill();
-            block(context, terrain.shadow, right - 8, top + 3, 8, filled - 3, 0);
+            for (const [isGreen, share] of [[false, 1], [true, shown]] as const) {
+                context.globalAlpha = base * share;
+                context.fillStyle = isToy ? inGlass(context, isGreen, left, right) : isGreen ? colours.good : colours.accent;
+                context.fill();
+            }
+            context.globalAlpha = base;
+            if (!isToy) block(context, terrain.shadow, right - 8, top + 3, 8, filled - 3, 0);
             for (let bubble = 0; bubble < 3; bubble++) {
                 const rise = (now / 2400 + bubble / 3 + slot * 0.21) % 1;
                 disc(context, alpha("#ffffff", alphas.soft * (1 - rise)), left + 6 + ((bubble * 7 + slot * 3) % 13), foot - 4 - rise * Math.max(0, filled - 8), 2.2);
@@ -498,22 +541,27 @@ const drawTanks = (context: CanvasRenderingContext2D, view: PipeRushView, field:
         context.beginPath();
         context.roundRect(box.x + 1, box.y + 1, tank.width - 2, tank.height - 2, radii.inner);
         context.stroke();
-        for (const y of [box.y - 5, box.y + tank.height - 7]) {
+        if (!toy.tankToy(context, true, box.x + tank.width / 2, box.y + tank.height / 2)) for (const y of [box.y - 5, box.y + tank.height - 7]) {
             block(context, terrain.lane, box.x - 4, y, tank.width + 8, 12, 4);
             block(context, terrain.gold, box.x - 4, y, tank.width + 8, 5, 3);
         }
-        const shown = shareOf(`time ${slot}`, through, now);
         context.globalAlpha = base * shown;
         const points = through ? pointsOf(view.times, slot) : 0;
+        if (points && isToy) drawBoxes(context, [{ x: box.x + tank.width / 2 - 21, y: box.y + tank.height + gap * 1.5 - tagHeight / 2 + 2, width: 42, height: tagHeight - 6, radius: radii.pill }]);
         if (points) drawText(context, `+${points}`, box.x + tank.width / 2, box.y + tank.height + gap * 1.5, { size: sizes.label, weight: 700, colour: colours.good, align: "center" });
         context.globalAlpha = base;
     });
 };
 
+const trayOf = (round: number): toy.Tray => ({ round, ...plan[round - 1], ...layoutOf(plan[round - 1]) });
+
 const drawBench = (context: CanvasRenderingContext2D, field: Field, tiles: string, hovered: number, now: number) => {
     const { size, left, top } = layoutOf(field);
     const base = context.globalAlpha;
-    drawLayer(context, "pipeRush", `${field.at}`, (layer) => {
+    context.globalAlpha = 1;
+    const isLaid = toy.trayLayer(context, trayOf(field.round));
+    context.globalAlpha = base;
+    if (!isLaid) drawLayer(context, "pipeRush", `${field.at}`, (layer) => {
         const plate = { x: left - gap, y: top - gap, width: size * field.columns + gap * 2, height: size * field.rows + gap * 2, radius: radii.panel };
         drawBoxes(layer, [plate], { fill: terrain.cliff, depth: depths.panel });
         block(layer, alpha(terrain.cap, alphas.tint), plate.x + 6, plate.y + 2, plate.width - 12, 3, 1);
@@ -530,8 +578,8 @@ const drawBench = (context: CanvasRenderingContext2D, field: Field, tiles: strin
     }, 2.5);
     const flow = flowOf(field, tiles);
     const wet = new Map<number, number>();
-    for (const [tile, from] of flow.cameFrom) wet.set(tile, shareOf(`wet ${field.at} ${tile}`, from < 0 || (wet.get(from) ?? 0) > 0.5, now));
-    for (let tile = 0; tile < tiles.length; tile++) if (!wet.has(tile)) shareOf(`wet ${field.at} ${tile}`, false, now);
+    for (const [tile, from] of flow.cameFrom) wet.set(tile, shareOf(`wet ${tile}`, from < 0 || (wet.get(from) ?? 0) > 0.5 ? field.at : null, now));
+    for (let tile = 0; tile < tiles.length; tile++) if (!wet.has(tile)) shareOf(`wet ${tile}`, null, now);
     const hover = ease(shownFor("pipeRush hover", hovered >= 0 ? hovered : null, now) / pressFor);
     for (let tile = 0; tile < tiles.length; tile++) {
         const centre = centreOf(field, tile);
@@ -539,16 +587,17 @@ const drawBench = (context: CanvasRenderingContext2D, field: Field, tiles: strin
         context.translate(centre.x, centre.y);
         if (tile === hovered) {
             context.globalAlpha = base * hover;
-            drawBoxes(context, [{ x: -size / 2 + tileGap / 4, y: -size / 2 + tileGap / 4, width: size - tileGap / 2, height: size - tileGap / 2, radius: radii.small }], { fill: colours.tonal, depth: null });
+            if (isLaid) disc(context, alpha("#bfe8c8", alphas.faded), 0, 0, size * 0.474);
+            else drawBoxes(context, [{ x: -size / 2 + tileGap / 4, y: -size / 2 + tileGap / 4, width: size - tileGap / 2, height: size - tileGap / 2, radius: radii.small }], { fill: colours.tonal, depth: null });
             context.globalAlpha = base;
         }
         const swing = taps.list.filter((tap) => tap.tile === tile).reduce((sum, tap) => sum + 1 - ease((now - tap.at - clickBehind) / pressFor), 0);
         context.rotate((-swing * Math.PI) / 2);
-        drawPipe(context, maskOf(tiles, tile), size, wet.get(tile) ?? 0);
+        if (!toy.pipeToy(context, maskOf(tiles, tile), size, wet.get(tile) ?? 0)) drawPipe(context, maskOf(tiles, tile), size, wet.get(tile) ?? 0);
         context.restore();
     }
     const last = field.drain * field.columns + field.columns - 1;
-    const through = shareOf(`through ${field.at}`, flow.through && (wet.get(last) ?? 0) > 0.5, now);
+    const through = shareOf("through", flow.through && (wet.get(last) ?? 0) > 0.5 ? field.at : null, now);
     if (through > 0) drawStream(context, field, flow, size, now, through);
     drawWell(context, field, -1, 1);
     drawWell(context, field, 1, through);
@@ -565,6 +614,7 @@ export default {
     mouse: "point",
     air: "steam",
     noticeTop: belowRound,
+    luckySpots: () => [[190, 860], [1730, 860], [175, 236], [1745, 236]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => ({
         random,
@@ -635,22 +685,34 @@ export default {
     },
 
     draw: (context, view, page) => {
+        if (view.round < rounds && (!view.round || view.endedAt !== null)) layAhead(`pipeRush ${view.round + 1}`, () => toy.layBench(context, trayOf(view.round + 1)));
         drawRoom(context, page.now);
-        drawRound(context, Math.max(view.round, 1), rounds);
+        drawRound(context, Math.max(view.round, 1), rounds, hasToys());
         const { field, endedAt } = view;
         const you = page.you;
         const spot = you === undefined ? undefined : page.positions?.[you];
         const base = context.globalAlpha;
-        const fade = field ? Math.min(ease((page.now - field.at) / fadeFor), endedAt === null ? 1 : ease((endedAt + revealFor - lead - page.now) / fadeFor)) : 0;
+        const fade = field ? Math.min(ease((page.now - field.at) / fadeFor), endedAt === null || view.round === rounds ? 1 : ease((endedAt + revealFor - lead - page.now) / fadeFor)) : 0;
+        const isToy = hasToys();
+        if (fade <= 0 && isToy) {
+            toy.trayLayer(context, trayOf(field?.round ?? 1));
+            drawTanks(context, view, page.now);
+        }
         if (field && fade > 0) {
             const cardsAt = endedAt === null ? Infinity : endedAt + runFor;
             const settled = ease((page.now - cardsAt) / fadeFor);
             const tiles = tilesOn(view, field, page, spot);
             const playing = endedAt === null && you !== undefined && !flowOf(field, tiles).through;
-            context.globalAlpha = fade * (1 - (1 - alphas.faded) * settled);
+            context.globalAlpha = isToy ? fade : fade * (1 - (1 - alphas.faded) * settled);
             drawBench(context, field, tiles, playing && spot ? tileAt(field, spot) : -1, page.now);
+            if (isToy && settled > 0) {
+                const { size, left, top } = layoutOf(field);
+                context.globalAlpha = fade * settled * alphas.soft;
+                block(context, "#0b1d1a", left - gap, top - gap, size * field.columns + gap * 2, size * field.rows + gap * 2, radii.panel);
+            }
+            context.globalAlpha = isToy ? 1 : fade;
+            drawTanks(context, view, page.now);
             context.globalAlpha = fade;
-            drawTanks(context, view, field, page.now);
             if (settled > 0) {
                 const slots = Object.keys(view.times).map(Number).sort((first, second) => view.times[first] - view.times[second]);
                 drawResultCards(

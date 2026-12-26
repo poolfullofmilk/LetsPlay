@@ -69,7 +69,7 @@ const shoalChecks = (check: Check) => {
 
 const placeChecks = (check: Check) => {
     const at = goAt + 1000;
-    const placed = (water: number, fish: { [id: string]: Fish } = {}) => Object.assign(withFish(2, fish), { grounds: groundsOf(seeded(7), water) });
+    const placed = (water: number) => Object.assign(withFish(2, {}), { grounds: groundsOf(seeded(7), water) });
     const reef = placed(1);
     const [[middle, half, top], [other]] = reef.grounds.spots;
     const beside = Math.round((middle + half + other - reef.grounds.spots[1][1]) / 2);

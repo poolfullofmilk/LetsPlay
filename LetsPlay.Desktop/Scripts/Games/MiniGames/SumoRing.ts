@@ -1,22 +1,32 @@
-import type { Effect, MiniGame, MiniGameState, Point, BySlot, SomeSlots } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, BySlot, Random, SomeSlots } from "../Contract.ts";
 import { endRound, ghostMarks, knockedMarks, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
 import { apart, clamp } from "../Geometry.ts";
-import { between, seeded } from "../Random.ts";
+import { between, seeded, shuffle } from "../Random.ts";
 import { bump, runnerRadius, shoveStun } from "../Runner.ts";
-import { block, disc, dust, type Paint, vignette, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, depths, drawBetweenRounds, drawGlow, drawLayer, drawShadows, ease, fadeFor, middle, revealFor, strokes, terrain } from "../Theme.ts";
+import { luckyReach } from "../CursorParty/Lucky.ts";
+import { block, disc, type Paint, vignette, flood, ring } from "../Scenery.ts";
+import { drawBales, evening, flyCushion, layDojo, liveDojo } from "../Toy/Places/SumoRing.ts";
+import { drawToyLayer } from "../Toy/Toys.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, depths, drawBetweenRounds, drawGlow, drawLayer, drawShadows, ease, fadeFor, glideOf, leaveFor, middle, revealFor, sizes, strokes, terrain } from "../Theme.ts";
 
 interface Touch {
     by: number;
     at: number;
 }
 
+interface Rim extends Point {
+    radius: number;
+}
+
 export interface SumoRingGame extends MiniGameState {
+    rounds: number;
+    random: Random;
     round: number;
     goAt: number;
     endedAt: number | null;
     winner: number | null;
-    shrunkTo: number;
+    shrunk: Rim;
+    pull: Point;
     starts: { [slot: number]: Point };
     out: SomeSlots;
     knocked: SomeSlots;
@@ -28,27 +38,29 @@ export interface SumoRingGame extends MiniGameState {
 
 interface SumoRingView {
     endsAt: number;
+    rounds: number;
     round: number;
     goAt: number;
     endedAt: number | null;
     winner: number | null;
-    shrunkTo: number;
+    shrunk: Rim;
+    pull: Point;
     starts: { [slot: number]: Point };
     out: SomeSlots;
     points: BySlot;
 }
 
-export const rounds = 3;
+export const roundsFor = (players: number): number => (players < 4 ? 5 : 3);
 export const roundFor = 25000;
 export const largest = 420;
 export const smallest = 180;
 
 const startShare = 0.7;
+const wide: Rim = { ...middle, radius: largest };
 
 export const creditFor = 1000;
-export const sumoShove = 1200;
+export const sumoShove = 1020;
 const glowReach = 160;
-
 
 const startsOf = (slots: readonly number[]) =>
     Object.fromEntries(
@@ -58,14 +70,22 @@ const startsOf = (slots: readonly number[]) =>
         }),
     );
 
-export const radiusAt = (ring: Pick<SumoRingView, "goAt" | "endedAt" | "shrunkTo">, time: number) => {
-    if (time < ring.goAt) return ring.shrunkTo + (largest - ring.shrunkTo) * ease((time - ring.goAt + countFrom * 1000) / fadeFor);
-    const played = Math.min(Math.min(time, ring.endedAt ?? time) - ring.goAt, roundFor);
-    return largest - ((largest - smallest) * played) / roundFor;
+const pullOf = (random: Random): Point => {
+    const [turn, strength] = [random() * Math.PI * 2, between(random, 0.4, 0.8)];
+    return { x: Math.cos(turn) * strength, y: Math.sin(turn) * strength };
+};
+
+export const rimAt = ({ goAt, endedAt, shrunk, pull }: Pick<SumoRingView, "goAt" | "endedAt" | "shrunk" | "pull">, time: number): Rim => {
+    if (time < goAt) {
+        const grown = ease((time - goAt + countFrom * 1000) / fadeFor);
+        return { x: shrunk.x + (middle.x - shrunk.x) * grown, y: shrunk.y + (middle.y - shrunk.y) * grown, radius: shrunk.radius + (largest - shrunk.radius) * grown };
+    }
+    const lost = ((largest - smallest) * Math.min(Math.min(time, endedAt ?? time) - goAt, roundFor)) / roundFor;
+    return { x: middle.x + pull.x * lost, y: middle.y + pull.y * lost, radius: largest - lost };
 };
 
 const nextRound = (game: SumoRingGame, effects: Effect[]) => {
-    Object.assign(game, { round: game.round + 1, shrunkTo: radiusAt(game, game.endedAt!), goAt: game.endedAt! + roundBreak, endedAt: null, winner: null, out: {}, knocked: {}, touched: {} });
+    Object.assign(game, { round: game.round + 1, shrunk: rimAt(game, game.endedAt!), pull: pullOf(game.random), goAt: game.endedAt! + roundBreak, endedAt: null, winner: null, starts: startsOf(shuffle(game.random, game.slots)), out: {}, knocked: {}, touched: {} });
     startRound(game.slots, game.starts, `Round ${game.round}`, effects);
 };
 
@@ -233,24 +253,35 @@ const drawCheer = (context: Paint, age: number) => {
 
 const bales = 44;
 const ropeWidth = 13;
-const drawRope = (context: Paint, radius: number) => {
+const drawRope = (context: Paint, { x, y, radius }: Rim) => {
     const turn = (Math.PI * 2 * radius) / bales;
     context.lineCap = "butt";
-    for (const [width, colour, lift] of [[20, terrain.shadow, 5], [16, terrain.trunk, 0], [ropeWidth, terrain.gold, 0], [ropeWidth, alpha(terrain.sail, 0.55), 0]] as const) ring(context, colour, width, middle.x, middle.y + lift, radius);
+    for (const [width, colour, lift] of [[20, terrain.shadow, 5], [16, terrain.trunk, 0], [ropeWidth, terrain.gold, 0], [ropeWidth, alpha(terrain.sail, 0.55), 0]] as const) ring(context, colour, width, x, y + lift, radius);
     context.lineWidth = 16;
     context.strokeStyle = terrain.trunk;
     context.setLineDash([3, turn - 3]);
     context.beginPath();
-    context.arc(middle.x, middle.y, radius, 0, Math.PI * 2);
+    context.arc(x, y, radius, 0, Math.PI * 2);
     context.stroke();
     context.setLineDash([turn * 0.6, turn * 0.4]);
     context.lineDashOffset = -turn * 0.2;
-    ring(context, alpha(terrain.cap, alphas.soft), strokes.hair, middle.x, middle.y, radius + 3);
+    ring(context, alpha(terrain.cap, alphas.soft), strokes.hair, x, y, radius + 3);
     context.setLineDash([]);
     context.lineDashOffset = 0;
 };
 
-const drawCushions = (context: Paint, view: SumoRingView, now: number) => {
+const drawChalk = (context: Paint, view: SumoRingView, now: number) => {
+    const { x, y, radius } = rimAt({ ...view, endedAt: null }, view.goAt + roundFor);
+    const dash = (Math.PI * 2 * radius) / 24;
+    context.save();
+    context.globalAlpha = view.endedAt === null ? ease((now - view.goAt + countFrom * 1000) / fadeFor) : 1 - ease((now - view.endedAt) / fadeFor);
+    context.lineCap = "round";
+    context.setLineDash([dash * 0.5, dash * 0.5]);
+    for (const [strength, width] of [[0.18, 11], [0.6, 6]]) ring(context, `rgba(255, 244, 222, ${strength})`, width, x, y, radius);
+    context.restore();
+};
+
+const drawCushions = (context: Paint, view: SumoRingView, now: number, isLaid: boolean) => {
     const since = view.endedAt === null ? -1 : now - view.endedAt;
     if (since < 0 || view.winner === null) return;
     const random = seeded(view.round * 97);
@@ -263,9 +294,16 @@ const drawCushions = (context: Paint, view: SumoRingView, now: number) => {
         const to = { x: middle.x + side * Math.cos(angle) * reach, y: middle.y + Math.sin(angle) * reach * 0.8 };
         const from = { x: middle.x + side * 760, y: height };
         const [x, y] = [from.x + (to.x - from.x) * share, from.y + (to.y - from.y) * share];
-        disc(context, terrain.shadow, x + 4, y + 8, 20, 16);
+        const high = Math.sin(share * Math.PI) * 130;
+        if (isLaid) {
+            context.fillStyle = `rgba(30, 14, 8, ${0.32 - high * 0.0014})`;
+            context.beginPath();
+            context.ellipse(x + 4 + high * 0.3, y + 6 + high * 0.12, 18 + high * 0.05, 11 + high * 0.03, 0, 0, Math.PI * 2);
+            context.fill();
+            if (flyCushion(context, cushion, x, y - high, cushion + share * 5)) continue;
+        } else disc(context, terrain.shadow, x + 4, y + 8, 20, 16);
         context.save();
-        context.translate(x, y - Math.sin(share * Math.PI) * 130);
+        context.translate(x, y - high);
         context.rotate(cushion + share * 5);
         block(context, cushion % 3 ? terrain.tile : terrain.slate, -19, -19, 38, 38, 10);
         disc(context, terrain.gold, 0, 0, 3);
@@ -274,6 +312,8 @@ const drawCushions = (context: Paint, view: SumoRingView, now: number) => {
     context.globalAlpha = 1;
 };
 
+let stoodAt: Point | undefined;
+
 export default {
     id: "sumoRing",
     title: "Sumo Ring",
@@ -281,18 +321,22 @@ export default {
     blurb: "Shove rivals out of the ring",
     track: "jungle",
     mouse: "run",
+    dust: "#e8c48c",
     air: "petals",
     twists: "all",
     level: true,
 
     start: (slots, random, goAt) => ({
+        random,
         slots,
+        rounds: roundsFor(slots.length),
         round: 1,
         goAt,
         endedAt: null,
         winner: null,
-        shrunkTo: largest,
-        starts: startsOf(slots),
+        shrunk: wide,
+        pull: pullOf(random),
+        starts: startsOf(shuffle(random, slots)),
         out: {},
         knocked: {},
         touched: {},
@@ -303,7 +347,7 @@ export default {
 
     tick: (game, now, positions, lags, effects) => {
         if (game.endedAt !== null) {
-            if (game.round < rounds && now >= game.endedAt + revealFor) nextRound(game, effects);
+            if (game.round < game.rounds && now >= game.endedAt + revealFor) nextRound(game, effects);
             return;
         }
         if (now < game.goAt) return;
@@ -317,8 +361,8 @@ export default {
             }
         }
         for (const { victim } of bump(placed, positions, game.pauses, now, effects, sumoShove)) game.knocked[victim] = now + shoveStun;
-        const radius = radiusAt(game, now);
-        const fallen = placed.filter((slot) => apart(positions[slot]!, middle) > radius);
+        const rim = rimAt(game, now);
+        const fallen = placed.filter((slot) => apart(positions[slot]!, rim) > rim.radius);
         for (const slot of fallen) {
             game.out[slot] = Math.round(now);
             const touch = game.touched[slot];
@@ -329,17 +373,19 @@ export default {
         for (const slot of left) game.points[slot] += fallen.length;
         if (left.length <= 1 || now >= game.goAt + roundFor) {
             game.winner = lastStanding(left);
-            endRound(game, rounds, roundBreak, now, effects);
+            endRound(game, game.rounds, roundBreak, now, effects);
         }
     },
 
     view: (game, now) => ({
-        endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
+        endsAt: game.endedAt !== null ? game.endedAt + (game.round < game.rounds ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
+        rounds: game.rounds,
         round: game.round,
         goAt: game.goAt,
         endedAt: game.endedAt,
         winner: game.winner,
-        shrunkTo: game.shrunkTo,
+        shrunk: game.shrunk,
+        pull: game.pull,
         starts: game.starts,
         out: game.out,
         points: game.points,
@@ -351,58 +397,73 @@ export default {
 
     bot: (view, { slot, now, at, positions, luck }) => {
         if (now < view.goAt + 400 + luck(`start ${view.round}`) * 500 || view.endedAt !== null || view.out[slot] !== undefined) return null;
-        const radius = radiusAt(view, now);
-        const fromMiddle = (spot: Point) => apart(spot, middle);
-        if (fromMiddle(at) > radius - 70 - luck(`edge ${Math.floor(now / 500)}`) * 40) return middle;
+        const { radius, ...centre } = rimAt(view, now);
+        const fromMiddle = (spot: Point) => apart(spot, centre);
+        if (fromMiddle(at) > radius - 70 - luck(`edge ${Math.floor(now / 500)}`) * 40) return centre;
         const rivals = Object.entries(positions).flatMap(([key, spot]) => (spot && Number(key) !== slot && view.out[Number(key)] === undefined ? [spot] : []));
         const rival = rivals.reduce<Point | null>((nearest, spot) => (!nearest || apart(spot, at) < apart(nearest, at) ? spot : nearest), null);
         if (!rival || luck(`hunt ${view.round} ${Math.floor(now / 2000)}`) < 0.25) return null;
-        if (fromMiddle(at) > fromMiddle(rival) - 30) return { x: middle.x + (rival.x - middle.x) * 0.6, y: middle.y + (rival.y - middle.y) * 0.6 };
-        return { x: rival.x, y: rival.y, dash: apart(rival, at) < 110 && fromMiddle(at) + 150 < radius && luck(`dash ${Math.floor(now / 300)}`) < 0.6 };
+        const isHeld = fromMiddle(rival) < 80;
+        if (!isHeld && fromMiddle(at) > fromMiddle(rival) - 30) return { x: centre.x + (rival.x - centre.x) * 0.6, y: centre.y + (rival.y - centre.y) * 0.6 };
+        const dash = apart(rival, at) < 110 && fromMiddle(at) + 150 < radius && luck(`dash ${Math.floor(now / 300)}`) < 0.6;
+        const turn = Math.atan2(at.y - rival.y, at.x - rival.x) + 0.4;
+        return isHeld && !dash ? { x: rival.x + Math.cos(turn) * 70, y: rival.y + Math.sin(turn) * 70 } : { x: rival.x, y: rival.y, dash };
     },
 
     draw: (context, view, page) => {
-        const radius = radiusAt(view, page.now);
-        drawLayer(context, "sumoRing", "dojo", paintDojo);
-        context.fillStyle = "rgba(0, 0, 0, 0.42)";
+        const rim = rimAt(view, page.now);
+        const { radius } = rim;
+        const isLaid = drawToyLayer(context, "sumoRing", "dojo", layDojo, evening);
+        if (!isLaid) drawLayer(context, "sumoRing", "dojo", paintDojo);
+        context.fillStyle = isLaid ? "rgba(52, 26, 14, 0.42)" : "rgba(0, 0, 0, 0.42)";
         context.beginPath();
         context.roundRect(platform.x, platform.y, platform.width, platform.height, platform.radius);
-        context.moveTo(middle.x + radius, middle.y);
-        context.arc(middle.x, middle.y, radius, 0, Math.PI * 2);
+        context.moveTo(rim.x + radius, rim.y);
+        context.arc(rim.x, rim.y, radius, 0, Math.PI * 2);
         context.fill("evenodd");
-        drawRope(context, radius);
+        drawChalk(context, view, page.now);
+        if (!isLaid || !drawBales(context, rim)) drawRope(context, rim);
         const you = page.you ?? -1;
-        const spot = page.positions?.[you];
-        const near = spot && view.points[you] !== undefined && view.out[you] === undefined ? ease(1 - (radius - apart(spot, middle)) / glowReach) : 0;
+        const isIn = view.points[you] !== undefined && view.out[you] === undefined;
+        if (isIn) stoodAt = page.positions?.[you] ?? stoodAt;
+        const spot = stoodAt;
+        const near = spot ? glideOf("sumo edge", isIn, page.now, 1, leaveFor) * ease(1 - (radius - apart(spot, rim)) / glowReach) : 0;
         if (spot && near > 0) {
-            const angle = Math.atan2(spot.y - middle.y, spot.x - middle.x);
-            const edgeX = middle.x + Math.cos(angle) * radius;
-            const edgeY = middle.y + Math.sin(angle) * radius;
+            const angle = Math.atan2(spot.y - rim.y, spot.x - rim.x);
+            const edgeX = rim.x + Math.cos(angle) * radius;
+            const edgeY = rim.y + Math.sin(angle) * radius;
             context.globalAlpha = near;
             drawGlow(context, edgeX, edgeY, glowReach, colours.danger);
             context.lineCap = "round";
             context.lineWidth = ropeWidth;
             context.strokeStyle = colours.danger;
             context.beginPath();
-            context.arc(middle.x, middle.y, radius, angle - glowReach / radius, angle + glowReach / radius);
+            context.arc(rim.x, rim.y, radius, angle - glowReach / radius, angle + glowReach / radius);
             context.stroke();
             context.globalAlpha = 1;
         }
-        for (const [key, out] of Object.entries(view.out)) {
-            const fallen = page.positions?.[Number(key)];
-            if (fallen && out !== undefined) dust(context, terrain.sand, fallen.x, fallen.y, 40, (page.now - out) / 500);
+        const cheer = page.now - Math.max(...Object.values(view.out).map((out) => out ?? 0), -Infinity);
+        if (isLaid) liveDojo(context, page.now, cheer, page.now < view.goAt || view.endedAt !== null);
+        else {
+            drawCheer(context, cheer);
+            for (const [x, y, size] of lanterns) drawLantern(context, x, y, size, page.now);
         }
-        drawCheer(context, page.now - Math.max(...Object.values(view.out).map((out) => out ?? 0), -Infinity));
-        for (const [x, y, size] of lanterns) drawLantern(context, x, y, size, page.now);
-        drawCushions(context, view, page.now);
-        drawBetweenRounds(context, view, page, rounds);
+        drawCushions(context, view, page.now, isLaid);
+        drawBetweenRounds(context, view, page, view.rounds);
     },
 
     outs: (view) => Object.keys(view.out).map(Number),
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),
 
-    done: (game, now) => game.round === rounds && game.endedAt !== null && now >= game.endedAt + revealFor,
+    luckySpots: (game, now) => {
+        const rim = rimAt(game, now);
+        const clear = sizes.huge + luckyReach;
+        const reach = Math.max(clear, rim.radius * 0.6);
+        return Array.from({ length: 12 }, (_, at) => ({ x: rim.x + Math.cos((at * Math.PI) / 6) * reach, y: rim.y + Math.sin((at * Math.PI) / 6) * reach })).filter((spot) => apart(spot, middle) >= clear - 0.01);
+    },
+
+    done: (game, now) => game.round === game.rounds && game.endedAt !== null && now >= game.endedAt + revealFor,
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.points[slot] })),
 

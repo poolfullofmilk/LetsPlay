@@ -1,6 +1,7 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/GreatMinds.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/GreatMinds.ts"
   - "Tests/Games/GreatMinds.ts"
 ---
 
@@ -12,4 +13,4 @@ paths:
 - A pick pays 1 for every other player on the same picture, 2 with two players. The first of each matched group by seen time gets 1 more, or two players would always tie. Round 10 is doubled.
 - The view says only who picked, `secret` your own pick; who was first is in the view at the reveal only. Hidden pointers.
 - Ranked by points; the most rounds in the biggest group, 3 at least, feed Hive Mind. A lucky star lands beside the cards.
-- The place: a tree house club room with the cards pinned on a cork board on paper of another color each round, fairy lights, a rope ladder, comics, a telescope and an owl in the porthole, where evening falls at round 5 and night at round 8.
+- The place (`Toy/Places/GreatMinds.ts`): a tree house club room seen from the front with a framed cork board, the cards pinned on paper of another color each round. Three layers with the same things, afternoon, evening from round 5 and night from round 8. A telephone of two tins, a pirate flag from a pillow case, and an owl in the porthole that turns to the first picker's card and winks. Kept toys: Owl, lantern, leaves, the sheets and the pins, the next round's asked for a round ahead (`readySheet`).

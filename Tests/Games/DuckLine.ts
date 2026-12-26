@@ -21,8 +21,8 @@ const tickAt = (game: DuckLineGame, now: number, positions: Positions, lags: Lag
     return effects;
 };
 
-const swim = (game: DuckLineGame, slot: number, from: Point, to: Point, start = goAt + 1000) => {
-    const steps = Math.ceil(apart(from, to) / 15);
+const swim = (game: DuckLineGame, slot: number, from: Point, to: Point) => {
+    const [start, steps] = [goAt + 1000, Math.ceil(apart(from, to) / 15)];
     for (let step = 0; step <= steps; step++) tickAt(game, start + step * frame, { [slot]: { x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps } });
     return start + (steps + 1) * frame;
 };

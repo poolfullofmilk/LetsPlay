@@ -4,9 +4,11 @@ import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
 import { between, seeded, shuffle } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
-import { block, cloud, disc, fadeDown, line, moon, mountain, pool, shadow, shape, stars, vignette, flood, ring } from "../Scenery.ts";
+import { block, cloud, disc, dots, fadeDown, line, moon, mountain, pool, shade, shadow, shape, stars, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawPop, drawRound, drawText, ease, fadeFor, gap, pointerSize, pressFor, ringGap, shownFor, sizes, strokes, tagHeight, terrain } from "../Theme.ts";
 import { firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
+import { smooth } from "../Toy/Isle.ts";
+import { drawNorth, eyesAt } from "../Toy/Places/LoneWolf.ts";
 
 export interface Prizes {
     round: number;
@@ -42,7 +44,7 @@ interface LoneWolfView {
     points: BySlot;
 }
 
-export const rounds = 8;
+export const rounds = 12;
 export const pickFor = 5000;
 export const showFor = 2000;
 const lastFactor = 2;
@@ -251,8 +253,8 @@ const drawWolf = (context: Paint, howl: number, now: number) => {
     context.stroke();
 };
 
-const drawEyes = (context: Paint, angry: number, now: number) => {
-    for (const [index, [x, y]] of [[92, 396], [352, 420], [604, 408], [888, 424], [1094, 398], [1828, 402]].entries()) {
+const drawEyes = (context: Paint, angry: number, now: number, spots: readonly Spot[] = [[92, 396], [352, 420], [604, 408], [888, 424], [1094, 398], [1828, 402]]) => {
+    for (const [index, [x, y]] of spots.entries()) {
         const open = clamp(Math.sin(now / 1900 + index * 2.3) * 5 - 1, 0, 1) * (Math.sin(now / 310 + index * 4) > -0.96 ? 1 : 0.1);
         const wide = Math.max(open, angry);
         if (wide <= 0) continue;
@@ -264,13 +266,11 @@ const drawEyes = (context: Paint, angry: number, now: number) => {
 };
 
 const drawFireflies = (context: Paint, now: number) => {
-    for (let fly = 0; fly < 16; fly++) {
+    for (const [strength, reach] of [[0.14, 9], [0.75, 2.5]] as const) dots(context, alpha(colours.warning, strength), Array.from({ length: 16 }, (_, fly) => {
         const x = 60 + ((fly * 277) % (boardWidth - 120)) + Math.sin(now / 2300 + fly * 1.9) * 60;
         const y = 480 + ((fly * 131) % 480) + Math.cos(now / 1900 + fly * 2.7) * 34;
-        const light = Math.max(0, Math.sin(now / 700 + fly * 2.1));
-        disc(context, alpha(colours.warning, 0.14 * light), x, y, 9);
-        disc(context, alpha(colours.warning, 0.75 * light), x, y, 2.5);
-    }
+        return [x, y, reach * Math.max(0, Math.sin(now / 700 + fly * 2.1))] as const;
+    }));
 };
 
 const drawCoins = (context: Paint, x: number, value: number, taken: number, spilt: number) => {
@@ -281,7 +281,7 @@ const drawCoins = (context: Paint, x: number, value: number, taken: number, spil
         const coinX = x + Math.cos(angle) * reach * (1 - taken * 0.7);
         const coinY = rowY + Math.sin(angle) * reach * (1 - taken * 0.7) - taken * (120 + (coin % 4) * 26) + spilt * spilt * 60;
         context.globalAlpha = base * (1 - Math.max(taken, spilt) ** 3);
-        disc(context, terrain.shadow, coinX + 2, coinY + 4, 12);
+        shade(context, coinX + 4, coinY + 6, 13, 12, 0, 0.5);
         disc(context, terrain.gold, coinX, coinY, 12);
         disc(context, colours.warning, coinX - 0.5, coinY - 1, 9.5);
         disc(context, terrain.gold, coinX, coinY, 5.5);
@@ -295,8 +295,10 @@ const drawClaws = (context: Paint, x: number, age: number) => {
         if (grown <= 0) continue;
         const [fromX, fromY] = [x + along + 30, rowY - 66 + Math.abs(along) * 0.3];
         const [toX, toY] = [x + along - 30, rowY + 68 - Math.abs(along) * 0.3];
-        const at = (share: number, off: number): Spot => [fromX + (toX - fromX) * share * grown + off, fromY + (toY - fromY) * share * grown];
-        shape(context, colours.danger, [at(0, 0), at(0.4, 7), at(1, 0), at(0.45, -7)]);
+        for (const [tone, low] of [[alpha("#ffcdbd", 0.7), 2.5], [alpha("#3b0d18", 0.94), 0]] as const) {
+            const at = (share: number, off: number): Spot => [fromX + (toX - fromX) * share * grown + off + low, fromY + (toY - fromY) * share * grown + low];
+            shape(context, tone, [at(0, 0), at(0.4, 7), at(1, 0), at(0.45, -7)]);
+        }
     }
 };
 
@@ -309,7 +311,7 @@ const ringPad = (context: CanvasRenderingContext2D, x: number, colour: string, s
 };
 
 const drawPads = (context: CanvasRenderingContext2D, view: LoneWolfView, prizes: Prizes, now: number, you: number | undefined, spot: Point | undefined, secret: unknown) => {
-    const fade = Math.min(ease((now - prizes.at) / fadeFor), view.endedAt === null ? 1 : ease((view.endedAt + showFor - lead - now) / fadeFor));
+    const fade = Math.min(ease((now - prizes.at) / fadeFor), view.endedAt === null || view.round === rounds ? 1 : ease((view.endedAt + showFor - lead - now) / fadeFor));
     if (fade <= 0) return;
     const pads = prizes.values.length;
     const picks = view.picks;
@@ -338,7 +340,10 @@ const drawPads = (context: CanvasRenderingContext2D, view: LoneWolfView, prizes:
     const hover = ease(shownFor("loneWolfHover", hovered >= 0 ? hovered : null, now) / pressFor);
     const picked = ease(shownFor("loneWolfPick", own === null ? null : `${prizes.round} ${own}`, now) / fadeFor);
     if (hovered >= 0) ringPad(context, padX(pads, hovered), colours.textFaint, hover);
-    if (own !== null) ringPad(context, padX(pads, own), colours.accent, picked);
+    if (own !== null) {
+        ringPad(context, padX(pads, own), colours.textFaint, 1 - picked);
+        ringPad(context, padX(pads, own), colours.accent, picked);
+    }
     const ended = view.endedAt;
     if (ended !== null && settled > 0) {
         context.globalAlpha = fade * settled;
@@ -434,25 +439,33 @@ export default {
     draw: (context, view, page) => {
         const prizes = view.prizes;
         const pads = prizes?.values.length ?? padCountOf(Object.keys(view.points).length);
-        drawLayer(context, "loneWolf", "forest", paintForest, 2.4);
         const chosen = Object.values(view.picks ?? {});
         const countOf = (pad: number) => chosen.filter((other) => other === pad).length;
-        const stirred = view.endedAt === null ? 0 : Math.min(ease((page.now - view.endedAt) / 260), ease((view.endedAt + showFor - lead - page.now) / 260));
-        drawWolf(context, chosen.some((pad) => countOf(pad) === 1) ? stirred : 0, page.now);
-        drawEyes(context, chosen.some((pad) => countOf(pad) > 1) ? stirred : 0, page.now);
-        for (const [drift, y] of [432, 450, 440].entries()) for (const size of [1, 0.7]) disc(context, alpha(terrain.drift, 0.06), ((drift * 800 + page.now / 45) % (boardWidth + 900)) - 450, y, 430 * size, 24 * size);
-        drawLayer(context, "loneWolfStumps", String(pads), (layer) => paintStumps(layer, pads));
+        const [since, left] = view.endedAt === null ? [0, 0] : [page.now - view.endedAt, view.round === rounds ? Infinity : view.endedAt + showFor - lead - page.now];
+        const [stirred, slowly] = [Math.min(ease(since / 260), ease(left / 260)), smooth(0, 560, since) * smooth(0, 560, left)];
+        const [howl, angry] = [chosen.some((pad) => countOf(pad) === 1) ? slowly : 0, chosen.some((pad) => countOf(pad) > 1) ? stirred : 0];
+        if (drawNorth(context, pads, howl, slowly, page.now)) drawEyes(context, angry, page.now, eyesAt);
+        else {
+            drawLayer(context, "loneWolf", "forest", paintForest, 2.4);
+            drawWolf(context, howl, page.now);
+            drawEyes(context, angry, page.now);
+            for (const [drift, y] of [432, 450, 440].entries()) for (const size of [1, 0.7]) disc(context, alpha(terrain.drift, 0.06), ((drift * 800 + page.now / 45) % (boardWidth + 900)) - 450, y, 430 * size, 24 * size);
+            drawLayer(context, "loneWolfStumps", String(pads), (layer) => paintStumps(layer, pads));
+        }
         drawFireflies(context, page.now);
         drawRound(context, Math.max(view.round, 1), rounds);
         const you = page.you;
         const spot = you === undefined ? undefined : page.positions?.[you];
-        if (prizes && view.endedAt === null && page.now >= prizes.at && view.picked.length)
+        if (prizes && page.now >= prizes.at && view.picked.length && since < fadeFor) {
+            context.globalAlpha = 1 - ease(since / fadeFor);
             drawFinds(
                 context,
                 view.picked.map((slot) => ({ slot })),
                 boardWidth / 2,
                 belowRound,
             );
+            context.globalAlpha = 1;
+        }
         if (prizes) drawPads(context, view, prizes, page.now, you, spot, page.secret);
         if (you !== undefined && spot) drawMarkers(context, [{ slot: you, x: spot.x, y: spot.y, size: pointerSize }]);
     },

@@ -1,13 +1,15 @@
-import type { Effect, Lags, MiniGame, MiniGameState, Pillar, Point, BySlot, SomeSlots } from "../Contract.ts";
-import { endRound, ghostMarks, knockedMarks, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
-import { apart, clamp } from "../Geometry.ts";
+import type { Effect, Lags, MiniGame, MiniGameState, Pillar, Point, BySlot, Random, SomeSlots } from "../Contract.ts";
+import { endRound, ghostMarks, knockedMarks, lastStanding, lead, startRound, zeros, roundBreak } from "../Rounds.ts";
+import { angleBetween, apart, clamp } from "../Geometry.ts";
 import { mostBehind } from "../Lag.ts";
 import type { Corner } from "../Outline.ts";
 import { outlinesOf, traceSoft } from "../Outline.ts";
-import { between, seeded } from "../Random.ts";
+import { between, seeded, shuffle } from "../Random.ts";
 import { bump, shoveStun } from "../Runner.ts";
 import { block, disc, pine, shape, flood } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, ease, fadeOutFor, middle, revealFor, softLines, strokes, terrain } from "../Theme.ts";
+import { drawHoles, drawLapland, drawShard } from "../Toy/Places/ThinIce.ts";
+import { drawSplash as drawDrops } from "../Toy/Splash.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countFrom, countText, drawBetweenRounds, drawGlow, drawLayer, drawSoon, ease, fadeFor, fadeOutFor, middle, revealFor, softLines, strokes, terrain, toldAhead } from "../Theme.ts";
 
 interface Ice {
     iceAt: number;
@@ -16,7 +18,10 @@ interface Ice {
 }
 
 export interface ThinIceGame extends MiniGameState, Ice {
+    random: Random;
+    plans: number[];
     round: number;
+    told: number;
     goAt: number;
     endedAt: number | null;
     winner: number | null;
@@ -84,6 +89,15 @@ export const tiles = spots.filter(inLake);
 
 export const banks: Pillar[] = spots.filter((spot) => !inLake(spot) && tiles.some((tile) => apart(tile, spot) < across + 1)).map((spot) => ({ ...spot, radius: 36 }));
 
+export const ponds: (readonly [number, number, number])[][] = [
+    [[0, 0, 150]],
+    [[-290, 0, 100], [290, 0, 100]],
+    [[-360, -70, 66], [-125, 90, 66], [125, -90, 66], [360, 70, 66]],
+    [-420, -340, -260, -180, 180, 260, 340, 420].map((x) => [x, 0, 46]),
+    Array.from({ length: 24 }, (_, spot) => (spot * Math.PI) / 12).filter((angle) => Math.abs(Math.cos(angle)) > 0.3).map((angle) => [Math.cos(angle) * 270, Math.sin(angle) * 140, 42]),
+    [[-250, -60, 50], [-250, 20, 50], [-250, 100, 50], [250, 60, 50], [250, -20, 50], [250, -100, 50], [0, 0, 60]],
+];
+
 const tileOfSpot = spots.map((spot) => tiles.indexOf(spot));
 
 export const tileAt = (point: Point): number => {
@@ -124,10 +138,13 @@ const startsOf = (slots: readonly number[]): ThinIceGame["starts"] =>
         }),
     );
 
+const pondsOf = ({ plans, round, strength }: ThinIceGame): Ice["cracks"] =>
+    Object.fromEntries(tiles.flatMap((tile, index) => (ponds[plans[round % plans.length]].some(([x, y, reach]) => apart(tile, { x: middle.x + x, y: middle.y + y }) < reach) ? [[index, Array<number>(strength).fill(-frozenBy - breakFor)]] : [])));
+
 const seenLate = (slots: readonly number[], lags: Lags): number => mostBehind(lags, slots, levelMost);
 
 const nextRound = (game: ThinIceGame, effects: Effect[]) => {
-    Object.assign(game, { round: game.round + 1, goAt: game.endedAt! + roundBreak, endedAt: null, winner: null, out: {}, sank: {}, knocked: {}, stood: {}, wet: {} });
+    Object.assign(game, { round: game.round + 1, goAt: game.endedAt! + roundBreak, endedAt: null, winner: null, starts: startsOf(shuffle(game.random, game.slots)), out: {}, sank: {}, knocked: {}, stood: {}, wet: {} });
     startRound(game.slots, game.starts, `Round ${game.round}`, effects);
 };
 
@@ -200,6 +217,7 @@ const lantern = (context: CanvasRenderingContext2D, x: number, y: number) => {
 };
 
 const everyTile = [...tiles.keys()];
+const lakeRim = outlinesOf(everyTile.map(cornersOf))[0];
 
 const fillIce = (context: CanvasRenderingContext2D) => {
     for (const colour of [terrain.glaze, alpha(colours.accent, 0.3)]) {
@@ -264,9 +282,10 @@ const paintBanks = (context: CanvasRenderingContext2D) => {
 };
 
 let holes: { open: string; outlines: Corner[][] } = { open: "", outlines: [] };
-const drawWater = (context: CanvasRenderingContext2D, open: readonly number[], now: number) => {
+const drawWater = (context: CanvasRenderingContext2D, open: readonly number[], now: number, isToy: boolean, drawAfloat: () => void) => {
     if (!open.length) return;
     if (holes.open !== open.join()) holes = { open: open.join(), outlines: outlinesOf(open.map(cornersOf)) };
+    if (isToy) return drawHoles(context, holes.outlines, lakeRim, open.map((tile) => tiles[tile]), now, drawAfloat);
     const pour = (colour: string, drop: number) => {
         context.save();
         context.translate(0, drop);
@@ -296,26 +315,44 @@ const drawWater = (context: CanvasRenderingContext2D, open: readonly number[], n
     }
     context.stroke();
     context.restore();
+    drawAfloat();
 };
 
-const drawShards = (context: CanvasRenderingContext2D, tile: number, share: number) => {
+const drawShards = (context: CanvasRenderingContext2D, tile: number, share: number, isToy: boolean) => {
     const base = context.globalAlpha;
     const { hub } = patterns[tile];
     const size = 1 - share * 0.55;
-    context.globalAlpha = base * (1 - share) ** 1.5;
+    context.globalAlpha = base * (1 - share) ** (isToy ? 0.7 : 1.5);
     context.beginPath();
+    let isShown = isToy;
     for (const [index, corner] of corners.entries()) {
         const next = corners[(index + 1) % corners.length];
         const points = [hub, ...[corner, next].map((each) => ({ x: tiles[tile].x + each.x * tileRadius, y: tiles[tile].y + each.y * tileRadius }))];
         const centre = { x: (points[0].x + points[1].x + points[2].x) / 3, y: (points[0].y + points[1].y + points[2].y) / 3 };
         const [moveX, moveY] = [(centre.x - hub.x) * share * 0.3, (centre.y - hub.y) * share * 0.3 + share * 6];
-        traceSoft(context, points.map((point) => [centre.x + (point.x - centre.x) * size + moveX, centre.y + (point.y - centre.y) * size + moveY]), 10 * size);
+        isShown &&= drawShard(context, centre.x + moveX * 1.4 + 5 * Math.sin(index * 5 + tile), centre.y + moveY * 1.6 + 5 * Math.sin(index * 3 + tile), index * 1.05 + (0.5 + share) * (index % 2 ? 1 : -0.8), size * (0.76 + 0.3 * ((index * 0.62 + tile * 0.37) % 1)), index + tile);
+        if (!isShown) traceSoft(context, points.map((point) => [centre.x + (point.x - centre.x) * size + moveX, centre.y + (point.y - centre.y) * size + moveY]), 10 * size);
     }
-    fillIce(context);
+    if (!isShown) fillIce(context);
     context.globalAlpha = base;
 };
 
-const drawIce = (context: CanvasRenderingContext2D, view: ThinIceView, now: number) => {
+const drawRings = (context: CanvasRenderingContext2D, spot: Point, share: number) => {
+    if (share < 0 || share >= 1) return;
+    const base = context.globalAlpha;
+    context.globalAlpha = base * (1 - share);
+    context.strokeStyle = terrain.cap;
+    context.lineWidth = strokes.thin;
+    for (const late of [0, 0.25]) {
+        if (share <= late) continue;
+        context.beginPath();
+        context.ellipse(spot.x, spot.y, 16 + ease(share - late) * 60, 10 + ease(share - late) * 36, 0, 0, Math.PI * 2);
+        context.stroke();
+    }
+    context.globalAlpha = base;
+};
+
+const drawIce = (context: CanvasRenderingContext2D, view: ThinIceView, now: number, isToy: boolean) => {
     context.globalAlpha = view.iceAt === view.goAt ? 1 : 1 - ease((now - view.goAt + countFrom * 1000) / fadeOutFor);
     const base = context.globalAlpha;
     if (base <= 0) {
@@ -334,48 +371,48 @@ const drawIce = (context: CanvasRenderingContext2D, view: ThinIceView, now: numb
         const going = 1 - left / breakFor;
         if (!cracks.length && going <= 0) continue;
         const since = now - view.iceAt - (cracks.at(-1) ?? thaw[tile]);
-        context.globalAlpha = base * (0.14 * Math.min(cracks.length, view.strength - 1) + 0.5 * Math.max(0, going));
-        context.fillStyle = terrain.water;
+        const grown = ease((going > 0 ? going * breakFor : since) / growFor);
+        context.globalAlpha = base * (0.14 * Math.min(Math.max(0, cracks.length - 1 + ease(since / growFor)), view.strength - 1) + 0.5 * Math.max(0, going));
+        context.fillStyle = isToy ? "#126a96" : terrain.water;
         context.beginPath();
         traceTile(context, tile);
         context.fill();
         const worn = going > 0 ? 1 : cracks.length / view.strength;
-        lines.push({ tile, rays: Math.ceil(corners.length * worn), grown: ease((going > 0 ? going * breakFor : since) / growFor) });
+        lines.push({ tile, rays: Math.ceil(corners.length * worn), grown });
     }
     context.globalAlpha = base;
-    context.strokeStyle = alpha(terrain.cap, alphas.others);
-    context.lineWidth = strokes.hair;
     softLines(context);
-    context.beginPath();
-    for (const { tile, rays, grown } of lines) {
-        const { hub, rays: all } = patterns[tile];
-        for (const ray of all.slice(0, rays)) {
-            context.moveTo(hub.x, hub.y);
-            context.lineTo(hub.x + (ray.middle.x - hub.x) * grown, hub.y + (ray.middle.y - hub.y) * grown);
-            context.lineTo(hub.x + (ray.end.x - hub.x) * grown, hub.y + (ray.end.y - hub.y) * grown);
+    for (const [colour, wide, below] of [["#1d5f8c66", 3.4, 1.4], [alpha(terrain.cap, alphas.others), strokes.hair, 0]] as const) {
+        context.save();
+        context.translate(below * 0.6, below);
+        context.beginPath();
+        for (const { tile, rays, grown } of lines) {
+            const { hub, rays: all } = patterns[tile];
+            for (const ray of all.slice(0, rays)) {
+                context.moveTo(hub.x, hub.y);
+                context.lineTo(hub.x + (ray.middle.x - hub.x) * grown, hub.y + (ray.middle.y - hub.y) * grown);
+                context.lineTo(hub.x + (ray.end.x - hub.x) * grown, hub.y + (ray.end.y - hub.y) * grown);
+            }
         }
+        context.strokeStyle = colour;
+        context.lineWidth = wide;
+        context.stroke();
+        context.restore();
     }
-    context.stroke();
-    drawWater(context, open, now);
-    for (const tile of open) {
-        const share = (now - openAt(view, tile)) / shardsFor;
-        if (share < 1) drawShards(context, tile, share);
-    }
+    drawWater(context, open, now, isToy, () => {
+        for (const tile of open) {
+            const share = (now - openAt(view, tile)) / shardsFor;
+            if (share < 1) drawShards(context, tile, share, isToy);
+        }
+        for (const [key, spot] of Object.entries(view.sank)) if (spot) drawRings(context, spot, (now - (view.out[Number(key)] ?? 0)) / splashFor);
+    });
     context.globalAlpha = 1;
 };
 
 const drawSplash = (context: CanvasRenderingContext2D, spot: Point, age: number) => {
-    if (age < 0 || age >= splashFor) return;
+    if (age < 0 || age >= splashFor || drawDrops(context, spot.x, spot.y, 52, age, 0.7)) return;
     const share = age / splashFor;
     context.globalAlpha = 1 - share;
-    context.strokeStyle = terrain.cap;
-    context.lineWidth = strokes.thin;
-    for (const late of [0, 0.25]) {
-        if (share <= late) continue;
-        context.beginPath();
-        context.ellipse(spot.x, spot.y, 16 + ease(share - late) * 60, 10 + ease(share - late) * 36, 0, 0, Math.PI * 2);
-        context.stroke();
-    }
     for (let drop = 0; drop < 8; drop++) {
         const angle = (drop * Math.PI * 2) / 8 + 0.3;
         const reach = 20 + (34 + (drop % 3) * 14) * ease(share);
@@ -402,12 +439,15 @@ export default {
     luckySpots: (game, now) => tiles.filter((tile, index) => openAt(game, index) > now + 5000),
 
     start: (slots, random, goAt) => ({
+        random,
+        plans: shuffle(random, [...ponds.keys()]),
         slots,
         round: 1,
+        told: 0,
         goAt,
         endedAt: null,
         winner: null,
-        starts: startsOf(slots),
+        starts: startsOf(shuffle(random, slots)),
         iceAt: goAt,
         strength: strengthOf(slots.length),
         cracks: {},
@@ -426,8 +466,13 @@ export default {
             if (game.round < rounds && now >= game.endedAt + revealFor) nextRound(game, effects);
             return;
         }
-        if (game.iceAt !== game.goAt && now >= game.goAt - frozenBy) Object.assign(game, { iceAt: game.goAt, cracks: {} });
+        if (game.iceAt !== game.goAt && now >= game.goAt - frozenBy) Object.assign(game, { iceAt: game.goAt, cracks: pondsOf(game) });
         if (now < game.goAt) return;
+        const thawsAt = game.goAt + thawFrom;
+        if (game.told < game.round && now >= thawsAt - toldAhead - lead) {
+            game.told = game.round;
+            effects.push({ kind: "sound", name: "whistle", at: thawsAt - toldAhead });
+        }
         for (const slot of game.slots) if (game.away?.has(slot)) game.out[slot] ??= Math.round(now);
         const skating = game.slots.filter((slot) => game.out[slot] === undefined && positions[slot]);
         const bumps: Effect[] = [];
@@ -480,10 +525,14 @@ export default {
     control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], speed, steer: { turn, heading: view.starts[slot].heading }, walls: banks, dash: leap, frozen: now < view.goAt || view.endedAt !== null }),
 
     draw: (context, view, page) => {
-        drawLayer(context, "thinIce", "lake", paintLake);
-        drawIce(context, view, page.now);
-        drawLayer(context, "thinIceBanks", "banks", paintBanks);
+        const isToy = drawLapland(context, lakeRim, tiles, page.now);
+        if (!isToy) drawLayer(context, "thinIce", "lake", paintLake);
+        drawIce(context, view, page.now, isToy);
+        if (!isToy) drawLayer(context, "thinIceBanks", "banks", paintBanks);
         for (const [key, spot] of Object.entries(view.sank)) if (spot) drawSplash(context, spot, page.now - (view.out[Number(key)] ?? 0));
+        context.globalAlpha = 1 - ease((page.now - (view.endedAt ?? page.now)) / fadeFor);
+        drawSoon(context, "The Ice Thaws From the Edge", view.goAt + thawFrom - page.now);
+        context.globalAlpha = 1;
         drawBetweenRounds(context, view, page, rounds);
     },
 
@@ -494,23 +543,35 @@ export default {
         const at = (way: Point, distance: number) => ({ x: page.at.x + way.x * distance, y: page.at.y + way.y * distance });
         const rivals = Object.entries(page.positions).flatMap(([key, spot]) => (spot && Number(key) !== page.slot && view.out[Number(key)] === undefined ? [spot] : []));
         const from = page.positions[page.slot]?.from ?? page.at;
-        const pace = apart(page.at, from) || 1;
-        const onward = (way: Point) => (way.x * (page.at.x - from.x) + way.y * (page.at.y - from.y)) / pace;
+        const facing = apart(page.at, from) > 1 ? Math.atan2(page.at.y - from.y, page.at.x - from.x) : view.starts[page.slot].heading;
+        const onward = (way: Point) => way.x * Math.cos(facing) + way.y * Math.sin(facing);
+        const glide = (way: Point) => {
+            const step = across / 3;
+            const most = (turn * step) / speed;
+            const want = Math.atan2(way.y, way.x);
+            let [spot, heading, reach] = [page.at, facing, 0];
+            while (reach < 480) {
+                heading += clamp(angleBetween(heading, want), -most, most);
+                const next = { x: spot.x + Math.cos(heading) * step, y: spot.y + Math.sin(heading) * step };
+                if (!holds(tileAt(next), ((reach + step) / speed) * 1000)) break;
+                [spot, reach] = [next, reach + step];
+            }
+            return { spot, reach };
+        };
         const worthOf = (spot: Point, after: number) => {
             const tile = tileAt(spot);
             if (tile < 0) return 0;
             return around[tile].filter((near) => holds(near, after)).length - rivals.filter((rival) => apart(rival, spot) < 240).length * 9;
         };
         const runs = ways.map((way, index) => {
-            let reach = 0;
-            while (reach < 360 && holds(tileAt(at(way, reach + across / 2)), ((reach + across / 2) / speed) * 1000)) reach += across / 2;
-            return { way, reach, worth: reach * 0.06 + (reach > across ? worthOf(at(way, reach), 1500) : -50) + onward(way) * 7 + page.luck(`way ${thought} ${index}`) * 8 };
+            const { spot, reach } = glide(way);
+            return { way, reach, worth: reach * 0.06 + (reach > across ? worthOf(spot, 1500) : -50) + onward(way) * 7 + page.luck(`way ${thought} ${index}`) * 8 };
         });
         const best = runs.reduce((most, run) => (run.worth > most.worth ? run : most));
         const prey = rivals.find((rival) => apart(rival, page.at) < 110 && holds(tileAt(rival), 300) && !holds(tileAt({ x: rival.x * 2.4 - page.at.x * 1.4, y: rival.y * 2.4 - page.at.y * 1.4 }), 300));
         if (prey && page.luck(`shove ${Math.floor(page.now / 1500)}`) < 0.35) return { x: prey.x, y: prey.y, dash: true };
         if (best.reach > across) return at(best.way, best.reach);
-        const landing = ways.filter((way) => holds(tileAt(at(way, leapReach)), 600)).reduce<{ way: Point; worth: number } | null>((most, way) => {
+        const landing = ways.filter((way) => onward(way) > 0.8 && holds(tileAt(at(way, leapReach)), 600)).reduce<{ way: Point; worth: number } | null>((most, way) => {
             const worth = worthOf(at(way, leapReach), 1000);
             return most && most.worth >= worth ? most : { way, worth };
         }, null);

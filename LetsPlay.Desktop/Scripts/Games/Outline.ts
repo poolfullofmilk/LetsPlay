@@ -1,6 +1,6 @@
 export type Corner = readonly [x: number, y: number];
 
-export const traceSoft = (context: CanvasRenderingContext2D, corners: readonly Corner[], reach: number, left = 0, top = 0, size = 1): void => {
+export const traceSoft = (context: CanvasPath, corners: readonly Corner[], reach: number, left = 0, top = 0, size = 1): void => {
     const shareOf = (wide: number, high: number) => Math.min(0.5, reach / (Math.hypot(wide, high) || 1));
     let [x, y] = corners[0];
     const [lastX, lastY] = corners[corners.length - 1];
@@ -25,6 +25,7 @@ interface Edge {
 }
 
 const spotKey = ([x, y]: Corner) => Math.round(x) * 4096 + Math.round(y);
+const isBent = (one: Edge, other: Edge) => Math.abs((one.to[0] - one.from[0]) * (other.to[1] - other.from[1]) - (one.to[1] - one.from[1]) * (other.to[0] - other.from[0])) > 1;
 export const outlinesOf = (cells: readonly (readonly Corner[])[]): Corner[][] => {
     const edges = new Map<number, Edge>();
     cells.forEach((corners, cell) =>
@@ -43,11 +44,12 @@ export const outlinesOf = (cells: readonly (readonly Corner[])[]): Corner[][] =>
         let before: Edge | null = null;
         while (edge) {
             edge.used = true;
-            if (!before || Math.abs((before.to[0] - before.from[0]) * (edge.to[1] - edge.from[1]) - (before.to[1] - before.from[1]) * (edge.to[0] - edge.from[0])) > 1) loop.push(edge.from);
+            if (!before || isBent(before, edge)) loop.push(edge.from);
             before = edge;
             const next: Edge[] = (leaving.get(spotKey(edge.to)) ?? []).filter((other) => !other.used);
             edge = next.find((other) => other.cell === before!.cell) ?? next[0];
         }
+        if (!isBent(before!, first)) loop.shift();
         loops.push(loop);
     }
     return loops;

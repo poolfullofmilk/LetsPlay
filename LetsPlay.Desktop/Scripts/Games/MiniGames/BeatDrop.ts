@@ -3,10 +3,12 @@ import { isClick, pointing } from "../Contract.ts";
 import { traceSoft } from "../Outline.ts";
 import { drawMarkers } from "../Players.ts";
 import { shuffle, whole } from "../Random.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawText, ease, fadeFor, hudHeight, markers, popFor, ringGap, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawGlow, drawText, ease, fadeFor, glideOf, hudHeight, markers, popFor, ringGap, sizes, strokes, terrain, drawShadows } from "../Theme.ts";
 import { beam, block, disc, line, ring, shade, flood } from "../Scenery.ts";
 import { steady } from "../Toon.ts";
 import { grace, zeros, allHidden } from "../Rounds.ts";
+import { drawFestival, drawGrip, drawNear, drawNote, drawWoofer, dusk } from "../Toy/Places/BeatDrop.ts";
+import { hasToys } from "../Toy/Toys.ts";
 
 type Note = [step: number, pad: number];
 
@@ -113,9 +115,12 @@ const target: Point = { x: 450, y: padTop };
 const laneEnd = boardWidth - target.x + padRadius + 40;
 const laneHalf = 68;
 const noteReach = 34;
+const behindHand = 50;
 const said = { perfect: "Perfect", good: "Good", miss: "Miss", wild: "Off Beat" };
 const toned = { perfect: colours.good, good: colours.accent, miss: colours.danger, wild: colours.danger };
+const worded = (verdict: keyof typeof said): string => `color-mix(in srgb, ${toned[verdict]} 66%, white)`;
 const answeredWithin = 60;
+let ran = 0;
 const holdFor = 1000;
 const burstFor = 450;
 const floorTop = 770;
@@ -199,8 +204,8 @@ const drawHall = (context: CanvasRenderingContext2D, beats: number, pulse: numbe
     }
 };
 
-const drawSpeaker = (context: CanvasRenderingContext2D, x: number, y: number, kick: number) => {
-    for (const [radius, colour] of [
+const drawSpeaker = (context: CanvasRenderingContext2D, x: number, y: number, kick: number, isToy: boolean) => {
+    if (!isToy || !drawWoofer(context, x, y, kick)) for (const [radius, colour] of [
         [padRadius, colours.lifted],
         [padRadius * 0.76 + 3 * kick, colours.chrome],
         [padRadius * 0.7 + 5 * kick, colours.surface],
@@ -287,8 +292,12 @@ export default {
         const known = page.you === undefined ? 0 : (view.combos[page.you] ?? 0);
         const combo = !yours || yours === view.last[page.you!] ? known : yours.verdict === "wild" ? 0 : known + 1;
         const doubled = combo >= doubleFrom;
-        drawHall(context, beats, pulse, doubled ? colours.warning : colours.accentBlue);
+        const sounded = view.notes.findLast((_, index) => noteAt(view, index) <= now);
+        const kick = sounded ? 1 - ease((now - stepAt(view, sounded[0])) / view.beat) : 0;
+        const isToy = drawFestival(context, now, beats, pulse, kick, doubled);
+        if (!isToy) drawHall(context, beats, pulse, doubled ? colours.warning : colours.accentBlue);
         const approach = view.beat * 4;
+        const unseen = isToy ? behindHand : 0;
 
         const lane = { x: target.x - padRadius - 40, y: padTop - laneHalf, width: laneEnd - target.x + padRadius + 40, height: laneHalf * 2, radius: laneHalf };
         drawBoxes(context, [lane], { fill: colours.glass, depth: depths.panel });
@@ -296,8 +305,10 @@ export default {
         context.fillStyle = colours.lineStrong;
         for (let beat = Math.max(0, Math.ceil(beats)); xAt(view.goAt + beat * view.beat) < laneEnd - laneHalf; beat++) {
             const x = xAt(view.goAt + beat * view.beat);
+            context.globalAlpha = Math.min(1, (laneEnd - laneHalf - x) / 60);
             if (x > target.x + padRadius) context.fillRect(x - 1, padTop - laneHalf + 14, 2, laneHalf * 2 - 28);
         }
+        context.globalAlpha = 1;
         const isOn = yours && isHit(yours) && age < burstFor;
         const hit = 1 - ease(age / burstFor);
         if (isOn && yours.verdict === "perfect") {
@@ -305,9 +316,7 @@ export default {
             for (const reach of [280, 180]) drawGlow(context, target.x, target.y, reach, colours.good);
             context.globalAlpha = 1;
         }
-        const sounded = view.notes.findLast((_, index) => noteAt(view, index) <= now);
-        const kick = sounded ? 1 - ease((now - stepAt(view, sounded[0])) / view.beat) : 0;
-        drawSpeaker(context, target.x, target.y, 0.25 * pulse + 0.75 * kick);
+        drawSpeaker(context, target.x, target.y, 0.25 * pulse + 0.75 * kick, isToy);
         if (isOn) {
             context.globalAlpha = hit * alphas.soft;
             disc(context, toned[yours.verdict], target.x, target.y, padRadius);
@@ -318,27 +327,37 @@ export default {
         const first = view.notes.findIndex((_, index) => index > (yours?.note ?? -1) && now <= noteAt(view, index) + goodWithin);
         for (let note = view.notes.length - 1; first >= 0 && note >= first; note--) {
             const left = noteAt(view, note) - now;
-            if (left > approach) continue;
+            if (left > approach + unseen) continue;
             const x = xAt(noteAt(view, note));
             const next = note === first;
-            context.globalAlpha = Math.min(1, (approach - left) / fadeFor) * (left >= 0 ? 1 : 1 + left / goodWithin);
+            context.globalAlpha = Math.min(1, (approach + unseen - left) / (unseen || fadeFor)) * (left >= 0 ? 1 : 1 + left / goodWithin);
             if (next) drawGlow(context, x, target.y, noteReach * 2.2, colours.warning);
             shade(context, x, target.y, noteReach, undefined, 0, 0.6);
-            disc(context, next ? colours.warning : colours.accent, x, target.y, noteReach);
-            disc(context, alpha("#ffffff", 0.4), x - 9, target.y - 12, 11, 7);
+            if (!isToy || !drawNote(context, x, target.y, next)) {
+                disc(context, next ? colours.warning : colours.accent, x, target.y, noteReach);
+                disc(context, alpha("#ffffff", 0.4), x - 9, target.y - 12, 11, 7);
+            }
             context.globalAlpha = 1;
         }
-        if (known === 0 && (view.points[page.you ?? -1] ?? 0) < 6) drawText(context, "Click now", target.x, target.y + padRadius + 40, { size: sizes.title, weight: 700, colour: first >= 0 && Math.abs(noteAt(view, first) - now) <= goodWithin ? colours.text : colours.textFaint, align: "center" });
+        if (isToy) drawGrip(context);
+        const teaches = ease(glideOf("beatDropTeach", known === 0 && (view.points[page.you ?? -1] ?? 0) < 6, now));
+        context.globalAlpha = teaches;
+        if (teaches) drawText(context, "Click now", target.x, target.y + padRadius + 40, { size: sizes.title, weight: 700, colour: first >= 0 && Math.abs(noteAt(view, first) - now) <= goodWithin ? colours.text : colours.textFaint, align: "center" });
+        context.globalAlpha = 1;
 
         if (yours && age < popFor) {
             context.globalAlpha = 1 - ease(age / popFor) ** 3;
-            drawText(context, said[yours.verdict], target.x, target.y - padRadius - 44 - 16 * ease(age / popFor), { size: sizes.heading, weight: 700, colour: toned[yours.verdict], align: "center" });
+            drawText(context, said[yours.verdict], target.x, target.y - padRadius - 44 - 16 * ease(age / popFor), { size: sizes.heading, weight: 700, colour: worded(yours.verdict), align: "center" });
             context.globalAlpha = 1;
         }
-        if (combo > 1) {
-            const bump = Math.max(0, 1 - age / fadeFor);
-            drawText(context, String(combo), boardWidth / 2, 590, { size: sizes.display + Math.round(10 * bump), weight: 700, colour: doubled ? colours.warning : colours.text, align: "center" });
-            drawText(context, doubled ? "Double Combo" : "Combo", boardWidth / 2, 645, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
+        if (combo > 1) ran = combo;
+        const counted = ease(glideOf("beatDropCombo", combo > 1, now));
+        if (counted) {
+            const bump = combo > 1 ? Math.max(0, 1 - age / fadeFor) : 0;
+            context.globalAlpha = counted;
+            drawText(context, String(ran), boardWidth / 2, 590, { size: sizes.display + Math.round(10 * bump), weight: 700, colour: ran >= doubleFrom ? colours.warning : colours.text, align: "center" });
+            drawText(context, ran >= doubleFrom ? "Double Combo" : "Combo", boardWidth / 2, 645, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
+            context.globalAlpha = 1;
         }
 
         const dancers = Object.keys(view.points).map(Number);
@@ -347,26 +366,28 @@ export default {
             const last = slot === page.you ? yours : view.last[slot];
             const since = last ? now - last.at : Infinity;
             const jump = last && isHit(last) && since < popFor ? Math.sin((Math.PI * since) / popFor) * 34 : 0;
-            return { slot, last, since, x: boardWidth / 2 + (place - (dancers.length - 1) / 2) * space, up: jump + 12 * Math.abs(Math.sin(Math.PI * beats)) };
+            return { slot, last, since, x: boardWidth / 2 + (place - (dancers.length - 1) / 2) * space, up: jump + 12 * Math.abs(Math.sin(Math.PI * beats)), isGlad: jump > 0 };
         });
         for (const { slot, x, up } of row) {
-            disc(context, alpha(colours.chrome, alphas.soft), x, dancersY + 26, 26 - up * 0.25, 8 - up * 0.06);
+            if (hasToys()) dusk.cast(context, x, dancersY + 28, 54, 54, { up, strength: 0.6 });
+            else disc(context, alpha(colours.chrome, alphas.soft), x, dancersY + 26, 26 - up * 0.25, 8 - up * 0.06);
             if (slot !== page.you) continue;
             ring(context, colours.accent, strokes.thin, x, dancersY + 26, 26 + ringGap, 8 + ringGap / 2);
         }
         drawMarkers(
             context,
-            row.map(({ slot, x, up }) => ({ slot, x, y: dancersY - up, size: markers.card + 6 })),
+            row.map(({ slot, x, up, isGlad }) => ({ slot, x, y: dancersY - up, size: markers.card + 6, mood: isGlad ? "win" : undefined })),
         );
         for (const { slot, last, since, x, up } of row) {
             if (last && since < popFor && since >= 0) {
                 context.globalAlpha = 1 - ease(since / popFor) ** 3;
-                drawText(context, said[last.verdict], x, dancersY - up - 44, { size: sizes.label, weight: 700, colour: toned[last.verdict], align: "center" });
+                drawText(context, said[last.verdict], x, dancersY - up - 44, { size: sizes.label, weight: 700, colour: worded(last.verdict), align: "center" });
                 context.globalAlpha = 1;
             }
             const run = slot === page.you ? combo : (view.combos[slot] ?? 0);
             if (run > 1) drawText(context, String(run), x, dancersY + 58, { size: sizes.label, weight: 700, colour: run >= doubleFrom ? colours.warning : colours.textSoft, align: "center" });
         }
+        if (isToy) drawNear(context, beats);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

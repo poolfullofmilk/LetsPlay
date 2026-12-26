@@ -35,9 +35,9 @@ import WallBall, {
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { boardWidth } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import { type Timed, frame, goAt, slotsOf, survivesJson } from "../Shared.ts";
-import { lead } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
+import { toldAhead } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 
-const gameOf = (count: number, seed = 1): WallBallGame => WallBall.start(slotsOf(count), seeded(seed), goAt);
+const gameOf = (count: number, seed = 1): WallBallGame => Object.assign(WallBall.start(slotsOf(count), seeded(seed), goAt), { owners: count > 2 ? slotsOf(count) : [null, 1, null, 0] });
 const speedOf = (leg: Leg) => Math.hypot(leg.speedX, leg.speedY);
 
 const soundsOf = (effects: readonly Effect[]) => effects.flatMap((effect) => (effect.kind === "sound" ? [[effect.name, effect.slot, effect.at]] : []));
@@ -109,12 +109,12 @@ const arenaChecks = (check: Check) => {
     }
     check("the arena has a side a player and a square for two, flat on top, every corner between y 105 and 985", !faults.length, faults.slice(0, 1).join("; "));
 
-    const pair = gameOf(2);
+    const pair = WallBall.start(slotsOf(2), seeded(1), goAt);
     const [, right, , left] = pair.sides;
-    const sided = isDeepStrictEqual(pair.owners, [null, 1, null, 0]) && left.x === 520 && left.alongX === 0 && right.x === 1400 && right.alongX === 0;
+    const sided = pair.owners[0] === null && pair.owners[2] === null && pair.owners[1]! + pair.owners[3]! === 1 && left.x === 520 && left.alongX === 0 && right.x === 1400 && right.alongX === 0;
     const crowd = gameOf(7);
     const ten = WallBall.start([3, 5, 6, 8, 9, 10, 11, 12, 13, 14], seeded(1), goAt);
-    check("players take the sides in slot order, left and right for two with plain walls above and below", sided && isDeepStrictEqual(crowd.owners, slotsOf(7)) && isDeepStrictEqual(ten.owners, ten.slots) && isDeepStrictEqual(WallBall.view(crowd).arena, arenaOf(7)));
+    check("everyone gets a side of their own, left and right for two with plain walls above and below", sided && isDeepStrictEqual([...ten.owners].sort((one, other) => one! - other!), ten.slots) && isDeepStrictEqual(WallBall.view(crowd).arena, arenaOf(7)));
 };
 
 const paddleChecks = (check: Check) => {
@@ -152,11 +152,11 @@ const launchChecks = (check: Check) => {
             const side = game.balls[0].side;
             aimed.add(players * 100 + side);
             const fromMiddle = Math.hypot(leg.x - game.centre.x, leg.y - game.centre.y) < 0.02;
-            if (leg.at !== goAt + launchAfter[0] || ahead > lead || ahead <= lead - frame * 2 || !fromMiddle || Math.abs(speedOf(leg) - launchSpeed) > 0.02 || game.owners[side] === null || ball.holdAt === null) faults.push(`${players} players seed ${seed}: ${JSON.stringify(ball)}`);
+            if (leg.at !== goAt + launchAfter[0] || ahead > toldAhead || ahead <= toldAhead - frame * 2 || !fromMiddle || Math.abs(speedOf(leg) - launchSpeed) > 0.02 || game.owners[side] === null || ball.holdAt === null) faults.push(`${players} players seed ${seed}: ${JSON.stringify(ball)}`);
         }
     }
     const clear = narrowest >= cornerClear - 1e-3 && cornerClear === 0.3;
-    check("the first ball reaches the view 150 ms before it leaves the middle 1 s after go, at 430 px/s toward a guarded side, 0.3 rad clear of every corner", !faults.length && clear && launchSpeed === 430 && lead === 150 && aimed.size > 12, faults.length ? faults[0] : `${narrowest.toFixed(4)} rad clear at least`);
+    check("the first ball lies in the middle from go and leaves it 1 s later, at 430 px/s toward a guarded side, 0.3 rad clear of every corner", !faults.length && clear && launchSpeed === 430 && toldAhead === 1000 && aimed.size > 12, faults.length ? faults[0] : `${narrowest.toFixed(4)} rad clear at least`);
 
     const launchedBy = (players: number, change: (game: WallBallGame, now: number) => void = () => {}) => {
         const game = gameOf(players, players + 3);
@@ -323,9 +323,9 @@ const goalChecks = (check: Check) => {
         sides.add(second.side);
         const [leg] = second.legs;
         const fresh = leg.at === due && Math.abs(speedOf(leg) - launchSpeed) < 0.02 && Math.hypot(leg.x - again.centre.x, leg.y - again.centre.y) < 0.02;
-        if (!fresh || due - seenAt > lead || due - seenAt <= lead - frame * 2 || goneBy < first.goneAt! + sinkFor || goneBy > first.goneAt! + sinkFor + frame * 2) faults.push(`seed ${seed}: ${JSON.stringify(leg)} seen ${seenAt}`);
+        if (!fresh || due - seenAt > toldAhead || due - seenAt <= toldAhead - frame * 3 || goneBy < first.goneAt! + sinkFor || goneBy > first.goneAt! + sinkFor + frame * 2) faults.push(`seed ${seed}: ${JSON.stringify(leg)} seen ${seenAt}`);
     }
-    check("a new ball launches from the middle 1 s after a goal, announced 150 ms ahead, away from that side", !faults.length && relaunchAfter === 1000 && isDeepStrictEqual([...sides].sort(), [0, 1, 3]), faults.slice(0, 1).join("; "));
+    check("a new ball lies in the middle at once after a goal and leaves it 1 s later, away from that side", !faults.length && relaunchAfter === 1000 && isDeepStrictEqual([...sides].sort(), [0, 1, 3]), faults.slice(0, 1).join("; "));
 };
 
 const lagChecks = (check: Check) => {
@@ -534,8 +534,8 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number, 
         }
     }
     const sounds = new Set(effects.map((effect) => (effect.kind === "sound" ? effect.name : effect.kind)));
-    if (!effects.every(survivesJson) || ![...sounds].every((name) => ["hit", "boom", "out"].includes(name))) faults.push(`effects ${[...sounds].join()}`);
-    if (![...announced.values()].every((ahead) => ahead <= lead && ahead > lead - frame * 2)) faults.push(`announced ${[...announced.values()].map((ahead) => ahead.toFixed(0)).join()}`);
+    if (!effects.every(survivesJson) || ![...sounds].every((name) => ["hit", "boom", "out", "whistle"].includes(name))) faults.push(`effects ${[...sounds].join()}`);
+    if (![...announced.values()].every((ahead) => ahead <= toldAhead && ahead > toldAhead - judgeMost - frame * 3)) faults.push(`announced ${[...announced.values()].map((ahead) => ahead.toFixed(0)).join()}`);
     const seconds = (ended - goAt) / 1000;
     const left = game.slots.filter((slot) => game.out[slot] === undefined);
     const standings = WallBall.standings(game);

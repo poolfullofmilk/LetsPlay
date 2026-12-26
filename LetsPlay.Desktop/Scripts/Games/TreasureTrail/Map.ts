@@ -6,6 +6,7 @@ import { bandWidth, landWidth } from "./Boards/Board.ts";
 import type { BoardSpec, SpaceKind } from "./Boards/Board.ts";
 import type { Spot } from "../Scenery.ts";
 import type { TrickState } from "./Boards/Tricks.ts";
+import cloudCastle from "./Boards/CloudCastle.ts";
 import frostPeak from "./Boards/FrostPeak.ts";
 import lavaLagoon from "./Boards/LavaLagoon.ts";
 import lostTemple from "./Boards/LostTemple.ts";
@@ -17,7 +18,7 @@ export type Kinds = { [space: number]: SpaceKind | undefined };
 
 type Link = [one: number, other: number];
 
-export interface Trail {
+interface Trail {
     points: Point[];
     spaces: number[];
     bridge: boolean;
@@ -64,17 +65,20 @@ const healClear = 4;
 
 const spacing = 100;
 
+const suits: { [id: string]: [fewest: number, most: number] } = { cloudCastle: [2, 3], lavaLagoon: [4, 5], lostTemple: [6, 7], frostPeak: [7, 8], pirateCove: [8, 9], neonHarbor: [9, 10] };
+const roomFor: { [id: string]: number } = { cloudCastle: 6 };
+
 const beside = { near: 42, far: landWidth / 2 - 6, open: bandWidth / 2 + 30 };
 
-const offLine = (point: Point, points: readonly Point[]) => {
+export const offLine = (point: Point, points: readonly Point[]): number => {
     let least = Infinity;
     for (let index = 1; index < points.length; index++) {
         const [from, to] = [points[index - 1], points[index]];
         const length = (to.x - from.x) ** 2 + (to.y - from.y) ** 2;
         const share = length > 0 ? clamp(((point.x - from.x) * (to.x - from.x) + (point.y - from.y) * (to.y - from.y)) / length, 0, 1) : 0;
-        least = Math.min(least, Math.hypot(point.x - from.x - (to.x - from.x) * share, point.y - from.y - (to.y - from.y) * share));
+        least = Math.min(least, (point.x - from.x - (to.x - from.x) * share) ** 2 + (point.y - from.y - (to.y - from.y) * share) ** 2);
     }
-    return least;
+    return Math.sqrt(least);
 };
 
 const stepsOver = (ways: readonly number[][], space: number): number[] => {
@@ -91,7 +95,7 @@ const stepsOver = (ways: readonly number[][], space: number): number[] => {
     return steps;
 };
 
-const within = (spot: Point, ring: readonly Point[]) => {
+export const within = (spot: Point, ring: readonly Point[]): boolean => {
     let inside = false;
     for (let index = 0, before = ring.length - 1; index < ring.length; before = index++) {
         const [one, other] = [ring[index], ring[before]];
@@ -157,7 +161,7 @@ const built = (listed: BoardSpec): Board => {
         const points = smoothed([spaces[first], ...(trail.bends ?? []).map(([x, y]) => ({ x, y })), spaces[last]]);
         const legs = points.slice(1).map((point, index) => apart(point, points[index]));
         const total = legs.reduce((sum, leg) => sum + leg, 0);
-        const count = Math.max(1, Math.round(total / spacing));
+        const count = Math.max(1, Math.round(total / (spec.spacing ?? spacing)));
         const along = [first];
         for (let step = 1; step < count; step++) {
             let left = (total * step) / count;
@@ -170,18 +174,18 @@ const built = (listed: BoardSpec): Board => {
         for (let index = 1; index < along.length; index++) links.push([along[index - 1], along[index]]);
         return { points, spaces: along, bridge: Boolean(trail.bridge) };
     });
-    const ways = spaces.map((spot, space) => links.flatMap(([one, other]) => (one === space ? [other] : other === space ? [one] : [])).sort((first, second) => first - second));
+    const ways = spaces.map((_, space) => links.flatMap(([one, other]) => (one === space ? [other] : other === space ? [one] : [])).sort((first, second) => first - second));
     const fills = (spec.fills ?? []).map((ring) => ring.map((corner) => (typeof corner === "string" ? spaces[junction(corner)] : { x: corner[0], y: corner[1] })));
     const scraps = (spec.scraps ?? []).map((ring) => ring.map(([x, y]) => ({ x, y })));
     return {
         id: spec.id,
         title: spec.title,
-        about: `${spaces.length} Spaces`,
+        about: `Suits ${suits[spec.id].join(" to ")} Players`,
         spec,
         spaces,
         links,
         ways,
-        far: spaces.map((spot, space) => stepsOver(ways, space)),
+        far: spaces.map((_, space) => stepsOver(ways, space)),
         trails,
         tricky: spec.trick.trails.map(([from, to]) => trails[spec.trails.findIndex((trail) => trail.from === from && trail.to === to)].spaces),
         ride: spec.trick.ride ? [junction(spec.trick.ride.from), junction(spec.trick.ride.to)] : null,
@@ -197,9 +201,11 @@ const built = (listed: BoardSpec): Board => {
     };
 };
 
-export const boards: Board[] = [pirateCove, frostPeak, lostTemple, lavaLagoon, neonHarbor].map(built);
+export const boards: Board[] = [pirateCove, frostPeak, lostTemple, lavaLagoon, neonHarbor, cloudCastle].map(built);
 
-export const mapChoices: Choice[] = boards.toSorted((one, other) => other.spaces.length - one.spaces.length).map(({ id, title, about }) => ({ id, title, about }));
+export const mapChoices: Choice[] = boards.toSorted((one, other) => one.spaces.length - other.spaces.length).map(({ id, title, about }) => ({ id, title, about, most: roomFor[id] }));
+
+export const mapFor = (players: number, picked: string | null): string => (mapChoices.find(({ id, most = players }) => id === picked && players <= most) ?? mapChoices.find(({ id }) => players <= suits[id][1])!).id;
 
 export const boardOf = (id: string | undefined): Board => boards.find((each) => each.id === id) ?? boards[0];
 
@@ -214,7 +220,7 @@ export const roadsOf = (board: Board, state: TrickState, stars: number): Board =
     return { ...board, ways };
 };
 
-export const gemsFor = (players: number): number => Math.min(players + 2, 10);
+export const gemsFor = (players: number, board: Board): number => Math.min(players + 2, Math.floor(board.spaces.length / 6), 10);
 
 const kindEvery: { [kind in SpaceKind]: number } = { shop: 21, gift: 8, lucky: 24, again: 12, heal: 24 };
 export const kindCount = (board: Board, kind: SpaceKind): number => Math.round(board.spaces.length / kindEvery[kind]);
@@ -230,7 +236,7 @@ export const kindsOf = (board: Board, random: Random): Kinds => {
     const apartFrom = (others: readonly number[]) => (space: number) => others.every((other) => board.far[other][space] >= kindClear);
     const homes = Object.fromEntries(kindOrder.map((kind) => [kind, shuffle(random, board.spec.homes[kind])])) as BoardSpec["homes"];
     const kinds: Kinds = {};
-    let free = board.spaces.map((spot, space) => space).filter((space) => board.ways[space].length === 2 && apartFrom([...board.lane, board.lair, ...board.portals.flat()])(space));
+    let free = board.spaces.map((_, space) => space).filter((space) => board.ways[space].length === 2 && apartFrom([...board.lane, board.lair, ...board.portals.flat()])(space));
     const place = (kind: SpaceKind, space: number) => {
         kinds[space] = kind;
         free = free.filter(apartFrom([space]));
@@ -253,7 +259,7 @@ export const kindsOf = (board: Board, random: Random): Kinds => {
 };
 
 export const dropGem = (board: Board, random: Random, taken: readonly number[], pawns: readonly number[], gems: readonly number[], leaderAt: number | null): number => {
-    const open = board.spaces.map((spot, space) => space).filter((space) => board.ways[space].length === 2 && ![...board.lane, board.lair, ...board.portals.flat(), ...gems].includes(space));
+    const open = board.spaces.map((_, space) => space).filter((space) => board.ways[space].length === 2 && ![...board.lane, board.lair, ...board.portals.flat(), ...gems].includes(space));
     const clear = open.filter((space) => !pawns.includes(space) && !taken.includes(space));
     const free = clear.length ? clear : open;
     const clearOf = (space: number) => Math.min(Infinity, ...[...pawns, ...gems].map((other) => board.far[other][space]));
@@ -275,7 +281,7 @@ export const waysFrom = (board: Board, at: number, before: number | null, steps:
         const path = [first];
         while (path.length < steps) {
             const on = exits(board, path.at(-1)!, path.at(-2) ?? at);
-            if (on.length > 1) break;
+            if (on.length !== 1) break;
             path.push(on[0]);
         }
         return { end: path.at(-1)!, path };
@@ -283,7 +289,13 @@ export const waysFrom = (board: Board, at: number, before: number | null, steps:
 
 export const endsOf = (board: Board, at: number, first: number, steps: number): number[] => {
     let frontier = new Map([[`${first} ${at}`, [first, at]]]);
-    for (let step = 1; step < steps; step++) frontier = new Map([...frontier.values()].flatMap(([space, before]) => exits(board, space, before).map((next) => [`${next} ${space}`, [next, space]] as const)));
+    for (let step = 1; step < steps; step++) {
+        const onward = [...frontier.values()].flatMap(([space, before]) => {
+            const on = exits(board, space, before);
+            return on.length ? on.map((next) => [next, space]) : [[space, before]];
+        });
+        frontier = new Map(onward.map(([space, before]) => [`${space} ${before}`, [space, before]]));
+    }
     return [...new Set([...frontier.values()].map(([space]) => space))];
 };
 
@@ -293,7 +305,8 @@ export const bestWay = (board: Board, at: number, before: number | null, steps: 
     const scoreOf = (space: number, from: number, left: number, open: readonly number[]): number => {
         const rest = open.filter((gem) => gem !== space);
         const taken = rest.length < open.length ? 100 : 0;
-        if (left > 0) return taken + Math.max(...exits(board, space, from).map((next) => scoreOf(next, space, left - 1, rest)));
+        const on = left > 0 ? exits(board, space, from) : [];
+        if (on.length) return taken + Math.max(...on.map((next) => scoreOf(next, space, left - 1, rest)));
         return taken - (risky(space) ? 50 : 0) - Math.min(40, ...rest.map((gem) => board.far[gem][space]));
     };
     return exits(board, at, before)

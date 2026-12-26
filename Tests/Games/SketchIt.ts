@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
-import type { Effect, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import type { Effect, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import SketchIt, { type Sketch, type SketchItGame, drawFor, drawings, holdLeast, lineOf, mostShown, paper, penOf, percentOf, revealFor, rounds, showFor, thinned, vanishFor } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/SketchIt.ts";
 import { extend, mostInk, spacing } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/Drawings.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
@@ -25,10 +25,10 @@ const toRound = (game: SketchItGame, from: number): Sketch => {
     throw new Error("No Round Started");
 };
 
-const trace = (game: SketchItGame, slot: number, line: readonly Point[], from: number, milliseconds: number, lags: Lags = {}) => {
-    clickAt(game, slot, line[0], from, lags[slot] ?? 0);
-    for (let now = from + frame; now < from + milliseconds; now += frame) SketchIt.tick(game, now, { [slot]: line[Math.floor((line.length * (now - from)) / milliseconds)] }, lags, []);
-    clickAt(game, slot, line[line.length - 1], from + milliseconds, lags[slot] ?? 0);
+const trace = (game: SketchItGame, slot: number, line: readonly Point[], from: number, milliseconds: number) => {
+    clickAt(game, slot, line[0], from);
+    for (let now = from + frame; now < from + milliseconds; now += frame) SketchIt.tick(game, now, { [slot]: line[Math.floor((line.length * (now - from)) / milliseconds)] }, {}, []);
+    clickAt(game, slot, line[line.length - 1], from + milliseconds);
 };
 
 const moved = (line: readonly Point[], across: number, down = 0) => line.map((spot) => ({ x: spot.x + across, y: spot.y + down }));

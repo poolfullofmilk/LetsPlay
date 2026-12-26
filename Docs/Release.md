@@ -25,8 +25,8 @@ Reviewers may split the files, and whoever started them checks what they report.
 2. New or changed games against the owner's rules: one to two minutes, enough rounds, variation, nothing twice in a game. Bots with 2, 6 and 10 players, and every layout, scene or kind seen in a picture.
 3. `/ponytail:ponytail-audit ultra` over every file, findings fixed.
 4. One set of values from `Theme.ts` and `LetsShared.Look`, rows and columns lined up.
-5. Screenshots of menus, a board and a few games enlarged four times: no stepped edge, coloured letter or blur.
-6. `node Tests/frames.mjs` on a calm PC on mains power, and `node Tests/guide.mjs --time --count 10`.
+5. Every new or changed place in both looks (`node Tests/guide.mjs --only <id>`, then with `--old`). Screenshots of menus, a board and a few games enlarged four times: no stepped edge, coloured letter or blur.
+6. `node Tests/frames.mjs` on a calm PC on mains power, and `node Tests/guide.mjs --time --count 10 --worker`.
 7. Fair Play: nothing reaches the host's page, or counts for it, sooner than for a friend.
 8. Every doc, guide line and picture, the README and its screenshots.
 9. Every check in `CLAUDE.md`, on the final code: both games, `rejoin.mjs` and `handover.mjs` too.

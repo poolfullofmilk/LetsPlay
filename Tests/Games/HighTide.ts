@@ -115,9 +115,9 @@ const waveChecks = (check: Check) => {
     }
     check("11 waves, none twice in a game, the first a plain one after 4.5 s, each heard 150 ms ahead", everyWave.length === 11 && !repeated.length && !early && counts.every((count) => count >= 9 && count <= everyWave.length) && told.filter(({ name }) => name === "ghost").every(({ at, now }) => at! - now > lead - 1), repeated[0] ?? `${counts.join(", ")} waves`);
     check("waves follow each other faster toward the end", average(rests.map((gaps) => average(gaps.slice(0, 3)))) > average(rests.map((gaps) => average(gaps.slice(-3)))) + 300, rests[0].map((gap) => gap.toFixed(0)).join(", "));
-    check("the sea leaves fresh shells, each showing as the water runs off it", births.length > 60 && births.every((ahead) => ahead > 90), `${births.length} shells, ${Math.min(...births).toFixed(0)} ms ahead at least`);
+    check("the sea leaves fresh shells, each showing as the water runs off it", births.length > 60 && births.every((ahead) => ahead > waves.quick.stand - frame), `${births.length} shells, ${Math.min(...births).toFixed(0)} ms ahead at least`);
 
-    const profile = (wave: Wave, now = standsAt(wave) + 20) => [200, 540, 880].map((y) => Math.round(seaAt(wave, y, now)));
+    const profile = (wave: Wave) => [200, 540, 880].map((y) => Math.round(seaAt(wave, y, standsAt(wave) + 20)));
     const near = (value: number, wanted: number) => Math.abs(value - wanted) < 45;
     const shapes = { plain: profile(waveOf("plain", 800)), slanted: profile(waveOf("slanted", 440, 0)), other: profile(waveOf("slanted", 440, 1080)), gap: profile(waveOf("gap", 440)), tongue: profile(waveOf("tongue", 440)), double: profile(waveOf("double", 500)), big: profile(waveOf("big", 400)), quick: profile(waveOf("quick", 700)) };
     check(

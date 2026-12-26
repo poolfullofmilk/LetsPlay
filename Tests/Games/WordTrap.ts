@@ -14,7 +14,7 @@ const padOf = (field: Field, shape: Shape): Point => {
     return { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
 };
 const rightOf = (field: Field) => padOf(field, answerOf(field));
-const wrongOf = (field: Field) => padOf(field, shapes.find((shape) => shape !== answerOf(field))!);
+const wrongOf = (field: Field) => padOf(field, field.pads.find((shape) => shape !== answerOf(field))!);
 
 const clickAt = (game: WordTrapGame, slot: number, spot: Point, now: number, lag = 0) => {
     const effects: Effect[] = [];
@@ -63,7 +63,7 @@ const fieldChecks = (check: Check) => {
     let traps = 0;
     let all = 0;
     let badPads = 0;
-    const orders = new Set<string>();
+    const [orders, dealt] = [new Set<string>(), new Set<Shape>()];
     for (let seed = 1; seed <= 400; seed++) {
         const random = seeded(seed);
         for (let round = 1; round <= rounds; round++) {
@@ -73,13 +73,14 @@ const fieldChecks = (check: Check) => {
             if (round <= seeFirst && field.task !== "see") early++;
             if (round > seeFirst) later++;
             if (round > seeFirst && field.task === "says") says++;
-            if ([...field.pads].sort().join() !== [...shapes].sort().join() || !shapes.includes(field.word) || field.until - field.at !== roundFor) badPads++;
+            if (new Set(field.pads).size !== 4 || ![field.shape, field.word].every((shape) => field.pads.includes(shape)) || field.until - field.at !== roundFor) badPads++;
+            for (const shape of field.pads) dealt.add(shape);
             orders.add(field.pads.join());
         }
     }
     check("the first three rounds ask what you see, later ones see or says about evenly", early === 0 && says / later > 0.45 && says / later < 0.55, `${Math.round((100 * says) / later)}% says`);
     check("the word names another shape about 75% of rounds, the same shape otherwise", traps / all > 0.72 && traps / all < 0.78, `${Math.round((100 * traps) / all)}% traps`);
-    check("the pads are the four shapes, shuffled each round", badPads === 0 && orders.size === 24, `${orders.size} orders`);
+    check("the pads are four of the eight shapes, the shape and the word among them, other ones each round", badPads === 0 && dealt.size === shapes.length && orders.size > 300, `${orders.size} orders`);
 };
 
 const sameChecks = (check: Check) => {

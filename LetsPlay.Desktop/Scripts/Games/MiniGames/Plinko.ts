@@ -3,9 +3,11 @@ import { apart, clamp, nearestOn } from "../Geometry.ts";
 import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
 import { between, newSeed, pick, seeded, shuffle, whole } from "../Random.ts";
 import { type Paint, type Spot, block, disc, flood, line, ring, shade, shape, stars, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardWidth, colours, countText, domed, drawFinds, drawGlow, drawLayer, drawNotice, drawPop, drawRound, drawText, ease, pointerSize, sizes, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardWidth, colours, countText, domed, drawFinds, drawGlow, drawLayer, drawNotice, drawPop, drawRound, drawStill, drawText, ease, fadeFor, pillHeight, pointerSize, sizes, terrain, phaseOf } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
 import { answerFor, grace, lead, zeros, allHidden } from "../Rounds.ts";
+import { drawArcade, drawHopping, drawLit, drawPegs, drawSpinners, drawVelvet, stirArcade } from "../Toy/Places/Plinko.ts";
+import { layAhead } from "../Toy/Toys.ts";
 import { type Rotor, armRadius, armsAt, drawRotor, hubRadius, spinSpeed } from "./MiniGolf.ts";
 
 interface Drop {
@@ -27,6 +29,7 @@ export interface PlinkoGame extends MiniGameState {
     random: Random;
     order: Kind[];
     drop: Drop;
+    next: Drop | null;
     picks: Map<number, number>;
     fall: Fall | null;
     paid: Set<number>;
@@ -38,6 +41,7 @@ export interface PlinkoGame extends MiniGameState {
 interface PlinkoView {
     endsAt: number;
     drop: Drop;
+    next: Drop | null;
     picked: number[];
     fall: Fall | null;
     points: BySlot;
@@ -77,7 +81,13 @@ interface Rail {
     to: Point;
 }
 
-const looks = [
+export interface BoardLook {
+    back: readonly string[];
+    rail: string;
+    rays: string;
+}
+
+const looks: readonly BoardLook[] = [
     { back: ["#16263f", "#1f2a52", "#2a2250"], rail: "#5d86c9", rays: "#7f8fe0" },
     { back: ["#10343a", "#17454a", "#1c3a52"], rail: "#4f9c95", rays: "#6fd0c8" },
     { back: ["#341b3e", "#462250", "#2f2050"], rail: "#a366b5", rays: "#c98ae0" },
@@ -86,13 +96,12 @@ const looks = [
     { back: ["#3d2a16", "#53381c", "#4a2a2a"], rail: "#b5823f", rays: "#e0b36f" },
 ];
 
-
 interface Peg extends Point {
     radius: number;
     kept: number;
 }
 
-interface Board {
+export interface Board {
     pegs: Peg[];
     rails: Rail[];
     wheels: Rotor[];
@@ -115,7 +124,7 @@ interface Plan {
 const wide = field.right - field.left;
 const acrossAt = (share: number): number => field.left + share * wide;
 const rowsAt = (from: number, count: number, every = 64): number[] => Array.from({ length: count }, (_, row) => from + row * every);
-const ringOf = (x: number, y: number, reach: number, count: number, turn = 0): Raw[] => Array.from({ length: count }, (_, part): Raw => [x + Math.cos(turn + (part * Math.PI * 2) / count) * reach, y + Math.sin(turn + (part * Math.PI * 2) / count) * reach]);
+const ringOf = (x: number, y: number, reach: number, count: number, turn: number): Raw[] => Array.from({ length: count }, (_, part): Raw => [x + Math.cos(turn + (part * Math.PI * 2) / count) * reach, y + Math.sin(turn + (part * Math.PI * 2) / count) * reach]);
 
 const pegRows = (random: Random, rows: readonly number[], gone = 0.1, big = 0.07): Raw[] =>
     rows.flatMap((y, row) =>
@@ -244,10 +253,10 @@ export const slidersAt = ({ sliders }: Pick<Board, "sliders">, since: number): P
         return { x: boardWidth / 2 + (turns % 1 < 0.5 ? 1 : -1) * 4 * part * (1 - part) * most, y };
     });
 
-export const slotAt = (x: number): number => clamp(Math.floor((x - field.left) / slotWide), 0, slotCount - 1);
+const slotAt = (x: number): number => clamp(Math.floor((x - field.left) / slotWide), 0, slotCount - 1);
 export const slotX = (slot: number): number => field.left + (slot + 0.5) * slotWide;
 
-export const hopsAt = (drop: Drop, now: number): number => (boardOf(drop).hops ? Math.max(0, Math.floor((now - drop.at) / hopEvery)) : 0);
+const hopsAt = (drop: Drop, now: number): number => (boardOf(drop).hops ? Math.max(0, Math.floor((now - drop.at) / hopEvery)) : 0);
 export const worthAt = (drop: Drop, slot: number, at: number): number => boardOf(drop).values[(((slot - hopsAt(drop, at)) % slotCount) + slotCount) % slotCount];
 
 interface Landing {
@@ -375,9 +384,8 @@ const orderOf = (random: Random): Kind[] => {
 
 const dropOf = (random: Random, order: readonly Kind[], round: number, at: number): Drop => ({ seed: newSeed(random), kind: order[round - 1], round, at, until: at + pickFor });
 
-const startDrop = (game: PlinkoGame, effects: Effect[]) => {
-    game.drop = dropOf(game.random, game.order, game.drop.round + 1, game.nextAt);
-    Object.assign(game, { picks: new Map(), fall: null, paid: new Set() });
+const startDrop = (game: PlinkoGame, next: Drop, effects: Effect[]) => {
+    Object.assign(game, { drop: next, next: null, picks: new Map(), fall: null, paid: new Set() });
     effects.push({ kind: "note", text: `Started Round ${game.drop.round} Of ${rounds}` });
 };
 
@@ -386,6 +394,7 @@ const lock = (game: PlinkoGame, effects: Effect[]) => {
     game.fall = { starts: startsOf(new Map([...game.picks].filter(([slot]) => game.slots.includes(slot)))), at: drop.until + dropAfter };
     const { hits, landings, endsAt } = fallenOf(drop, game.fall);
     game.nextAt = endsAt + showFor;
+    game.next = drop.round < rounds ? dropOf(game.random, game.order, drop.round + 1, game.nextAt) : null;
     effects.push({ kind: "sound", name: "glide", at: game.fall.at });
     for (const { slot, at } of hits) effects.push({ kind: "sound", name: "tick", slot, at });
     for (const [slot, landing] of Object.entries(landings)) {
@@ -532,17 +541,26 @@ const paintArcade = (context: Paint) => {
 
 const still = { best: "#c98a1e", tones: ["#2c4a78", "#4a3a78", "#2a5f70"] };
 const live = { best: "#ffab12", tones: ["#2b61b8", "#6443b4", "#21808f"] };
+const cellsOf = (worth: readonly number[], hopped: number) => {
+    const [whole, share] = [Math.floor(hopped), hopped % 1];
+    return Array.from({ length: slotCount + (share ? 1 : 0) }, (_, place) => {
+        const slot = place - (share ? 1 : 0);
+        const index = (((slot - whole) % slotCount) + slotCount) % slotCount;
+        return { x: field.left + (slot + share) * slotWide, index, value: worth[index] };
+    });
+};
+const drawWorth = (context: Paint, cells: ReturnType<typeof cellsOf>) => {
+    for (const { x, value } of cells) if (x > field.left - slotWide / 2 && x < field.right - slotWide / 2) drawText(context, String(value), x + slotWide / 2, field.sills + 44, { size: sizes.heading, weight: 700, align: "center" });
+};
 const drawTray = (context: Paint, worth: readonly number[], hopped: number, { best: gold, tones }: typeof still) => {
     const { left, right, sills, floor } = field;
     const best = Math.max(...worth);
-    const [whole, share] = [Math.floor(hopped), hopped % 1];
-    for (let slot = share ? -1 : 0; slot < slotCount; slot++) {
-        const index = (((slot - whole) % slotCount) + slotCount) % slotCount;
-        const [x, value] = [left + (slot + share) * slotWide, worth[index]];
+    const cells = cellsOf(worth, hopped);
+    for (const { x, index, value } of cells) {
         const [from, to] = [Math.max(left, x), Math.min(right, x + slotWide)];
         block(context, value === best ? gold : tones[index % tones.length], from, sills + 4, to - from, floor - sills - 4, 0);
-        if (to - from > slotWide / 2) drawText(context, String(value), x + slotWide / 2, sills + 44, { size: sizes.heading, weight: 700, align: "center" });
     }
+    drawWorth(context, cells);
     for (let sill = 1; sill < slotCount; sill++) {
         line(context, "#8a6420", 10, [[left + sill * slotWide, sills], [left + sill * slotWide, floor - 5]]);
         line(context, "#f0cb78", 5, [[left + sill * slotWide - 1, sills], [left + sill * slotWide - 1, floor - 6]]);
@@ -595,10 +613,14 @@ const bulbsRound = (() => {
     });
 })();
 
-const drawBulbs = (context: Paint, now: number, lively: boolean) => {
-    const step = now / (lively ? 70 : 190);
+const drawBulbs = (context: Paint, now: number, lively: boolean, isBuilt: boolean) => {
+    const step = phaseOf("plinko bulbs", 1 / (lively ? 70 : 190), now);
     for (const [bulb, [x, y]] of bulbsRound.entries()) {
         const lit = clamp(1.6 - ((((bulb - step) % 6) + 6) % 6) * 0.6, 0, 1);
+        if (isBuilt) {
+            if (lit > 0) drawLit(context, x, y, lit);
+            continue;
+        }
         if (lit > 0) disc(context, alpha("#ffdf8a", 0.3 * lit), x, y, 19);
         disc(context, lit > 0.3 ? "#fff3c9" : "#c9995a", x, y, 8);
     }
@@ -654,6 +676,7 @@ const drawMachines = (context: Paint, now: number) => {
 
 const drawSlider = (context: Paint, { x, y }: Point) => {
     const ends: Spot[] = [[x - slider.half, y], [x + slider.half, y]];
+    line(context, alpha(colours.chrome, 0.24), slider.radius * 2 + 6, ends.map(([endX, endY]): Spot => [endX + 7, endY + 11]));
     line(context, alpha(colours.chrome, 0.4), slider.radius * 2 + 10, ends);
     line(context, "#d9574a", slider.radius * 2, ends);
     line(context, "#f79a86", 7, [[x - slider.half, y - 5], [x + slider.half, y - 5]]);
@@ -663,6 +686,7 @@ const drawSlider = (context: Paint, { x, y }: Point) => {
 const drawToken = (context: Paint, slot: number, { x, y }: Point, yours: boolean, strength = 1) => {
     const base = context.globalAlpha;
     context.globalAlpha = base * strength;
+    drawStill(context, "shadow plinko ball", [x + 10, y + 15, 56, 56], (still) => shade(still, 0, 0, ballRadius * 1.1, ballRadius, 0, 0.6));
     disc(context, yours ? colours.text : alpha(colours.chrome, 0.35), x, y, ballRadius + 3);
     disc(context, domed(context, lookOf(slot).colour, x, y, ballRadius), x, y, ballRadius);
     disc(context, colours.page, x, y, 12);
@@ -686,7 +710,6 @@ const drawFall = (context: Paint, view: PlinkoView, fall: Fall, now: number, you
         const rest = landing ? restingAt(landing) : spot;
         drawToken(context, slot, { x: spot.x + (rest.x - spot.x) * rested, y: spot.y + (rest.y - spot.y) * rested }, slot === you);
     }
-    return landings;
 };
 
 const hitFor = 260;
@@ -695,13 +718,9 @@ const drawHits = (context: Paint, { hits }: Fallen, now: number) => {
 };
 
 const drawWins = (context: Paint, view: PlinkoView, landings: Fallen["landings"], now: number, you: number | undefined) => {
-    for (const [key, landing] of Object.entries(landings)) {
-        const [slot, value, age] = [Number(key), worthAt(view.drop, landing.slot, landing.at), now - landing.at];
-        if (!value || age < 0) continue;
-        const big = isJackpot(view.drop, landing);
-        drawBurst(context, slotX(landing.slot), field.sills + 30, big ? 210 : 90, big ? colours.warning : lookOf(slot).colour, age / 900, big ? 22 : 10);
-        drawPop(context, big ? `Jackpot +${value}` : `+${value}`, slotX(landing.slot) + (slot === you || big ? 0 : 30), field.sills - 18 - landing.place * 26, age / 2.2, slot === you || big ? colours.warning : lookOf(slot).colour);
-    }
+    const wins = Object.entries(landings).map(([key, landing]) => ({ slot: Number(key), value: worthAt(view.drop, landing.slot, landing.at), age: now - landing.at, big: isJackpot(view.drop, landing), x: slotX(landing.slot), place: landing.place })).filter(({ value, age }) => value && age >= 0);
+    for (const { slot, age, big, x } of wins) drawBurst(context, x, field.sills + 30, big ? 210 : 90, big ? colours.warning : lookOf(slot).colour, age / 900, big ? 22 : 10);
+    for (const { slot, value, age, big, x, place } of wins) drawPop(context, big ? `Jackpot +${value}` : `+${value}`, x, field.sills - 106 + (place % 3) * 44, age / 2.2, slot === you || big ? colours.warning : `color-mix(in srgb, ${lookOf(slot).colour} 60%, white)`);
 };
 
 const previewFor = 1000;
@@ -712,8 +731,9 @@ const drawPreview = (context: Paint, drop: Drop, slot: number, x: number, now: n
 };
 
 const curtainFor = 320;
-const drawCurtain = (context: Paint, shut: number) => {
+const drawCurtain = (context: Paint, shut: number, isBuilt: boolean) => {
     if (shut <= 0) return;
+    if (isBuilt) return drawVelvet(context, shut);
     const { left, right, top, floor } = field;
     const half = ((right - left) / 2) * shut;
     for (const side of [0, 1])
@@ -735,11 +755,12 @@ export default {
     track: "arcade",
     mouse: "point",
     air: "glitter",
-    noticeTop: belowRound,
+    noticeTop: belowRound + pillHeight,
+    luckySpots: () => [[175, 240], [318, 440], [318, 230], [1640, 270], [1850, 240]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => {
         const order = orderOf(random);
-        return { slots, random, order, drop: dropOf(random, order, 1, Math.round(goAt)), picks: new Map(), fall: null, paid: new Set(), nextAt: 0, points: zeros(slots), jackpots: zeros(slots) };
+        return { slots, random, order, drop: dropOf(random, order, 1, Math.round(goAt)), next: null, picks: new Map(), fall: null, paid: new Set(), nextAt: 0, points: zeros(slots), jackpots: zeros(slots) };
     },
 
     tick: (game, now, _positions, _lags, effects) => {
@@ -748,7 +769,7 @@ export default {
             return;
         }
         pay(game, game.fall, now);
-        if (game.drop.round < rounds && now >= game.nextAt - lead) startDrop(game, effects);
+        if (game.next && now >= game.nextAt - lead) startDrop(game, game.next, effects);
     },
 
     click: (game, slot, message, now, effects) => {
@@ -764,6 +785,7 @@ export default {
     view: (game) => ({
         endsAt: game.fall ? game.nextAt : game.drop.until,
         drop: game.drop,
+        next: game.next,
         picked: game.slots.filter((slot) => game.picks.has(slot)),
         fall: game.fall,
         points: game.points,
@@ -785,26 +807,38 @@ export default {
     draw: (context, view, page) => {
         const { now, you } = page;
         const { drop, fall } = view;
-        drawLayer(context, "plinko", "arcade", paintArcade);
-        drawWheel(context, now);
-        drawMachines(context, now);
-        drawLayer(context, "plinkoBoard", `${drop.seed} ${drop.round}`, (layer) => paintBoard(layer, drop), 1.35);
+        const isBuilt = drawArcade(context, bulbsRound);
+        if (isBuilt) stirArcade(context, now);
+        else {
+            drawLayer(context, "plinko", "arcade", paintArcade);
+            drawWheel(context, now);
+            drawMachines(context, now);
+        }
+        const drawBoard = (shown: Drop) => drawPegs(context, shown.round % 2, `${shown.seed} ${shown.round}`, boardOf(shown), looks[boardOf(shown).look]);
+        if (!isBuilt || !drawBoard(drop)) drawLayer(context, "plinkoBoard", `${drop.seed} ${drop.round}`, (layer) => paintBoard(layer, drop), 1.35);
+        const { next } = view;
+        if (next) layAhead(`plinko ${next.round} ${next.seed}`, () => drawBoard(next));
         const playing = you !== undefined && view.points[you] !== undefined;
         const pointer = playing ? (page.pointer ?? page.positions?.[you]) : undefined;
         const board = boardOf(drop);
         const hopping = board.hops && now > drop.at ? hopsAt(drop, now) - 1 + ease((((now - drop.at) % hopEvery) + 1) / hopFor) : 0;
-        if (board.hops) drawTray(context, board.values, Math.max(0, hopping), live);
+        const cells = cellsOf(board.values, Math.max(0, hopping));
+        if (isBuilt) {
+            if (board.hops) drawHopping(context, cells);
+            drawWorth(context, cells);
+        } else if (board.hops) drawTray(context, board.values, Math.max(0, hopping), live);
         const best = field.left + (((board.values.indexOf(Math.max(...board.values)) + Math.max(0, hopping)) % slotCount) + 0.5) * slotWide;
         block(context, alpha(colours.warning, 0.16 + 0.12 * Math.sin(now / 260)), best - slotWide / 2 + 6, field.sills + 4, slotWide - 12, field.floor - field.sills - 8, 10);
         const landings = fall ? fallenOf(drop, fall).landings : {};
-        drawBulbs(context, now, Object.values(landings).some((landing) => now >= landing.at && isJackpot(drop, landing)));
+        drawBulbs(context, now, Object.values(landings).some((landing) => now >= landing.at && isJackpot(drop, landing)), isBuilt);
         drawRound(context, drop.round, rounds);
         context.save();
         context.beginPath();
         context.roundRect(field.left, field.top, field.right - field.left, field.floor - field.top, 18);
         context.clip();
         for (const spot of slidersAt(board, now - drop.at)) drawSlider(context, spot);
-        for (const wheel of board.wheels) drawRotor(context, wheel, now - drop.at);
+        if (isBuilt) drawSpinners(context, board.wheels.map((wheel) => { const [{ from, to }] = armsAt(wheel, now - drop.at); return [[wheel.x, wheel.y], Math.atan2(to.y - from.y, to.x - from.x)]; }));
+        else for (const wheel of board.wheels) drawRotor(context, wheel, now - drop.at);
         if (fall) drawHits(context, fallenOf(drop, fall), now);
         if (fall) drawFall(context, view, fall, now, you);
         else if (playing) {
@@ -813,12 +847,19 @@ export default {
             if (over !== null && over !== mine) drawPreview(context, drop, you, over, now, false);
             if (mine !== null) (over !== null && over !== mine ? drawToken(context, you, { x: mine, y: dropY }, true) : drawPreview(context, drop, you, mine, now, true));
         }
-        drawCurtain(context, Math.max(drop.round > 1 ? 1 - ease((now - drop.at + lead) / curtainFor) : 0, fall && drop.round < rounds ? ease((now - view.endsAt + lead + curtainFor) / curtainFor) : 0));
+        drawCurtain(context, Math.max(drop.round > 1 ? 1 - ease((now - drop.at + lead) / curtainFor) : 0, fall && drop.round < rounds ? ease((now - view.endsAt + lead + curtainFor) / curtainFor) : 0), isBuilt);
         context.restore();
         drawWins(context, view, landings, now, you);
         const since = now - drop.at;
-        if (since >= 0 && since < toldFor && (board.hops || drop.round === rounds)) drawNotice(context, { text: drop.round === rounds ? "This Round Pays Double" : "The Prizes Move", top: belowRound - 12 });
-        else if (!fall) drawFinds(context, view.picked.map((slot) => ({ slot })), boardWidth / 2, belowRound + 4);
+        if (since >= 0 && since < toldFor && (board.hops || drop.round === rounds)) {
+            context.globalAlpha = ease(Math.min(since, toldFor - since) / fadeFor);
+            drawNotice(context, { text: drop.round === rounds ? "This Round Pays Double" : "The Prizes Move", top: belowRound - 6 });
+            context.globalAlpha = 1;
+        } else if (!fall || now < fall.at) {
+            context.globalAlpha = fall ? ease((fall.at - now) / fadeFor) : 1;
+            drawFinds(context, view.picked.map((slot) => ({ slot })), boardWidth / 2, belowRound + 4);
+            context.globalAlpha = 1;
+        }
         if (pointer && you !== undefined) drawMarkers(context, [{ slot: you, x: pointer.x, y: pointer.y, size: pointerSize }]);
     },
 

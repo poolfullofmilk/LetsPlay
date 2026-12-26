@@ -51,9 +51,9 @@ const spotChecks = (check: Check) => {
     check("the hoop hangs still, then slides 90 px each way without a jump", still && Math.abs(highest - hoop.y + slideBy) < 1 && Math.abs(lowest - hoop.y - slideBy) < 1 && fastest < 5, `${highest.toFixed(0)} to ${lowest.toFixed(0)}, ${fastest.toFixed(1)} px a frame at most`);
 
     const told = gameOf(2);
-    const early = tickAt(told, endsAt - slideFor - 200);
-    const signals = [tickAt(told, endsAt - slideFor - 150), tickAt(told, endsAt - slideFor)].flat();
-    check("the slide is announced once, 150 ms ahead", !early.length && signals.length === 1 && signals[0].kind === "sound" && signals[0].at === endsAt - slideFor);
+    const early = tickAt(told, endsAt - slideFor - 1200);
+    const signals = [tickAt(told, endsAt - slideFor - 1150), tickAt(told, endsAt - slideFor)].flat();
+    check("the slide is told once, a second ahead", !early.length && signals.length === 1 && signals[0].kind === "sound" && signals[0].at === endsAt - slideFor - 1000);
 };
 
 const flightChecks = (check: Check) => {

@@ -1,7 +1,7 @@
 import type { MiniGame, MiniGameState, Point, Random } from "../Contract.ts";
 import { lagOf } from "../Lag.ts";
 import { apart, clamp, tilesOf } from "../Geometry.ts";
-import { ghostMarks, lead } from "../Rounds.ts";
+import { inRounds, lead } from "../Rounds.ts";
 import { traceSoft } from "../Outline.ts";
 import type { Shape } from "../Players.ts";
 import { drawShape } from "../Players.ts";
@@ -9,6 +9,8 @@ import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { beam, block, disc, line, shape, underfoot, vignette, wash } from "../Scenery.ts";
 import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, cueTop, drawCue, drawGlow, drawLayer, drawStill, drawText, durationText, ease, fadeFor, gap, markers, pillHeight, radii, sizes, strokes, terrain, textWidth, tileGap } from "../Theme.ts";
+import { cellar, drawShaft, layDisco, liveDisco } from "../Toy/Places/ColorCall.ts";
+import { drawToyLayer } from "../Toy/Toys.ts";
 
 interface Kind {
     name: string;
@@ -61,6 +63,7 @@ interface ColorCallView {
     out: { [slot: number]: number | undefined };
 }
 
+export const rounds = 2;
 export const length = 45000;
 export const columns = 8;
 export const rows = 4;
@@ -139,13 +142,11 @@ interface Shown {
 
 const tilesAt = (view: ColorCallView, now: number) => {
     const tiles: Shown[] = [];
-    if (view.last && now < view.backAt + fadeFor) {
-        const left = 1 - ease((now - view.backAt) / fadeFor);
+    if (view.last && now < view.backAt + fadeFor)
         for (let tile = 0; tile < view.last.layout.length; tile++) {
             const kind = Number(view.last.layout[tile]);
-            if (stays(view.last, kind)) tiles.push({ tile, kind, alpha: left });
+            if (stays(view.last, kind)) tiles.push({ tile, kind, alpha: 1 });
         }
-    }
     if (now < view.backAt) return tiles;
     const shown = ease((now - view.backAt) / fadeFor);
     const dropped = view.kind !== null && now >= view.dropAt;
@@ -164,29 +165,30 @@ const paintTile = (context: Paint, fill: string, inset = 0, down = 0) => {
     context.fill();
 };
 
+const paintGlass = (still: Paint, kind: number) => {
+    paintTile(still, colours.lifted, 0, 13);
+    paintTile(still, colours.surface);
+    paintTile(still, alpha(kinds[kind].colour, 0.3));
+    still.lineWidth = strokes.hair;
+    still.strokeStyle = colours.lineStrong;
+    paintTile(still, "transparent", 2);
+    still.stroke();
+    block(still, alpha("#ffffff", 0.16), 16 - tileSize / 2, 9 - tileSize / 2, tileSize - 32, 4, 2);
+};
+
 const drawTiles = (context: Paint, tiles: readonly Shown[], now: number) => {
     for (const { tile, kind, alpha: strength } of tiles) {
         const { x, y } = centreOf(tile);
         context.globalAlpha = strength;
-        drawStill(context, `color tile ${kind}`, [x, y, tileSize + 4, tileSize + 30], (still) => {
-            paintTile(still, colours.lifted, 0, 13);
-            paintTile(still, colours.surface);
-            paintTile(still, alpha(kinds[kind].colour, 0.3));
-            still.lineWidth = strokes.hair;
-            still.strokeStyle = colours.lineStrong;
-            paintTile(still, "transparent", 2);
-            still.stroke();
-            block(still, alpha("#ffffff", 0.16), 16 - tileSize / 2, 9 - tileSize / 2, tileSize - 32, 4, 2);
-        });
-        drawStill(context, `color light ${kind}`, [x + Math.cos(now / 900 + tile * 1.3) * 13, y + Math.sin(now / 1100 + tile * 2.1) * 13, tileSize, tileSize], (still) => {
-            for (const [inset, light] of [[22, 0.07], [38, 0.07], [54, 0.08]]) paintTile(still, alpha(kinds[kind].colour, light), inset);
-        });
+        drawStill(context, `color tile ${kind}`, [x, y, tileSize + 4, tileSize + 30], (still) => paintGlass(still, kind));
+        drawStill(context, `color light ${kind}`, [x + Math.cos(now / 900 + tile * 1.3) * 13, y + Math.sin(now / 1100 + tile * 2.1) * 13, tileSize - 40, tileSize - 40], (still) => drawGlow(still, 0, 0, tileSize / 2 - 20, kinds[kind].colour), 1);
         drawStill(context, `color mark ${kind}`, [x, y, symbolSize * 3, symbolSize * 3], (still) => drawKind(still, kind, { x: 0, y: 0 }, symbolSize));
     }
     context.globalAlpha = 1;
 };
 
 const fallFor = 700;
+const sinkFor = 900;
 const breakRandom = seeded(5);
 const breaks = Array.from({ length: columns * rows }, () => {
     const reach = tileSize / 2 - tileGap / 2;
@@ -196,6 +198,17 @@ const breaks = Array.from({ length: columns * rows }, () => {
     });
     return { hub: { x: between(breakRandom, -36, 36), y: between(breakRandom, -36, 36) }, rim };
 });
+
+const paintFalling = (still: Paint, kind: number) => {
+    paintGlass(still, kind);
+    drawKind(still, kind, { x: 0, y: 0 }, symbolSize);
+};
+
+const drawSinking = (context: Paint, view: ColorCallView, isOpen: boolean, now: number) => {
+    const share = view.kind === null ? -1 : (now - view.dropAt) / sinkFor;
+    const falls = share < 0 || share >= 1 ? [] : [...view.layout].flatMap((digit, tile) => (stays(view, Number(digit)) ? [] : [{ ...centreOf(tile), kind: Number(digit), tile }]));
+    drawShaft(context, now, isOpen, falls, share, paintFalling);
+};
 
 const drawFalling = (context: Paint, view: ColorCallView, now: number) => {
     const share = (now - view.dropAt) / fallFor;
@@ -391,7 +404,7 @@ const drawCall = (context: CanvasRenderingContext2D, view: ColorCallView, now: n
     context.globalAlpha = 1;
 };
 
-export default {
+export const oneFloor = {
     id: "colorCall",
     title: "Color Call",
     rules: ["Run to the tile that is called", "Later calls try to trick you"],
@@ -406,7 +419,7 @@ export default {
         random,
         slots,
         endsAt: goAt + length,
-        starts: Object.fromEntries(slots.map((slot) => [slot, onGrid(spots[slot])])),
+        starts: Object.fromEntries(shuffle(random, slots).map((slot, place) => [slot, onGrid(spots[slots[place]])])),
         number: 1,
         layout: layoutOf(random),
         backAt: 0,
@@ -489,7 +502,7 @@ export default {
         out: game.out,
     }),
 
-    marks: ghostMarks,
+    marks: (game) => Object.fromEntries(game.slots.map((slot) => [slot, { ghost: true }])),
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot] }),
 
@@ -503,12 +516,19 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "colorCall", "club", paintClub);
-        drawBeams(context, page.now);
-        drawDancers(context, page.now);
-        drawFalling(context, view, page.now);
-        drawTiles(context, tilesAt(view, page.now), page.now);
-        drawBall(context, page.now);
+        const tiles = tilesAt(view, page.now);
+        const isLaid = drawToyLayer(context, "colorCall", "disco", layDisco, cellar);
+        if (isLaid) {
+            drawSinking(context, view, tiles.length < view.layout.length || tiles.some(({ alpha: strength }) => strength < 1), page.now);
+            liveDisco(context, page.now);
+        } else {
+            drawLayer(context, "colorCall", "club", paintClub);
+            drawBeams(context, page.now);
+            drawDancers(context, page.now);
+            drawFalling(context, view, page.now);
+        }
+        drawTiles(context, tiles, page.now);
+        if (!isLaid) drawBall(context, page.now);
         underfoot(context, page.positions);
         drawCall(context, view, page.now);
     },
@@ -533,3 +553,5 @@ export default {
         }),
     }),
 } satisfies MiniGame<ColorCallGame, ColorCallView>;
+
+export default inRounds(oneFloor, rounds, "closest", (points) => `${points} Outlasted`);

@@ -30,8 +30,8 @@ const facing = (game: BroadsideGame, ships: { [slot: number]: Point & { way: num
     for (const [slot, ship] of Object.entries(ships)) game.courses[Number(slot)] = { ...ship };
 };
 
-const volley = (game: BroadsideGame, at: number, ships: { [slot: number]: Point }, lags: Lags = {}, by = 0) =>
-    sail(game, at, at + 900, (now) => Object.fromEntries(Object.entries(ships).map(([slot, spot]) => [slot, { ...spot, dashing: Number(slot) === by && now < at + 300 }])), lags);
+const volley = (game: BroadsideGame, at: number, ships: { [slot: number]: Point }) =>
+    sail(game, at, at + 900, (now) => Object.fromEntries(Object.entries(ships).map(([slot, spot]) => [slot, { ...spot, dashing: Number(slot) === 0 && now < at + 300 }])));
 
 const play = (count: number, seed: number, lasts: number, watch?: (game: BroadsideGame, now: number, positions: Positions) => void) => {
     const game = Object.assign(gameOf(count, seed), { endsAt: goAt + lasts });
@@ -171,6 +171,21 @@ const crateChecks = (check: Check) => {
     check("a crate is announced 150 ms ahead and pays 2 to whoever touched it first by their own clock", crateEvery === 6000 && heard && crate.born - goAt - crateFirst < lead + frame * 2 && !sounds(early).includes("gem") && !game.crates[id] && game.points[0] + game.points[1] === cratePoints, `${game.points[0]} and ${game.points[1]}`);
 };
 
+const mendChecks = (check: Check) => {
+    const crates = [0, 1].map((lost) =>
+        Array.from({ length: 80 }, (_, seed) => {
+            const game = Object.assign(gameOf(2, seed), { perils: [], crateAt: goAt });
+            game.planks[1] -= lost;
+            tickAt(game, goAt, { 0: { x: 300, y: 300 }, 1: { x: 1600, y: 900 } });
+            return { game, crate: Object.values(game.crates)[0] };
+        }),
+    );
+    const [whole, hurt] = crates.map((each) => each.filter(({ crate }) => crate.mends));
+    const { game, crate } = hurt[0];
+    const effects = sail(game, crate.born, crate.born + 300, () => ({ 1: { x: crate.x, y: crate.y } }));
+    check("a crate with a heart comes only while somebody is hurt, pays 2 and mends the ship", !whole.length && hurt.length > 20 && hurt.length < 45 && game.planks[1] === planksFull && game.points[1] === cratePoints && sounds(effects).includes("heal 1"), `${whole.length} and ${hurt.length} of 80`);
+};
+
 const roundChecks = (check: Check) => {
     const ranked = quiet(3);
     Object.assign(ranked.points, { 0: 7, 1: 12, 2: 1 });
@@ -231,6 +246,7 @@ export async function run({ check, fakeContext }: Harness) {
     perilChecks(check);
     lagChecks(check);
     crateChecks(check);
+    mendChecks(check);
     roundChecks(check);
     drawChecks(check, fakeContext);
 }

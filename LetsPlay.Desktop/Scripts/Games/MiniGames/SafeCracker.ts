@@ -4,9 +4,14 @@ import { apart, clamp } from "../Geometry.ts";
 import { drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { answerFor, answerSlack, firstAfter, grace, lead, zeros, allHidden, placePoints } from "../Rounds.ts";
+import { pointsOf } from "./QuickDraw.ts";
 import { type Paint, beam, block, disc, fadeDown, flame, flood, glint, line, pool, ring, shade, shadow, shape, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, domed, drawGlow, drawLayer, drawPlate, drawPop, drawResultCards, drawRound, drawText, durationText, ease, fadeFor, pointerSize, popFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, domed, drawGlow, drawLayer, drawPlate, drawPop, drawResultCards, drawRound, drawStill, drawText, durationText, ease, fadeFor, glideOf, pointerSize, popFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
 import { bounceIn, drawBurst } from "../Toon.ts";
+import { showToy } from "../Toy/Front.ts";
+import * as toy from "../Toy/Places/SafeCracker.ts";
+import { puffedToy } from "../Toy/Puffed.ts";
+import { hasToys, layAhead } from "../Toy/Toys.ts";
 import { drawPicture, drawSign, pictureWords } from "./Pictures.ts";
 
 export type Kind = "plain" | "slow" | "turning" | "creeping" | "compass" | "warm" | "lying" | "shy" | "rings" | "any" | "dark";
@@ -22,7 +27,7 @@ export interface Safe {
     until: number;
 }
 
-export interface Crack {
+interface Crack {
     found: number[];
     heard: number;
     since: number;
@@ -45,10 +50,17 @@ export interface SafeCrackerGame extends MiniGameState {
     fastest: SomeSlots;
 }
 
+interface Coming {
+    kind: Kind;
+    loot: string;
+    bolts: number;
+}
+
 interface SafeCrackerView {
     endsAt: number;
     round: number;
     safe: Safe | null;
+    next: Coming | null;
     open: BySlot;
     times: BySlot;
     endedAt: number | null;
@@ -100,7 +112,7 @@ export const numbersOf = (random: Random, count: number): number[] => {
 };
 
 export const ringReach = [163, 217, 271];
-export const ringAt = (spot: Point): number => clamp(Math.floor((apart(spot, dial) - 136) / 54), 0, 2);
+const ringAt = (spot: Point): number => clamp(Math.floor((apart(spot, dial) - 136) / 54), 0, 2);
 
 const spinOf = ({ kind, at }: Safe, now: number): number => (kind === "turning" ? (Math.max(0, now - at) / 1000) * turnsBy : 0);
 
@@ -132,8 +144,6 @@ export const tried = (crack: Crack, safe: Safe, spot: Point, at: number): Crack 
 
 export const fresh = (at: number): Crack => ({ found: [], heard: at, since: at, jammed: null, tries: 0 });
 
-const prizeOf = (times: BySlot, slot: number): number => placePoints[Object.values(times).filter((time) => time < times[slot]).length] ?? 0;
-
 const startRound = (game: SafeCrackerGame, effects: Effect[]) => {
     const { bolts, time } = safes[game.round];
     const [kind, loot] = [game.kinds[game.round], game.loot[game.round]];
@@ -149,7 +159,7 @@ const settle = (game: SafeCrackerGame, now: number, effects: Effect[]) => {
     for (const slot of game.slots) {
         const time = game.times[slot];
         if (time === undefined) continue;
-        game.points[slot] = (game.points[slot] ?? 0) + prizeOf(game.times, slot);
+        game.points[slot] = (game.points[slot] ?? 0) + pointsOf(game.times, slot);
         game.fastest[slot] = Math.min(game.fastest[slot] ?? time, time);
     }
     game.endedAt = Math.round(now);
@@ -165,11 +175,11 @@ export const crackOn = (safe: Safe, { you, now, secret, clickedAt, pointer }: Pi
     const said = isCrack(secret) ? secret : fresh(safe.at);
     const key = `${you} ${safe.at}`;
     if (turns.key !== key) turns = { key, last: 0, list: [] };
-    turns.list = turns.list.filter((turn) => turn.at > said.heard + (said.heard > safe.at ? answerSlack : 0) && now - turn.at < answerFor);
     if (pointer && clickedAt !== undefined && clickedAt !== turns.last) {
         turns.last = clickedAt;
         if (clickedAt >= safe.at && clickedAt < safe.until && apart(pointer, dial) > deadReach) turns.list.push({ spot: { x: pointer.x, y: pointer.y }, at: Math.round(clickedAt) });
     }
+    turns.list = turns.list.filter((turn) => turn.at > said.heard + (said.heard > safe.at ? answerSlack : 0) && now - turn.at < answerFor);
     return turns.list.reduce((crack, turn) => tried(crack, safe, turn.spot, turn.at), said);
 };
 
@@ -282,12 +292,16 @@ const drawMouse = (context: Paint, now: number) => {
 
 const boltAngle = (count: number, bolt: number): number => (bolt - (count - 1) / 2) * 0.42;
 
-const drawBolts = (context: Paint, safe: Safe, open: number, since: number, now: number) => {
-    safe.numbers.forEach((_, bolt) => {
+const drawBolts = (context: Paint, { kind, bolts }: Omit<Coming, "loot">, open: number, since: number, now: number) => {
+    for (let bolt = 0; bolt < bolts; bolt++) {
         const back = bolt < open - 1 ? 1 : bolt === open - 1 ? bounceIn((now - since) / 260) : 0;
+        const colour = bolt < open ? colours.good : bolt === open ? colours.warning : "#5a5f66";
+        const [x, y] = [dial.x + Math.cos(boltAngle(bolts, bolt)) * (doorReach + 92), dial.y + Math.sin(boltAngle(bolts, bolt)) * (doorReach + 92)];
+        if (bolt <= open) drawGlow(context, x, y, 46, colour);
+        if (toy.boltToy(context, doors[kind], kind, boltAngle(bolts, bolt), back) && toy.bulbToy(context, x, y, colour, bolt <= open)) continue;
         context.save();
         context.translate(dial.x, dial.y);
-        context.rotate(boltAngle(safe.numbers.length, bolt));
+        context.rotate(boltAngle(bolts, bolt));
         block(context, colours.chrome, doorReach - 4, -27, 66, 54, 10);
         context.beginPath();
         context.rect(doorReach - 60, -40, 124, 80);
@@ -297,12 +311,9 @@ const drawBolts = (context: Paint, safe: Safe, open: number, since: number, now:
         block(context, "#c9d1d8", from + 4, -16, 88, 12, 6);
         for (const groove of [58, 72]) block(context, "#7a838d", from + groove, -20, 5, 40, 0);
         context.restore();
-        const [x, y] = [dial.x + Math.cos(boltAngle(safe.numbers.length, bolt)) * (doorReach + 92), dial.y + Math.sin(boltAngle(safe.numbers.length, bolt)) * (doorReach + 92)];
-        const colour = bolt < open ? colours.good : bolt === open ? colours.warning : "#5a5f66";
-        if (bolt <= open) drawGlow(context, x, y, 46, colour);
         disc(context, colours.chrome, x, y, 17);
         disc(context, domed(context, colour, x, y, 12), x, y, 12);
-    });
+    }
 };
 
 const needle = { key: "", now: 0, near: 0, phase: 0, number: 0, fast: 0 };
@@ -319,7 +330,7 @@ const swungTo = (key: string, kind: Kind, near: number, number: number, now: num
 
 const gaugeReach = 124;
 
-interface Door {
+export interface Door {
     sign: string | null;
     frame: string;
     steel: string;
@@ -344,8 +355,10 @@ export const doors: { [kind in Kind]: Door } = {
 
 const darker = (colour: string, share = 35): string => `color-mix(in srgb, ${colour}, black ${share}%)`;
 
-const drawFrame = (context: Paint, { frame }: Door, kind: Kind, now: number) => {
+const drawFrame = (context: Paint, door: Door, kind: Kind, now: number) => {
+    if (toy.ringToy(context, door, kind) && (kind !== "turning" || toy.gearToys(context, now))) return;
     const { x, y } = dial;
+    const { frame } = door;
     ring(context, darker(frame, 50), 68, x, y, doorReach + 34);
     ring(context, frame, 40, x, y, doorReach + 40);
     for (let rivet = 0; rivet < 24; rivet++) {
@@ -356,6 +369,7 @@ const drawFrame = (context: Paint, { frame }: Door, kind: Kind, now: number) => 
 };
 
 const drawDrips = (context: Paint, colour: string, slimy: boolean, now: number) => {
+    if (toy.dripToys(context, slimy, now)) return;
     for (let drip = -5; drip <= 5; drip++) {
         const along = drip * 58 + (drip % 2) * 12;
         const [x, top] = [dial.x + along, dial.y - Math.sqrt((doorReach + 44) ** 2 - along ** 2)];
@@ -375,23 +389,43 @@ const drawGear = (context: Paint, x: number, y: number, size: number, turn: numb
     disc(context, "#5f3a24", x, y, size * 0.2);
 };
 
+const heatOf = (near: number): string => `#${([[95, 233], [159, 88], [224, 79]] as const).map(([cold, hot]) => Math.round(cold + (hot - cold) * (Math.round(near * 24) / 24)).toString(16).padStart(2, "0")).join("")}`;
+
+const inTube = (context: Paint, heat: string, x: number): CanvasGradient => {
+    const light = context.createLinearGradient(x - 32, 0, x + 32, 0);
+    for (const [at, tone] of [darker(heat, 28), heat, `color-mix(in srgb, ${heat}, white 20%)`, darker(heat, 24)].entries()) light.addColorStop([0, 0.26, 0.4, 1][at], tone);
+    return light;
+};
+
 const drawGauge = (context: Paint, door: Door, kind: Kind, lean: number, near: number, text: string) => {
     const { x, y } = dial;
-    const heat = `color-mix(in srgb, #e9584f ${Math.round(near * 100)}%, #5f9fe0)`;
-    disc(context, darker(door.frame, 50), x, y, gaugeReach + 12);
-    ring(context, kind === "warm" ? heat : door.frame, kind === "warm" ? 14 : 7, x, y, gaugeReach + 6);
-    disc(context, "#1d2530", x, y, gaugeReach);
+    const heat = heatOf(near);
+    const isToy = toy.gaugeToy(context, door, kind);
+    if (!isToy) {
+        disc(context, darker(door.frame, 50), x, y, gaugeReach + 12);
+        ring(context, kind === "warm" ? heat : door.frame, kind === "warm" ? 14 : 7, x, y, gaugeReach + 6);
+        disc(context, "#1d2530", x, y, gaugeReach);
+    }
     if (kind === "warm") {
         drawGlow(context, x, y, gaugeReach * 1.3, heat);
-        block(context, colours.textSoft, x - 24, y - 100, 48, 150, 24);
-        disc(context, colours.textSoft, x, y + 58, 42);
+        if (!isToy) {
+            block(context, colours.textSoft, x - 24, y - 100, 48, 150, 24);
+            disc(context, colours.textSoft, x, y + 58, 42);
+        }
         const high = 16 + near * 116;
-        block(context, heat, x - 14, y + 44 - high, 28, high + 20, 14);
-        disc(context, heat, x, y + 58, 32);
-        for (let mark = 0; mark < 5; mark++) line(context, colours.textSoft, 4, [[x + 36, y - 78 + mark * 26], [x + (mark % 2 ? 48 : 58), y - 78 + mark * 26]]);
+        context.fillStyle = inTube(context, heat, x);
+        context.beginPath();
+        context.roundRect(x - 14, y + 44 - high, 28, high + 20, 14);
+        context.moveTo(x + 32, y + 58);
+        context.arc(x, y + 58, 32, 0, Math.PI * 2);
+        context.fill();
+        disc(context, alpha("#ffffff", 0.3), x - 12, y + 46, 9, 6, -0.7);
+        if (!isToy) for (let mark = 0; mark < 5; mark++) line(context, colours.textSoft, 4, [[x + 36, y - 78 + mark * 26], [x + (mark % 2 ? 48 : 58), y - 78 + mark * 26]]);
         return;
     }
     if (near > 0) drawGlow(context, x, y + 24, gaugeReach * (0.7 + 0.5 * near), colours.warning);
+    drawText(context, text, x, y + 84, { size: sizes.heading, weight: 700, align: "center" });
+    if (isToy && toy.needleToy(context, lean)) return;
     for (let mark = -6; mark <= 6; mark++) {
         const angle = mark * 0.19;
         const from = mark % 3 ? 98 : 90;
@@ -400,7 +434,6 @@ const drawGauge = (context: Paint, door: Door, kind: Kind, lean: number, near: n
     const tip: [number, number] = [x + Math.sin(lean) * 104, y + 34 - Math.cos(lean) * 104];
     line(context, "#e9584f", 8, [[x - Math.sin(lean) * 16, y + 34 + Math.cos(lean) * 16], tip]);
     disc(context, domed(context, "#d9b04a", x, y + 34, 13), x, y + 34, 13);
-    drawText(context, text, x, y + 84, { size: sizes.heading, weight: 700, align: "center" });
     disc(context, alpha("#ffffff", 0.07), x - 34, y - 46, 60, 40, -0.6);
 };
 
@@ -437,15 +470,17 @@ const drawKnob = (context: Paint, { knob, spokes }: Door, lit: string) => {
     block(context, lit, -6, -202, 12, 44, 6);
 };
 
-const drawDial = (context: Paint, door: Door, kind: Kind, spot: Point | undefined, turn: number, spin: number, jam: number) => {
+const drawDial = (context: Paint, door: Door, kind: Kind, spot: Point | undefined, turn: number, spin: number, jam: number, isToy: boolean) => {
     const { x, y } = dial;
     const lit = jam > 0 ? colours.danger : colours.warning;
-    disc(context, darker(door.steel, 25), x, y, 312);
-    ring(context, door.frame, 5, x, y, 309);
-    disc(context, "#232b35", x, y, 298);
+    if (!isToy) {
+        disc(context, darker(door.steel, 25), x, y, 312);
+        ring(context, door.frame, 5, x, y, 309);
+        disc(context, "#232b35", x, y, 298);
+    }
     if (kind === "rings") {
         const on = spot ? ringAt(spot) : -1;
-        for (const [band, reach] of ringReach.entries()) {
+        if (!isToy || !toy.bandsToy(context, on)) for (const [band, reach] of ringReach.entries()) {
             ring(context, band === on ? "#5d6a80" : "#343d4b", 48, x, y, reach);
             for (let mark = 0; mark < 20; mark++) disc(context, band === on ? colours.textSoft : colours.textFaint, x + Math.sin(mark * 0.31416) * reach, y - Math.cos(mark * 0.31416) * reach, mark % 5 ? 3 : 6);
         }
@@ -456,8 +491,10 @@ const drawDial = (context: Paint, door: Door, kind: Kind, spot: Point | undefine
         drawMarks(context, spin);
         context.save();
         context.translate(x, y);
-        context.rotate((turn / marks) * Math.PI * 2);
-        drawKnob(context, door, lit);
+        if (!isToy || !toy.knobToy(context, door, kind, turn) || !toy.arrowToy(context, lit, turn)) {
+            context.rotate((turn / marks) * Math.PI * 2);
+            drawKnob(context, door, lit);
+        }
         context.restore();
     }
     if (kind === "dark") {
@@ -474,8 +511,18 @@ const drawDial = (context: Paint, door: Door, kind: Kind, spot: Point | undefine
     }
 };
 
-const drawDoor = (context: Paint, { steel, frame }: Door, opened: number, paint: () => void) => {
+const drawDoor = (context: Paint, door: Door, kind: Kind, opened: number, paint: (isToy: boolean) => void) => {
+    const { steel, frame } = door;
     const hinge = dial.x - doorReach - 10;
+    context.save();
+    context.translate(hinge, 0);
+    context.scale(1 - 0.86 * opened, 1);
+    context.translate(-hinge, 0);
+    if (opened) toy.sideToys(context, door, kind, (88 * Math.sin(opened * 1.45)) / (1 - 0.86 * opened));
+    const isToy = toy.doorToy(context, door, kind);
+    if (isToy) paint(true);
+    context.restore();
+    if (isToy && toy.hingeToys(context, door, kind)) return;
     context.save();
     context.translate(hinge, 0);
     context.scale(1 - 0.86 * opened, 1);
@@ -483,12 +530,29 @@ const drawDoor = (context: Paint, { steel, frame }: Door, opened: number, paint:
     disc(context, darker(steel), dial.x, dial.y, doorReach);
     disc(context, domed(context, steel, dial.x, dial.y, doorReach), dial.x, dial.y, doorReach - 7);
     for (let rivet = 0; rivet < 20; rivet++) disc(context, `color-mix(in srgb, ${steel}, white 35%)`, dial.x + Math.cos(rivet * 0.31416 + 0.157) * 328, dial.y + Math.sin(rivet * 0.31416 + 0.157) * 328, 6);
-    paint();
+    paint(false);
     context.restore();
     for (const down of [-150, 150]) {
         block(context, darker(frame, 65), hinge - 46, dial.y + down - 38, 66, 76, 14);
         block(context, darker(frame, 25), hinge - 40, dial.y + down - 32, 22, 64, 10);
     }
+};
+
+const drawLoot = (context: CanvasRenderingContext2D, loot: string) => (hasToys() ? showToy(context, puffedToy(loot, 240), dial.x + 40, dial.y - 18) : drawStill(context, `safe loot ${loot}`, [dial.x + 40, dial.y - 18, 270, 298, -14], (still) => drawPicture(still, loot, 0, 0, 240)));
+
+const drawAhead = (context: CanvasRenderingContext2D, next: Coming, now: number) => {
+    const { kind, loot } = next;
+    const door = doors[kind];
+    drawLoot(context, loot);
+    drawFrame(context, door, kind, now);
+    drawDoor(context, door, kind, 0.001, (isToy) => {
+        for (const jam of [0, 1]) drawDial(context, door, kind, undefined, 0, 0, jam, isToy);
+        drawGauge(context, door, kind, 0, 0, "");
+    });
+    if (door.drips) drawDrips(context, door.drips, kind === "creeping", now);
+    for (const open of [0, 1]) drawBolts(context, next, open, 0, now);
+    drawBurst(context, dial.x, dial.y, 360, colours.warning, 0.5, 22);
+    if (door.sign) drawSign(context, door.sign, dial.x, dial.y - doorReach - 24, 1000);
 };
 
 const drawBoxes = (context: CanvasRenderingContext2D, view: SafeCrackerView, page: DrawPage, open: number | null) => {
@@ -498,8 +562,14 @@ const drawBoxes = (context: CanvasRenderingContext2D, view: SafeCrackerView, pag
         const bolts = view.safe?.numbers.length ?? safes[0].bolts;
         const found = slot === page.you && open !== null ? open : (view.open[slot] ?? 0);
         const done = found >= bolts && view.safe !== null;
-        if (done) drawGlow(context, x + boxSize.width / 2, y + boxSize.height / 2, 150, colours.good);
-        drawMarkers(context, [{ slot, x: x + 44, y: y + 44, size: 18 }]);
+        toy.plateToy(context, place, x, y);
+        const lit = ease(glideOf(`safeCrackerDone ${slot}`, done, page.now));
+        if (lit) {
+            context.globalAlpha = lit;
+            drawGlow(context, x + boxSize.width / 2, y + boxSize.height / 2, 150, colours.good);
+            context.globalAlpha = 1;
+        }
+        drawMarkers(context, [{ slot, x: x + 44, y: y + 44, size: 18, mood: done ? "win" : undefined }]);
         if (name) drawPlate(context, name, x + 152, y + 42);
         const mark = ease(shownFor(`safeCrackerFound ${slot}`, `${view.round} ${found}`, page.now) / fadeFor);
         for (let bolt = 0; bolt < bolts; bolt++) {
@@ -519,7 +589,7 @@ export default {
     mouse: "point",
     air: "fireflies",
     noticeTop: belowRound,
-    luckySpots: () => [[400, 190], [400, 700], [1540, 190], [1540, 700], [700, 940]].map(([x, y]) => ({ x, y })),
+    luckySpots: () => [[400, 190], [400, 700], [1540, 190], [1540, 700]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => ({
         random,
@@ -576,6 +646,7 @@ export default {
         endsAt: game.endedAt === null && game.safe ? game.safe.until : game.nextAt,
         round: game.round,
         safe: game.safe,
+        next: game.round < rounds && (!game.safe || game.endedAt !== null) ? { kind: game.kinds[game.round], loot: game.loot[game.round], bolts: safes[game.round].bolts } : null,
         open: Object.fromEntries(Object.entries(game.cracks).map(([slot, crack]) => [slot, crack.found.length])),
         times: game.times,
         endedAt: game.endedAt,
@@ -602,7 +673,8 @@ export default {
 
     draw: (context, view, page) => {
         const { now, you, pointer } = page;
-        const { safe, endedAt } = view;
+        const { safe, next, endedAt } = view;
+        if (next) layAhead(`safeCracker ${view.round + 1} ${next.loot}`, () => drawAhead(context, next, now));
         const plays = you !== undefined && view.points[you] !== undefined;
         const started = safe && now >= safe.at ? safe : null;
         const crack = started && plays ? crackOn(started, page) : null;
@@ -618,25 +690,30 @@ export default {
         const swing = swungTo(`${you} ${safe?.at}`, kind, near, number, now);
         const side = playing && kind === "compass" ? clamp((((targetOf(started, open, now) - number + marks * 1.5) % marks) - marks / 2) / 9, -1, 1) * 1.1 : 0;
         const spin = started ? spinOf(started, now) : 0;
-        const leaving = endedAt === null ? 1 : ease((endedAt + showFor - lead - now) / fadeFor);
-        drawLayer(context, "safeCracker", "room", paintRoom, 1.7);
-        for (const x of [470, 1450]) flame(context, x, 340, now + x, 2.6);
-        beam(context, terrain.cap, 0.12, [470, 300], [960, 560], 30, 420);
-        drawLantern(context, now);
-        drawMouse(context, now);
+        const leaving = endedAt === null || view.round === rounds ? 1 : ease((endedAt + showFor - lead - now) / fadeFor);
+        const staying = endedAt === null || view.round === rounds ? 1 : clamp((endedAt + showFor - lead - now) / 320, 0, 1);
+        const swung = opened >= 0 ? bounceIn((opened - 160) / 620) * (1 - (1 - staying) ** 2) : 0;
+        if (toy.roomLayer(context)) toy.lifeToys(context, now, started && kind === "dark" ? ease((now - started.at) / fadeFor) * leaving : 0, (x, y, reach) => drawGlow(context, x, y, reach, colours.warning));
+        else {
+            drawLayer(context, "safeCracker", "room", paintRoom, 1.7);
+            for (const x of [470, 1450]) flame(context, x, 340, now + x, 2.6);
+            beam(context, terrain.cap, 0.12, [470, 300], [960, 560], 30, 420);
+            drawLantern(context, now);
+            drawMouse(context, now);
+        }
         drawBoxes(context, view, page, crack ? open : null);
-        if (started && opened >= 0) drawPicture(context, started.loot, dial.x + 40, dial.y - 18, 240);
+        if (started) drawLoot(context, started.loot);
         drawFrame(context, door, kind, now);
-        drawDoor(context, door, opened >= 0 ? bounceIn((opened - 160) / 620) * leaving : 0, () => {
-            drawDial(context, door, kind, turning, number, spin, jam);
-            drawGauge(context, door, kind, kind === "compass" ? side : swing, kind === "compass" ? 0 : needle.near, started && kind !== "dark" ? String(Math.floor((number - spin + marks * 50) % marks)) : "");
+        drawDoor(context, door, kind, swung, (isToy) => {
+            drawDial(context, door, kind, turning, number, spin, jam, isToy);
+            drawGauge(context, door, kind, kind === "compass" ? side : swing, kind === "compass" ? 0 : needle.near, safe && kind !== "dark" ? String(Math.floor((number - spin + marks * 50) % marks)) : "");
         });
         if (door.drips) drawDrips(context, door.drips, kind === "creeping", now);
-        if (started) drawBolts(context, started, open, crack?.since ?? 0, now);
-        drawRound(context, Math.max(view.round, 1), rounds);
+        drawBolts(context, { kind, bolts: safe?.numbers.length ?? safes[0].bolts }, open, crack?.since ?? 0, now);
+        drawRound(context, Math.max(view.round, 1), rounds, hasToys());
         if (started && door.sign) {
             context.globalAlpha = leaving;
-            drawSign(context, door.sign, dial.x, dial.y - doorReach - 34, now - started.at);
+            drawSign(context, door.sign, dial.x, dial.y - doorReach - 24, now - started.at);
             context.globalAlpha = 1;
         }
         if (started && crack && open > 0) {
@@ -644,9 +721,9 @@ export default {
             drawPop(context, "+1", spot.x + 34, spot.y - 24, ((now - crack.since) * popFor) / 900, colours.warning);
         }
         if (started && crack && opened >= 0) {
-            for (const [index, [along, down]] of [[-90, 130], [30, 90], [150, 160], [70, 200]].entries()) glint(context, alpha(terrain.cap, 0.9 * Math.max(0, Math.sin(now / 260 + index * 1.7))), dial.x + along, dial.y + down, 22);
+            for (const [index, [along, down]] of [[-90, 130], [30, 90], [150, 160], [70, 200]].entries()) glint(context, alpha(terrain.cap, 0.9 * clamp(swung * 2 - 1, 0, 1) * staying * Math.max(0, Math.sin(now / 260 + index * 1.7))), dial.x + along, dial.y + down, 22);
             drawBurst(context, dial.x, dial.y, 360, colours.warning, (opened - 200) / 1000, 22);
-            context.globalAlpha = ease((opened - 500) / fadeFor) * leaving;
+            context.globalAlpha = ease((opened - 500) / fadeFor) * staying;
             drawText(context, `Open in ${durationText(crack.since - started.at)}`, dial.x + 30, dial.y - 196, { size: sizes.display, weight: 700, align: "center" });
             context.globalAlpha = 1;
         } else if (jam > 0) {
@@ -662,7 +739,7 @@ export default {
             drawResultCards(
                 context,
                 slots.map((slot, place) => {
-                    const prize = prizeOf(view.times, slot);
+                    const prize = pointsOf(view.times, slot);
                     return { slot, value: `${durationText(view.times[slot])}${prize ? ` +${prize}` : ""}`, scored: prize > 0, since: endedAt + 150 + place * 60 };
                 }),
                 page,

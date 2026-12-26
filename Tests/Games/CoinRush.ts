@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Harness, Check, FakeContext } from "../Shared.ts";
 import type { Effect, Point, Position, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import CoinRush, { type Coin, type CoinKind, type CoinRushGame, coinAt, dropMost, flyFor, goldShare, kinds, length, most, rateOf, scatter } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CoinRush.ts";
+import CoinRush, { type Coin, type CoinKind, type CoinRushGame, coinAt, dropMost, flyFor, goldShare, kinds, length, magnet, most, rateOf, scatter } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/CoinRush.ts";
 import { between, seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { bumpSpeed, newRunner, shove, shoveSpeed, shoveStun, startDash, step } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
 import { boardHeight, boardWidth, fadeFor, fadeOutFor, hudHeight } from "../../LetsPlay.Desktop/Scripts/Games/Theme.ts";
@@ -74,6 +74,24 @@ const takeChecks = (check: Check) => {
 
     const shown = (time: number) => coinAt(later, time).alpha;
     check("coins fade in as they show and fade out over their last second", shown(later.born) === 0 && shown(later.born + fadeFor) === 1 && shown(later.ends - fadeOutFor - 1) === 1 && near(shown(later.ends - fadeOutFor / 2), 0.5, 1e-9) && shown(later.ends) === 0 && fadeOutFor === 1000);
+};
+
+const magnetChecks = (check: Check) => {
+    const game = quietGame(3);
+    game.held[2] = 5;
+    const spots = { 0: { x: 600, y: 540 }, 1: { x: 1500, y: 900 }, 2: { x: 300, y: 200 } };
+    simulate(game, goAt, goAt + magnet.first, () => spots);
+    const lying = game.magnet!;
+    const isFar = lying.born === goAt + magnet.first && Math.hypot(lying.x - 300, lying.y - 200) > 700;
+    Object.assign(lying, { x: 600, y: 540 });
+    const heard = sounds(simulate(game, lying.born, lying.born + frame, () => spots));
+    place(game, "gold", 600 + magnet.reach - 5, 540, lying.born);
+    place(game, "silver", 600, 540 + magnet.reach + 5, lying.born);
+    simulate(game, lying.born + frame, lying.born + frame * 3, () => spots);
+    const pulled = game.held[0] === 3 && game.magnet === null;
+    place(game, "silver", 700, 540, lying.born + magnet.lasts + frame);
+    simulate(game, lying.born + magnet.lasts + frame, lying.born + magnet.lasts + frame * 3, () => spots);
+    check("a magnet drops at 7 s far from who leads, and brings every coin within 130 px for 3 s", isFar && heard === "magnet 0" && pulled && game.held[0] === 3 && magnet.lasts === 3000 && magnet.reach === 130, JSON.stringify({ lying, heard, held: game.held }));
 };
 
 const spawnChecks = (check: Check) => {
@@ -162,7 +180,7 @@ const shoveChecks = (check: Check) => {
     simulate(scattered, 5000, 5000 + frame, () => ({ 0: { x: 940, y: 540, dashing: true }, 1: { x: 960, y: 540 } }));
     const loose = [...scattered.coins];
     const spread = loose.map((coin) => Math.hypot(coin.x - 960, coin.y - 540));
-    const flying = loose.every((coin) => coin.from?.x === 960 && coin.from.y === 540 && coin.born === 5000 + lead && isDeepStrictEqual(coinAt(coin, coin.born), { kind: "silver", x: 960, y: 540, radius: kinds.silver.radius, alpha: 0 }));
+    const flying = loose.every((coin) => coin.from?.x === 960 && coin.from.y === 540 && coin.born === 5000 + lead && isDeepStrictEqual(coinAt(coin, coin.born), { kind: "silver", x: 960, y: 540, radius: kinds.silver.radius, alpha: 1 }));
     const [first] = loose;
     simulate(scattered, 5100, first.born + flyFor - 5, () => ({ 1: { x: first.x, y: first.y } }));
     const early = first.takenAt === undefined;
@@ -229,11 +247,12 @@ const drawChecks = (check: Check, fakeContext: () => FakeContext) => {
         faults.push(error instanceof Error ? (error.stack ?? error.message) : String(error));
     }
     const knocked = game.slots.reduce((sum, slot) => sum + game.loosened[slot], 0);
-    check("coin rush views survive JSON and stay small, and every phase draws", !faults.length && largest < 5000 && calls > 0 && knocked > 0, faults.length ? faults.slice(0, 3).join("; ") : `view ${largest} bytes, ${knocked} coins knocked loose, held ${game.slots.map((slot) => game.held[slot]).join(" ")}`);
+    check("coin rush views survive JSON and stay small, and every phase draws", !faults.length && largest < 6000 && calls > 0 && knocked > 0, faults.length ? faults.slice(0, 3).join("; ") : `view ${largest} bytes, ${knocked} coins knocked loose, held ${game.slots.map((slot) => game.held[slot]).join(" ")}`);
 };
 
 export async function run({ check, fakeContext }: Harness) {
     takeChecks(check);
+    magnetChecks(check);
     spawnChecks(check);
     shoveChecks(check);
     roundChecks(check);

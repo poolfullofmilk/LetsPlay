@@ -1,20 +1,22 @@
-import type { Effect, MiniGame, MiniGameState, Point, BySlot } from "../Contract.ts";
+import type { Effect, MiniGame, MiniGameState, Point, BySlot, Random, Rectangle } from "../Contract.ts";
 import { endRound, lastStanding, startRound, zeros, roundBreak } from "../Rounds.ts";
 import { apart, clamp, fenceOf, tilesOf } from "../Geometry.ts";
-import type { Corner } from "../Outline.ts";
-import { evened } from "../Outline.ts";
-import type { Look } from "../Players.ts";
-import { lookOf, trace } from "../Players.ts";
-import { between, seeded } from "../Random.ts";
-import { runnerRadius } from "../Runner.ts";
+import { lookOf } from "../Players.ts";
+import { between, seeded, shuffle } from "../Random.ts";
+import { nearestIn, runnerRadius } from "../Runner.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, disc, frame, stars, underfoot, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBetweenRounds, drawLayer, revealFor, strokes, strokeGlow } from "../Theme.ts";
-import { covered, fillOutlines, outlined } from "./PaintGrab.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBetweenRounds, drawLayer, revealFor, strokes } from "../Theme.ts";
+import { covered } from "./PaintGrab.ts";
 import type { Grid } from "./PaintGrab.ts";
 import { drawBurst } from "../Toon.ts";
+import { drawLightWalls, tipOf } from "../Toy/LightWalls.ts";
+import { barrierToy, drawBarrier, drawTrailPlace } from "../Toy/Places/LightTrails.ts";
+import { keepToys } from "../Toy/Toys.ts";
 
 export interface LightTrailsGame extends MiniGameState {
+    random: Random;
+    plans: number[];
     round: number;
     goAt: number;
     endedAt: number | null;
@@ -35,6 +37,7 @@ export interface LightTrailsGame extends MiniGameState {
 interface LightTrailsView {
     endsAt: number;
     round: number;
+    plan: number | null;
     goAt: number;
     endedAt: number | null;
     winner: number | null;
@@ -45,8 +48,8 @@ interface LightTrailsView {
     points: BySlot;
 }
 
-export const rounds = 3;
-export const roundFor = 20000;
+export const rounds = 5;
+export const roundFor = 18000;
 
 export const speed = 480;
 export const turn = 8;
@@ -61,7 +64,7 @@ export const columns = 96;
 export const rows = 46;
 export const gridTop = 80;
 const gridBottom = gridTop + rows * cellSize;
-export const grid: Grid = { top: gridTop, cell: cellSize, columns, rows };
+const grid: Grid = { top: gridTop, cell: cellSize, columns, rows };
 const { tileAt, centreOf } = tilesOf(0, gridTop, cellSize, columns, rows);
 
 export const brush = 10;
@@ -69,8 +72,22 @@ export const brush = 10;
 export const rimGap = 2;
 const walls = fenceOf(gridTop, gridBottom);
 
-const ellipse = { x: boardWidth / 2, y: (gridTop + gridBottom) / 2, across: 640, down: 300 };
+export const ellipse = { x: boardWidth / 2, y: (gridTop + gridBottom) / 2, across: 640, down: 300 };
 
+const mirrored = (...spots: [x: number, y: number, width: number, height: number][]): Rectangle[] =>
+    spots.flatMap(([x, y, width, height]) => (x ? [-x, x] : [0]).flatMap((aside) => (y ? [-y, y] : [0]).map((down) => ({ x: ellipse.x + aside - width / 2, y: ellipse.y + down - height / 2, width, height }))));
+export const barriers: Rectangle[][] = [
+    mirrored([0, 0, 280, 160]),
+    mirrored([260, 0, 60, 240]),
+    mirrored([250, 90, 160, 60]),
+    mirrored([0, 100, 440, 60]),
+    mirrored([0, 120, 60, 120], [300, 0, 160, 60]),
+    mirrored([0, 0, 160, 60], [770, 350, 160, 60]),
+];
+const barrierToys = barriers.flat().map(barrierToy).filter(({ key }, place, all) => all.findIndex((other) => other.key === key) === place);
+const planOf = ({ plans, round }: LightTrailsGame): number | null => (round > 1 ? plans[round - 2] : null);
+const barriersOf = (plan: number | null): Rectangle[] => (plan === null ? [] : barriers[plan]);
+const gapTo = (barrier: Rectangle, spot: Point): number => apart(nearestIn(barrier, spot), spot);
 
 const columnOf = (x: number) => clamp(Math.floor(x / cellSize), 0, columns - 1);
 const rowOf = (y: number) => clamp(Math.floor((y - gridTop) / cellSize), 0, rows - 1);
@@ -120,7 +137,7 @@ const freshRound = (slots: readonly number[], starts: { [slot: number]: Point },
 });
 
 const crashes = (game: LightTrailsGame, slot: number, from: Point, to: Point, now: number) => {
-    if (to.x - runnerRadius <= rimGap || to.x + runnerRadius >= boardWidth - rimGap || to.y - runnerRadius <= gridTop + rimGap || to.y + runnerRadius >= gridBottom - rimGap) return true;
+    if (to.x - runnerRadius <= rimGap || to.x + runnerRadius >= boardWidth - rimGap || to.y - runnerRadius <= gridTop + rimGap || to.y + runnerRadius >= gridBottom - rimGap || barriersOf(planOf(game)).some((barrier) => gapTo(barrier, to) <= runnerRadius + rimGap)) return true;
     const still = game.still[slot];
     if (!still || apart(to, still) >= stallReach) game.still[slot] = { x: to.x, y: to.y, at: now };
     else if (now - still.at >= stallFor) return true;
@@ -151,7 +168,8 @@ const mark = (game: LightTrailsGame, slot: number, from: Point, to: Point, now: 
 
 const nextRound = (game: LightTrailsGame, effects: Effect[]) => {
     const goAt = game.endedAt! + roundBreak;
-    Object.assign(game, { round: game.round + 1, goAt }, freshRound(game.slots, game.starts, goAt));
+    const { starts, headings } = startsOf(shuffle(game.random, game.slots));
+    Object.assign(game, { round: game.round + 1, goAt, starts, headings }, freshRound(game.slots, starts, goAt));
     startRound(game.slots, game.starts, `Round ${game.round}`, effects);
 };
 
@@ -215,6 +233,13 @@ const paintArena = (context: Paint) => {
     frame(context, strokes.bold / 2, gridTop + strokes.bold / 2, boardWidth - strokes.bold, rows * cellSize - strokes.bold, 14);
 };
 
+const paintBarrier = (context: Paint, { x, y, width, height }: Rectangle) => {
+    block(context, "#2c1626", x, y, width, height, 14);
+    context.strokeStyle = colours.danger;
+    context.lineWidth = strokes.bold;
+    frame(context, x + strokes.bold / 2, y + strokes.bold / 2, width - strokes.bold, height - strokes.bold, 12);
+};
+
 const drawCity = (context: Paint, now: number) => {
     context.strokeStyle = alpha(colours.accent, alphas.faded);
     context.lineWidth = strokes.thin;
@@ -241,78 +266,23 @@ const drawCity = (context: Paint, now: number) => {
     }
 };
 
-const stepEvery = 60;
-const middleOf = (trail: BySlot) => {
-    const steps: { x: number; y: number; count: number }[] = [];
-    for (const key in trail) {
-        const { x, y } = centreOf(Number(key));
-        const step = (steps[Math.floor(trail[key] / stepEvery)] ??= { x: 0, y: 0, count: 0 });
-        step.x += x;
-        step.y += y;
-        step.count++;
-    }
-    const spots = steps.filter(Boolean).map((step) => ({ x: step.x / step.count, y: step.y / step.count }));
-    return spots.map((spot, index) => {
-        const [before, after] = [spots[index - 1] ?? spot, spots[index + 1] ?? spot];
-        return { x: (before.x + spot.x * 2 + after.x) / 4, y: (before.y + spot.y * 2 + after.y) / 4 };
-    });
-};
-
-const shaped = new Map<string, { grown: string; outlines: Corner[][]; middle: Point[] }>();
-const shapeOf = (slot: string, round: number, trail: BySlot) => {
-    const cells = Object.keys(trail);
-    const grown = `${round} ${cells.length} ${cells.at(-1)}`;
-    const known = shaped.get(slot);
-    if (known?.grown === grown) return known;
-    const fresh = { grown, outlines: outlined(cells.map(Number), grid).map((outline) => evened(outline, cellSize)), middle: middleOf(trail) };
-    shaped.set(slot, fresh);
-    return fresh;
-};
-
-const markEvery = 4;
-const drawTrail = (context: Paint, look: Look, outlines: readonly (readonly Corner[])[], middle: readonly Point[]) => {
-    context.strokeStyle = look.colour;
-    context.lineJoin = "round";
-    fillOutlines(context, outlines, look.colour, cellSize / 2);
-    for (const [width, strength] of [
-        [30, 0.08],
-        [16, 0.14],
-    ]) {
-        context.globalAlpha = strength;
-        context.lineWidth = width;
-        context.stroke();
-    }
-    context.globalAlpha = 1;
-    context.fill();
-    context.lineCap = "round";
-    context.beginPath();
-    middle.forEach((spot, index) => {
-        const next = middle[index + 1] ?? spot;
-        if (index) context.quadraticCurveTo(spot.x, spot.y, (spot.x + next.x) / 2, (spot.y + next.y) / 2);
-        else context.moveTo(spot.x, spot.y);
-    });
-    strokeGlow(context, "#ffffff", [[13, 0.22], [strokes.ring, 0.75]]);
-    context.fillStyle = colours.chrome;
-    context.beginPath();
-    for (let index = 2; index < middle.length; index += markEvery) trace(context, look.shape, middle[index].x, middle[index].y, 8);
-    context.fill();
-};
-
 const burstFor = 700;
 
 export default {
     id: "lightTrails",
     title: "Light Trails",
-    rules: ["Outlast the rest", "Never touch a trail or the wall", "You cannot stop"],
+    rules: ["Outlast the rest", "Never touch a trail or a wall", "You cannot stop"],
     blurb: "Leave a trail and outlast the rest",
     track: "arcade",
     mouse: "run",
     level: true,
-    luckySpots: ({ owners }) => clearCells.filter((cells) => cells.every((cell) => owners[cell] < 0)).map(([, , , , cell]) => centreOf(cell)),
+    luckySpots: (game) => clearCells.filter((cells) => cells.every((cell) => game.owners[cell] < 0)).map(([, , , , cell]) => centreOf(cell)).filter((spot) => barriersOf(planOf(game)).every((barrier) => gapTo(barrier, spot) > 60)),
 
     start: (slots, random, goAt) => {
-        const { starts, headings } = startsOf(slots);
+        const { starts, headings } = startsOf(shuffle(random, slots));
         return {
+            random,
+            plans: shuffle(random, [...barriers.keys()]),
             slots,
             round: 1,
             goAt,
@@ -360,6 +330,7 @@ export default {
     view: (game, now) => ({
         endsAt: game.endedAt !== null ? game.endedAt + (game.round < rounds ? roundBreak : revealFor) : now < game.goAt ? game.goAt : game.goAt + roundFor,
         round: game.round,
+        plan: planOf(game),
         goAt: game.goAt,
         endedAt: game.endedAt,
         winner: game.winner,
@@ -372,13 +343,13 @@ export default {
 
     marks: (game) => Object.fromEntries(Object.keys(game.out).map((slot) => [slot, { ghost: true }])),
 
-    control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], walls, speed, steer: { turn, heading: view.headings[slot] ?? 0 }, frozen: now < view.goAt || view.endedAt !== null }),
+    control: (view, slot, now) => ({ mode: "run", at: view.starts[slot], walls: [...walls, ...barriersOf(view.plan)], speed, steer: { turn, heading: view.headings[slot] ?? 0 }, frozen: now < view.goAt || view.endedAt !== null }),
 
     bot: (view, { slot, now, at, positions, luck }) => {
         if (now < view.goAt || view.endedAt !== null || view.out[slot] !== undefined || luck(`doze ${Math.floor(now / 700)}`) < 0.04) return null;
         const from = positions[slot]?.from ?? at;
         const heading = apart(at, from) > 0.5 ? Math.atan2(at.y - from.y, at.x - from.x) : (view.headings[slot] ?? 0);
-        const free = (spot: Point) => spot.x > runnerRadius + 8 && spot.x < boardWidth - runnerRadius - 8 && spot.y > gridTop + runnerRadius + 8 && spot.y < gridBottom - runnerRadius - 8 && !Object.values(view.trails).some((trail) => tileAt(spot) in trail);
+        const free = (spot: Point) => spot.x > runnerRadius + 8 && spot.x < boardWidth - runnerRadius - 8 && spot.y > gridTop + runnerRadius + 8 && spot.y < gridBottom - runnerRadius - 8 && barriersOf(view.plan).every((barrier) => gapTo(barrier, spot) > runnerRadius + 8) && !Object.values(view.trails).some((trail) => tileAt(spot) in trail);
         const ways = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2].map((offset) => {
             let reach = 0;
             while (reach < 320 && free({ x: at.x + Math.cos(heading + offset) * (reach + 40), y: at.y + Math.sin(heading + offset) * (reach + 40) })) reach += 20;
@@ -389,14 +360,15 @@ export default {
     },
 
     draw: (context, view, page) => {
-        drawLayer(context, "lightTrails", "arena", paintArena, 2.5);
-        drawCity(context, page.now);
-        for (const [key, trail] of Object.entries(view.trails)) {
-            const { outlines, middle } = shapeOf(key, view.round, trail);
-            drawTrail(context, lookOf(Number(key)), outlines, middle);
+        if (!drawTrailPlace(context, page.now)) {
+            drawLayer(context, "lightTrails", "arena", paintArena, 2.5);
+            drawCity(context, page.now);
         }
+        keepToys(context, barrierToys, 1, true);
+        for (const barrier of barriersOf(view.plan)) if (!drawBarrier(context, barrier)) paintBarrier(context, barrier);
+        drawLightWalls(context, "lightTrails walls", grid, view, page.positions, page.now);
         for (const [key, at] of Object.entries(view.out)) {
-            const spot = shaped.get(key)?.middle.at(-1);
+            const spot = tipOf(Number(key));
             if (spot) drawBurst(context, spot.x, spot.y, 150, lookOf(Number(key)).colour, (page.now - (at ?? 0)) / burstFor);
         }
         underfoot(context, page.positions);

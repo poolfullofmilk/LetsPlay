@@ -5,7 +5,9 @@ import { drawMarkers, lookOf } from "../Players.ts";
 import { between, pick, seeded } from "../Random.ts";
 import type { Paint, Spot } from "../Scenery.ts";
 import { block, cloud, disc, fadeDown, house, line, oak, pool, shadow, shape, smoke, rocks, vignette, shade, flood } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawResultCards, drawRound, drawText, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPlate, drawResultCards, drawRound, ease, fadeFor, markers, revealFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { drawHaar, drawLife, drawPole, drawRoller, drawSwing, layLinks, links } from "../Toy/Places/BlindStop.ts";
+import { hasToys } from "../Toy/Toys.ts";
 import { pointsOf } from "./QuickDraw.ts";
 import { grace, zeros, allHidden } from "../Rounds.ts";
 
@@ -38,7 +40,7 @@ export interface BlindStopView {
     totals: BySlot;
 }
 
-export const rounds = 6;
+export const rounds = 10;
 
 export const readyFor = 1200;
 export const travelFrom = 2500;
@@ -48,6 +50,7 @@ export const startLead = 200;
 
 export const fogEarly: [number, number] = [0.45, 0.55];
 export const fogLate: [number, number] = [0.3, 0.4];
+export const fogLast: [number, number] = [0.2, 0.28];
 
 export const lateFor = 2000;
 
@@ -68,7 +71,7 @@ const statusY = 680;
 export const roundOf = (random: Random, round: number, now: number) => {
     const flagX = Math.round(between(random, flagFrom, flagTo));
     const travel = between(random, travelFrom, travelTo);
-    const [low, high] = round <= 3 ? fogEarly : fogLate;
+    const [low, high] = round <= 3 ? fogEarly : round <= 7 ? fogLate : fogLast;
     const fogX = Math.round(startX + between(random, low, high) * (flagX - startX));
     const startAt = Math.round(now + readyFor);
     return { roundStart: now, startAt, arriveAt: Math.round(startAt + travel), flagX, fogX, announced: false, endedAt: null, stops: {} };
@@ -218,6 +221,7 @@ const drawGolfer = (context: Paint, since: number) => {
 
 const drawFlag = (context: Paint, x: number, now: number) => {
     const top = laneTop - flagHeight;
+    if (drawPole(context, x, trackY + 2, colours.accent, now)) return;
     line(context, alpha(colours.accent, alphas.soft), strokes.hair, [[x, trackY], [x, laneTop + laneHeight]], "butt");
     disc(context, alpha(colours.chrome, alphas.soft), x, trackY + 3, 17, 7);
     line(context, terrain.cap, 5, [[x, trackY + 2], [x, top]]);
@@ -228,7 +232,9 @@ const drawFlag = (context: Paint, x: number, now: number) => {
 };
 
 const drawBall = (context: Paint, x: number) => {
-    shade(context, x, trackY + ballRadius - 1, ballRadius, 7);
+    if (hasToys()) links.cast(context, x, trackY + ballRadius - 1, 44, 44, { strength: 0.42 });
+    else shade(context, x, trackY + ballRadius - 1, ballRadius, 7);
+    if (drawRoller(context, x, trackY)) return;
     disc(context, terrain.cap, x, trackY, ballRadius);
     disc(context, "#ffffff", x - 3, trackY - 3, ballRadius - 5);
     const turned = (x - startX) / ballRadius;
@@ -247,9 +253,14 @@ const drawBall = (context: Paint, x: number) => {
     context.fill();
 };
 
-const drawFog = (context: Paint, fogX: number, strength: number, now: number) => {
+const drawFog = (context: Paint, fogX: number, strength: number, now: number, isToy: boolean) => {
     if (strength <= 0) return;
     const base = context.globalAlpha;
+    context.globalAlpha = base * strength;
+    if (isToy) {
+        drawHaar(context, fogX, fogEdge, now);
+        return void (context.globalAlpha = base);
+    }
     const fog = context.createLinearGradient(fogX, 0, fogX + fogEdge, 0);
     fog.addColorStop(0, alpha(terrain.drift, 0));
     fog.addColorStop(1, terrain.drift);
@@ -345,35 +356,44 @@ export default {
         const now = page.now;
         const you = page.you;
         const endedAt = view.endedAt;
-        const since = view.startAt === null ? -1 : now - view.startAt;
-        drawLayer(context, "blindStop", "moor", paintMoor);
-        smoke(context, 324, 318, now, 1.1);
-        drawGolfer(context, since);
+        const since = view.startAt === null ? null : now - view.startAt;
+        const isToy = links.layer(context, "blindStop", "links", layLinks, undefined, true);
+        const x = ballAt(view, now);
+        if (isToy) drawLife(context, now, endedAt === null && x < view.fogX ? x : null);
+        else {
+            drawLayer(context, "blindStop", "moor", paintMoor);
+            smoke(context, 324, 318, now, 1.1);
+        }
+        if (!isToy || !drawSwing(context, now - (view.startAt ?? view.roundStart + readyFor), endedAt === null ? null : now - endedAt, now)) drawGolfer(context, since ?? -1);
         drawRound(context, view.round, rounds);
-        if (endedAt === null) {
-            const x = ballAt(view, now);
-            block(context, alpha(terrain.canopy, alphas.faded), startX, trackY - 11, x - startX, 24, 12);
+        const revealed = endedAt === null ? 0 : ease((now - endedAt) / fadeFor);
+        if (revealed < 1) {
+            context.globalAlpha = 1 - revealed;
+            block(context, alpha(terrain.canopy, alphas.faded), startX, trackY - (isToy ? -9 : 11), x - startX, isToy ? 16 : 24, isToy ? 8 : 12);
             drawBall(context, x);
-        }
-        drawFog(context, view.fogX, endedAt === null ? ease((now - view.roundStart) / 500) : 1 - 0.6 * ease((now - endedAt) / 400), now);
-        drawFlag(context, view.flagX, now);
-        const stopped = endedAt === null && you !== undefined && you in view.stops;
-        const answered = ease(shownFor("blindStop", stopped ? view.round : null, now) / fadeFor);
-        if (endedAt === null) {
-            context.globalAlpha = answered;
-            if (stopped) drawText(context, "Stopped", middle, statusY, { size: sizes.heading, weight: 700, align: "center" });
             context.globalAlpha = 1;
-            return;
         }
-        context.globalAlpha = ease((now - endedAt) / fadeFor);
+        if (isToy) links.cast(context, view.flagX, trackY + 6, 7, 164, { strength: 0.5 });
+        drawFog(context, view.fogX, 1 - (endedAt === null ? (view.round > 1 ? 0.6 : 1) * (1 - ease((now - view.roundStart) / 500)) : 0.6 * ease((now - endedAt) / 400)), now, isToy);
+        drawFlag(context, view.flagX, now);
+        const stopped = you !== undefined && you in view.stops;
+        context.globalAlpha = ease(shownFor("blindStop", stopped ? view.round : null, now) / fadeFor) * (1 - revealed);
+        if (stopped && revealed < 1) drawPlate(context, "Stopped", middle, statusY, sizes.heading);
+        context.globalAlpha = 1;
+        if (endedAt === null) return;
+        context.globalAlpha = revealed;
         drawBall(context, view.flagX);
         const slots = Object.keys(view.totals).map(Number);
         const stops = slots.filter((slot) => slot in view.stops).sort((first, second) => Math.abs(view.stops[first]) - Math.abs(view.stops[second]));
-        for (const slot of stops) line(context, lookOf(slot).colour, strokes.thin, [[stopX(view, view.stops[slot]), trackY + 30], [stopX(view, view.stops[slot]), laneTop + laneHeight + 14]]);
-        drawMarkers(
-            context,
-            stops.map((slot) => ({ slot, x: stopX(view, view.stops[slot]), y: laneTop + laneHeight + 32, size: markers.card })),
-        );
+        const rows: number[] = [-Infinity, -Infinity, -Infinity, -Infinity];
+        const placed = Object.entries(view.stops).map(([key, stop]) => ({ slot: Number(key), x: stopX(view, stop) })).sort((first, second) => first.x - second.x).map(({ slot, x }) => {
+            const free = rows.findIndex((last) => x - last >= markers.card * 2 + 6);
+            const row = free < 0 ? rows.indexOf(Math.min(...rows)) : free;
+            rows[row] = x;
+            return { slot, x, y: laneTop + laneHeight + 28 + row * 31, size: markers.card };
+        });
+        for (const { slot, x, y } of placed) line(context, lookOf(slot).colour, strokes.thin, [[x, trackY + 30], [x, y - markers.card - 2]]);
+        drawMarkers(context, placed.toSorted((first, second) => Number(first.slot === you) - Number(second.slot === you)));
         context.globalAlpha = 1;
         const errors = errorsOf(view.stops);
         drawResultCards(

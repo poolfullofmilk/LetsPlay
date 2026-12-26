@@ -2,16 +2,23 @@ import type { DrawPage, Effect, MiniGame, MiniGameState, Pillar, Point, Position
 import { behindHost } from "../Lag.ts";
 import { angleBetween, apart, clamp } from "../Geometry.ts";
 import { traceSoft } from "../Outline.ts";
-import { drawShape, lookOf } from "../Players.ts";
+import { drawShape, lookOf, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { runnerRadius } from "../Runner.ts";
-import { block, disc, lamp, line, mountain, oak, pine, pool, shadow, shape, rocks, type Paint, type Spot, vignette, tent, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawShield, drawText, ease, fadeFor, fadeOutFor, namedPills, radii, ringGap, sizes, strokes, terrain } from "../Theme.ts";
+import { block, disc, lamp, line, mountain, oak, pine, pool, shade, shadow, shape, rocks, type Paint, type Spot, vignette, tent, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawBoxes, drawGlow, drawLayer, drawShield, drawProgressRing, drawText, ease, fadeFor, fadeOutFor, glideOf, namedPills, radii, ringGap, shownFor, sizes, strokes, swell, terrain } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
+import { lightUp } from "../Toy/Light.ts";
+import type { Lane } from "../Toy/RaceTrack.ts";
+import { drawCrown, drawItemBox, drawSlick, drawTrack, keepSlicks, slickDiscs } from "../Toy/Places/LapDash.ts";
+import { layAhead } from "../Toy/Toys.ts";
+import { drawStill } from "../Toy/TrailProps.ts";
+import { blast } from "../TreasureTrail/Bursts.ts";
+import { drawFlame, drawProp } from "../TreasureTrail/Props.ts";
 
 const oilColour = "#a78bfa";
 
-export type Item = "oil" | "turbo" | "shield" | "bubble";
+export type Item = "oil" | "turbo" | "shield" | "bubble" | "magnet" | "rocket" | "storm";
 
 interface Slick extends Point {
     by: number;
@@ -25,9 +32,24 @@ interface Bubble {
     across: number;
 }
 
+interface Rocket {
+    by: number;
+    to: number;
+    at: number;
+    from: number;
+    across: number;
+    burst?: Point & { at: number };
+}
+
+interface Strike {
+    at: number;
+    hit?: boolean;
+}
+
 interface Boost {
     speed: number;
     until: number;
+    to?: number;
 }
 
 export interface LapDashGame extends MiniGameState {
@@ -48,6 +70,8 @@ export interface LapDashGame extends MiniGameState {
     taken: { [box: number]: number };
     slicks: { [id: number]: Slick | undefined };
     bubbles: { [id: number]: Bubble | undefined };
+    rockets: { [id: number]: Rocket | undefined };
+    strikes: { [slot: number]: Strike | undefined };
     nextId: number;
     signalled: { [slot: number]: boolean | undefined };
     pauses: { [pair: string]: number | undefined };
@@ -68,6 +92,8 @@ interface LapDashView {
     taken: { [box: number]: number };
     slicks: { [id: number]: Slick | undefined };
     bubbles: { [id: number]: Bubble | undefined };
+    rockets: { [id: number]: Rocket | undefined };
+    strikes: { [slot: number]: Strike | undefined };
 }
 
 export const length = 50000;
@@ -113,6 +139,21 @@ export const bubbleFor = 1400;
 export const bubbleRadius = 24;
 export const caughtSpeed = 380;
 export const caughtFor = 900;
+
+export const pullSpeed = 820;
+const pullFor = 2200;
+export const pullLeast = 800;
+const pullUntil = 64;
+
+const rocketSpeed = 1100;
+const rocketFor = 3000;
+export const rocketLead = 900;
+const rocketReach = 38;
+const burstFor = 1000;
+
+export const strikeLead = 1000;
+export const strikeFor = 2000;
+export const strikeSpeed = 400;
 
 export const slipReach = 180;
 const slipAcross = 44;
@@ -220,6 +261,7 @@ interface Track extends Plan {
     flow: number[];
     boosters: Sample[];
     boxes: Point[];
+    open: Point[];
     steer: { turn: number; heading: number };
     sliding: { turn: number; heading: number };
 }
@@ -271,13 +313,16 @@ const trackOf = (plan: Plan): Track => {
     });
     const flow = pull.map((_, index) => Array.from({ length: 33 }, (_, near) => pull[(index + near - 16 + pull.length) % pull.length]).reduce((sum, each) => sum + each / 33, 0));
     const heading = samples[0].heading;
+    const boosters = plan.pads.map(([share, across]) => spotAt(line, share * lap, across));
+    const boxes = plan.rows.flatMap((share) => boxAcross.map((across) => spotAt(line, share * lap, across)));
     return {
         ...plan,
         ...line,
         walls,
         flow,
-        boosters: plan.pads.map(([share, across]) => spotAt(line, share * lap, across)),
-        boxes: plan.rows.flatMap((share) => boxAcross.map((across) => spotAt(line, share * lap, across))),
+        boosters,
+        boxes,
+        open: samples.filter((spot) => [...boosters, ...boxes].every((other) => apart(spot, other) > 110)),
         steer: { turn, heading },
         sliding: { turn: slippery, heading },
     };
@@ -295,12 +340,29 @@ const placeIn = (laps: BySlot, slot: number) => 1 + Object.values(laps).filter((
 const behindOf = (game: LapDashGame, slot: number) => Math.min(1, (Math.max(...game.slots.map((other) => game.progress[other])) - game.progress[slot]) / behindFull);
 
 const rollItem = (random: Random, behind: number): Item => {
-    if (random() < 0.15 + 0.6 * behind) return "turbo";
-    if (behind > 0 && random() < 0.4) return "bubble";
-    return random() < 0.55 ? "oil" : "shield";
+    const chances: [item: Item, chance: number][] = behind
+        ? [["oil", 0.2 - 0.18 * behind], ["shield", 0.22 - 0.18 * behind], ["turbo", 0.13 + 0.2 * behind], ["bubble", 0.2], ["rocket", 0.24], ["magnet", 0.22 + 0.12 * behind], ["storm", 0.05 + 0.35 * behind]]
+        : [["oil", 0.5], ["shield", 0.38], ["turbo", 0.12]];
+    let left = random() * chances.reduce((sum, [, chance]) => sum + chance, 0);
+    return (chances.find(([, chance]) => (left -= chance) < 0) ?? chances[0])[0];
 };
 
 export const bubbleAt = (track: Line, { from, across, at }: Bubble, now: number) => spotAt(track, from + ((now - at) * bubbleSpeed) / 1000, across);
+
+const rocketLeft = (track: Line, { at, from }: Rocket, now: number, target: Place) => ((((target.along - from + 90) % track.lap) + track.lap) % track.lap) - 90 - rocketReach - ((now - at) * rocketSpeed) / 1000;
+
+const rocketAt = (track: Line, rocket: Rocket, now: number, target?: Place): Sample => {
+    const { at, from, across } = rocket;
+    const left = target ? rocketLeft(track, rocket, now, target) : Infinity;
+    return spotAt(track, from + ((now - at) * rocketSpeed) / 1000 + Math.min(0, left), across + ((target?.across ?? 0) - across) * ease(1 - left / 500));
+};
+
+const isStruck = ({ strikes, shields }: Pick<LapDashView, "strikes" | "shields">, slot: number, now: number): boolean => {
+    const strike = strikes[slot];
+    return Boolean(strike && now >= strike.at && now < strike.at + strikeFor && (strike.hit ?? (shields[slot] ?? 0) <= strike.at));
+};
+
+const isResting = (game: LapDashGame, slot: number, now: number): boolean => game.spins[slot] !== undefined || game.caught[slot] !== undefined || now >= (game.strikes[slot]?.at ?? Infinity);
 
 const boost = (game: LapDashGame, slot: number, to: number, until: number, now: number) => {
     const running = game.boosts[slot];
@@ -308,18 +370,27 @@ const boost = (game: LapDashGame, slot: number, to: number, until: number, now: 
     game.boosts[slot] = { speed: to, until: Math.round(until) };
 };
 
-const useItem = (game: LapDashGame, slot: number, at: Place, now: number, late: number, effects: Effect[]) => {
+const needsRival: readonly Item[] = ["magnet", "rocket", "storm"];
+
+const useItem = (game: LapDashGame, slot: number, at: Place, present: readonly number[], now: number, late: number, effects: Effect[]) => {
     const item = game.held[slot];
     if (!item) return;
+    const ahead = present.filter((other) => game.progress[other] > game.progress[slot]).sort((one, other) => game.progress[one] - game.progress[other]);
+    if (needsRival.includes(item) && !ahead.length) return void effects.push({ kind: "sound", name: "miss", slot });
     delete game.held[slot];
+    if ((item === "turbo" || item === "magnet") && isStruck(game, slot, now)) delete game.strikes[slot];
     if (item === "turbo") boost(game, slot, turboSpeed, now + turboFor + late, now);
+    else if (item === "magnet") game.boosts[slot] = { speed: pullSpeed, until: Math.round(now + pullFor + late), to: ahead[0] };
+    else if (item === "rocket") game.rockets[game.nextId++] = { by: slot, to: ahead[0], at: Math.round(now), from: Math.round(at.along + runnerRadius), across: Math.round(at.across) };
+    else if (item === "storm") for (const other of ahead) game.strikes[other] ??= { at: Math.round(now + strikeLead) };
     else if (item === "shield") game.shields[slot] = Math.round(now + shieldFor);
     else if (item === "bubble") game.bubbles[game.nextId++] = { by: slot, at: Math.round(now), from: Math.round(at.along + runnerRadius), across: Math.round(clamp(at.across, bubbleRadius - roadHalf, roadHalf - bubbleRadius)) };
     else {
         const spot = spotAt(tracks[game.track], at.along - slickBack, clamp(at.across, slickReach - roadHalf, roadHalf - slickReach));
         game.slicks[game.nextId++] = { x: Math.round(spot.x), y: Math.round(spot.y), by: slot, at: Math.round(now + slickLead) };
     }
-    effects.push({ kind: "sound", name: item === "oil" ? "splash" : item === "bubble" ? "balloon" : item, slot });
+    if (item === "storm") return void effects.push({ kind: "sound", name: "quake" }, { kind: "sound", name: "thunder", at: Math.round(now + strikeLead) });
+    effects.push({ kind: "sound", name: item === "oil" ? "splash" : item === "bubble" ? "balloon" : item, ...(needsRival.includes(item) ? {} : { slot }) });
 };
 
 const spin = (game: LapDashGame, slot: number, at: Place, now: number, late: number, effects: Effect[]) => {
@@ -416,19 +487,8 @@ const paintStart = (context: Paint, track: Track) => {
     context.stroke();
 };
 
-const paintRoad = (context: Paint, track: Track, tones: Tones) => {
+const paintTarmac = (context: Paint, track: Track, bends: readonly Bend[]) => {
     const random = seeded(31);
-    const bends = bendsOf(track);
-    strokeRoad(context, track, tones.verge, roadHalf * 2 + 92);
-    for (const { from, to, side } of bends) {
-        if (!tones.trap) continue;
-        strokeRoad(context, track, tones.trap, 66, -side * (roadHalf + 46), from - 50, to + 50, [], "round");
-        for (const across of [30, 46, 62]) strokeRoad(context, track, terrain.deep, strokes.hair, -side * (roadHalf + across), from - 50, to + 50);
-    }
-    strokeRoad(context, track, terrain.shadow, roadHalf * 2 + 44);
-    strokeRoad(context, track, colours.chrome, roadHalf * 2 + 24);
-    for (const side of [-1, 1]) strokeRoad(context, track, tones.rail, 7, side * (roadHalf + 7), 0, track.lap, tones.railDash);
-    strokeRoad(context, track, colours.lifted, roadHalf * 2);
     context.globalAlpha = 0.05;
     for (let patch = 0; patch < 46; patch++) {
         const from = random() * track.lap;
@@ -458,6 +518,29 @@ const paintRoad = (context: Paint, track: Track, tones: Tones) => {
     context.globalAlpha = 1;
     strokeRoad(context, track, colours.line, 4, 0, 0, track.lap, [34, 46]);
     for (const side of [-1, 1]) strokeRoad(context, track, colours.textFaint, strokes.hair, side * (roadHalf - 4));
+};
+
+const laneOf = (track: Track): Lane => {
+    const bends = bendsOf(track);
+    return { id: track.id, lap: track.lap, steps: track.samples.length, at: (along, across) => spotAt(track, along, across), bends, pads: track.boosters, paint: (print) => {
+        paintTarmac(print, track, bends);
+        paintStart(print, track);
+    } };
+};
+
+const paintRoad = (context: Paint, track: Track, tones: Tones) => {
+    const bends = bendsOf(track);
+    strokeRoad(context, track, tones.verge, roadHalf * 2 + 92);
+    for (const { from, to, side } of bends) {
+        if (!tones.trap) continue;
+        strokeRoad(context, track, tones.trap, 66, -side * (roadHalf + 46), from - 50, to + 50, [], "round");
+        for (const across of [30, 46, 62]) strokeRoad(context, track, terrain.deep, strokes.hair, -side * (roadHalf + across), from - 50, to + 50);
+    }
+    strokeRoad(context, track, terrain.shadow, roadHalf * 2 + 44);
+    strokeRoad(context, track, colours.chrome, roadHalf * 2 + 24);
+    for (const side of [-1, 1]) strokeRoad(context, track, tones.rail, 7, side * (roadHalf + 7), 0, track.lap, tones.railDash);
+    strokeRoad(context, track, colours.lifted, roadHalf * 2);
+    paintTarmac(context, track, bends);
     for (const { from, to, side } of bends) {
         context.globalAlpha = alphas.others;
         for (const edge of [-1, 1]) {
@@ -1046,12 +1129,12 @@ const drawMoving = (context: Paint, track: Track, now: number) => {
     }
 };
 
-const drawPads = (context: Paint, track: Track, now: number) => {
+const drawPads = (context: Paint, track: Track, now: number, isLaid: boolean) => {
     for (const pad of track.boosters) {
         context.save();
         context.translate(pad.x, pad.y);
         context.rotate(pad.heading);
-        drawBoxes(context, [{ x: -46, y: -32, width: 92, height: 64, radius: radii.inner, tint: colours.tonal }]);
+        if (!isLaid) drawBoxes(context, [{ x: -46, y: -32, width: 92, height: 64, radius: radii.inner, tint: colours.tonal }]);
         context.lineCap = "round";
         context.lineJoin = "round";
         context.lineWidth = strokes.bold;
@@ -1069,36 +1152,56 @@ const drawPads = (context: Paint, track: Track, now: number) => {
     }
 };
 
+const heldSizes = [24, 15];
+const heldShare = 0.66;
+
 const drawBubble = (context: Paint, x: number, y: number, radius: number, now: number) => {
     const sway = Math.sin(now / 110) * 1.5;
     context.beginPath();
     context.ellipse(x, y, radius + sway, radius - sway, 0, 0, Math.PI * 2);
-    context.fillStyle = alpha(terrain.bloom, 0.3);
+    const skin = context.createRadialGradient(x - radius * 0.2, y - radius * 0.26, radius * 0.1, x, y, radius);
+    for (const [share, strength] of [[0, 0.06], [0.6, 0.18], [0.86, 0.46], [1, 0.8]] as const) skin.addColorStop(share, alpha(terrain.bloom, strength));
+    context.fillStyle = skin;
     context.fill();
     context.strokeStyle = terrain.bloom;
     context.lineWidth = strokes.thin;
     context.stroke();
     context.strokeStyle = colours.text;
+    context.lineCap = "round";
     context.beginPath();
     context.arc(x, y, radius * 0.7, Math.PI * 1.05, Math.PI * 1.4);
     context.stroke();
+    context.lineCap = "butt";
     disc(context, colours.text, x + radius * 0.42, y + radius * 0.42, radius * 0.12);
 };
 
-const drawItem = (context: Paint, item: Item, x: number, y: number, size: number) => {
-    if (item === "turbo") shape(context, colours.warning, [[x + size * 0.25, y - size], [x - size * 0.6, y + size * 0.2], [x - size * 0.05, y + size * 0.2], [x - size * 0.25, y + size], [x + size * 0.6, y - size * 0.2], [x + size * 0.05, y - size * 0.2]]);
-    else if (item === "bubble") drawBubble(context, x, y, size * 0.9, 0);
+const drawBolt = (context: Paint, x: number, y: number, size: number) => {
+    context.save();
+    context.translate(x, y);
+    context.scale(size / 21, size / 21);
+    drawStill(context, "item bolt #ffdc4a", [0, 0, 36, 50], (still) => shape(still, "#ffdc4a", [[3, -21], [-13, 5], [-3, 5], [-7, 21], [13, -6], [3, -6], [10, -21]], 2));
+    context.restore();
+};
+
+const drawItem = (context: Paint, item: Item, size: number) => {
+    if (item === "turbo") drawBolt(context, 0, 0, size * 1.1);
+    else if (item === "magnet") drawProp(context, "magnet", 0, -size * 0.06, { size: size / 34, turn: 0.5 });
+    else if (item === "rocket") drawProp(context, "rocket", -size * 0.06, size * 0.1, { size: size / 44, turn: 0.75 });
+    else if (item === "storm") {
+        drawBolt(context, size * 0.1, size * 0.6, size * 0.68);
+        drawProp(context, "cloud", 0, -size * 0.32, { size: size / 88 });
+    } else if (item === "bubble") drawBubble(context, 0, 0, size * 0.9, 0);
     else {
         context.fillStyle = item === "oil" ? oilColour : colours.accent;
         context.beginPath();
         if (item === "oil") {
-            context.moveTo(x - size * 0.16, y - size * 0.8);
-            context.quadraticCurveTo(x, y - size * 1.04, x + size * 0.16, y - size * 0.8);
-            context.quadraticCurveTo(x + size * 0.8, y + size * 0.1, x + size * 0.62, y + size * 0.5);
-            context.arc(x, y + size * 0.35, size * 0.64, 0.24, Math.PI - 0.24);
-            context.quadraticCurveTo(x - size * 0.8, y + size * 0.1, x - size * 0.16, y - size * 0.8);
+            context.moveTo(-size * 0.16, -size * 0.8);
+            context.quadraticCurveTo(0, -size * 1.04, size * 0.16, -size * 0.8);
+            context.quadraticCurveTo(size * 0.8, size * 0.1, size * 0.62, size * 0.5);
+            context.arc(0, size * 0.35, size * 0.64, 0.24, Math.PI - 0.24);
+            context.quadraticCurveTo(-size * 0.8, size * 0.1, -size * 0.16, -size * 0.8);
         } else {
-            traceSoft(context, [[0, -1], [0.82, -0.66], [0.76, 0.34], [0, 1.02], [-0.76, 0.34], [-0.82, -0.66]].map(([across, down]) => [x + across * size, y + down * size]), size * 0.34);
+            traceSoft(context, [[0, -1], [0.82, -0.66], [0.76, 0.34], [0, 1.02], [-0.76, 0.34], [-0.82, -0.66]].map(([across, down]) => [across * size, down * size]), size * 0.34);
         }
         context.fill();
     }
@@ -1114,6 +1217,70 @@ const drawBubbles = (context: Paint, view: LapDashView, track: Track, now: numbe
     context.globalAlpha = 1;
 };
 
+const drawRockets = (context: Paint, view: LapDashView, track: Track, page: DrawPage) => {
+    for (const rocket of Object.values(view.rockets)) {
+        if (!rocket) continue;
+        const spot = page.positions?.[rocket.to];
+        if (rocket.burst) {
+            blast(context, rocket.burst, 48, page.now - rocket.burst.at, rocket.by);
+            continue;
+        }
+        const { x, y, heading } = rocketAt(track, rocket, page.now, spot && placeOf(track, spot));
+        drawFlame(context, x - Math.cos(heading) * 24, y - Math.sin(heading) * 24, heading + Math.PI / 2, page.now, 0.62);
+        drawProp(context, "rocket", x, y, { size: 0.52, turn: heading + Math.PI / 2 });
+        if (!spot) continue;
+        const reach = runnerRadius + ringGap + 22 * (1 - ease((page.now - rocket.at) / rocketLead));
+        ring(context, colours.warning, strokes.thin, spot.x, spot.y, reach);
+        for (let mark = 0; mark < 4; mark++) {
+            const [ahead, down] = [Math.cos((mark * Math.PI) / 2), Math.sin((mark * Math.PI) / 2)];
+            line(context, colours.warning, strokes.thin, [[spot.x + ahead * (reach - 7), spot.y + down * (reach - 7)], [spot.x + ahead * (reach + 7), spot.y + down * (reach + 7)]]);
+        }
+    }
+};
+
+const drawPull = (context: Paint, track: Track, from: Place, to: Place, now: number) => {
+    const gap = gapAlong(track.lap, from.along, to.along) - 76;
+    const count = Math.floor(gap / 34);
+    for (let arc = 0; arc < count; arc++) {
+        const share = ((((arc - now / 130) % count) + count) % count) / count;
+        const { x, y, heading } = spotAt(track, from.along + 54 + share * gap, from.across + (to.across - from.across) * share);
+        context.globalAlpha = Math.min(1, share * 5, (1 - share) * 5);
+        line(context, arc % 2 ? colours.text : colours.danger, strokes.ring, [-1.1, -0.55, 0, 0.55, 1.1].map((side): Spot => [x + Math.cos(heading + side) * (12 + 8 * share), y + Math.sin(heading + side) * (12 + 8 * share)]));
+    }
+    context.globalAlpha = 1;
+};
+
+const drawStorms = (context: Paint, view: LapDashView, { now, positions }: DrawPage) => {
+    for (const [key, strike] of Object.entries(view.strikes)) {
+        const [slot, spot] = [Number(key), positions?.[Number(key)]];
+        if (!spot || !strike) continue;
+        const since = now - strike.at;
+        const isHit = isStruck(view, slot, now);
+        const shown = ease((since + strikeLead) / 400) * ease(((strike.hit === false ? 500 : strikeFor + 200) - since) / 300);
+        if (shown <= 0) continue;
+        const [x, y] = [spot.x + 3 * Math.sin(now / 90 + slot), spot.y - 62];
+        if (since < 0) drawProgressRing(context, spot.x, spot.y, runnerRadius + ringGap / 2, -since / strikeLead, colours.warning);
+        else if (since < 260) drawGlow(context, spot.x, spot.y, 90, colours.warning);
+        if (since >= 0 && since < 420) {
+            context.globalAlpha = 1 - ease((since - 220) / 200);
+            swell(context, x + 5, y + 36, 1.9 - 0.6 * ease(since / 160), () => drawBolt(context, 0, 0, 24));
+            context.globalAlpha = 1;
+        }
+        for (let spark = 0; isHit && spark < 3; spark++) {
+            const turn = spark * 2.1 + Math.floor(now / 110) * 1.3;
+            line(context, spark ? colours.warning : colours.text, strokes.thin, [[15, -0.16], [21, 0.14], [25, -0.1], [32, 0.12]].map(([far, bent]): Spot => [spot.x + Math.cos(turn + bent) * far, spot.y + Math.sin(turn + bent) * far]));
+        }
+        swell(context, x, y, shown, () => drawProp(context, "cloud", 0, 0, { size: 0.32 }));
+    }
+};
+
+const keepItems = (context: Paint) => layAhead("lapDash items", () => {
+    for (const item of ["turbo", "magnet", "rocket", "storm"] as const) for (const size of heldSizes) drawItem(context, item, size * heldShare);
+    drawProp(context, "rocket", 0, 0, { size: 0.52 });
+    drawProp(context, "magnet", 0, 0, { size: 0.5 });
+    drawProp(context, "cloud", 0, 0, { size: 0.32 });
+});
+
 const drawItemBoxes = (context: Paint, view: LapDashView, track: Track, now: number) => {
     track.boxes.forEach((box, index) => {
         const backAt = view.taken[index];
@@ -1122,14 +1289,18 @@ const drawItemBoxes = (context: Paint, view: LapDashView, track: Track, now: num
         context.save();
         context.globalAlpha = shown;
         context.translate(box.x, box.y + Math.sin(now / 300 + index) * 2);
+        shade(context, 3, 19, 17, 6);
         context.rotate(Math.sin(now / 700 + index * 2) * 0.12);
-        drawBoxes(context, [{ x: -17, y: -17, width: 34, height: 34, radius: radii.small, tint: colours.warningTonal }], { fill: colours.surface });
-        context.strokeStyle = colours.warning;
-        context.lineWidth = strokes.thin;
-        context.beginPath();
-        context.roundRect(-17, -17, 34, 34, radii.small);
-        context.stroke();
-        drawText(context, "?", 0, 1, { size: sizes.label, weight: 700, colour: colours.warning, align: "center" });
+        const isToy = drawItemBox(context);
+        if (!isToy) {
+            drawBoxes(context, [{ x: -17, y: -17, width: 34, height: 34, radius: radii.small, tint: colours.warningTonal }], { fill: colours.surface });
+            context.strokeStyle = colours.warning;
+            context.lineWidth = strokes.thin;
+            context.beginPath();
+            context.roundRect(-17, -17, 34, 34, radii.small);
+            context.stroke();
+        }
+        drawText(context, "?", 0, 1, { size: sizes.label, weight: 700, colour: isToy ? "#4a2c0c" : colours.warning, align: "center" });
         context.restore();
     });
 };
@@ -1139,9 +1310,10 @@ const drawSlicks = (context: Paint, view: LapDashView, now: number) => {
         if (!slick) continue;
         const shown = ease((now - slick.at + slickLead) / fadeFor) * ease((slick.at + slickFor - now) / fadeOutFor);
         if (shown <= 0) continue;
-        const turned = Number(id) * 1.3;
+        const turned = (Number(id) % 4) * 1.3;
         context.globalAlpha = shown;
-        for (const [across, down, radius] of [[0, 0, 22], [13, 7, 13], [-14, 5, 12], [4, -13, 12]]) disc(context, "#0c0c0f", slick.x + across * Math.cos(turned) - down * Math.sin(turned), slick.y + across * Math.sin(turned) + down * Math.cos(turned), radius * (0.6 + 0.4 * shown));
+        if (drawSlick(context, slick.x, slick.y, Number(id) % 4, 0.6 + 0.4 * shown)) continue;
+        for (const [across, down, radius] of slickDiscs) disc(context, "#0c0c0f", slick.x + across * Math.cos(turned) - down * Math.sin(turned), slick.y + across * Math.sin(turned) + down * Math.cos(turned), radius * (0.6 + 0.4 * shown));
         context.lineWidth = strokes.thin;
         context.lineCap = "round";
         for (const [radius, colour, from] of [[15, oilColour, 0.4], [10, colours.accent, 0.8], [19, colours.danger, 1]] as const) {
@@ -1157,55 +1329,67 @@ const drawSlicks = (context: Paint, view: LapDashView, now: number) => {
 
 const drawRunners = (context: Paint, view: LapDashView, track: Track, page: DrawPage) => {
     const now = page.now;
-    for (const [key, spot] of Object.entries(page.positions ?? {})) {
+    const beams: Spot[] = [];
+    for (const [key, spot] of yoursLast(page.positions, page.you)) {
         const slot = Number(key);
         if (!spot || view.laps[slot] === undefined) continue;
-        const { heading } = placeOf(track, spot);
+        const place = placeOf(track, spot);
+        const { heading } = place;
         const [ahead, down] = [Math.cos(heading), Math.sin(heading)];
         const at = (along: number, across: number): Spot => [spot.x + ahead * along - down * across, spot.y + down * along + ahead * across];
+        if (track.id === "harbour") {
+            const [x, y] = at(20, 0);
+            const near = Math.min(...beams.map((beam) => Math.hypot(beam[0] - x, beam[1] - y)));
+            lightUp(context, [x, y, 70], 420, "#ffe0a8", 2.2 * clamp((near - 14) / 40, 0, 1), [heading, 0.42]);
+            beams.push([x, y]);
+        }
         const running = view.boosts[slot];
-        if (running && now < running.until) {
-            const strength = ease((running.until - now) / fadeFor);
+        const puller = running?.to === undefined ? undefined : page.positions?.[running.to];
+        const boosted = glideOf(`lap boost ${slot}`, running !== undefined && now < running.until, now, 120);
+        const drafted = glideOf(`lap slip ${slot}`, now < (view.slips[slot] ?? 0), now);
+        if (running && now < running.until && puller) {
+            drawPull(context, track, place, placeOf(track, puller), now);
+            ring(context, colours.danger, strokes.thin, puller.x, puller.y, runnerRadius + ringGap);
+            drawProp(context, "magnet", ...at(36, 0), { size: 0.5, turn: heading - Math.PI / 2 });
+        } else if (running && now < running.until) {
+            const strength = ease(Math.min(boosted, (running.until - now) / fadeFor));
             const turbo = running.speed === turboSpeed;
             const look = lookOf(slot);
             context.globalAlpha = strength;
             drawGlow(context, spot.x, spot.y, runnerRadius * 3, turbo ? colours.warning : colours.accent);
             for (const [back, share] of [[54, 0.1], [36, 0.2], [18, 0.35]]) drawShape(context, look.shape, ...at(-back, 0), runnerRadius, look.colour, share);
-            const flicker = 1 + 0.25 * Math.sin(now / 35 + slot);
-            for (const [width, long, colour] of turbo ? ([[12, 50, colours.danger], [8, 34, colours.warning], [4, 18, colours.text]] as const) : []) pool(context, colour, [at(-10, -width), at(-22, -width), at(-18 - long * flicker, 0), at(-18 - long * flicker, 0), at(-22, width), at(-10, width)]);
-        } else if (now < (view.slips[slot] ?? 0)) {
+            if (turbo) drawFlame(context, ...at(-18, 0), heading + Math.PI / 2, now + slot * 700, 1.25);
+        } else if (drafted) {
             for (let streak = 0; streak < 4; streak++) {
                 const run = (now / 260 + streak * 0.31) % 1;
                 const across = [-25, 25, -18, 18][streak];
-                context.globalAlpha = alphas.others * Math.sin(run * Math.PI);
+                context.globalAlpha = alphas.others * drafted * Math.sin(run * Math.PI);
                 line(context, colours.text, strokes.thin, [at(30 - run * 66, across), at(6 - run * 66, across)]);
             }
         }
         context.globalAlpha = 1;
         const guarded = view.shields[slot];
-        if (guarded !== undefined && now < guarded) {
-            context.globalAlpha = ease((guarded - now) / fadeOutFor);
-            drawShield(context, spot.x, spot.y, runnerRadius + ringGap);
-            context.globalAlpha = 1;
-        }
+        context.globalAlpha = guarded === undefined ? 1 : ease((guarded - now) / fadeOutFor);
+        drawShield(context, slot, guarded ?? 0, now, spot.x, spot.y, runnerRadius + ringGap);
+        context.globalAlpha = 1;
         const caught = view.caught[slot];
         if (caught !== undefined && now < caught) {
             context.globalAlpha = ease((caught - now) / fadeFor);
-            drawBubble(context, spot.x, spot.y, runnerRadius + ringGap, now);
+            drawBubble(context, spot.x, spot.y, bubbleRadius + (runnerRadius + ringGap - bubbleRadius) * ease(shownFor(`lap caught ${slot}`, caught, now) / fadeFor), now);
             context.globalAlpha = 1;
         }
         const you = slot === page.you;
         const held = view.held[slot];
+        const since = shownFor(`lap item ${slot}`, held ?? null, now);
         if (held) {
-            const size = you ? 20 : 13;
-            const [x, y] = [spot.x + runnerRadius + size, spot.y - runnerRadius - size * 0.6];
-            drawBoxes(context, [{ x: x - size, y: y - size, width: size * 2, height: size * 2, radius: size, tint: you ? colours.tonal : null }], { fill: colours.popover });
-            drawItem(context, held, x, y, size * 0.62);
+            const size = heldSizes[you ? 0 : 1];
+            swell(context, spot.x + runnerRadius + size, spot.y - runnerRadius - size * 0.6, 0.3 + 0.7 * ease(since / fadeFor), () => {
+                drawBoxes(context, [{ x: -size, y: -size, width: size * 2, height: size * 2, radius: size, tint: you ? colours.tonal : null }], { fill: colours.popover });
+                drawItem(context, held, size * heldShare);
+            });
         }
-        if (placeIn(view.laps, slot) === 1 && view.laps[slot] > 0.1) {
-            const [x, y] = [spot.x - 1, spot.y - runnerRadius - 11];
-            shape(context, colours.warning, [[x - 12, y], [x - 14, y - 13], [x - 6, y - 6], [x, y - 16], [x + 6, y - 6], [x + 14, y - 13], [x + 12, y]]);
-        }
+        const leads = ease(glideOf(`lap crown ${slot}`, placeIn(view.laps, slot) === 1 && view.laps[slot] > 0.1, now));
+        if (leads) swell(context, spot.x - 1, spot.y - runnerRadius - 18, leads, () => void (drawCrown(context) || shape(context, colours.warning, [[-12, 8], [-14, -5], [-6, 2], [0, -8], [6, 2], [14, -5], [12, 8]])));
     }
 };
 
@@ -1218,6 +1402,7 @@ export default {
     mouse: "run",
     air: "paper",
     level: true,
+    luckySpots: ({ track }) => tracks[track].open,
 
     start: (slots, random, goAt) => {
         const track = Math.floor(random() * tracks.length);
@@ -1246,6 +1431,8 @@ export default {
             taken: {},
             slicks: {},
             bubbles: {},
+            rockets: {},
+            strikes: {},
             nextId: 1,
             signalled: {},
             pauses: {},
@@ -1264,6 +1451,7 @@ export default {
         for (const [box, backAt] of Object.entries(game.taken)) if (now >= backAt) delete game.taken[Number(box)];
         for (const [id, slick] of Object.entries(game.slicks)) if (slick && now >= slick.at + slickFor) delete game.slicks[Number(id)];
         for (const [id, bubble] of Object.entries(game.bubbles)) if (bubble && now >= bubble.at + bubbleFor) delete game.bubbles[Number(id)];
+        for (const [slot, strike] of Object.entries(game.strikes)) if (strike && now >= strike.at + strikeFor + spinRest) delete game.strikes[Number(slot)];
 
         nudgeApart(game, present, positions, places, now, effects);
         for (const slot of present) {
@@ -1275,8 +1463,17 @@ export default {
             game.laps[slot] = Math.round((game.progress[slot] / track.lap) * 1000) / 1000 || 0;
 
             const dashing = Boolean(positions[slot]!.dashing);
-            if (dashing && !game.signalled[slot]) useItem(game, slot, place, now, late, effects);
+            if (dashing && !game.signalled[slot]) useItem(game, slot, place, present, now, late, effects);
             game.signalled[slot] = dashing;
+
+            const strike = game.strikes[slot];
+            if (strike && strike.hit === undefined && now >= strike.at) {
+                strike.hit = game.shields[slot] === undefined;
+                delete game[strike.hit ? "boosts" : "shields"][slot];
+                if (!strike.hit) effects.push({ kind: "sound", name: "miss", slot });
+            }
+            const pull = game.boosts[slot];
+            if (pull?.to !== undefined && (!places[pull.to] || (now > pull.until - pullFor + pullLeast && game.progress[pull.to] - game.progress[slot] < pullUntil))) delete game.boosts[slot];
 
             const spinning = (game.spins[slot] ?? 0) > now;
             const near = (spot: Point, reach: number) => apart(spot, positions[slot]!) <= reach;
@@ -1294,7 +1491,7 @@ export default {
 
             const oil = Object.entries(game.slicks).find(([, slick]) => slick && now >= slick.at + (slick.by === slot ? slickOwn : 0) && near(slick, slickReach));
             const bubble = Object.entries(game.bubbles).find(([, each]) => each && each.by !== slot && near(bubbleAt(track, each, now), bubbleRadius + runnerRadius));
-            if ((oil || bubble) && game.spins[slot] === undefined && game.caught[slot] === undefined) {
+            if ((oil || bubble) && !isResting(game, slot, now)) {
                 if (oil) delete game.slicks[Number(oil[0])];
                 else delete game.bubbles[Number(bubble![0])];
                 if (game.shields[slot] !== undefined) {
@@ -1314,6 +1511,28 @@ export default {
             if (!tucked) delete game.tucked[slot];
             else if (now - (game.tucked[slot] ??= now) >= slipAfter && (game.slips[slot] ?? 0) < now + slipFor / 2) game.slips[slot] = Math.round(now + slipFor);
         }
+
+        for (const [id, rocket] of Object.entries(game.rockets)) {
+            if (!rocket) continue;
+            if (rocket.burst) {
+                if (now >= rocket.burst.at + burstFor) delete game.rockets[Number(id)];
+                continue;
+            }
+            const target = places[rocket.to];
+            const isThere = target && now >= rocket.at + rocketLead && rocketLeft(track, rocket, now, target) <= 0 && !isResting(game, rocket.to, now);
+            if (!isThere && now < rocket.at + rocketFor) continue;
+            const { x, y } = isThere ? positions[rocket.to]! : rocketAt(track, rocket, now, target);
+            rocket.burst = { x: Math.round(x), y: Math.round(y), at: Math.round(now) };
+            if (!isThere) continue;
+            effects.push({ kind: "sound", name: "burst" });
+            if (game.shields[rocket.to] !== undefined) {
+                delete game.shields[rocket.to];
+                effects.push({ kind: "sound", name: "miss", slot: rocket.to });
+            } else {
+                spin(game, rocket.to, target, now, behindHost(lags, rocket.to, lagMost), effects);
+                effects.push({ kind: "sound", name: "boom", slot: rocket.to });
+            }
+        }
     },
 
     view: (game) => ({
@@ -1330,6 +1549,8 @@ export default {
         taken: game.taken,
         slicks: game.slicks,
         bubbles: game.bubbles,
+        rockets: game.rockets,
+        strikes: game.strikes,
     }),
 
     marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.spins[slot] ?? 0)).map((slot) => [slot, { knocked: true }])),
@@ -1339,7 +1560,7 @@ export default {
         const spinning = now < (view.spins[slot] ?? 0);
         const running = view.boosts[slot];
         const pace = running && now < running.until ? running.speed : now < (view.slips[slot] ?? 0) ? slipSpeed : speed;
-        return { mode: "run", at: view.starts[slot], speed: spinning ? spinSpeed : now < (view.caught[slot] ?? 0) ? caughtSpeed : pace, steer: spinning ? track.sliding : track.steer, walls: track.walls, dash: signal };
+        return { mode: "run", at: view.starts[slot], speed: spinning ? spinSpeed : now < (view.caught[slot] ?? 0) ? caughtSpeed : isStruck(view, slot, now) ? strikeSpeed : pace, steer: spinning ? track.sliding : track.steer, walls: track.walls, dash: signal };
     },
 
     bot: (view, page) => {
@@ -1362,22 +1583,30 @@ export default {
         const gaps = Object.entries(page.positions).flatMap(([key, spot]) => (spot && Number(key) !== page.slot ? [gapAlong(track.lap, at.along, placeOf(track, spot).along)] : []));
         const item = view.held[page.slot];
         const straight = Math.abs(angleBetween(at.heading, spotAt(track, at.along + 380).heading)) < 0.35;
-        const wanted = item === "turbo" ? straight : item === "oil" ? gaps.some((gap) => gap < -70 && gap > -420) : item === "bubble" ? gaps.some((gap) => gap > 60 && gap < 500) : item === "shield" && Object.keys(view.slicks).length > 0;
-        return { x: target.x, y: target.y, dash: item !== undefined && page.luck(`use ${Math.floor(page.now / 400)}`) < (wanted ? 0.3 : 0.05) };
+        const leads = Object.entries(view.laps).flatMap(([other, laps]) => (Number(other) !== page.slot && laps > view.laps[page.slot] ? [(laps - view.laps[page.slot]) * track.lap] : [])).sort((one, other) => one - other);
+        const wanted = item === "turbo" ? straight : item === "oil" ? gaps.some((gap) => gap < -70 && gap > -420) : item === "bubble" ? gaps.some((gap) => gap > 60 && gap < 500) : item === "rocket" ? leads[0] < 1000 : item === "magnet" ? leads.some((gap) => gap > 160 && gap < 700) : item === "storm" ? leads.at(-1)! > 300 : Object.keys(view.slicks).length > 0 || view.strikes[page.slot] !== undefined;
+        return { x: target.x, y: target.y, dash: item !== undefined && !(needsRival.includes(item) && !leads.length) && page.luck(`use ${Math.floor(page.now / 400)}`) < (wanted ? 0.3 : 0.05) };
     },
 
     draw: (context, view, page) => {
         const track = tracks[view.track];
-        drawLayer(context, "lapDash", track.id, (layer) => {
-            scenes[track.id](layer, track);
-            vignette(layer, 0.3);
-        });
-        drawMoving(context, track, page.now);
-        drawPads(context, track, page.now);
+        const isLaid = drawTrack(context, () => laneOf(track), track.id, page.now);
+        keepSlicks(context);
+        keepItems(context);
+        if (!isLaid) {
+            drawLayer(context, "lapDash", track.id, (layer) => {
+                scenes[track.id](layer, track);
+                vignette(layer, 0.3);
+            });
+            drawMoving(context, track, page.now);
+        }
+        drawPads(context, track, page.now, isLaid);
         drawSlicks(context, view, page.now);
         drawItemBoxes(context, view, track, page.now);
         drawRunners(context, view, track, page);
         drawBubbles(context, view, track, page.now);
+        drawStorms(context, view, page);
+        drawRockets(context, view, track, page);
     },
 
     scoreOf: (view, slot) => {
@@ -1389,7 +1618,7 @@ export default {
 
     standings: (game) => game.slots.map((slot) => ({ slot, score: game.progress[slot] })),
 
-    resultOf: (game, slot) => lapsText(game.progress[slot] / tracks[game.track].lap),
+    resultOf: (game, slot) => lapsText(game.laps[slot]),
 
     award: (game) => ({
         title: "Slick Operator",

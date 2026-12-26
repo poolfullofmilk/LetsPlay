@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { FakeContext, Harness } from "../Shared.ts";
 import type { Effect } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import BlindStop, { type BlindStopGame, type BlindStopView, ballAt, errorText, flagFrom, flagTo, fogEarly, fogLate, lateFor, readyFor, roundOf, rounds, startLead, startX, stopX, travelFrom, travelTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlindStop.ts";
+import BlindStop, { type BlindStopGame, type BlindStopView, ballAt, errorText, flagFrom, flagTo, fogEarly, fogLast, fogLate, lateFor, readyFor, roundOf, rounds, startLead, startX, stopX, travelFrom, travelTo } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/BlindStop.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { frame, goAt, numbersIn, playersOf, slotsOf, survivesJson } from "../Shared.ts";
 import { grace } from "../../LetsPlay.Desktop/Scripts/Games/Rounds.ts";
@@ -89,8 +89,9 @@ export async function run({ check, fakeContext }: Harness) {
     const shares = (round: number) => [...Array(1000).keys()].map((seed) => roundOf(seeded(seed + 1), round, 0)).map((next) => (next.fogX - startX) / (next.flagX - startX));
     const within = (values: number[], [low, high]: [number, number]) => Math.min(...values) >= low - 0.001 && Math.max(...values) <= high + 0.001 && Math.min(...values) < low + 0.01 && Math.max(...values) > high - 0.01;
     const early = [1, 2, 3].flatMap(shares);
-    const late = [4, 5, 6].flatMap(shares);
-    check("the fog starts 45 to 55% of the way in rounds 1 to 3, 30 to 40% from round 4", within(early, fogEarly) && within(late, fogLate), `${Math.min(...early).toFixed(3)} to ${Math.max(...early).toFixed(3)}, then ${Math.min(...late).toFixed(3)} to ${Math.max(...late).toFixed(3)}`);
+    const late = [4, 5, 6, 7].flatMap(shares);
+    const last = [8, 9, 10].flatMap(shares);
+    check("the fog starts 45 to 55% of the way in rounds 1 to 3, 30 to 40% from round 4, 20 to 28% from round 8", within(early, fogEarly) && within(late, fogLate) && within(last, fogLast), `${Math.min(...early).toFixed(3)} to ${Math.max(...early).toFixed(3)}, then ${Math.min(...late).toFixed(3)} to ${Math.max(...late).toFixed(3)}`);
 
     const once = playOut(3, 42);
     const twice = playOut(3, 42);
@@ -182,7 +183,7 @@ export async function run({ check, fakeContext }: Harness) {
     const pair = playOut(2, 11, context);
     const crowd = playOut(8, 12, context);
     const lengths = `${(pair.length / 1000).toFixed(1)} s for 2, ${(crowd.length / 1000).toFixed(1)} s for 8`;
-    check("six rounds for 2 and 8 players in 30 to 50 s, done after the last results", [pair, crowd].every((played) => played.flags.length === rounds && played.game.round === rounds && played.doneAt >= played.game.endedAt! + revealFor && played.doneAt < played.game.endedAt! + revealFor + frame && played.length >= 30000 && played.length <= 50000), lengths);
+    check("ten rounds for 2 and 8 players in 55 to 80 s, done after the last results", [pair, crowd].every((played) => played.flags.length === rounds && played.game.round === rounds && played.doneAt >= played.game.endedAt! + revealFor && played.doneAt < played.game.endedAt! + revealFor + frame && played.length >= 55000 && played.length <= 80000), lengths);
     check("blind stop views survive JSON and draw in every phase", !pair.faults.length && !crowd.faults.length && context.calls.count > 0 && BlindStop.control().mode === "point" && BlindStop.view(crowd.game).endsAt === null && BlindStop.scoreOf(BlindStop.view(crowd.game), 0) === String(crowd.game.totals[0]), [...new Set([...pair.faults, ...crowd.faults])].join("; "));
 
     const clockwork = BlindStop.award(crowd.game);

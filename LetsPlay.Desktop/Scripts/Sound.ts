@@ -244,7 +244,7 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
         [2093, 0.18],
     ],
     balloon: [
-        [260, 0.45, 900],
+        [260, 0.88, 900],
         [900, 0.12, 1100],
     ],
     mirror: [
@@ -256,6 +256,128 @@ const tones: { [name: string]: Tone | Tone[] | undefined } = {
         [180, 0.08, 120, "triangle"],
         [1400, 0.04],
         [1400, 0.04],
+    ],
+    slots: [
+        [320, 0.1, 160, "triangle"],
+        [1200, 0.06],
+        [1500, 0.06],
+        [1200, 0.06],
+        [1500, 0.06],
+        [1200, 0.06],
+        [1000, 0.1],
+        [1500, 0.06],
+        [1200, 0.06],
+        [1200, 0.1],
+        [1500, 0.08],
+        [1500, 0.1],
+    ],
+    box: [
+        [220, 0.08, 150, "triangle"],
+        [270, 0.08, 180, "triangle"],
+        [330, 0.08, 220, "triangle"],
+        [270, 0.08, 180, "triangle"],
+        [330, 0.08, 220, "triangle"],
+        [400, 0.08, 270, "triangle"],
+        [500, 0.4, 1400],
+    ],
+    cannon: [
+        [2600, 0.15, 2000, "triangle"],
+        [2000, 0.15, 2800, "triangle"],
+        [2800, 0.15, 2200, "triangle"],
+        [160, 0.45, 45, "triangle"],
+    ],
+    twister: [
+        [180, 0.35, 720, "triangle"],
+        [720, 0.2, 340, "triangle"],
+        [340, 0.25, 960, "triangle"],
+        [960, 0.25, 300, "triangle"],
+    ],
+    quake: [
+        [95, 0.12, 50, "sawtooth"],
+        [70, 0.12, 40, "sawtooth"],
+        [110, 0.12, 55, "sawtooth"],
+        [80, 0.4, 32, "sawtooth"],
+    ],
+    ufo: [
+        [620, 0.11, 930],
+        [930, 0.11, 620],
+        [620, 0.11, 930],
+        [930, 0.11, 620],
+        [620, 0.2, 1240],
+    ],
+    beam: [
+        [500, 0.3, 1500],
+        [1500, 0.2, 1100],
+        [1100, 0.4, 400],
+    ],
+    bowl: [
+        [150, 0.1, 110, "triangle"],
+        [140, 0.1, 105, "triangle"],
+        [160, 0.1, 115, "triangle"],
+        [150, 0.1, 110, "triangle"],
+        [170, 0.2, 120, "triangle"],
+    ],
+    pins: [
+        [1500, 0.04, 700, "triangle"],
+        [1900, 0.04, 850, "triangle"],
+        [1250, 0.04, 550, "triangle"],
+        [1700, 0.1, 600, "triangle"],
+    ],
+    banana: [
+        [420, 0.16, 940, "triangle"],
+        [240, 0.09, 120, "triangle"],
+    ],
+    slip: [
+        [600, 0.1, 1400],
+        [1400, 0.35, 260],
+        [150, 0.14, 70, "triangle"],
+    ],
+    fireworks: [
+        [500, 0.2, 1500],
+        [600, 0.2, 1800],
+        [700, 0.25, 2100],
+    ],
+    burst: [
+        [220, 0.06, 80, "triangle"],
+        [2637, 0.04],
+        [2093, 0.04],
+        [3136, 0.14],
+    ],
+    trade: [
+        [587.33, 0.16, 880],
+        [880, 0.16, 587.33],
+        [587.33, 0.16, 880],
+        [880, 0.17, 1174.7],
+    ],
+    bell: [
+        [2349.3, 0.03, 0, "triangle"],
+        [1174.7, 0.7],
+    ],
+    puff: [240, 0.1, 420, "triangle"],
+    creak: [
+        [900, 0.12, 1250, "triangle"],
+        [1250, 0.16, 980, "triangle"],
+    ],
+    pop: [
+        [900, 0.04, 120, "square"],
+        [90, 0.25, 45, "triangle"],
+    ],
+    skid: [
+        [1300, 0.2, 980, "triangle"],
+        [980, 0.18, 760, "triangle"],
+    ],
+    fall: [1500, 0.6, 320],
+    whirl: [
+        [980, 0.11, 700],
+        [840, 0.11, 590],
+        [710, 0.12, 480],
+        [590, 0.2, 330],
+    ],
+    cogs: [
+        [1900, 0.04, 1300, "triangle"],
+        [1250, 0.06, 820, "triangle"],
+        [1900, 0.04, 1300, "triangle"],
+        [1250, 0.08, 820, "triangle"],
     ],
     pad0: [261.63, 0.35],
     pad1: [293.66, 0.35],
@@ -277,6 +399,7 @@ const isRun = (sound: Tone | Tone[]): sound is Tone[] => Array.isArray(sound[0])
 const latest = 250;
 
 let audio: AudioContext | undefined;
+export const openSound = (): void => void (audio ??= new AudioContext());
 
 const volumes = () => window.letsPlaySound ?? { effects: 0.6, music: 0.3 };
 
@@ -293,7 +416,7 @@ const note = (context: AudioContext, output: AudioNode, frequency: number, start
     oscillator.stop(startAt + seconds);
 };
 
-const climbing = new Set(["coin", "hit", "gem", "bank", "finish", "tag", "lucky", "match", "perfect", "swish", "bleat", "ding"]);
+const climbing = new Set(["coin", "hit", "gem", "bank", "finish", "tag", "lucky", "match", "perfect", "swish", "bleat", "ding", "puff"]);
 const climbWithin = 1600;
 const climbSteps = [0, 2, 4, 7, 9, 12, 14, 16];
 const climbs = new Map<string, { at: number; step: number }>();

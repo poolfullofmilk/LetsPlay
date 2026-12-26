@@ -1,13 +1,14 @@
 import type { Effect, Lags, MiniGame, MiniGameState, Point, Positions, Random, BySlot } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { apart, clamp } from "../Geometry.ts";
-import { drawMarker, drawMarkers, lookOf } from "../Players.ts";
-import { between, seeded } from "../Random.ts";
+import { drawMarker, drawMarkers, lookOf, yoursLast } from "../Players.ts";
+import { between, seeded, shuffle } from "../Random.ts";
 import { type Paint, block, disc, line, shape, stands, vignette, flood, ring } from "../Scenery.ts";
 import { alpha, alphas, belowRound, cardsTop, colours, countText, depths, drawGlow, drawLayer, drawResultCards, drawRound, drawShadowOf, ease, fadeFor, markers, pillHeight, pointerSize, radii, roundTop, sizes, strokes, terrain, tileGap, drawShadows, drawPlate } from "../Theme.ts";
 import { pointsOf } from "./QuickDraw.ts";
 import { pointing } from "../Contract.ts";
 import { firstAfter, lead, zeros, allHidden } from "../Rounds.ts";
+import { drawBench, drawRings, drawSign } from "../Toy/Places/SlideShot.ts";
 
 interface Shot {
     speedX: number;
@@ -27,7 +28,6 @@ export interface End {
 
 export interface SlideShotGame extends MiniGameState {
     random: Random;
-    goAt: number;
     round: number;
     end: End | null;
     aims: { [slot: number]: Point | null };
@@ -39,6 +39,7 @@ export interface SlideShotGame extends MiniGameState {
     nextAt: number;
     points: BySlot;
     bullseyes: BySlot;
+    ways: BySlot;
 }
 
 interface SlideShotView {
@@ -57,8 +58,10 @@ export const rink = { x: 960, y: 545, radius: 440 };
 export const puckRadius = 26;
 
 export const rings = [50, 120, 200];
-export const targetReach = 170;
-export const startRadius = 380;
+export const targetReach = 230;
+export const startReach = 390;
+export const startGap = 90;
+export const houseGap = rings[2] + puckRadius + 14;
 export const aimFor = 4000;
 export const lockFor = 300;
 
@@ -202,17 +205,28 @@ export const gainsOf = (target: Point, rest: Places): BySlot => {
     return Object.fromEntries(slots.map((slot) => [slot, slot in housed ? pointsOf(housed, slot) : 0]));
 };
 
+const onIce = (random: Random, reach: number): Point => {
+    const [far, turn] = [Math.sqrt(random()) * reach, random() * Math.PI * 2];
+    return { x: Math.round(rink.x + Math.cos(turn) * far), y: Math.round(rink.y + Math.sin(turn) * far) };
+};
+
+const startsOf = ({ random, slots, ways }: SlideShotGame, target: Point): Places => {
+    const spots: Point[] = [];
+    while (spots.length < slots.length) {
+        const spot = onIce(random, startReach);
+        if (apart(spot, target) >= houseGap && spots.every((other) => apart(spot, other) >= startGap)) spots.push(spot);
+    }
+    const farthest = spots.sort((one, other) => apart(other, target) - apart(one, target));
+    const leastFirst = shuffle(random, slots).sort((one, other) => ways[one] - ways[other]);
+    for (const [place, slot] of leastFirst.entries()) ways[slot] += apart(farthest[place], target);
+    return Object.fromEntries(leastFirst.map((slot, place) => [slot, farthest[place]]));
+};
+
 const startEnd = (game: SlideShotGame, effects: Effect[]) => {
     const at = Math.round(game.nextAt);
-    const reach = Math.sqrt(game.random()) * (targetReach - 1);
-    const turn = between(game.random, 0, Math.PI * 2);
-    const from = between(game.random, 0, Math.PI * 2);
-    const starts = game.slots.map((slot, place): [number, Point] => {
-        const angle = from + (place * Math.PI * 2) / game.slots.length;
-        return [slot, { x: round(rink.x + Math.cos(angle) * startRadius), y: round(rink.y + Math.sin(angle) * startRadius) }];
-    });
+    const target = onIce(game.random, targetReach);
     game.round += 1;
-    game.end = { at, lockAt: at + aimFor, launchAt: at + aimFor + lockFor, target: { x: Math.round(rink.x + Math.cos(turn) * reach), y: Math.round(rink.y + Math.sin(turn) * reach) }, starts: Object.fromEntries(starts) };
+    game.end = { at, lockAt: at + aimFor, launchAt: at + aimFor + lockFor, target, starts: startsOf(game, target) };
     Object.assign(game, { aims: {}, shots: null, settled: null, rest: null, gains: null, restAt: null });
     effects.push({ kind: "note", text: `Started Round ${game.round} Of ${ends}` }, { kind: "sound", name: "tick", at: game.end.lockAt }, { kind: "sound", name: "glide", at: game.end.launchAt });
 };
@@ -315,13 +329,19 @@ const drawBoard = (context: Paint) => {
 
 const drawAiming = (context: CanvasRenderingContext2D, aiming: number) => {
     if (aiming <= 0) return;
-    for (const [width, strength] of [[22, 0.14], [12, 0.24], [strokes.thin, 1]]) ring(context, alpha(colours.accent, strength * aiming), width, rink.x, rink.y, rink.radius);
+    const glow = context.createRadialGradient(rink.x, rink.y, rink.radius - 60, rink.x, rink.y, rink.radius);
+    for (const [at, strength] of [[0, 0], [0.5, 0.12], [0.85, 0.4], [1, 0.8]]) glow.addColorStop(at, alpha(colours.accent, strength * aiming));
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(rink.x, rink.y, rink.radius, 0, Math.PI * 2);
+    context.fill();
 };
 
-const drawHouse = (context: CanvasRenderingContext2D, target: Point) => {
+const drawHouse = (context: CanvasRenderingContext2D, target: Point, isToy: boolean) => {
     const base = context.globalAlpha;
     context.globalAlpha = base * alphas.others;
-    for (const [colour, radius] of [[terrain.slate, rings[2]], [terrain.water, rings[2] - 5], [terrain.slate, rings[2] - 8], [terrain.drift, rings[1]], [terrain.capShade, rings[1] - 4], [terrain.tile, rings[0]], [terrain.capShade, 15]] as const) disc(context, colour, target.x, target.y, radius);
+    if (isToy) drawRings(context, target.x, target.y, rings);
+    else for (const [colour, radius] of [[terrain.slate, rings[2]], [terrain.water, rings[2] - 5], [terrain.slate, rings[2] - 8], [terrain.drift, rings[1]], [terrain.capShade, rings[1] - 4], [terrain.tile, rings[0]], [terrain.capShade, 15]] as const) disc(context, colour, target.x, target.y, radius);
     context.strokeStyle = alpha(colours.chrome, alphas.faded);
     context.lineWidth = strokes.thin;
     context.beginPath();
@@ -339,7 +359,7 @@ const drawStone = (context: Paint, slot: number, spot: Point, size: number, turn
     const { colour } = lookOf(slot);
     const at = (reach: number, angle = turn) => [spot.x + Math.cos(angle) * reach * size, spot.y + Math.sin(angle) * reach * size] as const;
     disc(context, terrain.cliff, spot.x, spot.y, puckRadius * size);
-    disc(context, terrain.rock, spot.x - 1, spot.y - 1.5, (puckRadius - 2) * size);
+    disc(context, terrain.rock, spot.x, spot.y, (puckRadius - 2) * size);
     for (let fleck = 0; fleck < 7; fleck++) disc(context, fleck % 2 ? terrain.capShade : terrain.cliff, ...at(22, turn + fleck * 0.9), 1.5);
     const base = context.globalAlpha;
     context.globalAlpha = base * strength;
@@ -348,6 +368,32 @@ const drawStone = (context: Paint, slot: number, spot: Point, size: number, turn
     context.globalAlpha = base;
     disc(context, colours.chrome, spot.x, spot.y, 17 * size);
     drawMarker(context, slot, spot.x, spot.y, (markers.card - 3) * size, strength);
+};
+
+const drawTrail = (context: CanvasRenderingContext2D, from: Point, to: Point) => {
+    if (apart(from, to) < 2) return;
+    const fades = context.createLinearGradient(from.x, from.y, to.x, to.y);
+    for (const [at, strength] of [[0, 0], [1, 0.42]]) fades.addColorStop(at, alpha(terrain.cap, strength));
+    context.strokeStyle = fades;
+    context.lineWidth = puckRadius * 1.5;
+    context.lineCap = "butt";
+    context.beginPath();
+    context.moveTo(from.x, from.y);
+    context.lineTo(to.x, to.y);
+    context.stroke();
+};
+
+const plateSides = [[0, 1], [0, -1], [1.2, 0], [-1.2, 0]];
+const platesOf = (spots: readonly Point[], scored: readonly number[]): Point[] => {
+    const away = puckRadius + sizes.label;
+    const taken = [...spots];
+    return scored.map((index) => {
+        const { x, y } = spots[index];
+        const roomAt = (spot: Point) => Math.min(away, ...taken.filter((other) => other !== spots[index]).map((other) => apart(other, spot)));
+        const free = plateSides.map(([across, down]) => ({ x: x + across * away, y: y + down * away })).reduce((best, other) => (roomAt(other) > roomAt(best) + 1 ? other : best));
+        taken.push(free);
+        return free;
+    });
 };
 
 const drawAim = (context: CanvasRenderingContext2D, from: Point, stop: Point, colour: string, strength: number) => {
@@ -380,13 +426,12 @@ export default {
     blurb: "Slide your puck onto the target",
     track: "frost",
     mouse: "point",
-    air: "snow",
+    air: "glitter",
     noticeTop: belowRound,
 
     start: (slots, random, goAt) => ({
         random,
         slots,
-        goAt,
         round: 0,
         end: null,
         aims: {},
@@ -398,6 +443,7 @@ export default {
         nextAt: goAt + firstAfter,
         points: zeros(slots),
         bullseyes: zeros(slots),
+        ways: zeros(slots),
     }),
 
     tick: (game, now, positions, lags, effects) => {
@@ -429,24 +475,26 @@ export default {
         const you = page.you;
         const { end, gains, restAt } = view;
         const spot = you === undefined ? undefined : page.positions?.[you];
-        drawLayer(context, "slideShot", "hall", paintHall);
+        const isToy = drawBench(context, now, view.round + (end ? ease((now - end.at) / 2600) : 0));
+        if (!isToy) drawLayer(context, "slideShot", "hall", paintHall);
         drawAiming(context, end ? Math.min(ease((now - end.at) / fadeFor), 1 - ease((now - end.lockAt) / fadeFor)) : 0);
-        drawBoard(context);
-        drawRound(context, Math.max(view.round, 1), ends);
-        const fade = !end ? 0 : Math.min(ease((now - end.at) / fadeFor), restAt === null ? 1 : ease((restAt + resultFor - lead - now) / fadeFor));
+        const fade = !end ? 0 : Math.min(ease((now - end.at) / fadeFor), restAt === null || view.round === ends ? 1 : ease((restAt + resultFor - lead - now) / fadeFor));
+        context.globalAlpha = fade;
+        if (end && fade > 0) drawHouse(context, end.target, isToy);
+        context.globalAlpha = 1;
+        if (isToy) drawSign(context);
+        else drawBoard(context);
+        drawRound(context, Math.max(view.round, 1), ends, true);
         if (end && fade > 0) {
             context.globalAlpha = fade;
-            drawHouse(context, end.target);
             const places = view.rest ?? (view.shots && now > end.launchAt ? slide(end.starts, view.shots, now - end.launchAt) : end.starts);
-            const slots = Object.keys(places).map(Number);
+            const slots = yoursLast(places, you).map(([slot]) => Number(slot));
             const spots = slots.map((slot) => places[slot]);
             const pulse = now >= end.lockAt && now < end.launchAt ? Math.sin((Math.PI * (now - end.lockAt)) / lockFor) : 0;
             const size = 1 + pulseBy * pulse;
             if (!view.rest && view.shots && now > end.launchAt) {
                 const earlier = slide(end.starts, view.shots, now - end.launchAt - trailFor);
-                slots.forEach((slot, index) => {
-                    for (const [width, strength] of [[34, 0.1], [16, 0.2]]) line(context, alpha(terrain.cap, strength), width, [[earlier[slot].x, earlier[slot].y], [spots[index].x, spots[index].y]]);
-                });
+                slots.forEach((slot, index) => drawTrail(context, earlier[slot], spots[index]));
             }
             if (gains && restAt !== null) {
                 context.globalAlpha = fade * ease((now - restAt) / fadeFor);
@@ -466,7 +514,8 @@ export default {
             if (mine && shot && you !== undefined && aimed > 0) drawAim(context, mine, stopOf(mine, shot), lookOf(you).colour, aimed);
             if (gains && restAt !== null) {
                 context.globalAlpha = fade * ease((now - restAt) / fadeFor);
-                for (const [index, slot] of slots.entries()) if (gains[slot] > 0) drawPlate(context, `+${gains[slot]}`, spots[index].x, spots[index].y + puckRadius + sizes.label, sizes.label, colours.goodTonal);
+                const scored = slots.flatMap((slot, index) => (gains[slot] > 0 ? [index] : []));
+                for (const [place, { x, y }] of platesOf(spots, scored).entries()) drawPlate(context, `+${gains[slots[scored[place]]]}`, x, y, sizes.label, colours.goodTonal);
                 context.globalAlpha = fade;
                 const cards = slots
                     .filter((slot) => slot in gains)

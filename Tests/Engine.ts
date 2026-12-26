@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createBoard } from "../LetsPlay.Desktop/Scripts/Board.ts";
-import cursorParty from "../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
+import cursorParty, { winnerFor } from "../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
 import treasureTrail from "../LetsPlay.Desktop/Scripts/Games/TreasureTrail/TreasureTrail.ts";
 import { seeded } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
-import { pointerSize } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { boardHeight, pillHeight, pointerSize } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import type { BoardView, GuestBoard, HostBoard } from "../LetsPlay.Desktop/Scripts/Board.ts";
 import type { CursorPartyView } from "../LetsPlay.Desktop/Scripts/Games/CursorParty/CursorParty.ts";
-import type { DrawPage, Effect, GameModule, Point, Positions, Seat } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
+import type { DrawPage, Effect, GameModule, Likes, Point, Positions, Seat } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import type { DotNetReference, LetsPlayApi } from "../LetsPlay.Desktop/Scripts/Party.ts";
 import type { Check, FakeContext, Harness } from "./Shared.ts";
 
@@ -62,12 +62,14 @@ interface FakeEvent {
     movementX: number;
     movementY: number;
     button: number;
+    buttons: number;
     preventDefault: () => void;
 }
 
 type Listener = (event: FakeEvent) => void;
 
 interface FakeCanvas {
+    clientWidth: number;
     width: number;
     height: number;
     style: { cursor?: string };
@@ -87,6 +89,7 @@ let makeContext: () => FakeContext = () => {
 
 const fakeCanvas = (): FakeCanvas => {
     const canvas: FakeCanvas = {
+        clientWidth: 1920,
         width: 0,
         height: 0,
         style: {},
@@ -106,7 +109,7 @@ const fakeCanvas = (): FakeCanvas => {
     return canvas;
 };
 
-const pointerAt = (canvas: FakeCanvas, kind: string, point: Point, button = 0) => canvas.listeners.get(kind)?.({ clientX: point.x, clientY: point.y, movementX: 0, movementY: 0, button, preventDefault: () => {} });
+const pointerAt = (canvas: FakeCanvas, kind: string, point: Point, button = 0, buttons = 0) => canvas.listeners.get(kind)?.({ clientX: point.x, clientY: point.y, movementX: 0, movementY: 0, button, buttons, preventDefault: () => {} });
 
 const windowListeners: (() => void)[] = [];
 
@@ -468,6 +471,22 @@ const glideChecks = async (check: Check) => {
     check("other runners glide, no step between frames over 30 px with 0 to 40 ms of jitter", largest <= 30, `${largest.toFixed(1)} px at most, ${(900 / 60).toFixed(0)} px a frame is even`);
 };
 
+const setDownChecks = async (check: Check) => {
+    const drawn: { x: number; at: number }[] = [];
+    const base = clock.now;
+    const probe = probeOf((page) => {
+        const spot = page.positions?.[1];
+        if (page.you === 2 && spot) drawn.push({ x: spot.x, at: clock.now - base });
+    });
+    const wired = wire(probe, pair, () => 10, false);
+    const watcher = wired.guests.get(2)!;
+    for (let sentAt = 0; sentAt < 2000; sentAt += 1000 / 60) later(sentAt + (sentAt > 980 && sentAt < 990 ? 40 : 10), () => watcher.dots({ t: "dots", now: base + sentAt, dots: { 1: { x: sentAt < 999 ? 200 : 900, y: 500 } } }));
+    await advance(2000);
+    wired.stop();
+    const there = drawn.findIndex(({ x }) => x > 200);
+    check("a player set down elsewhere stands there with the next picture, and nothing late takes them back", drawn[there].at < 1030 && drawn.slice(there).every(({ x }) => x === 900), `after ${Math.round(drawn[there].at - 1000)} ms`);
+};
+
 const smoothChecks = async (check: Check) => {
     const drawn = new Map<number, number[]>([
         [0, []],
@@ -532,8 +551,20 @@ const clockChecks = async (check: Check) => {
     check("one slow packet moves the page clock by nothing", moved < 1, `moved ${moved.toFixed(1)} ms`);
 };
 
+const roadChecks = async (check: Check) => {
+    const clocks: number[] = [];
+    const base = clock.now;
+    const probe = probeOf((page) => page.you === 2 && clock.now > base + 3000 && clocks.push(page.now));
+    const wired = wire(probe, pair, () => ((clock.now - base) % 10000 < 5000 ? 20 : 130));
+    await advance(26000);
+    wired.stop();
+    const steps = clocks.slice(1).map((now, index) => now - clocks[index]);
+    check("a ping that changes between 20 and 130 ms bends the page clock by a tenth at most and never turns it back", Math.min(...steps) > 14.9 && Math.max(...steps) < 18.4, `${Math.min(...steps).toFixed(1)} to ${Math.max(...steps).toFixed(1)} ms a frame`);
+};
+
 const hitchChecks = async (check: Check) => {
-    const probe = probeOf(() => {});
+    const shown: number[] = [];
+    const probe = probeOf((page) => page.you === 0 && shown.push(page.now));
     const ticks: ProbeState["ticks"] = [];
     probe.start = () => ({ effects: [], ticks });
     const wired = wire(probe, pair, () => 10);
@@ -548,6 +579,8 @@ const hitchChecks = async (check: Check) => {
     const burst = Math.max(...bursts.values());
     check("the host steps a fixed 1000 / 60 ms", even, `gaps ${Math.min(...spacing).toFixed(1)} to ${Math.max(...spacing).toFixed(1)} ms`);
     check("a hitch catches up 5 ticks at most", burst >= 2 && burst <= 5, `${burst} at once`);
+    const back = Math.max(...shown.slice(1).map((now, index) => shown[index] - now));
+    check("a hitch never turns the host's own picture back", back <= 0, `${back.toFixed(1)} ms back at most`);
 };
 
 const heldUpChecks = async (check: Check) => {
@@ -642,6 +675,37 @@ const snapChecks = async (check: Check) => {
     check("one snap a trip at 0, 20, 50 and 80 ms one way", counts.every((count) => count.endsWith(`: ${trips}`)), counts.join(", "));
 };
 
+const dragChecks = async (check: Check) => {
+    const heard: string[] = [];
+    const drawn: string[] = [];
+    const probe = probeOf(({ you, clickedOn }) => {
+        const spot = clickedOn && `${clickedOn.x} ${clickedOn.y}`;
+        if (you === 1 && spot && spot !== drawn.at(-1)) drawn.push(spot);
+    });
+    probe.control = () => ({ mode: "point", drag: 80 });
+    probe.input = (state, slot, message) => {
+        if (slot === 1 && message.kind === "click") heard.push(`${message.x} ${message.y}`);
+        return state;
+    };
+    const wired = wire(probe, [{ slot: 0, name: "Host" }, { slot: 1, name: "Amy" }], () => 20);
+    const canvas = wired.canvases.get(1)!;
+    await advance(300);
+    const strokes: Point[][] = [[{ x: 500, y: 500 }, { x: 530, y: 510 }, { x: 545, y: 505 }, { x: 700, y: 505 }], [{ x: 900, y: 500 }], [{ x: 300, y: 300 }, { x: 310, y: 200 }]];
+    for (const [start, ...way] of strokes) {
+        pointerAt(canvas, "pointermove", start);
+        pointerAt(canvas, "pointerdown", start);
+        for (const point of way) {
+            pointerAt(canvas, "pointermove", point, 0, 1);
+            if (start.x > 300) await advance(50);
+        }
+        await advance(50);
+    }
+    await advance(200);
+    wired.stop();
+    const wanted = "500 500, 580 500, 900 500, 300 300, 300 220";
+    check("a drag past half a step is one more click a step further, drawn after the press, a let go button is none", heard.join(", ") === wanted && drawn.join(", ") === wanted, `${heard.join(", ")}; ${drawn.join(", ")}`);
+};
+
 const wallChecks = async (check: Check) => {
     const lamp = { x: 960, y: 540, radius: 162 };
     const seen: { drawn?: Point; judged?: Point; clicked?: Point } = {};
@@ -675,6 +739,7 @@ interface ShownLobby {
     phase: string;
     hostSlot: number;
     length: string;
+    map: string;
     you: number;
     players: { slot: number; name: string; bot: boolean; shape: number; colour: number; ready: boolean; watching: boolean; reconnecting: boolean; ping: number | null }[];
 }
@@ -689,6 +754,7 @@ interface PartyPage {
     lost: string | null;
     waits: { key: string; leads: boolean }[];
     took: boolean;
+    votes: string[];
 }
 
 const relay = new Map<number, { host: PartyPage; friend: PartyPage }>();
@@ -714,13 +780,14 @@ const pages = new Set<PartyPage>();
 
 const openPage = async (name: string, installId: string = crypto.randomUUID()): Promise<PartyPage> => {
     await import(`../LetsPlay.Desktop/Scripts/Party.ts?page=${++opened}`);
-    const page: PartyPage = { name, installId, api: window.letsPlay, notes: [], shown: null, lost: null, waits: [], took: false, dotnet: { invokeMethodAsync: async () => null } };
+    const page: PartyPage = { name, installId, api: window.letsPlay, notes: [], shown: null, lost: null, waits: [], took: false, votes: [], dotnet: { invokeMethodAsync: async () => null } };
     page.dotnet = {
         invokeMethodAsync: async (method, ...values) => {
             const [first, second] = values;
             if (method === "Note") page.notes.push(String(first));
             else if (method === "Show") page.shown = JSON.parse(String(first));
             else if (method === "Lost") page.lost = String(first);
+            else if (method === "Like") page.votes.push(values.join());
             else if (method === "Drop") relay.delete(Number(first));
             else if (method === "Stay") page.waits = [];
             else if (method === "HandOver") {
@@ -875,9 +942,16 @@ const handOverChecks = async (check: Check) => {
     drawnViews.clear();
     const names = ["Sam", "Amy", "Ben", "Cleo"];
     const party: PartyPage[] = [];
+    const begin = cursorParty.start;
+    let weighed: Likes | undefined;
+    cursorParty.start = (players, options) => {
+        weighed = options.likes;
+        return begin(players, options);
+    };
     for (const name of names) {
         const page = await openPage(name);
         party.push(page);
+        page.api.likes({ miniGolf: [party.length, 0] }, {});
         startPage(page, name === "Sam");
         if (name !== "Sam") linkUp(party[0], page);
         await advance(1500);
@@ -889,6 +963,9 @@ const handOverChecks = async (check: Check) => {
         for (let waited = 0; waited < most && !done(); waited += 250) await advance(250);
         return done();
     };
+    sam.api.choose("treasureTrail");
+    sam.api.map("frostPeak");
+    sam.api.choose("cursorParty");
     for (const page of party) page.api.ready(true);
     await advance(6000);
     const bots = botsFor(drawnCanvases);
@@ -917,10 +994,19 @@ const handOverChecks = async (check: Check) => {
     const round = viewOf(next).played.length;
     check("the host leaves and a friend hosts on, every seat, look and star kept, the round begun again", agreed(friends) && hostOf(amy) !== "Sam" && after === before, `${friends.map(hostOf).join()}, ${before} then ${after}`);
 
+    cursorParty.start = begin;
+    check("the next host weighs the mini games by the likes its own app heard", weighed?.miniGolf?.[0] === party.indexOf(next) + 1, JSON.stringify(weighed));
+
     startPage(sam, false);
     linkUp(next, sam);
     await advance(3000);
     const samBack = seatOf(next, "Sam");
+    await until(() => viewOf(next).phase === "results");
+    await advance(winnerFor + 500);
+    for (const page of party) page.votes = [];
+    const spoken = carried.length;
+    for (let y = 100; y < boardHeight; y += pillHeight) pointerAt(drawnCanvases.get(sam.shown!.you)!, "pointerdown", { x: 1137, y });
+    check("a thumb on the results votes once, in that player's own app for the game just played, and tells no other page", sam.votes.join() === `${viewOf(next).results?.game},true` && [amy, ben, cleo].every((page) => !page.votes.length) && carried.length === spoken, `${party.map((page) => page.votes.join(" ")).join(" | ")}, ${carried.length - spoken} messages`);
     const played = await until(() => viewOf(next).played.length > round);
     check("the old host comes back as a friend, in their own seat with their stars, and the party plays on", samBack?.slot === 0 && sam.shown?.hostSlot === next.shown!.you && played && sam.lost === null, `seat ${samBack?.slot}, ${scores(viewOf(next))}`);
 
@@ -935,6 +1021,10 @@ const handOverChecks = async (check: Check) => {
     check("the host drops dead and the next friend takes over within 20 s, nobody loses a star", survived && scores(viewOf(third)) === stars, `${others.map(hostOf).join()} ${stars} then ${third && scores(viewOf(third))}`);
     clearInterval(offline);
     cancel(bots);
+    third?.api.lobby();
+    third?.api.choose("treasureTrail");
+    await advance(500);
+    check("the board the first host picked by hand is still the one under the third", third?.shown?.phase === "lobby" && third.shown.map === "frostPeak", third?.shown?.map);
     for (const page of party) page.api.stop();
     await advance(1000);
     pages.clear();
@@ -977,6 +1067,11 @@ const botChecks = async (check: Check) => {
     host.api.lobby();
     await advance(300);
     const back = seatOf(host, "Bot")?.ready === true && host.shown?.phase === "lobby";
+    host.api.choose("treasureTrail");
+    host.api.ready(true);
+    await advance(300);
+    const suggested = [host.shown?.map];
+    let unready = 0;
     const friends: PartyPage[] = [];
     for (let index = 0; index < 9; index++) {
         const friend = await openPage(`Friend ${index + 1}`);
@@ -984,10 +1079,26 @@ const botChecks = async (check: Check) => {
         startPage(friend, false);
         linkUp(host, friend);
         await advance(1000);
+        suggested.push(host.shown?.map);
+        if (!seatOf(host, "Host")?.ready || host.shown?.phase !== "lobby") unready++;
         if (index === 7) check("the bot stays ready in the lobby and gives its seat to the ninth friend", back && seatOf(host, "Bot") !== undefined && host.shown?.players.length === 10);
     }
     await advance(1500);
     check("a full party seats nine friends and no bot", host.shown?.players.length === 10 && seatOf(host, "Bot") === undefined && seatOf(host, "Friend 9") !== undefined, host.shown?.players.map((player) => player.name).join(", "));
+    friends[8].api.stop();
+    friends[7].api.stop();
+    await advance(500);
+    suggested.push(host.shown?.map);
+    host.api.map(host.shown!.map);
+    friends[6].api.stop();
+    await advance(500);
+    suggested.push(host.shown?.map);
+    const stays = seatOf(host, "Host")?.ready === true;
+    host.api.map("neonHarbor");
+    friends[5].api.stop();
+    await advance(500);
+    const picked = host.shown?.map === "neonHarbor" && seatOf(host, "Host")?.ready === false;
+    check("the board follows as friends come and go and takes back nobody's Ready, until the host picks one by hand", suggested.join() === "cloudCastle,cloudCastle,lavaLagoon,lavaLagoon,lostTemple,lostTemple,frostPeak,pirateCove,neonHarbor,neonHarbor,frostPeak,lostTemple" && unready === 0 && stays && picked, `${suggested.join()}, ${unready} times not ready, ${stays}, ${picked}`);
     for (const page of [...friends, host]) page.api.stop();
     await advance(1000);
     Reflect.deleteProperty(globalThis, "localStorage");
@@ -1031,13 +1142,16 @@ export const run = async (harness: Harness) => {
     try {
         if (process.argv.includes("bytes")) await measureBytes();
         await glideChecks(harness.check);
+        await setDownChecks(harness.check);
         await smoothChecks(harness.check);
         await paceChecks(harness.check);
         await clockChecks(harness.check);
+        await roadChecks(harness.check);
         await hitchChecks(harness.check);
         await heldUpChecks(harness.check);
         await levelChecks(harness.check);
         await snapChecks(harness.check);
+        await dragChecks(harness.check);
         await wallChecks(harness.check);
         await partyChecks(harness.check);
         await handOverChecks(harness.check);

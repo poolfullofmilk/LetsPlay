@@ -2,11 +2,18 @@ import type { BySlot, DrawPage, MiniGame, MiniGameState, Point, Random } from ".
 import { isClick, pointing } from "../Contract.ts";
 import { apart, clamp } from "../Geometry.ts";
 import { drawMarkers } from "../Players.ts";
-import { between, pick, seeded, shuffle, whole } from "../Random.ts";
+import { between, pick, seeded, shuffle } from "../Random.ts";
 import { answerFor, answerSlack, firstAfter, lead, zeros, allHidden } from "../Rounds.ts";
 import { type Paint, type Spot, beam, block, church, disc, drawMirrored, dust, flood, house, jungleTree, lamp, line, luckAt, oak, palm, pine, pool, ring, shade, shadow, shape, vignette } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, domed, drawFinds, drawGlow, drawLayer, drawRound, drawShadowOf, drawText, ease, fadeFor, pointerSize, popRise, pressFor, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, domed, drawFinds, drawGlow, drawLayer, drawPop, drawRound, drawShadowOf, ease, fadeFor, glideOf, pointerSize, popFor, pressFor, shownFor, strokes, terrain } from "../Theme.ts";
 import { bounceIn, drawBurst } from "../Toon.ts";
+import { rise } from "../Toy/Stage.ts";
+import type { Box, Wanted } from "../Toy/Toys.ts";
+import { drawToy, drawToyLayer, hasToys, keepToys, layAhead } from "../Toy/Toys.ts";
+import { arrow as arrowToy, bulb as bulbToy, dial as dialToy, dialHigh, engine as engineToy, signBoard as signToy, track as rails, wagon as wagonToy } from "../Toy/Trains.ts";
+import type { Layout } from "../Toy/TrainTable.ts";
+import { layTrainTable } from "../Toy/TrainTable.ts";
+import { drawPuff, steam } from "../Toy/Smoke.ts";
 
 interface Way {
     to: number;
@@ -31,7 +38,7 @@ interface Flip {
     at: number;
 }
 
-export interface Bench {
+interface Bench {
     slot: number;
     base: number[];
     flips: Flip[];
@@ -52,6 +59,7 @@ export interface SwitchTrackGame extends MiniGameState, Table {
     laidAt: number;
     round: number;
     order: Pick<Table, "plan" | "land">[];
+    next: Table | null;
     trains: Train[];
     benches: { [slot: number]: Bench };
     arrived: { [slot: number]: Set<number> };
@@ -62,6 +70,7 @@ export interface SwitchTrackGame extends MiniGameState, Table {
 interface SwitchTrackView extends Table {
     endsAt: number;
     round: number;
+    next: Table | null;
     trains: { [train: number]: Train };
     points: BySlot;
 }
@@ -75,6 +84,7 @@ const dial = 50;
 export const bonusEvery = 5;
 export const bonus = 2;
 export const shownAhead = 1600;
+const laidBefore = 8000;
 const livesFor = 2000;
 const holdsBefore = 44;
 const holdsAfter = 130;
@@ -167,7 +177,7 @@ export const routeOf = (track: Track, bench: Bench, train: Train, now: number) =
     }
 };
 
-export const isHeld = (track: Track, trains: readonly Train[], bench: Bench, node: number, at: number): boolean =>
+const isHeld = (track: Track, trains: readonly Train[], bench: Bench, node: number, at: number): boolean =>
     trains.some((train) => at >= train.at && routeOf(track, bench, train, at).passes.some((pass) => pass.node === node && at >= pass.at - (holdsBefore / train.speed) * 1000 && at <= pass.at + (holdsAfter / train.speed) * 1000));
 
 const flipped = (track: Track, trains: readonly Train[], bench: Bench, node: number, at: number): Bench => (isHeld(track, trains, bench, node, at) ? bench : { ...bench, heard: at, flips: [...bench.flips, { node, at }] });
@@ -190,16 +200,20 @@ const trainsOf = (random: Random, track: Track, signs: readonly number[], startA
     }
 };
 
+const tableOf = (random: Random, { plan, land }: Pick<Table, "plan" | "land">): Table => ({ plan, land, turned: random() < 0.5, signs: shuffle(random, [...tones.keys()]).slice(0, stationsOf(plan)) });
+
+const baseOf = (signs: readonly number[]) => signs.slice(1).map((sign) => sign % 2);
+
 const layTable = (game: SwitchTrackGame, round: number, startAt: number) => {
     const { random } = game;
-    const table = game.order[round - 1];
-    Object.assign(game, table, { round, laidAt: startAt, turned: random() < 0.5, signs: shuffle(random, [...tones.keys()]).slice(0, stationsOf(table.plan)) });
+    Object.assign(game, game.next, { round, laidAt: startAt });
     game.trains = trainsOf(random, trackOf(game), game.signs, startAt, round);
-    const base = plans[game.plan].map(() => whole(random, 0, 1));
+    const base = baseOf(game.signs);
     for (const slot of game.slots) {
         game.benches[slot] = { slot, base: [...base], flips: [], heard: 0, row: game.benches[slot]?.row ?? 0 };
         game.arrived[slot] = new Set();
     }
+    game.next = round < rounds ? tableOf(random, game.order[round]) : null;
 };
 
 const liveIn = (game: SwitchTrackGame, now: number) => Object.fromEntries([...game.trains.entries()].filter(([, train]) => now >= train.at - shownAhead - lead && now < train.at + (livesFor / train.speed) * 1000));
@@ -261,7 +275,9 @@ const trimmings: ((context: Paint, tone: string) => void)[] = [
     },
 ];
 
-const drawSign = (context: Paint, sign: number, x: number, y: number, radius: number) => {
+const drawSign = (context: Paint, sign: number, x: number, y: number, radius: number, size = 1) => {
+    if (drawToy(context, `sign ${sign} ${radius}`, x, y, [radius * 2 + 24, radius * 2 + 24], signToy(sign, tones[sign], radius), { floats: true, finer: 1.25, size })) return;
+    radius *= size;
     drawShadowOf(context, depths.slight, () => context.arc(x, y, radius, 0, Math.PI * 2));
     disc(context, "#ffffff", x, y, radius);
     ring(context, tones[sign], radius * 0.13, x, y, radius * 0.93);
@@ -282,9 +298,9 @@ const strokeWay = (context: Paint, { spots }: Way, colour: string, width: number
 };
 
 const railApart = 11;
-const drawRails = (context: Paint, way: Way, colour: string, width: number) => {
+const drawRails = (context: Paint, way: Way, colour: string) => {
     context.strokeStyle = colour;
-    context.lineWidth = width;
+    context.lineWidth = 4.5;
     context.lineCap = "round";
     context.lineJoin = "round";
     context.beginPath();
@@ -493,7 +509,7 @@ const paintTable = (context: Paint, laid: Table) => {
         disc(context, alpha(random() < 0.5 ? terrain.sand : terrain.trunk, alphas.soft), spot.x - Math.sin(spot.turn) * side, spot.y + Math.cos(spot.turn) * side, between(random, 1.6, 3.2));
     }
     for (const way of ways) for (const { x, y, turn } of sleepersOf(way)) line(context, terrain.timber, 8, [[x + Math.sin(turn) * 18, y - Math.cos(turn) * 18], [x - Math.sin(turn) * 18, y + Math.cos(turn) * 18]]);
-    for (const way of ways) drawRails(context, way, terrain.timber, 4.5);
+    for (const way of ways) drawRails(context, way, terrain.timber);
 
     drawMirrored(context, laid.turned, () => {
         for (const [row, sign] of laid.signs.entries()) {
@@ -533,12 +549,39 @@ const paintTable = (context: Paint, laid: Table) => {
     vignette(context, 0.4);
 };
 
-const drawActive = (context: Paint, track: Track, bench: Bench, now: number) => {
+const layoutOf = (laid: Table, track: Track): Layout => ({ turned: laid.turned, land: laid.land, signs: laid.signs, nodes: track.nodes, ways: [track.first, ...track.ways.flat()], rows: laid.signs.map((_, row) => rowY(row, laid.signs.length)) });
+
+const drawTable = (context: Paint, view: SwitchTrackView, track: Track): boolean => {
+    const luck = seeded(view.plan * 20 + view.land * 2 + Number(view.turned));
+    if (!drawToyLayer(context, `switchTrack ${view.round % 2}`, `${view.plan} ${view.turned} ${view.land} ${view.signs.join("")}`, (toys) => layTrainTable(toys, layoutOf(view, track), tones, luck), { window: [900, 570, 580, 300], pool: [0, 0, 1, 0] })) return false;
+    keepToys(context, carsOf(track, view.signs), carFiner);
+    return true;
+};
+
+const drawToyRails = (context: Paint, laid: Table, track: Track, way: Way, strength: number) => {
+    const [from, to] = [way.spots[0], way.spots[steps]];
+    const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    context.globalAlpha = strength;
+    drawToy(context, `rails ${laid.plan} ${laid.turned} ${track.ways.flat().indexOf(way)}`, middle.x, middle.y, [Math.abs(to.x - from.x) + 52, Math.abs(to.y - from.y) + 70], rails(way === track.first ? [{ x: from.x - 24 * Math.sign(to.x - from.x), y: from.y }, ...way.spots] : way.spots, middle), { floats: true });
+    context.globalAlpha = 1;
+};
+
+const drawActive = (context: Paint, laid: Table, track: Track, bench: Bench, now: number) => {
     const on = [track.first];
     for (let node = 0; node < 4; node = on[on.length - 1].to) on.push(track.ways[node][turnAt(bench, node, now)]);
-    for (const [node, ways] of track.ways.entries()) drawRails(context, ways[turnAt(bench, node, now)], "#b9c4d0", 4.5);
-    for (const way of on) drawRails(context, way, "#ffffff", 4.5);
+    if (hasToys()) {
+        const strengthOf = (role: string, isOn: boolean) => glideOf(`rails ${laid.plan} ${laid.turned} ${role}`, isOn, now, pressFor);
+        const lines = track.ways.flatMap((ways, node) => ways.map((way, side) => ({ way, strength: Math.max(strengthOf(`on ${node} ${side}`, on.includes(way)), alphas.faded * strengthOf(`set ${node} ${side}`, turnAt(bench, node, now) === side)) })));
+        for (const { way, strength } of lines.sort((one, other) => one.strength - other.strength)) if (strength) drawToyRails(context, laid, track, way, strength);
+        drawToyRails(context, laid, track, track.first, 1);
+        return;
+    }
+    for (const [node, ways] of track.ways.entries()) drawRails(context, ways[turnAt(bench, node, now)], "#b9c4d0");
+    for (const way of on) drawRails(context, way, "#ffffff");
 };
+
+const drawDial = (context: Paint, x: number, y: number, held: boolean, size: number) => drawToy(context, `dial ${held}`, x, y, [150, 140], dialToy(held), { size });
+const [trainSign, tunnelSign] = [25, 34];
 
 const leans = 0.62;
 const drawSwitches = (context: Paint, track: Track, turned: boolean, trains: readonly Train[], bench: Bench, hovered: number, hover: number, now: number) => {
@@ -549,6 +592,21 @@ const drawSwitches = (context: Paint, track: Track, turned: boolean, trains: rea
         const aim = (turn ? 1 : -1) * leans * (2 * share - 1);
         const held = isHeld(track, trains, bench, node, now);
         const size = 1 + (node === hovered ? 0.06 * hover : 0) - 0.08 * (1 - share);
+        if (hasToys()) {
+            const [ahead, half] = [turned ? Math.PI : 0, turned ? -1 : 1];
+            const near = ahead + (aim < 0 ? -leans : leans) * half;
+            const red = glideOf(`switch ${bench.slot} ${node}`, held, now, pressFor);
+            if (red < 1) drawDial(context, x, y + dialHigh * rise, false, size);
+            context.globalAlpha = red;
+            if (red) drawDial(context, x, y + dialHigh * rise, true, size);
+            context.globalAlpha = 1;
+            context.save();
+            context.translate(x, y + dialHigh * rise);
+            context.rotate(ahead + aim * half - near);
+            drawToy(context, `arrow ${near.toFixed(2)}`, 0, 0, [104, 104], arrowToy(near), { size, floats: true, finer: 1.5 });
+            context.restore();
+            continue;
+        }
         context.save();
         context.translate(x, y);
         context.scale(turned ? -size : size, size);
@@ -569,8 +627,35 @@ const lit = (context: Paint, tone: string, x: number, y: number, width: number, 
     context.fill();
 };
 
+const carFiner = 1.25;
+const facings = 60;
+const facing = (Math.PI * 2) / facings;
+const carBox: Box = [136, 110, 9, 16];
+const carOf = (sign: number, engine: boolean, step: number): Wanted => ({ key: `${engine ? "engine" : "wagon"} ${sign} ${((step % facings) + facings) % facings}`, box: carBox, build: engine ? engineToy(tones[sign], step * facing) : wagonToy(sign, tones[sign], step * facing) });
+const carsOf = (track: Track, signs: readonly number[]): Wanted[] => {
+    const ways = [track.first, ...track.ways.flat()];
+    const turns = new Set(ways.flatMap((way) => Array.from({ length: steps * 2 + 1 }, (_, place) => spotOn(way, (place / (steps * 2)) * way.length).turn / facing).flatMap((turn) => [Math.floor(turn), Math.ceil(turn)])));
+    return signs.flatMap((sign) => [true, false].flatMap((engine) => [...turns].map((step) => carOf(sign, engine, step))));
+};
+
 const drawWagon = (context: Paint, { x, y, turn }: Point & { turn: number }, sign: number, engine: boolean) => {
     const tone = tones[sign];
+    if (hasToys()) {
+        const strength = context.globalAlpha;
+        const under = Math.floor(turn / facing);
+        const over = turn / facing - under;
+        for (const [step, share] of [[under, 1], [under + 1, over]]) {
+            if (share < 0.01) continue;
+            const { key, box, build } = carOf(sign, engine, step);
+            context.save();
+            context.globalAlpha = strength * share;
+            context.translate(x, y);
+            context.rotate(turn - step * facing);
+            drawToy(context, key, 0, 0, box, build, { finer: carFiner });
+            context.restore();
+        }
+        return;
+    }
     context.save();
     context.translate(x, y);
     context.rotate(turn);
@@ -605,20 +690,38 @@ const drawTrains = (context: Paint, track: Track, turned: boolean, trains: reado
     const running = trains.filter((train) => now >= train.at).map((train) => ({ train, ...routeOf(track, bench, train, now) }));
     const fade = (at: number, row: number | null) => (row === null ? 1 : 1 - ease((now - at - 250) / 400));
     const farOf = (train: Train, at: number) => ((Math.min(now, at) - train.at) / 1000) * train.speed;
+    const { y: gate } = track.nodes[0];
+    const clip = () => {
+        context.beginPath();
+        if (hasToys()) for (const [x, y] of [[mouth - 19, boardHeight], [mouth - 19, gate - 14], [mouth + 21, gate - 48], [mouth + 21, 0], [boardWidth, 0], [boardWidth, boardHeight]]) context.lineTo(turnedX(x, turned), y);
+        else context.rect(turned ? 0 : mouth, 0, boardWidth - mouth, boardHeight);
+        context.clip();
+    };
     context.save();
-    context.beginPath();
-    context.rect(turned ? 0 : mouth, 0, boardWidth - mouth, boardHeight);
-    context.clip();
+    clip();
     for (const { train, legs, at, row } of running) {
         context.globalAlpha = fade(at, row);
         if (context.globalAlpha <= 0) continue;
         const far = farOf(train, row === null ? Infinity : at);
-        line(context, "#2f3742", 6, [0, ...carsBack].map((back): Spot => {
+        if (!hasToys()) line(context, "#2f3742", 6, [0, ...carsBack].map((back): Spot => {
             const spot = spotAlong(legs, Math.max(0, far - 26 - back));
             return [spot.x, spot.y];
         }));
         for (const back of [...carsBack].reverse()) if (far - 26 - back > -20) drawWagon(context, spotAlong(legs, Math.max(0, far - 26 - back)), train.sign, false);
         drawWagon(context, spotAlong(legs, Math.max(0, far - 26)), train.sign, true);
+    }
+    if (hasToys()) {
+        context.restore();
+        const middle = turnedX(mouth - 6, turned);
+        const gloom = context.createRadialGradient(middle, gate - 10, 14, middle, gate - 10, 62);
+        gloom.addColorStop(0, "rgba(14, 10, 8, 0.75)");
+        gloom.addColorStop(1, "rgba(14, 10, 8, 0)");
+        context.fillStyle = gloom;
+        context.beginPath();
+        context.arc(middle, gate - 10, 62, 0, Math.PI * 2);
+        context.fill();
+        context.save();
+        clip();
     }
     for (const { train, legs, at, row } of running) {
         context.globalAlpha = fade(at, row);
@@ -629,10 +732,17 @@ const drawTrains = (context: Paint, track: Track, turned: boolean, trains: reado
             const age = (now % puffEvery) + puff * puffEvery;
             if (now - age < train.at || (row !== null && now - age > at)) continue;
             const { x, y } = spotAlong(legs, Math.max(0, farOf(train, now - age) - 8));
+            if (hasToys()) {
+                const strength = context.globalAlpha;
+                context.globalAlpha = strength * 0.9 * Math.min(1, age / 90) * (1 - age / (5 * puffEvery));
+                drawPuff(context, steam, Math.floor((now - age) / puffEvery), x + age * 0.02, y - 34 - age * 0.05, 12 + age * 0.036, (now - age) % 3);
+                context.globalAlpha = strength;
+                continue;
+            }
             disc(context, alpha("#ffffff", 0.5 * (1 - age / (5 * puffEvery))), x + age * 0.01, y - age * 0.045, 6 + age * 0.014);
         }
         const { x, y } = spotAlong(legs, Math.max(0, far - 30));
-        drawSign(context, train.sign, x, y - 50, 25);
+        drawSign(context, train.sign, x, y - 50, trainSign);
     }
     context.restore();
     context.globalAlpha = 1;
@@ -642,11 +752,7 @@ const arrivalFor = 900;
 const signAt = 1700;
 const drawStations = (context: Paint, view: SwitchTrackView, track: Track, trains: readonly Train[], bench: Bench, now: number) => {
     const [signX, endX] = [turnedX(signAt, view.turned), turnedX(trackEnd, view.turned)];
-    const told = (text: string, y: number, age: number, size: number) => {
-        context.globalAlpha = 1 - (age / arrivalFor) ** 3;
-        drawText(context, text, turnedX(trackEnd - 60, view.turned), y - 44 - popRise * ease(age / arrivalFor), { size, weight: 700, align: "center" });
-        context.globalAlpha = 1;
-    };
+    const told = (text: string, y: number, age: number, colour: string) => drawPop(context, text, turnedX(signAt + 24, view.turned), y - 62, (age / arrivalFor) * popFor, colour);
     for (const [row, sign] of view.signs.entries()) {
         const y = rowY(row, view.signs.length);
         const came = trains.map((train) => ({ train, ...routeOf(track, bench, train, now) })).filter((each) => each.row === row && now >= each.at && now < each.at + arrivalFor);
@@ -655,15 +761,15 @@ const drawStations = (context: Paint, view: SwitchTrackView, track: Track, train
         const right = last?.train.sign === sign;
         const hop = last && right ? Math.sin(Math.min(1, age / 420) * Math.PI) * 12 : 0;
         const shake = last && !right && age < 360 ? Math.sin(age / 22) * 6 * (1 - age / 360) : 0;
-        drawSign(context, sign, signX + shake, y - hop, 38 * (1 + hop / 80));
+        if (!drawToy(context, `station ${sign}`, signX + shake, y + 30 - hop, [150, 150, 20], signToy(sign, tones[sign], 38, 40), { size: 1 + hop / 80 })) drawSign(context, sign, signX + shake, y - hop, 38 * (1 + hop / 80));
         if (!last) continue;
         if (right) {
             drawBurst(context, signX, y, 130, tones[sign], age / 800);
             const paid = bench.row > 0 && bench.row % bonusEvery === 0 && age > 160 ? 1 + bonus : 1;
-            told(`+${paid}`, y, age, paid > 1 ? sizes.heading : sizes.title);
+            told(`+${paid}`, y, age, colours.warning);
         } else {
             dust(context, "#8b837b", endX, y, 46, age / 700);
-            told("Wrong Station", y, age, sizes.body);
+            told("Wrong Station", y, age, colours.danger);
         }
     }
 };
@@ -671,19 +777,34 @@ const drawStations = (context: Paint, view: SwitchTrackView, track: Track, train
 const drawTunnel = (context: Paint, view: SwitchTrackView, track: Track, bench: Bench, now: number) => {
     const { y } = track.nodes[0];
     const next = Object.values(view.trains).filter((train) => now >= train.at - shownAhead && now < train.at + 250).at(-1);
-    const [signX, lampX] = [turnedX(106, view.turned), turnedX(160, view.turned)];
-    block(context, "#2f3742", turnedX(118, view.turned) - 58, y - 66, 116, 132, 26);
+    const [signX, lampX] = [turnedX(hasToys() ? 91 : 106, view.turned), turnedX(hasToys() ? 145 : 160, view.turned)];
+    if (!hasToys()) block(context, "#2f3742", turnedX(118, view.turned) - 58, y - 66, 116, 132, 26);
     for (let lamp = 0; lamp < bonusEvery; lamp++) {
         const lit = lamp < (bench.row % bonusEvery || (bench.row ? bonusEvery : 0));
         const lampY = y + (lamp - 2) * 22;
         if (lit) drawGlow(context, lampX, lampY, 20, colours.warning);
+        if (drawToy(context, `bulb ${lit}`, lampX, lampY, [24, 24], bulbToy(lit), { floats: true, finer: 1.5 })) continue;
         disc(context, lit ? colours.warning : "#1b2027", lampX, lampY, 6.5);
     }
-    ring(context, alpha("#ffffff", alphas.tint), strokes.thin, signX, y, 34);
+    if (!hasToys()) ring(context, alpha("#ffffff", alphas.tint), strokes.thin, signX, y, 34);
     if (!next) return;
     const shown = next.at - shownAhead;
     const size = bounceIn((now - shown) / 260) * (1 - ease((now - next.at) / 250));
-    if (size > 0.02) drawSign(context, next.sign, signX, y, 34 * size);
+    if (size > 0.02) drawSign(context, next.sign, signX, y, tunnelSign, size);
+};
+
+const drawAhead = (context: Paint, view: SwitchTrackView, now: number) => {
+    const track = trackOf(view);
+    drawTable(context, view, track);
+    for (const way of [track.first, ...track.ways.flat()]) drawToyRails(context, view, track, way, 1);
+    for (const turn of [0, 1]) {
+        const bench: Bench = { slot: -1, base: [turn, turn, turn, turn], flips: [], heard: 0, row: turn * bonusEvery };
+        drawSwitches(context, track, view.turned, [], bench, -1, 0, now);
+        drawTunnel(context, view, track, bench, now);
+        drawStations(context, view, track, [], bench, now);
+    }
+    drawDial(context, 0, 0, true, 1);
+    for (const sign of view.signs) for (const radius of [trainSign, tunnelSign]) drawSign(context, sign, 0, 0, radius);
 };
 
 export default {
@@ -694,11 +815,12 @@ export default {
     track: "clockwork",
     mouse: "point",
     air: "glitter",
+    luckySpots: () => [[620, 165], [1300, 165], [620, 935], [960, 935], [1300, 935]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt): SwitchTrackGame => {
         const places = shuffle(random, [...lands.keys()]);
         const tables = stations.map((count, round) => ({ plan: pick(random, [...plans.keys()].filter((plan) => stationsOf(plan) === count)), land: places[round] }));
-        const game: SwitchTrackGame = { slots, random, endsAt: goAt + length, laidAt: goAt, round: 1, order: tables, ...tables[0], turned: false, signs: [], trains: [], benches: {}, arrived: {}, points: zeros(slots), longest: zeros(slots) };
+        const game: SwitchTrackGame = { slots, random, endsAt: goAt + length, laidAt: goAt, round: 1, order: tables, ...tables[0], turned: false, signs: [], next: tableOf(random, tables[0]), trains: [], benches: {}, arrived: {}, points: zeros(slots), longest: zeros(slots) };
         layTable(game, 1, goAt);
         return game;
     },
@@ -741,7 +863,7 @@ export default {
         effects.push({ kind: "sound", name: game.benches[slot] === bench ? "bump" : "flip", slot });
     },
 
-    view: (game, now) => ({ endsAt: game.endsAt, round: game.round, plan: game.plan, turned: game.turned, land: game.land, signs: game.signs, trains: liveIn(game, now), points: game.points }),
+    view: (game, now) => ({ endsAt: game.endsAt, round: game.round, plan: game.plan, turned: game.turned, land: game.land, signs: game.signs, next: now >= game.laidAt + tableFor - laidBefore ? game.next : null, trains: liveIn(game, now), points: game.points }),
 
     secret: (game, slot) => {
         const [leader] = [...game.slots].sort((first, second) => (game.points[second] ?? 0) - (game.points[first] ?? 0));
@@ -778,12 +900,14 @@ export default {
         const { now, you } = page;
         const track = trackOf(view);
         const playing = you !== undefined && view.points[you] !== undefined;
-        const bench = benchOn(view, page) ?? { slot: -1, base: [0, 1, 0, 1], flips: [], heard: 0, row: 0 };
+        const bench = benchOn(view, page) ?? { slot: -1, base: baseOf(view.signs), flips: [], heard: 0, row: 0 };
         const trains = Object.values(view.trains);
         const spot = playing ? page.positions?.[you] : undefined;
-        drawLayer(context, "switchTrack", `${view.plan} ${view.turned} ${view.land} ${view.signs.join("")}`, (layer) => paintTable(layer, view), 1.6);
-        drawRound(context, view.round, rounds);
-        drawActive(context, track, bench, now);
+        const coming = view.next ? { ...view, ...view.next, round: view.round + 1 } : now < view.endsAt - length ? view : null;
+        if (coming) layAhead(`switchTrack ${coming.round} ${view.endsAt}`, () => drawAhead(context, coming, now));
+        if (!drawTable(context, view, track)) drawLayer(context, "switchTrack", `${view.plan} ${view.turned} ${view.land} ${view.signs.join("")}`, (layer) => paintTable(layer, view), 1.6);
+        drawRound(context, view.round, rounds, hasToys());
+        drawActive(context, view, track, bench, now);
         const under = spot && now < view.endsAt ? switchAt(track, spot) : -1;
         const hover = ease(shownFor("switchTrackHover", under < 0 ? null : under, now) / fadeFor);
         drawSwitches(context, track, view.turned, trains, bench, under, hover, now);

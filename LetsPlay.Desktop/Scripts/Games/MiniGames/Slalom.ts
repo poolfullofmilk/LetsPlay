@@ -1,12 +1,15 @@
 import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
 import { clamp } from "../Geometry.ts";
-import { lookOf } from "../Players.ts";
-import { between, pick } from "../Random.ts";
+import { ghostly, lookOf } from "../Players.ts";
+import { between, pick, shuffle } from "../Random.ts";
 import { runnerRadius, runnerSpeed } from "../Runner.ts";
 import { type Paint, type Spot, block, disc, fadeDown, line, shape as softShape, smoke } from "../Scenery.ts";
 import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawPop, drawStill, drawText, ease, gap, hudHeight, sizes, softLines, strokes, terrain, fadeFor } from "../Theme.ts";
 import { zeros } from "../Rounds.ts";
+import { drawGround, drawRunner, drawSlope } from "../Toy/Places/Slalom.ts";
+import { drawPuff } from "../Toy/Smoke.ts";
+import { hasToys } from "../Toy/Toys.ts";
 
 interface Gate {
     at: number;
@@ -100,7 +103,6 @@ const sideBands = [
     [560, 1500],
     [1500, 3200],
 ] as const;
-const driftEvery = 35;
 const crowdEvery = 5;
 const netEvery = 1700;
 const netFor = 900;
@@ -507,20 +509,6 @@ const drawSky = (context: Paint, now: number) => {
     }
 };
 
-const drawDrifts = (context: Paint, time: number, goAt: number) => {
-    context.strokeStyle = colours.lineStrong;
-    context.lineWidth = strokes.thin;
-    context.lineCap = "round";
-    context.beginPath();
-    for (let index = Math.ceil((time - passedFor - goAt) / driftEvery); goAt + index * driftEvery - time <= seenFor; index++) {
-        const { x, y, scale } = projected(index % 2 ? 40 + chanceOf(index, 0, 10) * (boardWidth - 80) : boardWidth * (chanceOf(index, 0, 10) * 5 - 2), awayOf(goAt + index * driftEvery, time));
-        const half = (18 + 34 * chanceOf(index, 0, 11)) * scale;
-        context.moveTo(x - half, y);
-        context.quadraticCurveTo(x, y - half * 0.35, x + half, y);
-    }
-    context.stroke();
-};
-
 const drawNet = (context: Paint, side: number, from: number, time: number) => {
     const x = side < 0 ? -34 : boardWidth + 34;
     const posts = [0, 1, 2, 3, 4].map((post) => projected(x, Math.max(-passedFor, from + (netFor * post) / 4 - time) / 1000));
@@ -598,30 +586,38 @@ const trailOf = (slot: number, x: number, time: number) => {
     return trail;
 };
 
-const drawSkis = (context: Paint, slot: number, spot: Point, time: number, now: number) => {
+const drawSkis = (context: Paint, slot: number, spot: Point, time: number, now: number, isToy: boolean) => {
     const trail = trailOf(slot, spot.x, time);
     const oldest = trail[0];
     const pace = time > oldest.at ? ((spot.x - oldest.x) * 1000) / (time - oldest.at) : 0;
     const lean = clamp(pace / runnerSpeed, -1, 1);
+    const ruts = [-skiApart, skiApart].map((side) => trail.map((mark): Spot => {
+        const { x, y } = projected(mark.x + side, awayOf(mark.at, time));
+        return [x, y];
+    }));
     softLines(context);
-    context.strokeStyle = terrain.pack;
-    context.lineWidth = strokes.ring;
-    context.beginPath();
-    for (const side of [-skiApart, skiApart]) {
-        trail.forEach((mark, index) => {
-            const { x, y } = projected(mark.x + side, awayOf(mark.at, time));
+    if (!isToy || !drawRunner(context, spot.x, spot.y, lean, ruts)) {
+        context.strokeStyle = terrain.pack;
+        context.lineWidth = strokes.ring;
+        context.beginPath();
+        for (const rut of ruts) for (const [index, [x, y]] of rut.entries()) {
             if (index) context.lineTo(x, y);
             else context.moveTo(x, y);
-        });
+        }
+        context.stroke();
+        for (const side of [-skiApart, skiApart]) line(context, terrain.shade, strokes.ring, [[spot.x + side - lean * 14, spot.y + 24], [spot.x + side + lean * 18, spot.y - 26]]);
     }
-    context.stroke();
-    for (const side of [-skiApart, skiApart]) line(context, terrain.shade, strokes.ring, [[spot.x + side - lean * 14, spot.y + 24], [spot.x + side + lean * 18, spot.y - 26]]);
     if (Math.abs(pace) < sprayFrom) return;
-    const strength = (Math.abs(pace) - sprayFrom) / (runnerSpeed - sprayFrom);
+    const [strength, base] = [(Math.abs(pace) - sprayFrom) / (runnerSpeed - sprayFrom), context.globalAlpha];
     for (let puff = 0; puff < 9; puff++) {
         const gone = (now / 300 + puff / 9) % 1;
         const reach = (30 + 60 * chanceOf(puff, slot, 12)) * gone;
-        disc(context, alpha("#ffffff", Math.min(1, strength + 0.3) * 0.7 * (1 - gone)), spot.x - Math.sign(pace) * (12 + reach), spot.y + 14 - Math.sin(gone * 2.4) * (14 + 26 * chanceOf(puff, slot, 13)), 2.5 + 4 * gone);
+        const [atX, atY, shown] = [spot.x - Math.sign(pace) * (12 + reach), spot.y + 14 - Math.sin(gone * 2.4) * (14 + 26 * chanceOf(puff, slot, 13)), Math.min(1, strength + 0.3) * (1 - gone)];
+        if (hasToys()) {
+            context.globalAlpha = base * shown * Math.min(1, gone * 9);
+            drawPuff(context, ["#ffffff", "#b7cbe4"], puff, atX, atY, 7 + 15 * gone, puff + gone);
+            context.globalAlpha = base;
+        } else disc(context, alpha("#ffffff", shown * 0.7), atX, atY, 2.5 + 4 * gone);
     }
 };
 
@@ -720,7 +716,7 @@ export default {
         slots,
         goAt,
         endsAt: goAt + length,
-        starts: startsOf(slots),
+        starts: startsOf(shuffle(random, slots)),
         course: courseOf(random, goAt),
         nextGate: zeros(slots),
         nextTree: zeros(slots),
@@ -742,7 +738,7 @@ export default {
 
     view: (game) => ({ endsAt: game.endsAt, goAt: game.goAt, starts: game.starts, course: game.course, points: game.points, runs: game.runs }),
 
-    marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.stunnedAt[slot] ?? -Infinity) + stunFor).map((slot) => [slot, { stunned: true }])),
+    marks: (game, now) => Object.fromEntries(game.slots.map((slot) => [slot, { ghost: true, knocked: now < (game.stunnedAt[slot] ?? -Infinity) + stunFor }])),
 
     control: (view, slot) => ({ mode: "run", at: view.starts[slot], walls }),
 
@@ -759,16 +755,25 @@ export default {
     draw: (context, view, page) => {
         const time = Math.max(page.now, view.goAt);
         const yours = page.you === undefined ? undefined : view.runs[page.you];
-        drawLayer(context, "slalom", "still", paintStill);
-        drawSky(context, page.now);
-        drawDrifts(context, time, view.goAt);
-        drawCables(context);
-        drawStanding(context, view, time, page.now, yours);
-        for (const [slot, spot] of Object.entries(page.positions ?? {})) if (spot && view.runs[Number(slot)] !== undefined) drawSkis(context, Number(slot), spot, time, page.now);
+        const isToy = drawSlope(context, { course: view.course, gateAt, goAt: view.goAt, time, now: page.now, runs: yours });
+        if (!isToy) {
+            drawLayer(context, "slalom", "still", paintStill);
+            drawSky(context, page.now);
+            drawGround(context, view.goAt, time, true);
+            drawCables(context);
+            drawStanding(context, view, time, page.now, yours);
+        }
+        const spot = page.you === undefined || yours === undefined ? undefined : page.positions?.[page.you];
+        const others = Object.entries(page.positions ?? {}).flatMap(([slot, other]) => (other && other !== spot && view.runs[Number(slot)] !== undefined ? [{ ...other, slot: Number(slot) }] : []));
+        for (const other of others) {
+            context.globalAlpha = spot ? ghostly(other, others) : 1;
+            drawSkis(context, other.slot, other, time, page.now, isToy);
+        }
+        context.globalAlpha = 1;
+        if (spot && page.you !== undefined) drawSkis(context, page.you, spot, time, page.now, isToy);
         drawSnow(context, page.now);
-        const spot = page.you === undefined ? undefined : page.positions?.[page.you];
         if (page.you === undefined || !spot || !yours) return;
-        for (const [index, gate] of view.course.gates.entries()) if (yours[index] === "1") drawPop(context, "+1", spot.x, spot.y - runnerRadius - gap, page.now - gate.at, lookOf(page.you).colour);
+        for (const [index, gate] of view.course.gates.entries()) if (yours[index] === "1") drawPop(context, "+1", spot.x, spot.y - runnerRadius - gap * 4, page.now - gate.at, lookOf(page.you).colour);
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

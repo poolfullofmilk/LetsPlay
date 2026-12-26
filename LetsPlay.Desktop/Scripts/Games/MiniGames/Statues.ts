@@ -1,10 +1,12 @@
 import type { MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
 import { behindHost } from "../Lag.ts";
-import { apart, clamp } from "../Geometry.ts";
-import { between, seeded } from "../Random.ts";
+import { apart, clamp, fenceOf } from "../Geometry.ts";
+import { between, seeded, shuffle } from "../Random.ts";
 import { block, disc, finishLine, fountain, frame, lamp, line, nightfall, shadow, shape, spray, type Paint, type Spot, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawMusicCue, drawRim, durationText, ease, fadeFor, hudHeight, terrain } from "../Theme.ts";
-import { lead, zeros } from "../Rounds.ts";
+import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, countText, drawGlow, drawLayer, drawMusicCue, drawRim, durationText, ease, fadeFor, terrain } from "../Theme.ts";
+import { inRounds, lead, zeros } from "../Rounds.ts";
+import { glintAt, petalAt } from "../Toon.ts";
+import { drawPark } from "../Toy/Places/Statues.ts";
 
 export interface StatuesGame extends MiniGameState {
     random: Random;
@@ -38,7 +40,8 @@ interface StatuesView {
 
 type CycleFields = Pick<StatuesGame, "stopAt" | "restartAt" | "stopSent" | "goSent" | "anchors" | "held">;
 
-export const length = 60000;
+export const rounds = 3;
+export const length = 35000;
 export const playFor: [number, number] = [1500, 4000];
 export const stopFor: [number, number] = [1500, 3000];
 export const reaction = 300;
@@ -51,8 +54,10 @@ export const finishX = 1780;
 
 const progressOf = (x: number) => clamp((x - startX) / (finishX - startX), 0, 1);
 
-const startsOf = (slots: number[]) =>
-    Object.fromEntries(slots.map((slot, place) => [slot, { x: startX, y: Math.round(hudHeight + ((place + 0.5) * (boardHeight - hudHeight * 2)) / slots.length) }]));
+export const lanes = { top: 122, height: 858 };
+const paths = fenceOf(100, 1000, 104);
+
+const startsOf = (slots: number[]) => Object.fromEntries(slots.map((slot, place) => [slot, { x: startX, y: Math.round(lanes.top + ((place + 0.5) * lanes.height) / slots.length) }]));
 
 const cycleOf = (random: Random, from: number): CycleFields => {
     const stopAt = Math.round(from + between(random, ...playFor));
@@ -288,11 +293,17 @@ const paintCold = (context: Paint) => {
 const drawLife = (context: Paint, now: number, strength: number) => {
     for (let petal = 0; petal < 26; petal++) {
         const blown = (now / (21000 + petal * 900) + petal * 0.381) % 1;
-        disc(context, alpha(terrain.bloom, 0.55 * strength * Math.sin(blown * Math.PI)), 120 + blown * 1600, 130 + ((petal * 277) % 840) + Math.sin(now / 1100 + petal) * 26, 5, 2.6, now / 800 + petal);
+        const [x, y, turn, seen] = [120 + blown * 1600, 130 + ((petal * 277) % 840) + Math.sin(now / 1100 + petal) * 26, now / 800 + petal, strength * Math.sin(blown * Math.PI)];
+        disc(context, alpha("#000000", 0.18 * seen), x + 9, y + 11, 6, 3, turn);
+        context.globalAlpha = seen;
+        petalAt(context, petal % 3 ? "#f7bccb" : terrain.cap, x, y, 0.62, 0.35 + 0.6 * Math.abs(Math.sin(now / 340 + petal)), turn);
+        context.globalAlpha = 1;
     }
     for (let firefly = 0; firefly < 14; firefly++) {
         const glow = Math.max(0, Math.sin(now / 620 + firefly * 2.4)) * strength;
-        if (glow > 0) disc(context, alpha(terrain.crop, glow), 200 + ((firefly * 431) % 1500) + Math.sin(now / 1900 + firefly) * 60, (firefly % 2 ? 986 : 128) + Math.sin(now / 1300 + firefly * 2) * 24, 3);
+        context.globalAlpha = glow;
+        if (glow > 0) glintAt(context, "#fef08a", 0, 200 + ((firefly * 431) % 1500) + Math.sin(now / 1900 + firefly) * 60, (firefly % 2 ? 986 : 128) + Math.sin(now / 1300 + firefly * 2) * 24, 0.5);
+        context.globalAlpha = 1;
     }
 };
 
@@ -303,7 +314,7 @@ const drawStatus = (context: CanvasRenderingContext2D, view: StatuesView, now: n
     context.globalAlpha = 1;
 };
 
-export default {
+export const oneRace = {
     id: "statues",
     title: "Statues",
     rules: ["Run while the music plays", "Freeze when it stops"],
@@ -318,7 +329,7 @@ export default {
         slots,
         goAt,
         endsAt: goAt + length,
-        starts: startsOf(slots),
+        starts: startsOf(shuffle(random, slots)),
         caught: zeros(slots),
         caughtAt: {},
         finished: {},
@@ -376,7 +387,7 @@ export default {
 
     marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.caughtAt[slot] ?? -Infinity) + caughtFor).map((slot) => [slot, { stunned: true }])),
 
-    control: (view, slot) => ({ mode: "run", at: view.starts[slot], speed, frozen: view.finished[slot] !== undefined || view.held.includes(slot) }),
+    control: (view, slot) => ({ mode: "run", at: view.starts[slot], speed, walls: paths, frozen: view.finished[slot] !== undefined || view.held.includes(slot) }),
 
     bot: (view, page) => {
         const stop = view.stopAt;
@@ -387,17 +398,20 @@ export default {
 
     draw: (context, view, page) => {
         const stillness = stillnessOf(view, page.now);
-        drawLayer(context, "statues", "garden", paintGarden, 1.8);
-        for (const [x, y] of fountains) spray(context, x, y, 0.8, page.now, (1 - stillness) * (0.7 + 0.3 * Math.sin(page.now / 240)));
+        const isToy = drawPark(context, page.now, stillness);
+        if (!isToy) {
+            drawLayer(context, "statues", "garden", paintGarden, 1.8);
+            for (const [x, y] of fountains) spray(context, x, y, 0.8, page.now, (1 - stillness) * (0.7 + 0.3 * Math.sin(page.now / 240)));
+        }
         drawLife(context, page.now, 1 - stillness);
         for (const [paint, role, strength] of [[paintWarmth, "statuesWarm", 1 - stillness], [paintCold, "statuesCold", stillness]] as const) {
-            if (strength <= 0) continue;
+            if (isToy || strength <= 0) continue;
             context.globalAlpha = strength;
             drawLayer(context, role, "light", paint);
         }
         context.globalAlpha = 1;
         drawRim(context, colours.warning, stillness);
-        if (page.now >= view.goAt) drawStatus(context, view, page.now);
+        if (page.now >= view.goAt && page.now < view.endsAt && Object.keys(view.finished).length < Object.keys(view.starts).length) drawStatus(context, view, page.now);
     },
 
     scoreOf: (view, slot) => (view.finished[slot] !== undefined ? "Done" : `${Math.floor((view.progress[slot] ?? 0) * 100)}%`),
@@ -415,3 +429,5 @@ export default {
         entries: game.slots.filter((slot) => !game.wasAway[slot]).map((slot) => ({ slot, value: game.caught[slot], weight: game.progress[slot], text: countText(game.caught[slot], "Catch", "Catches") })),
     }),
 } satisfies MiniGame<StatuesGame, StatuesView>;
+
+export default inRounds(oneRace, rounds, "caught", (points) => `${points} Beaten`);

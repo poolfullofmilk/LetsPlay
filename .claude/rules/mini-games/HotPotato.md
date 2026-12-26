@@ -1,6 +1,7 @@
 ---
 paths:
   - "LetsPlay.Desktop/Scripts/Games/MiniGames/HotPotato.ts"
+  - "LetsPlay.Desktop/Scripts/Games/Toy/Places/HotPotato.ts"
   - "Tests/Games/HotPotato.ts"
 ---
 
@@ -13,4 +14,6 @@ paths:
 - A throw by seen time before the burst counts although it arrives after; the burst is settled 150 ms later. Whoever holds it, or is about to catch it, is out and keeps half of what they held for in this set, rounded down; two that burst in one hand cost one player. Everyone else still in gets 2, the last one left 3 more, then a new set starts with everyone.
 - The next thing comes 1.5 s after a burst. One held by an Away or gone player jumps on and lives 1.5 s at least after it lands. Alone, nothing pays.
 - Hidden pointers. Ranked by points; the longest hold of 2 s or more that ended in a throw feeds Cool Hands.
-- The place: a garden party round a smoking barbecue, with an apple tree full of lampions, a picnic table and a dog that follows the thing and jumps at a burst.
+- The place: a barbecue at a farm in the Australian outback, late in the afternoon, seen from the front (`outback`). The ring sits on one oval lawn (`lawnAt`), kept even and green under every seat, round a smoking grill made of an oil drum whose coals are where a new thing appears; red land, fence, red rock, wind pump, homestead, clothes line and pick up stand outside of it. The dog follows the thing and jumps at a burst, the kangaroo turns its head after it, the joey ducks, the koala opens an eye. All of the place is one layer built once a game. Without WebGL2 it is still the painted garden party.
+- The view names the next four things (`next`), so every page has their toys before they come (`layAhead`).
+- The hot thing is a drawing (`drawPicture`) made a thick toy, its edges in a deeper tone of their own colour (`isToy`): with ink edges it was a sticker.

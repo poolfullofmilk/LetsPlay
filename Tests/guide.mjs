@@ -17,89 +17,95 @@ const count = Number(option("count", 6));
 const only = option("only", null);
 const out = path.resolve(option("out", path.join(webRoot, "Guide")));
 const time = process.argv.includes("--time");
+const full = process.argv.includes("--full");
+const kind = full ? "png" : "webp";
 const wait = option("wait", null);
 const seed = option("seed", null);
 const map = option("map", null);
+const weather = process.argv.includes("--weather") ? { weather: option("weather") } : {};
+const old = process.argv.includes("--old");
+const worker = process.argv.includes("--worker");
+const wanted = new URLSearchParams({ ...(old && { old }), ...(worker && { worker }), ...(option("quality") && { quality: option("quality") }) });
 
 const shots = {
     cursorParty: { phase: "choosing", waitMs: 1500 },
-    treasureTrail: { phase: "board", waitMs: 11200 },
-    lightTrails: { waitMs: 3600, seed: 14 },
-    mazeRace: { waitMs: 22000, seed: 5 },
-    sumoRing: { waitMs: 1300, seed: 7 },
-    colorCall: { waitMs: 12600, seed: 5 },
-    treasureDig: { waitMs: 24000, seed: 5 },
-    statues: { waitMs: 4000, seed: 9 },
-    quickDraw: { waitMs: 1780, seed: 7 },
+    treasureTrail: { phase: "board", waitMs: 307500, seed: 4 },
+    lightTrails: { waitMs: 34000, seed: 14 },
+    mazeRace: { waitMs: 22000, seed: 9 },
+    sumoRing: { waitMs: 900, seed: 15 },
+    colorCall: { waitMs: 4200, seed: 8 },
+    treasureDig: { waitMs: 20000, seed: 4 },
+    statues: { waitMs: 6200, seed: 9 },
+    quickDraw: { waitMs: 2780, seed: 7 },
     blindStop: { waitMs: 2600, seed: 7 },
     cupShuffle: { waitMs: 6900, seed: 7 },
-    memoryLights: { waitMs: 1700, seed: 7 },
-    musicalChairs: { waitMs: 4100, seed: 1 },
-    towerStack: { waitMs: 15000, seed: 5 },
-    spinJump: { waitMs: 29500, seed: 11 },
-    slalom: { waitMs: 30000, seed: 12 },
-    loneWolf: { waitMs: 4400, seed: 7 },
-    pairUp: { waitMs: 8000, seed: 3 },
-    lapDash: { waitMs: 16000, seed: 7 },
+    memoryLights: { waitMs: 3500, seed: 7 },
+    musicalChairs: { waitMs: 5400, seed: 3 },
+    towerStack: { waitMs: 29000, seed: 2 },
+    spinJump: { waitMs: 17300, seed: 3 },
+    slalom: { waitMs: 20500, seed: 33 },
+    loneWolf: { waitMs: 4500, seed: 7 },
+    pairUp: { waitMs: 9500, seed: 6 },
+    lapDash: { waitMs: 18500, seed: 9 },
     blendIn: { waitMs: 20000, seed: 5 },
-    jaywalk: { waitMs: 9000, seed: 7 },
+    jaywalk: { waitMs: 5000, seed: 7 },
     wallBall: { waitMs: 12000, seed: 7 },
-    slideShot: { waitMs: 6800, seed: 7 },
+    slideShot: { waitMs: 5300, seed: 21 },
     sketchIt: { waitMs: 51000, seed: 3 },
-    caveFlight: { waitMs: 7000, seed: 4 },
-    beatDrop: { waitMs: 9760, seed: 2 },
-    kingOfTheHill: { waitMs: 6000, seed: 7 },
-    cursorTag: { waitMs: 9000, seed: 7 },
-    coinRush: { waitMs: 26000, seed: 7 },
-    gemHeist: { waitMs: 6000, seed: 3 },
-    meteorShower: { waitMs: 9000, seed: 7 },
-    thinIce: { waitMs: 7500, seed: 4 },
+    caveFlight: { waitMs: 3000, seed: 6 },
+    beatDrop: { waitMs: 12000, seed: 2 },
+    kingOfTheHill: { waitMs: 5400, seed: 3 },
+    cursorTag: { waitMs: 9000, seed: 23 },
+    coinRush: { waitMs: 29000, seed: 12 },
+    gemHeist: { waitMs: 16000, seed: 3 },
+    meteorShower: { waitMs: 15750, seed: 7 },
+    thinIce: { waitMs: 11500, seed: 8 },
     paintGrab: { waitMs: 10060, seed: 11 },
-    headCount: { waitMs: 5300, seed: 7 },
-    wordTrap: { waitMs: 15900, seed: 7 },
-    oddOneOut: { waitMs: 12000, seed: 3 },
-    targetRush: { waitMs: 14000, seed: 1 },
-    cashOut: { waitMs: 4700, seed: 2 },
-    steadyHand: { waitMs: 6000, seed: 5 },
-    pipeRush: { waitMs: 22000, seed: 5 },
-    sheepdog: { waitMs: 24000, seed: 7 },
-    fairShare: { waitMs: 7300, seed: 1 },
+    headCount: { waitMs: 22000, seed: 7 },
+    wordTrap: { waitMs: 17400, seed: 7 },
+    oddOneOut: { waitMs: 11300, seed: 3 },
+    targetRush: { waitMs: 34000, seed: 6 },
+    cashOut: { waitMs: 16500, seed: 2 },
+    steadyHand: { waitMs: 9000, seed: 36 },
+    pipeRush: { waitMs: 44500, seed: 5 },
+    sheepdog: { waitMs: 17000, seed: 3 },
+    fairShare: { waitMs: 12000, seed: 1 },
     foodFight: { waitMs: 8300, seed: 12 },
-    fruitSlice: { waitMs: 34150, seed: 9 },
-    goldenGoal: { waitMs: 11640, seed: 9 },
-    hoops: { waitMs: 16080, seed: 8 },
-    shortFuse: { waitMs: 6000, seed: 1 },
-    chainReaction: { waitMs: 4200, seed: 21 },
-    glassBridge: { waitMs: 7600, seed: 11 },
-    orderUp: { waitMs: 36960, seed: 11 },
-    drawAndGuess: { waitMs: 7500, seed: 8 },
+    fruitSlice: { waitMs: 9000, seed: 5 },
+    goldenGoal: { waitMs: 22000, seed: 9 },
+    hoops: { waitMs: 26320, seed: 3 },
+    shortFuse: { waitMs: 5000, seed: 2 },
+    chainReaction: { waitMs: 4500, seed: 21 },
+    glassBridge: { waitMs: 7200, seed: 5 },
+    orderUp: { waitMs: 21700, seed: 11 },
+    drawAndGuess: { count: 4, waitMs: 10200, seed: 8 },
     tugOfWar: { waitMs: 10150, seed: 7 },
-    rockPaperScissors: { waitMs: 14000, seed: 9 },
-    miniGolf: { waitMs: 54000, seed: 14 },
-    duckLine: { waitMs: 38000, seed: 3 },
+    rockPaperScissors: { waitMs: 24500, seed: 14 },
+    miniGolf: { waitMs: 54000, seed: 157 },
+    duckLine: { waitMs: 29000, seed: 4 },
     hotPotato: { waitMs: 4200, seed: 5 },
-    bigFish: { waitMs: 13500, seed: 4 },
+    bigFish: { waitMs: 35000, seed: 9 },
     timber: { waitMs: 20500, seed: 4 },
     ghostMunch: { waitMs: 14000, seed: 5 },
-    mineSweep: { waitMs: 22000, seed: 5 },
-    broadside: { waitMs: 20000, seed: 3 },
-    greatMinds: { waitMs: 22500, seed: 5 },
+    mineSweep: { waitMs: 14560, seed: 5 },
+    broadside: { waitMs: 24000, seed: 10 },
+    greatMinds: { waitMs: 45000, seed: 4 },
     highTide: { waitMs: 14000, seed: 4 },
-    goneFishing: { waitMs: 12000, seed: 7 },
-    midnightSnack: { waitMs: 54500, seed: 5 },
-    jellyPop: { waitMs: 32000, seed: 7 },
-    balloonBash: { waitMs: 65500, seed: 5 },
+    goneFishing: { waitMs: 9000, seed: 21 },
+    midnightSnack: { waitMs: 30000, seed: 9 },
+    jellyPop: { waitMs: 17450, seed: 22 },
+    balloonBash: { waitMs: 34000, seed: 3 },
     plinko: { waitMs: 32300, seed: 7 },
-    dontSpill: { waitMs: 33000, seed: 7 },
+    dontSpill: { waitMs: 43000, seed: 2 },
     switchTrack: { waitMs: 46000, seed: 9 },
-    spotTheDifference: { waitMs: 8000, seed: 5 },
-    numberRush: { waitMs: 46500, seed: 5 },
-    windShot: { waitMs: 68000, seed: 7 },
-    keepyUppy: { waitMs: 52000, seed: 4 },
-    untangle: { waitMs: 20500, seed: 8 },
-    safeCracker: { waitMs: 22000, seed: 5 },
+    spotTheDifference: { waitMs: 15000, seed: 11 },
+    numberRush: { waitMs: 7600, seed: 9 },
+    windShot: { waitMs: 25000, seed: 8 },
+    keepyUppy: { waitMs: 40000, seed: 15 },
+    untangle: { waitMs: 31000, seed: 8 },
+    safeCracker: { waitMs: 47000, seed: 4 },
     blindAuction: { waitMs: 19500, seed: 7 },
-    bossBattle: { waitMs: 38000, seed: 7 },
+    bossBattle: { waitMs: 57000, seed: 3 },
 };
 
 execSync("npx tsc -p tsconfig.json", { cwd: root, stdio: "inherit" });
@@ -113,14 +119,16 @@ const server = http.createServer((request, response) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const port = server.address().port;
 
-const debugPort = 9500 + Math.floor(Math.random() * 90);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "letsplay-guide-"));
-const edge = spawn(path.join(process.env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"), ["--headless=new", "--guest", "--disable-sync", `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, "--window-size=1920,1080", "--force-device-scale-factor=1", "--hide-scrollbars", "--mute-audio", `http://127.0.0.1:${port}/guide.html`], { stdio: "ignore" });
+const edge = spawn(path.join(process.env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"), ["--headless=new", "--guest", "--disable-sync", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1920,1080", "--force-device-scale-factor=1", "--hide-scrollbars", "--mute-audio", `http://127.0.0.1:${port}/guide.html?${wanted}`], { stdio: "ignore" });
 try {
     let page = null;
     for (let tries = 0; !page && tries < 50; tries++) {
         await new Promise((resolve) => setTimeout(resolve, 200));
-        page = await connect(debugPort, "guide.html").catch(() => null);
+        page = await fs.promises
+            .readFile(path.join(profile, "DevToolsActivePort"), "utf8")
+            .then((text) => connect(text.split("\n")[0], "guide.html"))
+            .catch(() => null);
     }
     await page.until(`document.title === "Ready"`, 30);
     fs.mkdirSync(out, { recursive: true });
@@ -130,20 +138,21 @@ try {
         await page.send("Page.reload");
         await page.until(`document.title === "Ready"`, 30);
         if (time) {
-            const cost = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), waitMs: 10000, measure: true })})`);
+            const cost = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), ...weather, waitMs: 10000, measure: true })})`);
             const shown = (kind) => `${kind} ${cost[kind].average.toFixed(2)} ms average, ${cost[kind].most.toFixed(1)} at most`;
             console.log(`${game}: ${shown("draw")}; ${shown("beat")}`);
             continue;
         }
         const started = Date.now();
-        const url = await page.evaluate(`shoot(${JSON.stringify({ game, count, ...(shots[game] ?? {}), ...(wait ? { waitMs: Number(wait) } : {}), ...(seed ? { seed: Number(seed) } : {}), ...(map ? { map } : {}) })})`);
-        const file = path.join(out, `${game}.webp`);
+        const url = await page.evaluate(`shoot(${JSON.stringify({ game, count, full, ...(shots[game] ?? {}), ...(wait ? { waitMs: Number(wait) } : {}), ...(seed ? { seed: Number(seed) } : {}), ...(map ? { map } : {}), ...weather })})`);
+        const file = path.join(out, `${game}${old ? "-old" : ""}.${kind}`);
         fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
         console.log(`${game}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+        if (worker) for (const line of await page.evaluate("late()")) console.log(`  ${line.slice(0, 300)}`);
     }
-    for (const map of time ? [] : (await page.evaluate("maps()")).filter((id) => !only || only.split(",").includes(id))) {
-        const url = await page.evaluate(`preview(${JSON.stringify(map)})`);
-        const file = path.join(out, `${map}.webp`);
+    for (const map of time || worker ? [] : (await page.evaluate("maps()")).filter((id) => !only || only.split(",").includes(id))) {
+        const url = await page.evaluate(`preview(${JSON.stringify(map)}, ${full})`);
+        const file = path.join(out, `${map}${old ? "-old" : ""}.${kind}`);
         fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
         console.log(`${map}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
     }

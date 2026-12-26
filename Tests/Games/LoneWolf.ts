@@ -201,7 +201,7 @@ const wholeGame = (check: Check, fakeContext: () => FakeContext, count: number) 
     const everyPhase = ["pick", "reveal", "last"].every((phase) => phases.has(phase));
     check(
         `a whole game with ${count} players runs, views and draws on every page in every phase`,
-        !faults.length && finished && everyPhase && largest < 8000 && calls > 1000 && coins > 0 && length >= 20 && length <= 8 * (pickFor + grace + showFor) / 1000 + 2,
+        !faults.length && finished && everyPhase && largest < 8000 && calls > 1000 && coins > 0 && length >= 20 && length <= (rounds * (pickFor + grace + showFor)) / 1000 + 2,
         faults.length ? [...new Set(faults)].join("; ") : `${coins} lone picks, view ${largest} bytes, ${length.toFixed(1)} s`,
     );
 };

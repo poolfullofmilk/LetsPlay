@@ -1,17 +1,21 @@
 import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, SomeSlots } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
+import { luckyFor, luckyReach } from "../CursorParty/Lucky.ts";
 import { apart } from "../Geometry.ts";
 import { drawMarkers, lookOf, trace } from "../Players.ts";
 import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { answerFor, answerSlack, grace, lead, zeros, allHidden } from "../Rounds.ts";
-import { type Paint, type Spot, beam, block, disc, fadeDown, flood, line, pine, rocks, shade, shape, stars, tuft, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, domed, drawFinds, drawGlow, drawLayer, drawNotice, drawPop, drawProgressRing, drawResultCards, drawRound, drawText, durationText, ease, fadeFor, hudHeight, pointerSize, roundTop, sizes, strokes, terrain } from "../Theme.ts";
+import { type Paint, type Spot, beam, block, disc, dots, fadeDown, flood, line, pine, rocks, shade, shape, stars, thread, tuft, vignette, wash } from "../Scenery.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, cardsTop, colours, countText, domed, drawFinds, drawGlow, drawLayer, drawNotice, drawPop, drawProgressRing, drawResultCards, drawRound, drawText, durationText, ease, fadeFor, hudHeight, pointerSize, ringGap, roundTop, sizes, strokes, terrain } from "../Theme.ts";
 import { drawBurst } from "../Toon.ts";
+import { drawMoon, drawNight, keepStars, starToy } from "../Toy/Places/NumberRush.ts";
+import { layAhead } from "../Toy/Toys.ts";
+import { pips } from "../Toy/TrailProps.ts";
 import { places } from "./PipeRush.ts";
 
 type Star = [across: number, down: number, size: number, tilt: number];
 
-export interface Sky {
+interface Sky {
     kind: number;
     figure: number;
     flip: boolean;
@@ -25,7 +29,7 @@ export interface Field extends Sky {
     until: number;
 }
 
-export interface Run {
+interface Run {
     hits: number;
     at: number;
     heard: number;
@@ -58,7 +62,7 @@ interface NumberRushView {
 }
 
 export const rounds = 6;
-export const extras = [5, 3, 1];
+const extras = [5, 3, 1];
 export const stopFor = 600;
 export const tailFor = 2500;
 export const signFor = 1200;
@@ -124,7 +128,7 @@ export const spelt = ["PLAYGROUND", "TRAMPOLINE", "LUMBERJACK", "BLACKSMITH", "N
 type Told = { sign: string; marks: string[] };
 type Tell = (count: number, random: Random) => Told;
 
-export interface Kind {
+interface Kind {
     name: string;
     step: number;
     least: number;
@@ -139,14 +143,14 @@ export interface Kind {
 
 const marksOf = (count: number, make: (place: number) => string | number) => Array.from({ length: count }, (_, place) => String(make(place)));
 const countUp: Tell = (count) => ({ sign: `1 to ${count}`, marks: marksOf(count, (place) => place + 1) });
-const countDown: Tell = (count) => ({ sign: `${count} down to 1`, marks: marksOf(count, (place) => count - place) });
+const countDown: Tell = (count) => ({ sign: `${count} Down to 1`, marks: marksOf(count, (place) => count - place) });
 const alphabet: Tell = (count, random) => {
     const first = whole(random, 0, 26 - count);
     return { sign: `${letter(first)} to ${letter(first + count - 1)}`, marks: marksOf(count, (place) => letter(first + place)) };
 };
 const backwards: Tell = (count, random) => {
     const { marks } = alphabet(count, random);
-    return { sign: `${marks[count - 1]} back to ${marks[0]}`, marks: marks.reverse() };
+    return { sign: `${marks[count - 1]} Back to ${marks[0]}`, marks: marks.reverse() };
 };
 const anyOf: Tell = (count, random) => pick(random, [countUp, countDown, alphabet, backwards])(count, random);
 const climbing: Tell = (count, random) => {
@@ -200,6 +204,7 @@ export const starGap = 100;
 const dotUnit = 48;
 const swayBy = 92;
 const form = { x: boardWidth / 2, y: 458, unit: 36 };
+const luckyPlaces = [130, 230, 330, 430, 1490, 1590, 1690, 1790].flatMap((x) => [230, 310, 390, 470, 550, 620].map((y) => ({ x, y })));
 
 const pointOf = ({ flip }: Pick<Sky, "flip">, [x, y]: Spot, unit: number): Spot => [(x - 10) * unit * (flip ? -1 : 1), (y - 7) * unit];
 export const countOf = ({ figure }: Pick<Sky, "figure">): number => figures[figure].path.length;
@@ -250,7 +255,7 @@ export const skyOf = (random: Random, kind: number, figure: number): Sky => {
     }
 };
 
-export const gapOf = (figure: number): number => {
+const gapOf = (figure: number): number => {
     const { path } = figures[figure];
     return Math.min(...path.flatMap(([x, y], one) => path.slice(0, one).map(([otherX, otherY]) => Math.hypot(x - otherX, y - otherY)))) * dotUnit;
 };
@@ -274,7 +279,7 @@ export const timeFor = ({ kind, figure }: Pick<Sky, "kind" | "figure">): number 
 
 const fresh = (at: number): Run => ({ hits: 0, at, heard: at, until: 0, wrong: -1 });
 
-export const pressed = (sky: Pick<Sky, "figure">, run: Run, star: number, at: number): Run => {
+const pressed = (sky: Pick<Sky, "figure">, run: Run, star: number, at: number): Run => {
     if (at < run.until || star < run.hits || run.hits === countOf(sky)) return { ...run, heard: at };
     if (star !== run.hits) return { ...run, heard: at, until: at + stopFor, wrong: star };
     return { ...run, heard: at, at, hits: run.hits + 1 };
@@ -308,12 +313,12 @@ export const runOn = (view: NumberRushView, field: Field, { you, now, clickedAt,
     if (!said) return undefined;
     const key = `${you} ${field.at}`;
     if (taps.key !== key) taps = { key, last: 0, list: [] };
-    taps.list = taps.list.filter((tap) => tap.at > said.heard + answerSlack && now - tap.at < answerFor);
     if (pointer && clickedAt !== undefined && clickedAt !== taps.last) {
         taps.last = clickedAt;
         const star = hitOf(field, pointer, clickedAt);
         if (star >= 0 && clickedAt >= field.at && clickedAt < field.until && view.endedAt === null) taps.list.push({ star, at: Math.round(clickedAt) });
     }
+    taps.list = taps.list.filter((tap) => tap.at > said.heard + answerSlack && now - tap.at < answerFor);
     return taps.list.reduce<Run>((run, tap) => pressed(field, run, tap.star, tap.at), said);
 };
 
@@ -439,15 +444,24 @@ const drawScope = (context: Paint, now: number) => {
 };
 
 const drawSky = (context: Paint, hour: number, now: number) => {
-    drawLayer(context, "numberRush", `sky ${hour}`, (layer) => paintSky(layer, hour), 1.35);
+    const isToy = drawNight(context, hour, now);
+    if (!isToy) drawLayer(context, "numberRush", `sky ${hour}`, (layer) => paintSky(layer, hour), 1.35);
     const random = seeded(8);
-    for (let star = 0; star < 46; star++) disc(context, alpha("#ffffff", 0.34 * Math.max(0, Math.sin(now / 800 + star * 1.7))), random() * boardWidth, 60 + random() * 800, 1.6 + random() * 1.2);
+    dots(context, alpha("#ffffff", 0.34), Array.from({ length: isToy ? 28 : 46 }, (_, star) => [random() * boardWidth, 60 + random() * (isToy ? 600 : 800), (1.6 + random() * 1.2) * Math.max(0, Math.sin(now / 800 + star * 1.7))] as const));
     const flight = (now % 9000) / 900;
     if (flight < 1) {
         const from = seeded(Math.floor(now / 9000));
         const [x, y] = [300 + from() * 1100, 130 + from() * 200];
-        beam(context, "#ffffff", 1.6 * Math.sin(flight * Math.PI), [x + flight * 420, y + flight * 150], [x + flight * 420 - 190, y + flight * 150 - 68], 5, 1);
+        const strength = Math.sin(flight * Math.PI);
+        const [headX, headY] = [x + flight * 420, y + flight * 150];
+        beam(context, "#ffffff", 1.6 * strength, [headX, headY], [headX - 190, headY - 68], 5, 1);
+        dots(context, alpha("#ffffff", 0.9 * strength), [[headX, headY, 3.2]]);
+        const base = context.globalAlpha;
+        context.globalAlpha = base * strength;
+        drawGlow(context, headX, headY, 20, "#dfe6ff");
+        context.globalAlpha = base;
     }
+    if (isToy) return;
     const { x, y, reach } = dome;
     context.save();
     context.translate(x + 24, y - 34);
@@ -461,14 +475,14 @@ const drawSky = (context: Paint, hour: number, now: number) => {
 };
 
 const starTone = "#6a96de";
+const moonTone = "#f3e6c8";
 
-const pips: Spot[][] = [[[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]];
 const drawDice = (context: Paint, value: number) => {
     const dice = value > 6 ? [6, value - 6] : [value];
     dice.forEach((eyes, die) => {
         const x = (die - (dice.length - 1) / 2) * 40;
         block(context, terrain.sail, x - 18, -18, 36, 36, 9);
-        for (const [across, down] of pips[eyes - 1]) disc(context, colours.chrome, x + across * 10, down * 10, 4);
+        for (const [across, down] of pips[eyes]) disc(context, colours.chrome, x + across * 10, down * 10, 4);
     });
 };
 
@@ -491,8 +505,11 @@ const drawFigure = (context: Paint, field: Field, spots: readonly Point[], hits:
         context.globalAlpha = base * detail * 0.34;
         shape(context, colour, path.slice(close).map(placed), 20);
         context.globalAlpha = base * detail;
-        for (const stroke of lines) for (let place = 1; place < stroke.length; place++) line(context, alpha("#ffffff", alphas.soft), strokes.ring, [placed(stroke[place - 1]), placed(stroke[place])]);
-        for (const dot of dots) disc(context, alpha("#ffffff", alphas.others), ...placed([dot[0], dot[1]]), dot[2] * form.unit);
+        for (const stroke of lines) for (let place = 1; place < stroke.length; place++) thread(context, moonTone, strokes.ring, alphas.others, placed(stroke[place - 1]), placed(stroke[place]));
+        for (const [across, down, size] of dots) {
+            const [x, y] = placed([across, down]);
+            if (!drawMoon(context, moonTone, x, y, size * form.unit)) disc(context, moonTone, x, y, size * form.unit);
+        }
         context.globalAlpha = base;
     }
     const count = path.length;
@@ -502,7 +519,7 @@ const drawFigure = (context: Paint, field: Field, spots: readonly Point[], hits:
         const [from, to] = [spots[place - 1], spots[place === count ? close : place]];
         const strength = place === count ? formed : mine ? 1 : formed * alphas.soft;
         const glow = mine && formed ? 0.8 + 0.2 * Math.sin(now / 160 - place * 0.6) : 1;
-        for (const [width, share] of [[16, 0.16], [strokes.ring, 1]] as const) line(context, alpha(mine ? colour : colours.textSoft, share * strength * glow), width, [[from.x, from.y], [to.x, to.y]]);
+        thread(context, mine ? colour : colours.textSoft, strokes.ring, strength * glow, [from.x, from.y], [to.x, to.y]);
     }
 };
 
@@ -538,13 +555,16 @@ const drawStars = (context: Paint, field: Field, run: Run, slot: number, page: D
         context.save();
         context.translate(x + (wrong ? Math.sin(page.now / 34) * 7 * (left / stopFor) : 0), y);
         context.globalAlpha = base * gone * (left > 0 && !wrong && !lit ? alphas.soft : 1) * (0.3 + 0.7 * shown);
-        if (lit) for (const [reach, strength] of [[1.6, 0.1], [1.3, 0.14]]) disc(context, alpha(colour, strength), 0, 0, size * swell * reach);
+        if (lit) drawGlow(context, 0, 0, size * swell * 2, colour);
         context.scale(swell, swell);
+        const isToy = starToy(context, wrong ? colours.danger : lit ? colour : starTone, turned, size);
         context.rotate(turned);
-        context.beginPath();
-        trace(context, "star", 0, 2, size * 1.1);
-        context.fillStyle = wrong ? colours.danger : lit ? bright : dark;
-        context.fill();
+        if (!isToy) {
+            context.beginPath();
+            trace(context, "star", 0, 2, size * 1.1);
+            context.fillStyle = wrong ? colours.danger : lit ? bright : dark;
+            context.fill();
+        }
         if (way !== "tumble") context.rotate(-turned);
         context.globalAlpha *= (lit || (left > 0 && !wrong) ? alphas.soft : 1) * shown * (1 - formed);
         const mark = field.marks[star];
@@ -656,14 +676,20 @@ export default {
     draw: (context, view, page) => {
         const { now, you, pointer } = page;
         const { field, endedAt, nextAt } = view;
-        const round = Math.min(rounds, Math.max(1, view.round + (endedAt !== null && now > nextAt - signFor ? 1 : 0)));
-        drawSky(context, round - 1, now);
-        drawRound(context, round, rounds);
-        const base = context.globalAlpha;
-        const playing = you !== undefined && view.points[you] !== undefined;
+        keepStars(context, [starTone, colours.danger, lookOf(you ?? 0).colour], moonTone);
         const since = view.round ? now - nextAt + signFor : fadeFor;
+        const round = Math.min(rounds, Math.max(1, view.round + (endedAt !== null && since > 0 ? 1 : 0)));
+        const turned = round > view.round ? ease(since / fadeFor) : 1;
+        const base = context.globalAlpha;
+        if (turned < 1) drawSky(context, round - 2, now);
+        else if (round < rounds) layAhead(`numberRush ${round + 1}`, () => drawSky(context, round, now));
+        context.globalAlpha = base * turned;
+        drawSky(context, round - 1, now);
+        context.globalAlpha = base;
+        drawRound(context, round, rounds);
+        const playing = you !== undefined && view.points[you] !== undefined;
         if (view.sign && since > 0 && now < nextAt + fadeFor) drawSign(context, view.sign, Math.min(ease(since / fadeFor), ease((nextAt + fadeFor - now) / fadeFor)));
-        const fade = field ? Math.min(ease((now - field.at) / fadeFor), endedAt === null ? 1 : ease((nextAt - signFor - now) / fadeFor)) : 0;
+        const fade = field ? Math.min(ease((now - field.at) / fadeFor), endedAt === null || view.round === rounds ? 1 : ease((nextAt - signFor - now) / fadeFor)) : 0;
         let left = 0;
         if (field && fade > 0) {
             const run = playing ? runOn(view, field, page) : undefined;
@@ -675,8 +701,10 @@ export default {
             if (shown) drawStars(context, field, shown, (run ? you : leader) ?? 0, page, endedAt, run && pointer && endedAt === null && left <= 0 ? hitOf(field, pointer, now) : -1);
             context.globalAlpha = fade;
             const done = Object.keys(view.times).map(Number).sort((first, second) => view.times[first] - view.times[second]);
-            if (endedAt === null) drawFinds(context, done.slice(0, places).map((slot) => ({ slot, text: durationText(view.times[slot]) })), 280, hudHeight + 22);
-            else {
+            context.globalAlpha = fade * (1 - settled);
+            if (settled < 1) drawFinds(context, done.slice(0, places).map((slot) => ({ slot, text: durationText(view.times[slot]) })), 0, hudHeight + 22);
+            context.globalAlpha = fade;
+            if (endedAt !== null) {
                 const rest = Object.keys(view.runs).map(Number).filter((slot) => !(slot in view.times) && view.runs[slot].hits).sort((first, second) => view.runs[second].hits - view.runs[first].hits);
                 drawResultCards(
                     context,
@@ -687,7 +715,7 @@ export default {
                     page,
                 );
                 context.globalAlpha = fade * settled;
-                if (!done.length && !rest.length) drawNotice(context, { text: "Nobody found a number", soft: true, top: cardsTop });
+                if (!done.length && !rest.length) drawNotice(context, { text: "Nobody found a star", soft: true, top: cardsTop });
             }
         }
         context.globalAlpha = base;
@@ -697,6 +725,12 @@ export default {
             drawPop(context, "Wrong Star", pointer.x, pointer.y - 50, stopFor - left, colours.danger);
         }
         drawMarkers(context, [{ slot: you, ...pointer, size: pointerSize, alpha: left > 0 ? alphas.soft : 1 }]);
+    },
+
+    luckySpots: ({ skies, round, field }, now) => {
+        const times = Array.from({ length: 6 }, (_, step) => now + (step * luckyFor) / 5);
+        const taken = [...(field ? [field] : []), ...skies.slice(round, round + 1).map((sky) => ({ ...sky, at: now }))].flatMap((sky) => sky.stars.flatMap(([, , size], star) => times.map((at) => ({ ...starAt(sky, star, at), size }))));
+        return luckyPlaces.filter((spot) => taken.every((star) => apart(star, spot) > star.size + luckyReach + ringGap * 2));
     },
 
     scoreOf: (view, slot) => String(view.points[slot] ?? 0),

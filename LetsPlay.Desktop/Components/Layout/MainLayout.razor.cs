@@ -80,13 +80,15 @@ public partial class MainLayout : IDisposable
         }
 
         var settings = UserSettings.Load();
-        _ = JavaScript.CallAsync("letsPlayVolume", settings.EffectsVolume, settings.MusicVolume);
+        _ = JavaScript.CallAsync("letsPlayVolume", settings.EffectsLevel, settings.MusicLevel);
+        _ = JavaScript.CallAsync("letsPlayGraphics", settings.Graphics);
         if (s_started)
         {
             return;
         }
 
         s_started = true;
+        Party.Likes.Ask();
         _ = StartUpdatesAsync();
         _ = Task.Run(Updater.DeleteOtherVersions);
     }
@@ -186,38 +188,33 @@ public partial class MainLayout : IDisposable
             yield break;
         }
 
-        yield return new("Full Screen", "Turn On", () =>
-            JavaScript.CallAsync("letsPlay.fullScreen")
-        );
-        yield return new("Copy Picture", "Copy", Party.CopyPictureAsync);
-        yield return new("Stats", "Open", OpenStatsAsync);
-        yield return new("Games Guide", "Open", OpenGuideAsync);
+        yield return new("Full Screen", () => JavaScript.CallAsync("letsPlay.fullScreen"))
+        {
+            Button = "Enter",
+        };
+        yield return new("Copy Picture", Party.CopyPictureAsync) { Button = "Copy" };
+        yield return new("Stats", OpenStatsAsync);
+        yield return new("Games Guide", OpenGuideAsync);
         if (CanVote)
         {
-            yield return new("End Game", "Vote", () => Party.VoteAsync("end"))
+            yield return new("End Game", () => Party.VoteAsync("end"))
             {
+                Button = "Vote",
                 About = "Ends after this round once everyone agrees",
                 ForceAsync = () => Party.ForceAsync("end"),
             };
         }
 
-        if (Party.Practising)
+        if (Party.IsHost && !Party.Practising)
         {
-            yield break;
-        }
-
-        if (Party.IsHost)
-        {
-            yield return new("Back to Lobby", "Go Back", BackToLobbyAsync)
+            yield return new("Back to Lobby", BackToLobbyAsync)
             {
+                Button = "Go",
                 About = "The game ends for everyone",
             };
         }
 
-        yield return new(LeaveText, Party.EndsWithMe ? "End" : "Leave", LeaveAsync)
-        {
-            Removes = true,
-        };
+        yield return new(LeaveText, LeaveAsync) { Removes = true };
     }
 
     private async Task<bool> AskLeaveAsync() =>

@@ -3,8 +3,9 @@ import { clamp } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
-import { type Paint, block, disc, line, shape, vignette, wash, flood, ring } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawPop, drawProgressRing, drawShadowOf, drawStill, drawText, ease, edge, fadeFor, font, gap, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { type Paint, block, disc, line, shade, shape, vignette, wash, flood, ring } from "../Scenery.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, depths, drawFinds, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawShadowOf, drawStill, drawText, ease, edge, fadeFor, font, gap, glideOf, pointerSize, pressFor, radii, shownFor, sizes, strokes, terrain } from "../Theme.ts";
+import { crown, drawRoadside, foot, showCoin, showJar, showPaper, showPart, showStub, showTray } from "../Toy/Places/OrderUp.ts";
 import { grace, answerFor, answerSlack, clickBehind, zeros, allHidden } from "../Rounds.ts";
 
 export const fillings = ["Patty", "Cheese", "Lettuce", "Tomato", "Onion", "Pickles", "Bacon", "Egg"];
@@ -112,12 +113,12 @@ export const stationOn = (view: OrderUpView, page: DrawPage): Station | null => 
     if (you === undefined || !isStation(secret)) return null;
     const key = `${you} ${view.openAt}`;
     if (taps.key !== key) taps = { key, last: 0, list: [], hit: null };
-    taps.list = taps.list.filter((tap) => tap.at > secret.heard + answerSlack && now - tap.at < answerFor);
     if (spot && clickedAt !== undefined && clickedAt !== taps.last) {
         taps.last = clickedAt;
         const place = trayAt(spot);
         if (place >= 0 && clickedAt >= view.openAt && clickedAt < view.endsAt) taps.list.push((taps.hit = { place, at: Math.round(clickedAt) }));
     }
+    taps.list = taps.list.filter((tap) => tap.at > secret.heard + answerSlack && now - tap.at < answerFor);
     return taps.list.reduce((station, tap) => pressed(station, tap.place, tap.at), secret);
 };
 
@@ -132,82 +133,83 @@ const toast = (context: Paint) => {
     }
 };
 
-const drawFoot = (context: Paint, y: number) => {
+const drawFoot = (context: Paint) => {
+    if (showPart(context, foot, 0)) return;
     context.beginPath();
-    context.roundRect(-113, y - bunFoot, 226, bunFoot, [5, 5, 20, 20]);
+    context.roundRect(-113, -bunFoot, 226, bunFoot, [5, 5, 20, 20]);
     toast(context);
-    block(context, alpha(terrain.sail, 0.7), -110, y - bunFoot, 220, 6, 3);
-    block(context, terrain.shadow, -98, y - 8, 196, 8, 8);
+    block(context, alpha(terrain.sail, 0.7), -110, -bunFoot, 220, 6, 3);
+    block(context, terrain.shadow, -98, -8, 196, 8, 8);
 };
 
-const paintCrown = (context: Paint, y = 0) => {
+const paintCrown = (context: Paint) => {
     context.beginPath();
-    context.moveTo(-104, y);
-    context.quadraticCurveTo(-116, y, -116, y - 12);
-    context.bezierCurveTo(-114, y - 48, -64, y - 64, 0, y - 64);
-    context.bezierCurveTo(64, y - 64, 114, y - 48, 116, y - 12);
-    context.quadraticCurveTo(116, y, 104, y);
+    context.moveTo(-104, 0);
+    context.quadraticCurveTo(-116, 0, -116, -12);
+    context.bezierCurveTo(-114, -48, -64, -64, 0, -64);
+    context.bezierCurveTo(64, -64, 114, -48, 116, -12);
+    context.quadraticCurveTo(116, 0, 104, 0);
     toast(context);
-    block(context, terrain.shadow, -112, y - 9, 224, 9, 4);
-    line(context, alpha(terrain.sail, alphas.faded), 6, [[-84, y - 36], [-50, y - 54], [0, y - 56]]);
-    for (const [x, up, tilt] of [[-70, 26, 0.5], [-44, 42, -0.4], [-22, 24, 0.2], [0, 44, 0.6], [24, 28, -0.5], [46, 44, 0.3], [72, 26, -0.2]]) disc(context, terrain.sail, x, y - up, 6, 3.4, tilt);
+    block(context, terrain.shadow, -112, -9, 224, 9, 4);
+    line(context, alpha(terrain.sail, alphas.faded), 6, [[-84, -36], [-50, -54], [0, -56]]);
+    for (const [x, up, tilt] of [[-70, 26, 0.5], [-44, 42, -0.4], [-22, 24, 0.2], [0, 44, 0.6], [24, 28, -0.5], [46, 44, 0.3], [72, 26, -0.2]]) disc(context, terrain.sail, x, -up, 6, 3.4, tilt);
 };
-const drawCrown = (context: Paint, y: number) => drawStill(context, "bun crown", [0, y, 260, 100, 30], (still) => paintCrown(still));
+const drawCrown = (context: Paint, y: number) => showPart(context, crown, y) || drawStill(context, "bun crown", [0, y, 260, 100, 30], (still) => paintCrown(still));
 
-const paintFilling = (context: Paint, filling: number, y = 0) => {
+const paintFilling = (context: Paint, filling: number) => {
     if (filling === 0) {
-        block(context, terrain.timber, -114, y - 34, 228, 34, 15);
-        block(context, terrain.trunk, -111, y - 34, 222, 23, 12);
-        for (let mark = -2; mark <= 2; mark++) line(context, alpha(colours.chrome, 0.5), 6, [[mark * 42 - 8, y - 30], [mark * 42 + 8, y - 8]]);
+        block(context, terrain.timber, -114, -34, 228, 34, 15);
+        block(context, terrain.trunk, -111, -34, 222, 23, 12);
+        for (let mark = -2; mark <= 2; mark++) line(context, alpha(colours.chrome, 0.5), 6, [[mark * 42 - 8, -30], [mark * 42 + 8, -8]]);
     } else if (filling === 1) {
-        shape(context, colours.warning, [[-120, y - 13], [120, y - 13], [120, y], [98, y + 20], [76, y], [30, y], [0, y + 26], [-30, y], [-70, y], [-92, y + 18], [-114, y]]);
-        block(context, alpha("#ffffff", alphas.faded), -116, y - 13, 232, 5, 2);
+        shape(context, colours.warning, [[-120, -13], [120, -13], [120, 0], [98, 20], [76, 0], [30, 0], [0, 26], [-30, 0], [-70, 0], [-92, 18], [-114, 0]]);
+        block(context, alpha("#ffffff", alphas.faded), -116, -13, 232, 5, 2);
     } else if (filling === 2) {
         context.fillStyle = terrain.leaf;
         context.beginPath();
-        context.moveTo(-126, y - 10);
-        context.quadraticCurveTo(0, y - 30, 126, y - 10);
-        for (let frill = 0; frill < 8; frill++) context.quadraticCurveTo(126 - frill * 31.5 - 16, y + (frill % 2 ? 24 : 14), 126 - (frill + 1) * 31.5, y - 6);
+        context.moveTo(-126, -10);
+        context.quadraticCurveTo(0, -30, 126, -10);
+        for (let frill = 0; frill < 8; frill++) context.quadraticCurveTo(126 - frill * 31.5 - 16, frill % 2 ? 24 : 14, 126 - (frill + 1) * 31.5, -6);
         context.fill();
-        line(context, alpha("#ffffff", alphas.faded), 4, [[-112, y - 13], [0, y - 25], [112, y - 13]]);
-        for (let vein = 0; vein < 7; vein++) line(context, terrain.frond, 4, [[vein * 32 - 96, y - 13], [vein * 34 - 102, y + 4]]);
+        line(context, alpha("#ffffff", alphas.faded), 4, [[-112, -13], [0, -25], [112, -13]]);
+        for (let vein = 0; vein < 7; vein++) line(context, terrain.frond, 4, [[vein * 32 - 96, -13], [vein * 34 - 102, 4]]);
     } else if (filling === 3) {
         for (const side of [-58, 58]) {
-            block(context, colours.danger, side - 55, y - 22, 110, 22, 9);
-            block(context, alpha("#ffffff", 0.26), side - 46, y - 17, 92, 12, 5);
-            for (let seed = -1.5; seed < 2; seed++) disc(context, colours.warning, side + seed * 22, y - 11, 6, 3.2);
+            block(context, colours.danger, side - 55, -22, 110, 22, 9);
+            block(context, alpha("#ffffff", 0.26), side - 46, -17, 92, 12, 5);
+            for (let seed = -1.5; seed < 2; seed++) disc(context, colours.warning, side + seed * 22, -11, 6, 3.2);
         }
     } else if (filling === 4) {
         for (const [colour, width, inset] of [[terrain.bloom, 8, 0], [terrain.sail, 3, 13]] as const)
-            for (const middle of [-78, 0, 78]) ring(context, colour, width, middle, y - 10, 41 - inset, 9.5 - inset / 2.8);
+            for (const middle of [-78, 0, 78]) ring(context, colour, width, middle, -10, 41 - inset, 9.5 - inset / 2.8);
     } else if (filling === 5) {
         for (const middle of [-87, -29, 29, 87]) {
-            block(context, terrain.field, middle - 26, y - 17, 52, 17, 7);
-            block(context, terrain.crop, middle - 20, y - 14, 40, 11, 4);
-            block(context, alpha(colours.warning, alphas.faded), middle - 20, y - 14, 40, 11, 4);
-            for (const rib of [-11, 0, 11]) block(context, terrain.field, middle + rib - 1.5, y - 14, 3.5, 11, 1);
+            block(context, terrain.field, middle - 26, -17, 52, 17, 7);
+            block(context, terrain.crop, middle - 20, -14, 40, 11, 4);
+            block(context, alpha(colours.warning, alphas.faded), middle - 20, -14, 40, 11, 4);
+            for (const rib of [-11, 0, 11]) block(context, terrain.field, middle + rib - 1.5, -14, 3.5, 11, 1);
         }
     } else if (filling === 6) {
-        for (const [colour, width, drop] of [[terrain.tile, 20, 0], [terrain.sail, 5, -4], [terrain.lava, 4, 5]] as const) line(context, colour, width, Array.from({ length: 10 }, (_, bend): [number, number] => [bend * 28 - 126, y - 10 + drop + (bend % 2 ? 13 : -13)]));
+        for (const [colour, width, drop] of [[terrain.tile, 20, 0], [terrain.sail, 5, -4], [terrain.lava, 4, 5]] as const) line(context, colour, width, Array.from({ length: 10 }, (_, bend): [number, number] => [bend * 28 - 126, -10 + drop + (bend % 2 ? 13 : -13)]));
     } else {
         for (const [colour, drop] of [[terrain.drift, 4], [terrain.cap, 0]] as const) {
             context.fillStyle = colour;
             context.beginPath();
-            context.roundRect(-112, y - 12 + drop, 224, 12, 6);
-            context.moveTo(-16, y - 7 + drop);
-            context.ellipse(-62, y - 7 + drop, 46, 11, 0, 0, Math.PI * 2);
-            context.moveTo(108, y - 8 + drop);
-            context.ellipse(66, y - 8 + drop, 42, 11, 0, 0, Math.PI * 2);
+            context.roundRect(-112, -12 + drop, 224, 12, 6);
+            context.moveTo(-16, -7 + drop);
+            context.ellipse(-62, -7 + drop, 46, 11, 0, 0, Math.PI * 2);
+            context.moveTo(108, -8 + drop);
+            context.ellipse(66, -8 + drop, 42, 11, 0, 0, Math.PI * 2);
             context.fill();
         }
         context.fillStyle = colours.warning;
         context.beginPath();
-        context.ellipse(4, y - 9, 40, 21, 0, Math.PI, 0);
+        context.ellipse(4, -9, 40, 21, 0, Math.PI, 0);
         context.fill();
-        disc(context, alpha("#ffffff", alphas.soft), -10, y - 22, 9, 3.5, -0.3);
+        disc(context, alpha("#ffffff", alphas.soft), -10, -22, 9, 3.5, -0.3);
     }
 };
-const drawFilling = (context: Paint, filling: number, y: number) => drawStill(context, `filling ${filling}`, [0, y, 290, 110, 4], (still) => paintFilling(still, filling));
+const drawFilling = (context: Paint, filling: number, y: number) => showPart(context, filling, y) || drawStill(context, `filling ${filling}`, [0, y, 290, 110, 4], (still) => paintFilling(still, filling));
 
 const heightOf = (stack: string) => [...stack].reduce((sum, filling) => sum + thick[Number(filling)], bunFoot);
 
@@ -215,7 +217,7 @@ const drawBurger = (context: Paint, stack: string, x: number, foot: number, widt
     context.save();
     context.translate(x, foot);
     context.scale(width / bunWidth, width / bunWidth);
-    drawFoot(context, 0);
+    drawFoot(context);
     for (const [place, filling] of [...stack].entries()) drawFilling(context, Number(filling), -heightOf(stack.slice(0, place)));
     if (closed) drawCrown(context, -heightOf(stack) - 60 * (1 - closed));
     context.restore();
@@ -226,12 +228,15 @@ const paper = { width: 292, head: 112, rung: 36 };
 const drawTicket = (context: Paint, order: string, number: number, x: number, size: number, done: number) => {
     const [half, height] = [paper.width / 2, paper.head + order.length * paper.rung + 62];
     const base = context.globalAlpha;
+    const isToy = showPaper(context, order.length, x, rail + 4, size);
     context.save();
     context.translate(x, rail + 4);
     context.scale(size, size);
-    drawShadowOf(context, depths.panel, () => context.roundRect(-half, 0, paper.width, height, 14));
-    shape(context, terrain.sail, [[-half, 0], [half, 0], ...Array.from({ length: 15 }, (_, tooth): [number, number] => [half - (tooth * paper.width) / 14, height + (tooth % 2 ? 8 : 0)])]);
-    wash(context, [alpha(terrain.plaster, 0), alpha(terrain.plaster, 0.5)], -half, 0, paper.width, height, 14);
+    if (!isToy) {
+        drawShadowOf(context, depths.panel, () => context.roundRect(-half, 0, paper.width, height, 14));
+        shape(context, terrain.sail, [[-half, 0], [half, 0], ...Array.from({ length: 15 }, (_, tooth): [number, number] => [half - (tooth * paper.width) / 14, height + (tooth % 2 ? 8 : 0)])]);
+        wash(context, [alpha(terrain.plaster, 0), alpha(terrain.plaster, 0.5)], -half, 0, paper.width, height, 14);
+    }
     if (size > 0.6) drawText(context, `Order ${number}`, 0, 30, { size: sizes.label, weight: 700, colour: terrain.timber, align: "center" });
     const drawn = (up: number, draw: () => void) => {
         context.save();
@@ -240,7 +245,7 @@ const drawTicket = (context: Paint, order: string, number: number, x: number, si
         draw();
         context.restore();
     };
-    drawn(0, () => drawFoot(context, 0));
+    drawn(0, () => drawFoot(context));
     for (const [place, filling] of [...order].entries()) {
         const up = bunFoot + 4 + place * paper.rung;
         if (place === done) {
@@ -252,8 +257,10 @@ const drawTicket = (context: Paint, order: string, number: number, x: number, si
         context.globalAlpha = base;
     }
     drawn(bunFoot + 4 + order.length * paper.rung, () => drawCrown(context, 0));
-    block(context, terrain.drift, -24, -10, 48, 18, 4);
-    block(context, terrain.cap, -20, -8, 40, 4, 2);
+    if (!isToy) {
+        block(context, terrain.drift, -24, -10, 48, 18, 4);
+        block(context, terrain.cap, -20, -8, 40, 4, 2);
+    }
     context.restore();
 };
 
@@ -358,6 +365,7 @@ const paintDiner = (context: Paint) => {
 };
 
 const drawDiner = (context: Paint, now: number) => {
+    if (drawRoadside(context, now)) return;
     drawLayer(context, "orderUp", "diner", paintDiner, 2.1);
     const random = seeded(9);
     const { x, y, width, height } = pane;
@@ -382,7 +390,7 @@ const drawDiner = (context: Paint, now: number) => {
         disc(context, alpha(terrain.cap, 0.34), left + 1 + 3 * Math.sin(run * 20), y + run * height, 2.6, 3.4);
     }
     context.restore();
-    const hum = Math.sin(now / 47) * Math.sin(now / 1900) > 0.86 ? alphas.soft : 1;
+    const hum = 0.85 + 0.15 * Math.sin(now / 900);
     const base = context.globalAlpha;
     block(context, colours.chrome, 486, 186, 300, 146, 24);
     context.globalAlpha = base * hum;
@@ -413,10 +421,11 @@ const drawPass = (context: Paint, view: OrderUpView, you: number | undefined, no
         const [spot, count, left] = place < onLeft ? [place, onLeft, shelfLefts[0]] : [place - onLeft, others.length - onLeft, shelfLefts[1]];
         const x = left + (shelf.width * (spot + 0.5)) / count;
         const served = view.served[slot] ?? 0;
+        if (view.plates[slot]) shade(context, x + 12, shelf.foot - 3, 62, 9, 0, 0.5);
         drawBurger(context, view.plates[slot] ?? "", x, shelf.foot, 104);
         drawFinds(context, [{ slot, text: String(served) }], x, shelf.foot + 16);
         const age = shownFor(`orderUp served ${slot}`, served, now);
-        if (served) drawPop(context, "Served", x, shelf.foot - 60, age, colours.good);
+        if (served) drawPop(context, "Served", x, shelf.foot - 60, age, `color-mix(in srgb, ${colours.good} 66%, white)`);
     });
 };
 
@@ -424,8 +433,15 @@ const drawTray = (context: Paint, filling: number, left: number, size: number, l
     const { width, height, top } = tray;
     context.save();
     context.translate(left + width / 2, top + height / 2);
-    context.scale(size, size);
     const [x, y] = [-width / 2, -height / 2];
+    if (showTray(context, filling, size, open)) {
+        context.scale(size, size);
+        if (lit) block(context, lit, x, y, width, height, radii.pill);
+        context.globalAlpha *= open;
+        drawText(context, fillings[filling], 0, height / 2 - 28, { size: sizes.label, weight: 600, colour: colours.textSoft, align: "center" });
+        return context.restore();
+    }
+    context.scale(size, size);
     block(context, terrain.drift, x, y, width, height, radii.pill);
     block(context, terrain.crag, x + 4, y + 5, width - 8, height - 9, radii.inner);
     block(context, terrain.shade, x + 10, y + 11, width - 20, height - 21, radii.small);
@@ -455,8 +471,9 @@ const drawTrays = (context: Paint, view: OrderUpView, station: Station | null, s
     const hovered = spot && station && open >= 1 && !stopped && share >= 1 && now < view.endsAt ? trayAt(spot) : -1;
     const hover = ease(shownFor("orderUp hover", hovered < 0 ? null : hovered, now) / pressFor);
     const last = taps.hit;
+    const nearly = station && now < view.endsAt && station.trays[1] !== station.trays[2] ? station.stack / station.tickets[1].length : 0;
     for (const [place, filling] of [...to].entries()) {
-        const left = trayLeft(from.indexOf(filling)) + (trayLeft(place) - trayLeft(from.indexOf(filling))) * share;
+        const left = trayLeft(from.indexOf(filling)) + (trayLeft(place) - trayLeft(from.indexOf(filling))) * share + Math.sin(now / 24 + place * 2) * 4 * nearly;
         const wrong = stopped && station.wrong === place;
         const pushed = last && last.place === place && share >= 1 ? 1 - ease((now - last.at - clickBehind) / pressFor) : 0;
         const base = context.globalAlpha;
@@ -469,17 +486,20 @@ const drawTrays = (context: Paint, view: OrderUpView, station: Station | null, s
 const jar = { x: 790, y: counter, width: 68, height: 84 };
 const tipFor = 700;
 const drawCoin = (context: Paint, x: number, y: number, wide: number) => {
+    if (showCoin(context, x, y, wide / 10)) return;
     disc(context, "#b7791f", x, y + 2, wide, wide * 0.5);
     disc(context, "#fcd34d", x, y, wide, wide * 0.5);
 };
 const drawJar = (context: Paint, { tips, tip, served }: Station, age: number) => {
     const { x, y, width, height } = jar;
     const landing = served > 0 && tip > 0 && age < tipFor;
-    disc(context, terrain.shadow, x + 6, y + 2, width * 0.62, 9);
+    shade(context, x + 14, y + 2, width * 0.66, 10, 0, 0.5);
     block(context, alpha("#dbeafe", 0.3), x - width / 2, y - height, width, height, 14);
     for (let coin = 0; coin < Math.min(21, tips - (landing ? tip : 0)); coin++) drawCoin(context, x - 18 + (coin % 3) * 18, y - 10 - Math.floor(coin / 3) * 9, 10);
-    block(context, alpha("#ffffff", 0.5), x - width / 2 + 8, y - height + 14, 6, height - 30, 3);
-    block(context, "#e2e8f0", x - width / 2 - 4, y - height - 8, width + 8, 12, 5);
+    if (!showJar(context, x, y)) {
+        block(context, alpha("#ffffff", 0.5), x - width / 2 + 8, y - height + 14, 6, height - 30, 3);
+        block(context, "#e2e8f0", x - width / 2 - 4, y - height - 8, width + 8, 12, 5);
+    }
     if (!landing) return;
     for (let coin = 0; coin < tip; coin++) {
         const share = clamp((age - coin * 90) / 380, 0, 1);
@@ -496,7 +516,7 @@ const drawStation = (context: Paint, station: Station, now: number) => {
     const age = now - servedAt;
     const arrived = ease(age / 220);
     const nextX = plate.x + paper.width / 2 + 100;
-    for (let stub = 0; stub < Math.min(served, 14); stub++) shape(context, alpha(terrain.sail, alphas.soft), [[792 - stub * 22, rail + 5], [808 - stub * 22, rail + 5], [808 - stub * 22, rail + 31 + (stub * 7) % 9], [792 - stub * 22, rail + 27 + (stub * 5) % 9]]);
+    for (let stub = 0; stub < Math.min(served, 14); stub++) if (!showStub(context, 796 - stub * 21, rail + 3)) shape(context, alpha(terrain.sail, alphas.soft), [[792 - stub * 22, rail + 5], [808 - stub * 22, rail + 5], [808 - stub * 22, rail + 31 + (stub * 7) % 9], [792 - stub * 22, rail + 27 + (stub * 5) % 9]]);
     if (next) {
         context.globalAlpha = base * ease((age - 120) / fadeFor);
         drawTicket(context, next, served + 2, nextX, 0.5, -1);
@@ -509,18 +529,20 @@ const drawStation = (context: Paint, station: Station, now: number) => {
     drawBurger(context, lying, plate.x, plate.y, plate.width);
     if (landed < 1) {
         const from = trayCentre(trays[1].indexOf(ticket[stack - 1]));
+        const grown = scale * (0.6 + 0.4 * landed);
         context.save();
         context.translate(from.x + (plate.x - from.x) * landed, from.y + (plate.y - heightOf(lying) * scale - from.y) * landed);
-        context.scale(scale, scale);
+        context.scale(grown, grown);
         drawFilling(context, Number(ticket[stack - 1]), 0);
         context.restore();
     }
+    if (served && age < servingFor) {
+        const gone = ease((age - 90) / (servingFor - 90));
+        context.globalAlpha = base * Math.min(1, (servingFor - age) / fadeFor);
+        drawBurger(context, last, plate.x + gone * 330, plate.y - 60 * Math.sin(gone * Math.PI) - 10 * gone, plate.width, ease(age / 90));
+        context.globalAlpha = base;
+    }
     drawJar(context, station, age);
-    if (!served || age >= servingFor) return;
-    const gone = ease((age - 90) / (servingFor - 90));
-    context.globalAlpha = base * Math.min(1, (servingFor - age) / fadeFor);
-    drawBurger(context, last, plate.x + gone * 330, plate.y - 60 * Math.sin(gone * Math.PI) - 10 * gone, plate.width, ease(age / 90));
-    context.globalAlpha = base;
 };
 
 export default {
@@ -531,6 +553,7 @@ export default {
     track: "kitchen",
     mouse: "point",
     air: "steam",
+    luckySpots: () => [[224, 390], [528, 400], [1420, 330], [1720, 280]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => {
         const run = runOf(random);
@@ -610,6 +633,10 @@ export default {
             drawBurger(context, playing ? "" : (view.plates[leader] ?? ""), plate.x, plate.y, plate.width);
             if (!playing && leader !== undefined) drawFinds(context, [{ slot: leader, text: page.players?.find((player) => player.slot === leader)?.name }], plate.x, shelf.top);
         }
+        const swaps = station !== null && now >= view.openAt && now < view.endsAt && now >= station.servedAt + slideFor && station.trays[1] !== station.trays[2];
+        context.globalAlpha = ease(glideOf("trays swap", swaps, now, fadeFor, fadeFor, 0));
+        if (context.globalAlpha) drawPlate(context, "Trays Swap After This Burger", plate.x, tray.top - 20, sizes.body, colours.warningTonal);
+        context.globalAlpha = 1;
         if (!playing || !spot) return;
         const left = station ? station.stopped - now : 0;
         if (left > 0) {

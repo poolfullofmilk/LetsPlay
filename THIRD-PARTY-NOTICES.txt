@@ -18,7 +18,7 @@ BSD 3-Clause style license, Copyright (C) Microsoft Corporation
 
 ----------------------------------------------------------------------
 
-MudBlazor 9.14.0
+MudBlazor 9.16.0
 https://github.com/MudBlazor/MudBlazor
 
 MIT License, Copyright (c) MudBlazor

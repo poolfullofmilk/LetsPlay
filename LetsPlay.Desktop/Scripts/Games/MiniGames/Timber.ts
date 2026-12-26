@@ -4,11 +4,14 @@ import { drawMarkers, drawShape } from "../Players.ts";
 import { between, pick, seeded, whole } from "../Random.ts";
 import { answerFor, answerSlack, zeros, allHidden } from "../Rounds.ts";
 import { type Paint, type Spot, block, cloud, disc, fadeDown, flood, glint, line, moon, mountain, oak, palm, pine, pool, ring, rocks, shade, shadow, shape, smoke, stars, traceCurve, tuft, vignette, wash } from "../Scenery.ts";
-import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawStill, ease, fadeFor, pointerSize, roundTop, sizes, strokes, terrain } from "../Theme.ts";
+import { alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, drawFinds, drawGlow, drawLayer, drawPlate, drawPop, drawProgressRing, drawRound, drawStill, ease, fadeFor, pointerSize, sizes, strokes, terrain } from "../Theme.ts";
+import { axeToy, camps, chipToy, drawDust, drawValley, legsToy } from "../Toy/Places/Timber.ts";
+import { crownToy, pieceToy, stumpToy } from "../Toy/Places/TimberTrees.ts";
+import { hasToys, layAhead } from "../Toy/Toys.ts";
 
 type Cut = [at: number, side: number];
 
-export interface Jack {
+interface Jack {
     chops: number;
     points: number;
     side: number;
@@ -35,6 +38,7 @@ interface TimberView {
     at: number;
     wood: number;
     tree: string;
+    next: number | null;
     jacks: { [slot: number]: Jack };
 }
 
@@ -50,7 +54,7 @@ const fallenFor = 600;
 export const landFor = 1500;
 export const betweenFor = fallFor + fallenFor + landFor;
 const dropFor = 450;
-export const streakLeast = 40;
+const streakLeast = 40;
 const middle = boardWidth / 2;
 
 export interface Wood {
@@ -114,7 +118,7 @@ export const isGold = (tree: string, place: number): boolean => pieceAt(tree, pl
 export const isIced = (tree: string, place: number): boolean => "xad".includes(pieceAt(tree, place));
 export const sideOf = (x: number): number => (x < middle ? -1 : 1);
 
-export const pressed = (tree: string, jack: Jack, side: number, at: number): Jack => {
+const pressed = (tree: string, jack: Jack, side: number, at: number): Jack => {
     if (at < jack.until || at < jack.at + chopLeast) return { ...jack, heard: at };
     if (branchOf(tree, jack.chops) === side) return { ...jack, side, at, heard: at, until: at + dizzyFor };
     if (isIced(tree, jack.chops) && !jack.cracked) return { ...jack, side, at, heard: at, cracked: true };
@@ -130,11 +134,11 @@ export const jackOn = (view: TimberView, { you, now, clickedAt, pointer }: Pick<
     if (!said) return undefined;
     const key = `${you} ${view.at}`;
     if (taps.key !== key) taps = { key, last: 0, list: [] };
-    taps.list = taps.list.filter((tap) => tap.at > said.heard + answerSlack && now - tap.at < answerFor);
     if (pointer && clickedAt !== undefined && clickedAt !== taps.last) {
         taps.last = clickedAt;
         if (clickedAt >= view.at && clickedAt < view.at + treeFor) taps.list.push({ side: sideOf(pointer.x), at: Math.round(clickedAt) });
     }
+    taps.list = taps.list.filter((tap) => tap.at > said.heard + answerSlack && now - tap.at < answerFor);
     return taps.list.reduce<Jack>((jack, tap) => pressed(view.tree, jack, tap.side, tap.at), said);
 };
 
@@ -321,7 +325,7 @@ const marks: { [mark in Wood["mark"]]: (context: Paint, wood: Wood, random: Rand
     },
 };
 
-const drawPiece = (context: Paint, wood: Wood, tree: string, place: number, trunk: CanvasGradient, gold: CanvasGradient, sway = 0, full = true, cracked = false) => {
+const drawPiece = (context: Paint, wood: Wood, tree: string, place: number, trunk: CanvasGradient, gold: CanvasGradient, sway: number, full: boolean, cracked: boolean) => {
     const random = seeded(place + 1);
     const side = branchOf(tree, place);
     const golden = isGold(tree, place);
@@ -359,6 +363,7 @@ const drawStump = (context: Paint, { bark: [, , dark] }: Wood, trunk: CanvasGrad
 };
 
 const drawAxe = (context: Paint, turn: number) => {
+    if (axeToy(context, turn)) return;
     context.save();
     context.translate(16, -52);
     context.rotate(turn);
@@ -368,7 +373,7 @@ const drawAxe = (context: Paint, turn: number) => {
     context.restore();
 };
 
-const drawLumberjack = (context: Paint, slot: number, jack: Jack, now: number) => {
+const drawLumberjack = (context: Paint, slot: number, jack: Jack, now: number, place: Wood["place"]) => {
     const { side, at, until, cuts } = jack;
     const age = now - at;
     const dizzy = now < until;
@@ -380,8 +385,9 @@ const drawLumberjack = (context: Paint, slot: number, jack: Jack, now: number) =
     const squash = dizzy ? 10 * (1 - ease(age / 300)) + 4 : 0;
     context.save();
     context.translate(x, -hop);
-    shade(context, 0, 12 + hop, 46, 10, 0, 0.4);
-    for (const foot of [-16, 16]) {
+    if (hasToys()) camps[place].front.cast(context, 0, 10 + hop, 58, 96, { up: hop });
+    else shade(context, 0, 12 + hop, 46, 10, 0, 0.4);
+    if (!legsToy(context)) for (const foot of [-16, 16]) {
         line(context, colours.chrome, 9, [[foot * 0.8, -30], [foot, -4]]);
         block(context, terrain.trunk, foot - 12, -8, 25, 17, 8);
     }
@@ -389,13 +395,14 @@ const drawLumberjack = (context: Paint, slot: number, jack: Jack, now: number) =
     context.scale(-side, 1);
     drawAxe(context, dizzy ? 1.5 : -1.1 + swing * 1.45);
     context.restore();
-    drawMarkers(context, [{ slot, x: dizzy ? 4 * Math.sin(now / 130) : 0, y: -62 + squash, size: 37 }]);
+    drawMarkers(context, [{ slot, x: dizzy ? 4 * Math.sin(now / 130) : 0, y: -62 + squash, size: 37, mood: dizzy ? "bump" : undefined }]);
     if (dizzy) for (let star = 0; star < 4; star++) drawShape(context, "star", Math.cos(now / 210 + (star * Math.PI) / 2) * 48, -112 + Math.sin(now / 210 + (star * Math.PI) / 2) * 13, 8, colours.warning);
     context.restore();
 };
 
 const chipFor = 420;
 const drawCuts = (context: Paint, wood: Wood, tree: string, { chops, cuts }: Jack, now: number, trunk: CanvasGradient, gold: CanvasGradient, whole: boolean) => {
+    const [, body] = wood.bark;
     for (const [back, [at, side]] of cuts.entries()) {
         const age = now - at;
         const place = chops - 1 - back;
@@ -408,7 +415,7 @@ const drawCuts = (context: Paint, wood: Wood, tree: string, { chops, cuts }: Jac
             context.translate(-side * (40 + age * 1.15), -age * 0.5 + age * age * 0.0016 - high / 2);
             context.rotate(-side * age * 0.0052);
             context.translate(0, high / 2);
-            drawPiece(context, wood, tree, place, trunk, gold, 0, true, true);
+            if (!pieceToy(context, wood, place, branchOf(tree, place), isGold(tree, place), 0, true)) drawPiece(context, wood, tree, place, trunk, gold, 0, true, true);
             context.restore();
         }
         if (age > chipFor) continue;
@@ -416,7 +423,8 @@ const drawCuts = (context: Paint, wood: Wood, tree: string, { chops, cuts }: Jac
         for (let chip = 0; chip < (whole ? 11 : 3); chip++) {
             const [speedX, speedY] = [side * between(random, 0.05, 0.5), -between(random, 0.12, 0.6)];
             context.globalAlpha = base * (1 - age / chipFor);
-            disc(context, wood.bark[chip % 3 ? 0 : 1], side * half + speedX * age, -high / 2 + speedY * age + age * age * 0.0015, 7, 4, age / 60 + chip);
+            const [chipX, chipY, turn] = [side * half + speedX * age, -high / 2 + speedY * age + age * age * 0.0015, age / 60 + chip];
+            if (!chipToy(context, body, chip, chipX, chipY, turn)) disc(context, wood.bark[chip % 3 ? 0 : 1], chipX, chipY, 7, 4, turn);
         }
         context.globalAlpha = base;
     }
@@ -430,37 +438,61 @@ const drawTree = (context: Paint, slot: number, view: TimberView, jack: Jack, no
     const trunk = acrossOf(context, [body, light, body, dark]);
     const gold = acrossOf(context, ["#f5b544", "#fde68a", "#f5b544", "#d97706"]);
     const fallen = Math.max(0, now - view.at - treeFor) / fallFor;
-    const landed = view.round > 1 ? (now - view.at + landFor - 150) / dropFor : 1;
-    if (landed <= 0) return;
-    const above = landed < 1 ? (1 - landed ** 2) * 1150 : 0;
+    const lying = Math.min(1, fallen ** 2);
+    const left = fallen && view.round < rounds ? Math.max(0, Math.min(1, (fallFor + fallenFor - fallen * fallFor) / fadeFor)) : 1;
+    const landed = view.round > 1 ? Math.max(0, (now - view.at + landFor - 150) / dropFor) : 1;
+    const above = landed < 1 ? ((1 - landed ** 2) * (y + 100)) / size : 0;
     const lifted = cuts.length ? high * (1 - ease((now - cuts[0][0]) / 110)) : 0;
     const struck = now < until && now - at < 300 ? Math.sin((now - at) / 22) * 12 * (1 - (now - at) / 300) : 0;
     context.save();
     context.translate(x, y);
     context.scale(size, size);
     const base = context.globalAlpha;
+    const isToy = hasToys();
+    if (isToy) camps[wood.place].front.cast(context, 0, 16, half * 2.3, Math.min(pieces * high, 620), { up: above, strength: 0.34 * (1 - lying) });
+    if (lying) {
+        const long = pieces * high * Math.sin((lying * Math.PI) / 2);
+        shade(context, -side * (half + long / 2), 6, long / 2, 20, 0, 0.42 * lying * left);
+    }
     context.save();
     context.translate(0, -above);
-    drawStill(context, `stump ${wood.name}`, [0, 0, 500, 110, -8], (still) => drawStump(still, wood, trunk));
+    if (!stumpToy(context, wood)) drawStill(context, `stump ${wood.name}`, [0, 0, 500, 110, -8], (still) => drawStump(still, wood, trunk));
     if (fallen) {
-        context.globalAlpha = base * Math.max(0, Math.min(1, (fallFor + fallenFor - fallen * fallFor) / fadeFor));
+        context.globalAlpha = base * left;
         context.translate(-side * half, 0);
-        context.rotate(-side * Math.min(1, fallen ** 2) * Math.PI * 0.5);
+        context.rotate(-side * lying * Math.PI * 0.5);
         context.translate(side * half, 0);
     }
-    for (let up = pieces - 1; up >= 0; up--) {
+    for (let step = 0; step < pieces; step++) {
+        const up = isToy ? step : pieces - 1 - step;
         context.save();
         context.translate(0, -up * high - lifted);
         const [place, sway, icy] = [chops + up, up ? 0 : struck, !up && cracked];
+        if (isToy) {
+            const branch = branchOf(tree, place);
+            context.save();
+            if (sway) context.rotate((branch * sway) / 240);
+            const isShown = pieceToy(context, wood, place, branch, isGold(tree, place), isIced(tree, place) ? (icy ? 2 : 1) : 0);
+            context.restore();
+            if (isShown) {
+                context.restore();
+                continue;
+            }
+        }
         const paint = (still: Paint) => drawPiece(still, wood, tree, place, trunk, gold, sway, size === 1, icy);
         if (sway) paint(context);
         else drawStill(context, `${wood.name} ${place} ${branchOf(tree, place)} ${isGold(tree, place)} ${isIced(tree, place)} ${icy}`, [0, 0, ...(branchOf(tree, place) ? ([640, 340] as const) : ([220, 200] as const)), high / 2], paint);
         context.restore();
     }
-    if (size < 1 && !wood.bald) for (const [tone, shrink] of [[wood.leaves[0], 1], [wood.leaves[1], 0.8], [wood.leaves[2], 0.36]] as const) for (const [aside, up, reach] of [[-70, 0, 74], [74, 10, 78], [0, 70, 92]]) disc(context, tone, aside * 0.9 - (1 - shrink) * 20, -pieces * high - lifted - 20 - up - (1 - shrink) * 26, reach * shrink, reach * shrink * 0.86);
+    if (size < 1 && !wood.bald && !crownToy(context, wood, -pieces * high - lifted)) for (const [tone, shrink] of [[wood.leaves[0], 1], [wood.leaves[1], 0.8], [wood.leaves[2], 0.36]] as const) for (const [aside, up, reach] of [[-70, 0, 74], [74, 10, 78], [0, 70, 92]]) disc(context, tone, aside * 0.9 - (1 - shrink) * 20, -pieces * high - lifted - 20 - up - (1 - shrink) * 26, reach * shrink, reach * shrink * 0.86);
     context.restore();
+    if (isToy) {
+        const [down, hit] = [(fallen - 1) * fallFor, (landed - 1) * dropFor];
+        for (let share = 0.1; share < 1; share += size === 1 ? 0.16 : 0.4) drawDust(context, wood.place, -side * (half + share * pieces * high), down);
+        if (view.round > 1) for (const way of [-1, 1]) drawDust(context, wood.place, way * half, hit);
+    }
     drawCuts(context, wood, tree, jack, now, trunk, gold, size === 1);
-    drawLumberjack(context, slot, jack, now);
+    drawLumberjack(context, slot, jack, now, wood.place);
     context.restore();
 };
 
@@ -580,7 +612,8 @@ const drawLog = (context: Paint, x: number, y: number, long: number) => {
     disc(context, bark.light, x + long / 2 - 4, y - 1, 4, 6);
 };
 
-const drawCamp = (context: Paint, place: Wood["place"], now: number) => {
+const drawCamp = (context: Paint, place: Wood["place"], round: number, now: number) => {
+    if (drawValley(context, place, round % 2, now)) return;
     drawLayer(context, "timber", place, (layer) => paintCamp(layer, place), place === "night" ? 1.35 : 1.55);
     for (let ripple = 0; ripple < 22; ripple++) block(context, alpha(terrain.cap, 0.2 + 0.2 * Math.sin(now / 700 + ripple * 1.9)), ((ripple * 197 + now / 26) % (boardWidth + 120)) - 100, river.top + 12 + ((ripple * 17) % 50), 30 + (ripple % 4) * 14, 3, 2);
     for (const [log, long] of [150, 112, 170, 130].entries()) drawLog(context, ((log * 560 + now / 24) % (boardWidth + 400)) - 200, river.top + 26 + (log % 2) * 22 + 2 * Math.sin(now / 600 + log), long);
@@ -605,6 +638,14 @@ const drawCamp = (context: Paint, place: Wood["place"], now: number) => {
     }
     smoke(context, mill.x + 83, mill.y - 306, now, 2.1);
     smoke(context, mill.x + 86, mill.y - 312, now + 1700, 1.7);
+};
+
+const drawAhead = (context: Paint, wood: Wood, round: number, now: number) => {
+    drawCamp(context, wood.place, round, now);
+    stumpToy(context, wood);
+    crownToy(context, wood, 0);
+    pieceToy(context, wood, 0, 0, false, 0);
+    chipToy(context, wood.bark[1], 0, 0, 0, 0);
 };
 
 const placesOf = (count: number): number[] => {
@@ -675,7 +716,7 @@ export default {
         } else if (after.cracked && !before.cracked) effects.push({ kind: "sound", name: "tick", slot });
     },
 
-    view: (game, now) => ({ endsAt: game.round === 1 || now >= game.at ? game.at + treeFor : null, round: game.round, at: game.at, ...game.trees[game.round - 1], jacks: Object.fromEntries(game.slots.map((slot) => [slot, game.jacks[slot]])) }),
+    view: (game, now) => ({ endsAt: game.round === 1 || now >= game.at ? game.at + treeFor : null, round: game.round, at: game.at, ...game.trees[game.round - 1], next: game.trees[game.round]?.wood ?? null, jacks: Object.fromEntries(game.slots.map((slot) => [slot, game.jacks[slot]])) }),
 
     marks: allHidden,
 
@@ -696,7 +737,10 @@ export default {
     draw: (context, view, page) => {
         const { now, you, pointer } = page;
         const wood = woods[view.wood];
-        drawCamp(context, wood.place, now);
+        const next = woods[view.next ?? -1];
+        if (next) layAhead(`timber ${view.round + 1} ${view.at}`, () => drawAhead(context, next, view.round + 1, now));
+        drawCamp(context, wood.place, view.round, now);
+        chipToy(context, wood.bark[1], 0, -400, -400, 0);
         const mine = jackOn(view, page);
         const slots = Object.keys(view.jacks).map(Number);
         const shown = mine ? you! : slots.reduce((best, slot) => (view.jacks[slot].points > view.jacks[best].points ? slot : best), slots[0]);
@@ -713,7 +757,7 @@ export default {
         const left = until - now;
         if (left > 0) drawPop(context, "Bonk", middle + side * 178, ground - 190, now - at, colours.danger);
         if (cuts.length && now >= until && isGold(view.tree, chops - 1)) drawPop(context, `+${goldPays}`, middle + side * 178, ground - 150, now - cuts[0][0], colours.warning);
-        drawPlate(context, `Round ${view.round} of ${rounds}`, middle, roundTop, sizes.body);
+        drawRound(context, view.round, rounds);
         const named = Math.min(view.round > 1 ? (now - view.at + landFor) / fadeFor : 1, (view.at + 300 - now) / fadeFor);
         if (named > 0) {
             context.globalAlpha = ease(named);
@@ -722,7 +766,7 @@ export default {
         }
         const fallen = now - view.at - treeFor;
         if (fallen > 0) {
-            context.globalAlpha = Math.min(1, fallen / fadeFor);
+            context.globalAlpha = Math.max(0, Math.min(1, fallen / fadeFor, view.round === rounds ? 1 : (fallFor + fallenFor - fallen) / fadeFor));
             drawPlate(context, "Timber", middle, 420, sizes.huge * (1.3 - 0.3 * ease(fallen / fadeFor)));
             context.globalAlpha = 1;
         }

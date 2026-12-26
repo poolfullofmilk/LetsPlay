@@ -3,10 +3,12 @@ import { durationText } from "./Games/Theme.ts";
 import { hats } from "./Games/Toon.ts";
 import treasureTrail from "./Games/TreasureTrail/TreasureTrail.ts";
 import { createBoard, hostFrame, mostLag, patched } from "./Board.ts";
-import type { BoardMessage, BoardView, GuestBoard, HostBoard, PageInput, ViewMessage } from "./Board.ts";
+import type { BoardMessage, BoardView, GuestBoard, HostBoard, PageInput, Thumbs, ViewMessage } from "./Board.ts";
 import cursorParty from "./Games/CursorParty/CursorParty.ts";
 import type { CursorPartyView } from "./Games/CursorParty/CursorParty.ts";
-import type { Choice, Effect, GameModule, Tally } from "./Games/Contract.ts";
+import type { Choice, Effect, GameModule, Likes, Tally } from "./Games/Contract.ts";
+import { qualityName } from "./Games/Quality.ts";
+import type { QualityName } from "./Games/Quality.ts";
 
 type Game = GameModule<{ effects: Effect[] }, BoardView, unknown>;
 
@@ -81,6 +83,7 @@ type LobbyMessage = { t: "lobby" } & Lobby;
 
 interface Estate {
     ids: { [slot: number]: string };
+    map: string | null;
     skip: string[];
     surprises: boolean;
     freed: Pick<Player, "slot" | "name" | "installId" | "shape" | "colour" | "hat">[];
@@ -124,7 +127,7 @@ export interface Party {
     phase: Phase;
     game: string;
     length: string;
-    map: string;
+    map: string | null;
     startsAt: number | null;
     skip: string[];
     surprises: boolean;
@@ -158,6 +161,8 @@ export interface Party {
     shown?: string | null;
 }
 
+type OwnLikes = { [game: string]: boolean | undefined };
+
 type StartDetails = [dotnet: DotNetReference, isHost: boolean, name: string, version: string, installId: string];
 
 export interface LetsPlayApi {
@@ -174,6 +179,7 @@ export interface LetsPlayApi {
     look(shape: number | null, colour: number | null, hat?: number | null): void;
     skip(ids: string[]): void;
     surprises(on: boolean): void;
+    likes(all: Likes, own: OwnLikes): void;
     practice(id: string): void;
     challenge(what: string): string | null;
     force(what: "pause" | "end" | "log", proof: string): void;
@@ -194,6 +200,8 @@ declare global {
 
         letsPlaySound?: { effects: number; music: number };
         letsPlayVolume: (effects: number, music: number) => void;
+        letsPlayCard?: () => string;
+        letsPlayGraphics: (chosen: string | null) => QualityName;
     }
 }
 
@@ -210,7 +218,7 @@ const measureLeast = 5000;
 
 const retryAfter = 15000;
 
-const protocol = 16;
+const protocol = 17;
 
 const tallyKey = "letsPlayTally";
 const tallyOf = (): Tally => {
@@ -227,6 +235,10 @@ const remember = (tally: Tally) => {
     } catch {
     }
 };
+
+let likes: Likes = {};
+let ownLikes: OwnLikes = {};
+const thumbs: Thumbs = { of: (game) => ownLikes[game], press: (game, liked) => void tell("Like", game, liked) };
 
 const ownerKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiYHj7JlxMWMsGYEqbqSBxJTSOWqziKCKwQfMs54p7SWMdTFpaVsK89Sv9dxBipabFEPS6c7VBaXHJoG7NkmCgw==";
 const bytesOf = (text: string) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
@@ -308,9 +320,7 @@ const measurePage = async () => {
     if (measured) return;
     measured = true;
     await new Promise((resolve) => setTimeout(resolve, 5000));
-    const graphics = document.createElement("canvas").getContext("webgl");
-    const renderer: unknown = graphics?.getParameter(graphics.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? graphics.RENDERER);
-    graphics?.getExtension("WEBGL_lose_context")?.loseContext();
+    const card = window.letsPlayCard?.() || "No WebGL";
     let frames = 0;
     let ticks = 0;
     const counting = () => {
@@ -324,7 +334,7 @@ const measurePage = async () => {
     clearInterval(timer);
     const screenSize = `${Math.round(screen.width * devicePixelRatio)}x${Math.round(screen.height * devicePixelRatio)}`;
     const pointerLock = "requestPointerLock" in HTMLCanvasElement.prototype ? "Pointer Lock Offered" : "No Pointer Lock";
-    pageText = `Measured The Page, ${String(renderer ?? "No WebGL")}, ${screenSize} At ${frames} Hz, Scale ${Math.round(devicePixelRatio * 100)}%, A 16ms Timer Every ${ticks ? (1000 / ticks).toFixed(1) : "-"}ms, ${pointerLock}`;
+    pageText = `Measured The Page, ${card}, ${qualityName()} Quality, ${screenSize} At ${frames} Hz, Scale ${Math.round(devicePixelRatio * 100)}%, A 16ms Timer Every ${ticks ? (1000 / ticks).toFixed(1) : "-"}ms, ${pointerLock}`;
     note(pageText);
     send(party?.host, { t: "measured", text: pageText });
 };
@@ -480,7 +490,7 @@ const lobbyOf = (): Lobby => ({
     hostSlot: party!.you!,
     game: party!.game,
     length: party!.length,
-    map: party!.map,
+    map: mapOf(),
     games: games.map(({ id, title, fewest, most, lengths, maps, lastsFor }) => ({ id, title, fewest, most, lengths: (lengths ?? []).map((length) => ({ ...length, about: lastsFor?.(length.id, party!.players.size) ?? length.about })), maps: maps ?? [] })),
     startsIn: party!.startsAt ? Math.max(0, (party!.startsAt - now()) / 1000) : null,
     players: everyone()
@@ -599,7 +609,7 @@ const welcome = (peer: Peer, hello: HeardMessage) => {
     changed(true);
 };
 
-const freeSeat = (player: Player, why = "") => {
+const freeSeat = (player: Player, why: string) => {
     if (why) note(`Freed ${player.name}'s Seat, ${why}`);
     party!.players.delete(player.slot);
     if (party!.heir === player.slot) party!.heir = null;
@@ -665,6 +675,7 @@ const nameHeir = () => {
     const people = everyone().filter((player) => !player.bot);
     const estate: Estate = {
         ids: Object.fromEntries(people.map((player) => [player.slot, player.installId])),
+        map: party!.map,
         skip: party!.skip,
         surprises: party!.surprises,
         freed: [...party!.freed.values()].map(({ slot, name, installId, shape, colour, hat }) => ({ slot, name, installId, shape, colour, hat })),
@@ -711,7 +722,7 @@ const followLost = () => {
 };
 
 const inherit = ({ will, kept, lobby, you, ended }: Party) => {
-    const { ids, skip, surprises, freed } = will!.estate!;
+    const { ids, map, skip, surprises, freed } = will!.estate!;
     const { players, freed: left } = party!;
     party!.you = you;
     players.clear();
@@ -721,7 +732,7 @@ const inherit = ({ will, kept, lobby, you, ended }: Party) => {
         (ended && slot === lobby!.hostSlot ? left : players).set(slot, player);
     }
     for (const seat of freed) left.set(seat.slot, { ...newPlayer(seat.slot, seat.name, null, seat.installId), ...seat });
-    Object.assign(party!, { game: lobby!.game, length: lobby!.length, map: lobby!.map, skip, surprises });
+    Object.assign(party!, { game: lobby!.game, length: lobby!.length, map, skip, surprises });
     if (lobby!.phase === "game" && kept) Object.assign(party!, { phase: "game", kept, resumeAt: now() + resumeAfter });
 };
 
@@ -754,12 +765,14 @@ const startGame = (kept: object | null = null) => {
         players,
         seed: crypto.getRandomValues(new Uint32Array(1))[0] || 1,
         length: party!.length,
-        map: party!.map,
+        map: mapOf(),
         skip: party!.skip,
         only: party!.practice ?? undefined,
         surprises: party!.surprises && !party!.practice,
         tally: tallyOf(),
         remember,
+        likes,
+        thumbs,
         kept,
         keep,
         lags: Object.fromEntries(everyone().map((player) => [player.slot, player.lag])),
@@ -960,7 +973,7 @@ const followPhase = (lobby: Lobby) => {
         const canvas = document.getElementById("board") as HTMLCanvasElement | null;
 
         if (!module || party!.you == null || !canvas) return;
-        party!.board = createBoard({ host: false, module, canvas, you: party!.you, nameOf, send: (message, fast) => send(party!.host, { t: "input", m: message }, fast) }) as EitherBoard;
+        party!.board = createBoard({ host: false, module, canvas, you: party!.you, nameOf, thumbs, send: (message, fast) => send(party!.host, { t: "input", m: message }, fast) }) as EitherBoard;
         party!.startedAt = now();
         note(`Started ${module.title}`);
         if (party!.held.view) party!.board.receive(party!.held.view);
@@ -973,9 +986,10 @@ const followPhase = (lobby: Lobby) => {
 };
 
 const firstLength = "10";
-const firstMap = "pirateCove";
 
 const offered = (choices: Choice[] | undefined, id: string) => (choices?.some((choice) => choice.id === id) ? id : (choices?.[0]?.id ?? ""));
+
+const mapOf = () => gameOf(party!.game)!.mapFor?.(party!.players.size, party!.map) ?? "";
 
 const unready = () => {
     for (const player of everyone()) player.ready = player.bot;
@@ -985,7 +999,7 @@ const unready = () => {
 const pick = (field: "length" | "map", id: string) => {
     const game = gameOf(party?.game);
     const choices = field === "length" ? game?.lengths : game?.maps;
-    if (!party?.isHost || party.phase !== "lobby" || party[field] === id || !choices?.some((choice) => choice.id === id)) return;
+    if (!party?.isHost || party.phase !== "lobby" || (field === "map" ? mapOf() : party.length) === id || !choices?.some((choice) => choice.id === id && party!.players.size <= (choice.most ?? Infinity))) return;
     unready();
     party[field] = id;
     checkStart();
@@ -1020,7 +1034,7 @@ const stopAll = () => {
 
 const start = (...[dotnet, isHost, name, version, installId]: StartDetails) => {
     stopAll();
-    party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0].id, length: offered(games[0].lengths, firstLength), map: offered(games[0].maps, firstMap), startsAt: null, skip: [], surprises: false, practice: null, nonce: crypto.randomUUID(), counted: "", pickCounted: "", heir: null, will: null, kept: null, handing: false, ended: false, resumeAt: null, notes: [], follows: false, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
+    party = { dotnet, isHost, name: cleanName(name), version: String(version), installId: String(installId), peers: new Map(), players: new Map(), host: null, phase: "lobby", game: games[0].id, length: offered(games[0].lengths, firstLength), map: null, startsAt: null, skip: [], surprises: false, practice: null, nonce: crypto.randomUUID(), counted: "", pickCounted: "", heir: null, will: null, kept: null, handing: false, ended: false, resumeAt: null, notes: [], follows: false, board: null, held: {}, freed: new Map(), you: isHost ? 0 : null, lastAlive: 0, hostLostAt: null, showing: false, route: null, detail: null, pings: [], minuteAt: now(), startedAt: now() };
     if (isHost) party.players.set(0, newPlayer(0, party.name, null, party.installId));
     party.timer = setInterval(tick, 1000);
     void measurePage();
@@ -1086,9 +1100,7 @@ window.letsPlay = {
         if (!party?.isHost || party.phase !== "lobby" || !gameOf(id)) return;
         if (party.game !== id) unready();
         party.game = id;
-        const game = gameOf(id);
-        party.length = offered(game?.lengths, party.length);
-        party.map = offered(game?.maps, party.map || firstMap);
+        party.length = offered(gameOf(id)?.lengths, party.length);
         checkStart();
         changed();
     },
@@ -1105,6 +1117,9 @@ window.letsPlay = {
     },
     surprises: (on) => {
         if (party?.isHost) party.surprises = on;
+    },
+    likes: (all, own) => {
+        [likes, ownLikes] = [all, own];
     },
     practice: (id) => {
         if (!party?.isHost || party.phase !== "lobby") return;

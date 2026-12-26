@@ -2,6 +2,10 @@ import { beam, block, bulbs, shares, disc, house, lamp, line, oak, pool, shadow,
 import type { Paint, Spot } from "../Scenery.ts";
 import { seeded } from "../Random.ts";
 import { alpha, boardHeight, boardWidth, colours, depths, domed, drawGlow, drawLayer, drawShadows, radii, terrain } from "../Theme.ts";
+import { slipAt } from "../Toon.ts";
+import { focusOn } from "../Toy/Focus.ts";
+import { balloonToy, bulbSpots, carded, cloudToy, gardenMood, gardenView, layGarden, laySky, podiumStep, sunDisc, sunRays } from "../Toy/PartyGarden.ts";
+import { drawToy, drawToyLayer, hasToys } from "../Toy/Toys.ts";
 
 const lawnTop = 560;
 const stage = { x: boardWidth / 2, y: 960, radiusX: 900, radiusY: 250 };
@@ -161,7 +165,38 @@ const drawBunches = (context: Paint, now: number) => {
         });
 };
 
+const drawToyParty = (context: Paint, now: number) => {
+    focusOn(null);
+    drawToyLayer(context, "partySky", "", laySky, { pool: [900, 420, 1500, 0.22] });
+    const turn = (now / 9000) % (Math.PI / 3);
+    for (const [rest, strength] of [[turn, 1], [turn - Math.PI / 3, turn / (Math.PI / 3)]]) {
+        if (strength < 0.01) continue;
+        context.save();
+        context.globalAlpha = strength;
+        context.translate(1560, 190);
+        context.rotate(rest);
+        drawToy(context, "sun rays", 0, 0, [380, 380], carded(sunRays, [380, 380]), { finer: 0.3, floats: true });
+        context.restore();
+    }
+    drawToy(context, "sun", 1560, 190, [260, 260], carded(sunDisc, [260, 260]), { finer: 0.3, floats: true });
+    for (const [place, [home, y, size, pace]] of ([[100, 150, 1.1, 0.011], [760, 230, 0.8, 0.016], [1240, 130, 1.3, 0.009], [1800, 300, 0.7, 0.02]] as const).entries()) drawToy(context, `cloud ${place % 2}`, ((home + now * pace) % 2300) - 190, y, [400, 330, -34, 16], carded(cloudToy(place), [400, 330, -34, 16]), { size, finer: 0.3, floats: true });
+    drawToyLayer(context, "party", "", (toys) => layGarden(toys, seeded(21), bunches), gardenMood, gardenView);
+    for (const [bulb, [x, y]] of bulbSpots().entries()) {
+        context.globalAlpha = 0.6 + 0.4 * Math.sin(now / 600 + bulb * 2.1);
+        drawGlow(context, x, y, 34, "#ffd98a");
+    }
+    context.globalAlpha = 1;
+    for (const [index, bunch] of bunches.entries())
+        bunch.tones.forEach((tone, place) => {
+            const x = bunch.x + (place - (bunch.tones.length - 1) / 2) * 46 + Math.sin(now / 1700 + index * 2 + place) * 9;
+            const y = bunch.y - 158 - (place % 2) * 40;
+            line(context, "#f3ead9", 1.8, [[x, y + 16], [(x + bunch.x) / 2 + 8, (y + bunch.y) / 2 + 20], [bunch.x, bunch.y]]);
+            drawToy(context, `balloon ${tone}`, x, y, [96, 116], balloonToy(cloths[tone]), { floats: true, finer: 1.25 });
+        });
+};
+
 export const drawParty = (context: Paint, now: number): void => {
+    if (hasToys()) return drawToyParty(context, now);
     drawLayer(context, "partySky", "", paintSky);
     drawSky(context, now);
     drawLayer(context, "party", "", paintStill);
@@ -178,18 +213,15 @@ export const drawCelebration = (context: Paint, now: number): void => {
     for (let paper = 0; paper < 90; paper++) {
         const [home, pace, turn] = [random() * boardWidth, 0.07 + random() * 0.07, random() * 6];
         const y = ((now * pace + random() * 1200) % 1200) - 60;
-        context.save();
-        context.translate(home + Math.sin(now / 700 + turn) * 24, y);
-        context.rotate(now / 600 + turn);
-        const flat = Math.abs(Math.cos(now / 260 + turn));
-        block(context, [...cloths, colours.warning, terrain.cap][paper % 7], -7, -4 * flat, 14, 8 * flat);
-        context.restore();
+        slipAt(context, [...cloths, colours.warning, terrain.cap][paper % 7], home + Math.sin(now / 700 + turn) * 24, y, 0.64, now / 260 + turn, now / 600 + turn);
     }
 };
 
 const medals = [colours.warning, terrain.capShade, "#a8714c"];
 
 export const drawStep = (context: Paint, x: number, top: number, width: number, height: number, place: number): void => {
+    if (hasToys()) drawShadows(context, [{ x: x - 6, y: top + height - 40, width: width + 12, height: 40, radius: radii.inner }], depths.panel);
+    if (drawToy(context, `step ${width} ${height} ${place}`, x + width / 2, top + height, [width + 60, height + 120, height / 2 + 30], podiumStep(width, height, place), { floats: true })) return;
     const front = context.createLinearGradient(x, top, x + width, top + height);
     front.addColorStop(0, "#7565d6");
     front.addColorStop(1, "#43368c");

@@ -1,11 +1,14 @@
 import type { DrawPage, MiniGame, MiniGameState, Random, BySlot } from "../Contract.ts";
 import { isClick, pointing } from "../Contract.ts";
 import { drawMarkers, lookOf } from "../Players.ts";
-import { between, seeded } from "../Random.ts";
+import { between, pick, seeded } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, cloud, disc, fadeDown, line, moon, shadow, shape, stars, vignette, flood } from "../Scenery.ts";
-import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawCross, drawLayer, drawText, ease, edge, fadeFor, fitText, gap, hudHeight, markers, namedPills, radii, sizes, strokes, terrain, textWidth } from "../Theme.ts";
-import { grace, zeros, allHidden } from "../Rounds.ts";
+import { alpha, alphas, boardHeight, boardWidth, colours, countText, drawCross, drawLayer, drawText, ease, edge, fadeFor, fitText, gap, glideOf, hudHeight, markers, namedPills, radii, sizes, strokes, terrain, textWidth } from "../Theme.ts";
+import { grace, zeros, allHidden, inRounds } from "../Rounds.ts";
+import { drawBurst } from "../Toon.ts";
+import type { Storey } from "../Toy/Places/TowerStack.ts";
+import { drawCarrier, drawFloors, drawFooting, drawHaze, drawLobby, drawManhattan, drawSettling, keepTowers } from "../Toy/Places/TowerStack.ts";
 
 type Block = [centre: number, width: number];
 
@@ -35,10 +38,16 @@ export interface Lane {
     width: number;
 }
 
+interface Site {
+    share: number;
+    swings: boolean;
+}
+
 export interface TowerStackGame extends MiniGameState {
     goAt: number;
     endsAt: number;
     order: number[];
+    site: Site;
     towers: { [slot: number]: Tower };
     perfects: BySlot;
 }
@@ -46,10 +55,12 @@ export interface TowerStackGame extends MiniGameState {
 interface TowerStackView {
     endsAt: number;
     order: number[];
+    site: Site;
     towers: { [slot: number]: Tower };
 }
 
-export const length = 40000;
+export const rounds = 3;
+export const length = 35000;
 
 export const armFor = 150;
 export const nextAfter = 250;
@@ -61,7 +72,8 @@ const sweepStep = 24;
 const fastestSweep = 420;
 
 export const laneMost = 300;
-const baseShare = 0.45;
+const shares = [0.3, 0.37, 0.45, 0.53, 0.62];
+const swingSlower = 1.4;
 const baseTop = 940;
 const blockHeight = 30;
 export const keptBlocks = 16;
@@ -85,13 +97,14 @@ export const laneOf = (count: number, index: number): Lane => {
     return { left: (boardWidth - (count * width + (count - 1) * gap)) / 2 + index * (width + gap), width };
 };
 
-export const baseOf = (lane: Lane): Block => [Math.round(lane.left + lane.width / 2), Math.round(lane.width * baseShare)];
+export const baseOf = (lane: Lane, { share }: Site): Block => [Math.round(lane.left + lane.width / 2), Math.round(lane.width * share)];
 
 export const sweepFor = (height: number): number => Math.max(fastestSweep, slowestSweep - sweepStep * height);
 
-export const blockAt = (spawnAt: number, height: number, width: number, lane: Lane, now: number): number => {
-    const travelled = Math.max(0, now - spawnAt) / sweepFor(height);
-    const share = 1 - Math.abs((travelled % 2) - 1);
+export const blockAt = ({ spawnAt, height, width }: Slide, lane: Lane, { swings }: Site, now: number): number => {
+    const travelled = Math.max(0, now - spawnAt) / sweepFor(height) / (swings ? swingSlower : 1);
+    const glide = 1 - Math.abs((travelled % 2) - 1);
+    const share = swings ? (1 - Math.cos(Math.PI * glide)) / 2 : glide;
     const span = lane.width - width;
     return lane.left + width / 2 + span * (height % 2 === 0 ? share : 1 - share);
 };
@@ -148,7 +161,7 @@ const paintCity = (context: Paint) => {
     vignette(context, 0.3);
 };
 
-const paintCrane = (context: Paint, count: number) => {
+const paintCrane = (context: Paint, count: number, site: Site) => {
     const [first, last] = [laneOf(count, 0), laneOf(count, count - 1)];
     const [left, right] = [first.left - 27, last.left + last.width + 27];
     for (const x of [left, right]) {
@@ -166,13 +179,13 @@ const paintCrane = (context: Paint, count: number) => {
     context.fillRect(left - 24, beamTop, right - left + 48, beamBottom - beamTop);
     for (const x of [left, right]) context.fillRect(x - 12, beamBottom, 24, baseBottom - beamBottom - 8);
     for (let index = 0; index < count; index++) {
-        const [centre, width] = baseOf(laneOf(count, index));
+        const [centre, width] = baseOf(laneOf(count, index), site);
         disc(context, terrain.shadow, centre + 6, baseBottom + 2, width * 0.66, 11);
         block(context, terrain.crag, centre - width / 2 - 10, baseBottom - 4, width + 20, 11, 2);
     }
 };
 
-const drawStoreys = (context: Paint, storeys: readonly { centre: number; width: number; top: number; level: number }[], wall: string, glass: string, lit: boolean) => {
+const drawStoreys = (context: Paint, storeys: readonly Storey[], wall: string, glass: string, lit: boolean) => {
     const boxes = (colour: string, down: number, high: number) => {
         context.fillStyle = colour;
         context.beginPath();
@@ -193,23 +206,24 @@ const drawStoreys = (context: Paint, storeys: readonly { centre: number; width: 
     boxes("rgba(255, 255, 255, 0.34)", 0, 4);
 };
 
-const drawHoist = (context: Paint, x: number, top: number, width: number) => {
-    block(context, terrain.crag, x - 15, beamBottom - 2, 30, 9, 3);
-    for (const side of [-9, 9]) disc(context, terrain.rock, x + side, beamBottom, 4);
+const drawHoist = (context: Paint, pivot: number, x: number, top: number, width: number, isBuilt: boolean, isLoaded: boolean) => {
     const hook = top - Math.min(30, 12 + width / 6);
-    line(context, terrain.drift, strokes.hair, [[x, beamBottom + 6], [x, hook]]);
-    line(context, terrain.drift, strokes.hair, [[x - width / 2 + 3, top], [x, hook]]);
-    line(context, terrain.drift, strokes.hair, [[x + width / 2 - 3, top], [x, hook]]);
+    line(context, terrain.drift, strokes.hair, [[pivot, beamBottom + 6], [x, hook]]);
+    if (isLoaded) for (const side of [-1, 1]) line(context, terrain.drift, strokes.hair, [[x + side * (width / 2 - 3), top], [x, hook]]);
+    if (isBuilt && drawCarrier(context, pivot, x, hook)) return;
+    block(context, terrain.crag, pivot - 15, beamBottom - 2, 30, 9, 3);
+    for (const side of [-9, 9]) disc(context, terrain.rock, pivot + side, beamBottom, 4);
     disc(context, terrain.gold, x, hook, 5);
 };
 
-const drawDust = (context: Paint, centre: number, width: number, y: number, age: number) => {
+const drawDust = (context: Paint, centre: number, width: number, y: number, age: number, isBuilt: boolean) => {
     const share = age / dustFor;
     if (share < 0 || share >= 1) return;
-    for (const side of [-1, 1]) for (let puff = 0; puff < 3; puff++) disc(context, alpha(terrain.capShade, 0.4 * (1 - share)), centre + side * (width / 2 + (6 + puff * 11) * ease(share)), y - puff * 5 * share, 3 + (9 - puff * 2) * ease(share), 2 + (6 - puff) * ease(share));
+    if (isBuilt) for (const side of [-1, 1]) for (let puff = 0; puff < 3; puff++) drawSettling(context, puff + (side > 0 ? 2 : 0), centre + side * (width / 2 + (6 + puff * 11) * ease(share)), y - puff * 5 * share, 0.12 + (0.32 - puff * 0.06) * ease(share), 0.8 * (1 - share));
+    else for (const side of [-1, 1]) for (let puff = 0; puff < 3; puff++) disc(context, alpha(terrain.capShade, 0.4 * (1 - share)), centre + side * (width / 2 + (6 + puff * 11) * ease(share)), y - puff * 5 * share, 3 + (9 - puff * 2) * ease(share), 2 + (6 - puff) * ease(share));
 };
 
-const drawTower = (context: Paint, tower: Tower, lane: Lane, slot: number, page: DrawPage) => {
+const drawTower = (context: Paint, tower: Tower, lane: Lane, site: Site, slot: number, page: DrawPage, isBuilt: boolean) => {
     const mine = slot === page.you;
     const colour = lookOf(slot).colour;
     const now = page.now;
@@ -219,51 +233,58 @@ const drawTower = (context: Paint, tower: Tower, lane: Lane, slot: number, page:
     const scroll = before + (target - before) * ease(drop ? (now - drop.at) / fadeFor : 1);
     const topOf = (height: number) => baseTop - height * blockHeight + scroll;
     const slideAlpha = mine ? 1 : alphas.others;
-    const [baseCentre, baseWidth] = baseOf(lane);
+    const [baseCentre, baseWidth] = baseOf(lane, site);
+    const glass = `color-mix(in srgb, ${colour} 55%, #ffffff)`;
+    const floors = (storeys: readonly Storey[], wall: string, isLit: boolean) => {
+        if (!isBuilt || !drawFloors(context, storeys, colour, isLit)) drawStoreys(context, storeys, wall, glass, isLit);
+    };
+    const wisp = (tone: string, share: number, x: number, y: number, size: number) => (isBuilt ? drawHaze(context, x, y - 20 * size, 2.4 * size, share) : cloud(context, alpha(tone, share), x, y, size));
+    if (isBuilt && scroll < blockHeight) drawFooting(context, baseCentre, baseWidth, (tower.height + 1) * blockHeight);
+    const grown = tower.height - 1 + ease(drop ? (now - drop.at) / fadeFor : 1);
+    if (isBuilt) for (let height = 16 + ((slot * 5) % 8); height < grown; height += 8) wisp(terrain.drift, 0.4 * Math.min(1, (grown - height) / 2, Math.max(0, (baseBottom - 40 - topOf(height)) / 90)), lane.left + lane.width * (0.36 + ((height * 7 + slot * 3) % 10) / 32) + Math.sin(now / 2600 + height + slot) * 9, topOf(height), (lane.width / 300) * (0.8 + (height % 3) * 0.2));
     context.save();
     context.beginPath();
     context.rect(lane.left - gap / 2, hudHeight, lane.width + gap, baseBottom - hudHeight);
     context.clip();
-    for (let height = 16 + ((slot * 5) % 8); height < tower.height + 18; height += 8) cloud(context, alpha(terrain.drift, 0.17), lane.left + lane.width * (0.36 + ((height * 7 + slot * 3) % 10) / 32) + Math.sin(now / 2600 + height + slot) * 9, topOf(height), (lane.width / 300) * (0.8 + (height % 3) * 0.2));
+    if (!isBuilt) for (let height = 16 + ((slot * 5) % 8); height < tower.height + 18; height += 8) wisp(terrain.drift, 0.17, lane.left + lane.width * (0.36 + ((height * 7 + slot * 3) % 10) / 32) + Math.sin(now / 2600 + height + slot) * 9, topOf(height), (lane.width / 300) * (0.8 + (height % 3) * 0.2));
     const ground = topOf(0);
-    if (ground < baseBottom) {
+    if (ground < baseBottom && !(isBuilt && drawLobby(context, baseCentre, ground, baseWidth))) {
         block(context, terrain.crag, baseCentre - baseWidth / 2, ground, baseWidth, blockHeight, 0);
         block(context, alpha("#ffffff", alphas.tint), baseCentre - baseWidth / 2, ground, baseWidth, 4, 0);
         block(context, terrain.shade, baseCentre - 8, ground + 9, 16, blockHeight - 9, 0);
         for (const side of [-1, 1]) block(context, alpha(colours.warning, alphas.soft), baseCentre + side * baseWidth * 0.29 - baseWidth * 0.12, ground + 10, baseWidth * 0.24, 13, 1);
     }
     const first = tower.height - tower.blocks.length + 1;
-    const glass = `color-mix(in srgb, ${colour} 55%, #ffffff)`;
-    drawStoreys(
-        context,
-        tower.blocks.map(([centre, width], index) => ({ centre, width, top: topOf(first + index), level: first + index })),
-        alpha(colour, alphas.soft),
-        glass,
-        tower.slide !== null,
-    );
-    if (scroll > 0) {
-        const thick = ease(scroll / (blockHeight * 3));
-        for (const [along, size] of [[0.29, 0.8], [0.71, 0.85], [0.5, 1.1]]) cloud(context, alpha(terrain.slate, 0.8 * thick), lane.left + lane.width * along + Math.sin(now / 2100 + along * 9 + slot) * 6, baseBottom + 5, (lane.width / 300) * size);
+    const lit = glideOf(`tower ${slot}`, tower.slide !== null, now, fadeFor * 2);
+    for (const [isLit, share] of [[true, Number(lit > 0)], [false, 1 - lit]] as const) {
+        if (!share) continue;
+        context.globalAlpha = share;
+        floors(tower.blocks.map(([centre, width], index) => ({ centre, width, top: topOf(first + index), level: first + index })), alpha(colour, alphas.soft), isLit);
     }
+    context.globalAlpha = 1;
     if (drop && drop.kind !== "miss") {
         const age = now - drop.at;
-        drawDust(context, drop.centre, drop.width, topOf(tower.height) + blockHeight, age);
+        drawDust(context, drop.centre, drop.width, topOf(tower.height) + blockHeight, age, isBuilt);
         const flash = drop.kind === "perfect" ? age / perfectFlash : -1;
-        if (flash >= 0 && flash < 1) {
-            const top = topOf(tower.height);
-            block(context, alpha("#ffffff", 0.85 * (1 - ease(flash))), drop.centre - drop.width / 2, top, drop.width, blockHeight, 0);
-            for (let spark = 0; spark < 6; spark++) disc(context, alpha("#ffffff", 1 - flash), drop.centre + (spark / 5 - 0.5) * (drop.width + 24), top - (14 + (spark % 3) * 12) * ease(flash), 3 * (1 - flash));
-        }
+        if (flash >= 0 && flash < 1) block(context, alpha("#ffffff", 0.7 * (1 - ease(flash))), drop.centre - drop.width / 2, topOf(tower.height), drop.width, blockHeight, 5);
+    }
+    const free = drop ? (now - drop.at) / nextAfter : 1;
+    if (drop && free >= 0 && free < 1) {
+        const { centre, width, cut = { centre, width: 0 } } = drop;
+        const hung = (centre * width + cut.centre * cut.width) / (width + cut.width);
+        context.globalAlpha = slideAlpha * (1 - ease(free));
+        drawHoist(context, site.swings ? baseCentre : hung, hung, topOf(drop.kind === "miss" ? tower.height + 1 : tower.height) - 36 * ease(free), width + cut.width, isBuilt, false);
+        context.globalAlpha = 1;
     }
     const falling = drop?.kind === "cut" ? drop.cut : drop?.kind === "miss" ? drop : undefined;
     const fall = drop && falling ? (now - drop.at) / fallFor : -1;
     if (drop && falling && fall >= 0 && fall < 1) {
         const top = topOf(drop.kind === "miss" ? tower.height + 1 : tower.height) + fallBy * fall * fall;
         context.save();
-        context.globalAlpha = slideAlpha * (1 - ease(fall));
+        context.globalAlpha = slideAlpha * Math.min(1, 2.4 * (1 - fall));
         context.translate(falling.centre, top + blockHeight / 2);
         context.rotate(Math.sign(falling.centre - drop.centre || 1) * fall * 0.7);
-        drawStoreys(context, [{ centre: 0, width: falling.width, top: -blockHeight / 2, level: tower.height }], colour, glass, true);
+        floors([{ centre: 0, width: falling.width, top: -blockHeight / 2, level: tower.height }], colour, true);
         context.restore();
     }
     const slide = tower.slide;
@@ -271,23 +292,24 @@ const drawTower = (context: Paint, tower: Tower, lane: Lane, slot: number, page:
     if (!slide) {
         context.globalAlpha = ease((now - drop!.at - fallFor) / fadeFor);
         drawText(context, "Fell", baseCentre, topOf(tower.height + 1) - gap, { size: sizes.label, weight: 700, align: "center" });
-        context.globalAlpha = 1;
-        context.restore();
-        return;
-    }
-    const heldAt = mine && clickedAt !== undefined && clickedAt >= slide.spawnAt + armFor && clickedAt > (drop?.at ?? -Infinity) && now - clickedAt < holdFor ? clickedAt : now;
-    if (now >= slide.spawnAt) {
+    } else if (now >= slide.spawnAt) {
+        const heldAt = mine && clickedAt !== undefined && clickedAt >= slide.spawnAt + armFor && clickedAt > (drop?.at ?? -Infinity) && now - clickedAt < holdFor ? clickedAt : now;
         context.globalAlpha = slideAlpha * ease((now - slide.spawnAt) / fadeFor);
-        const centre = blockAt(slide.spawnAt, slide.height, slide.width, lane, heldAt);
+        const centre = blockAt(slide, lane, site, heldAt);
         const top = topOf(slide.height + 1);
-        drawHoist(context, centre, top, slide.width);
-        drawStoreys(context, [{ centre, width: slide.width, top, level: slide.height + 1 }], colour, glass, true);
+        drawHoist(context, site.swings ? baseCentre : centre, centre, top, slide.width, isBuilt, true);
+        floors([{ centre, width: slide.width, top, level: slide.height + 1 }], colour, true);
     }
     context.globalAlpha = 1;
     context.restore();
+    if (scroll > 0) {
+        const thick = ease(scroll / (blockHeight * 3));
+        for (const [along, size] of [[0.29, 0.8], [0.71, 0.85], [0.5, 1.1]]) wisp(terrain.slate, 0.8 * thick, lane.left + lane.width * along + Math.sin(now / 2100 + along * 9 + slot) * 6, baseBottom - 8, (lane.width / 300) * size);
+    }
+    if (drop?.kind === "perfect") drawBurst(context, drop.centre, topOf(tower.height) + blockHeight / 2, 40 + drop.width / 2, colour, (now - drop.at) / dustFor, 8, drop.width * 0.42);
 };
 
-export default {
+export const oneTower = {
     id: "towerStack",
     title: "Tower Stack",
     rules: ["Click to drop a block", "What hangs over is cut off", "A miss puts you out"],
@@ -295,14 +317,18 @@ export default {
     track: "clockwork",
     mouse: "point",
 
-    start: (slots, random, goAt) => ({
-        slots,
-        goAt,
-        endsAt: goAt + length,
-        order: [...slots],
-        towers: Object.fromEntries(slots.map((slot, index) => [slot, { blocks: [], height: 0, slide: { spawnAt: goAt, width: baseOf(laneOf(slots.length, index))[1], height: 0 }, drop: null }])),
-        perfects: zeros(slots),
-    }),
+    start: (slots, random, goAt) => {
+        const site = { share: pick(random, shares), swings: random() < 0.5 };
+        return {
+            slots,
+            goAt,
+            endsAt: goAt + length,
+            order: [...slots],
+            site,
+            towers: Object.fromEntries(slots.map((slot, index) => [slot, { blocks: [], height: 0, slide: { spawnAt: goAt, width: baseOf(laneOf(slots.length, index), site)[1], height: 0 }, drop: null }])),
+            perfects: zeros(slots),
+        };
+    },
 
     tick: () => {},
 
@@ -313,8 +339,8 @@ export default {
         const slide = tower.slide;
         if (seen < slide.spawnAt + armFor || seen > game.endsAt) return;
         const lane = laneOf(game.order.length, game.order.indexOf(slot));
-        const [underCentre, underWidth] = tower.blocks.at(-1) ?? baseOf(lane);
-        const centre = Math.round(blockAt(slide.spawnAt, slide.height, slide.width, lane, seen));
+        const [underCentre, underWidth] = tower.blocks.at(-1) ?? baseOf(lane, game.site);
+        const centre = Math.round(blockAt(slide, lane, game.site, seen));
         const low = Math.max(centre - slide.width / 2, underCentre - underWidth / 2);
         const high = Math.min(centre + slide.width / 2, underCentre + underWidth / 2);
         const at = Math.round(now);
@@ -336,7 +362,7 @@ export default {
         effects.push({ kind: "sound", name: perfect ? "perfect" : "stack", slot });
     },
 
-    view: (game) => ({ endsAt: game.endsAt, order: game.order, towers: game.towers }),
+    view: (game) => ({ endsAt: game.endsAt, order: game.order, site: game.site, towers: game.towers }),
 
     marks: allHidden,
 
@@ -346,8 +372,8 @@ export default {
         const tower = view.towers[slot];
         if (!tower?.slide || now < tower.slide.spawnAt + armFor + luck(`wait ${tower.height}`) * 900) return null;
         const lane = laneOf(view.order.length, view.order.indexOf(slot));
-        const [underCentre, underWidth] = tower.blocks.at(-1) ?? baseOf(lane);
-        const off = Math.abs(blockAt(tower.slide.spawnAt, tower.slide.height, tower.slide.width, lane, now) - underCentre);
+        const [underCentre, underWidth] = tower.blocks.at(-1) ?? baseOf(lane, view.site);
+        const off = Math.abs(blockAt(tower.slide, lane, view.site, now) - underCentre);
         const slips = tower.height > 4 && luck(`slip ${tower.height}`) < 0.06;
         return { click: slips ? off > underWidth : off <= 3 + luck(`off ${tower.height}`) * 13 };
     },
@@ -356,8 +382,9 @@ export default {
         const now = page.now;
         const count = view.order.length;
         const lanes = view.order.map((slot, index) => ({ slot, lane: laneOf(count, index), tower: view.towers[slot] }));
-        drawLayer(context, "towerStack", "city", paintCity, 2.5);
-        for (let drift = 0; drift < 5; drift++) cloud(context, alpha(terrain.slate, 0.16), ((drift * 530 + now / (70 + drift * 12)) % (boardWidth + 500)) - 250, 250 + ((drift * 137) % 260), 1.5 + (drift % 3) * 0.5);
+        const isBuilt = keepTowers(context, view.order.map((slot) => lookOf(slot).colour), shares.map((share) => baseOf(laneOf(count, 0), { ...view.site, share })[1])) && drawManhattan(context, now, now - view.endsAt + length, lanes.map(({ lane }) => lane));
+        if (!isBuilt) drawLayer(context, "towerStack", "city", paintCity, 2.5);
+        if (!isBuilt) for (let drift = 0; drift < 5; drift++) cloud(context, alpha(terrain.slate, 0.16), ((drift * 530 + now / (70 + drift * 12)) % (boardWidth + 500)) - 250, 250 + ((drift * 137) % 260), 1.5 + (drift % 3) * 0.5);
         const yours = lanes.find((entry) => entry.slot === page.you);
         if (yours) {
             context.fillStyle = fadeDown(context, laneTop, baseBottom, alpha(colours.accentBlue, 0.06), alpha(colours.accentBlue, 0.28));
@@ -365,8 +392,8 @@ export default {
             context.roundRect(yours.lane.left, laneTop, yours.lane.width, laneBottom - laneTop, radii.panel);
             context.fill();
         }
-        drawLayer(context, "towerStackCrane", String(count), (layer) => paintCrane(layer, count), 2.5);
-        for (const { slot, lane, tower } of lanes) if (tower) drawTower(context, tower, lane, slot, page);
+        if (!isBuilt) drawLayer(context, "towerStackCrane", `${count} ${view.site.share}`, (layer) => paintCrane(layer, count, view.site), 2.5);
+        for (const { slot, lane, tower } of lanes) if (tower) drawTower(context, tower, lane, view.site, slot, page, isBuilt);
         const named = lanes.map(({ slot, lane }) => {
             const name = count <= namedPills ? fitText(context, page.players?.find((player) => player.slot === slot)?.name ?? "", lane.width - gap * 2 - markers.small * 2 - gap / 2, sizes.label, 500) : "";
             const width = markers.small * 2 + (name ? gap / 2 + textWidth(context, name, sizes.label, 500) : 0);
@@ -403,3 +430,8 @@ export default {
         entries: game.slots.filter((slot) => game.perfects[slot] > 0).map((slot) => ({ slot, value: game.perfects[slot], text: `${game.perfects[slot]} Perfect` })),
     }),
 } satisfies MiniGame<TowerStackGame, TowerStackView>;
+
+export default {
+    ...inRounds<TowerStackGame, TowerStackView>(oneTower, rounds, "perfects", (blocks) => countText(blocks, "Block"), (heights, slot) => heights[slot]),
+    luckySpots: () => [[420, 290], [880, 290], [1160, 270], [1440, 290], [1780, 290]].map(([x, y]) => ({ x, y })),
+};

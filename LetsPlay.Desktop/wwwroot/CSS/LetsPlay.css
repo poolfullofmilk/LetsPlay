@@ -44,14 +44,6 @@
             padding-block: 0;
         }
 
-.volume-slider {
-    flex: 0 1 240px;
-}
-
-.volume-value {
-    width: 40px;
-}
-
 .guide {
     --guide-height: min(720px, calc(100vh - 176px));
     display: grid;
@@ -235,6 +227,7 @@
 
 canvas[data-look] {
     filter: drop-shadow(0 0 3px rgb(0 0 0 / 40%));
+    mask: linear-gradient(90deg, #000 82%, transparent);
 }
 
 .form-popover:has(.look-choices) {

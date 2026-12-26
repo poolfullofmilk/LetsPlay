@@ -17,6 +17,35 @@
     <script type="module">
         const clock = { now: 0 };
         const frame = 1000 / 60;
+        const wanted = new URLSearchParams(location.search);
+        if (wanted.has("quality")) globalThis.letsPlayQuality = { name: wanted.get("quality") };
+        if (wanted.has("old"))
+            for (const { prototype } of [HTMLCanvasElement, OffscreenCanvas]) {
+                const { getContext } = prototype;
+                prototype.getContext = function (kind, ...rest) {
+                    return kind === "webgl2" ? null : getContext.call(this, kind, ...rest);
+                };
+            }
+        const realTimeout = setTimeout.bind(window);
+        const [waiting, late] = [new Map(), []];
+        class WatchedWorker extends Worker {
+            constructor(...source) {
+                super(...source);
+                const news = [];
+                this.addEventListener("message", ({ data: { layer, sheet, done } }) => {
+                    if (layer) news.push(`layer ${layer.role}`);
+                    for (const { sized } of sheet?.cells ?? []) news.push(sized);
+                    if (!done) return;
+                    const names = news.splice(0);
+                    if (names.length) late.push({ ...waiting.get(done), names });
+                    waiting.delete(done);
+                });
+            }
+            postMessage(said, ...rest) {
+                if (said.id) waiting.set(said.id, { phase: board?.peek().phase, at: clock.now });
+                super.postMessage(said, ...rest);
+            }
+        }
         const timers = new Map();
         let lastTimer = 0;
         const later = (milliseconds, run, every = 0, kind = "timer") => {
@@ -63,6 +92,11 @@
         const { boards } = await import("/JS/Games/TreasureTrail/Map.js");
         const { seeded } = await import("/JS/Games/Random.js");
         await Promise.all(["400 24px Nunito", "500 24px Nunito", "700 28px Nunito"].map((font) => document.fonts.load(font)));
+        if (wanted.has("worker")) {
+            window.Worker = WatchedWorker;
+            (await import("/JS/Games/Toy/Toys.js")).openShop();
+            window.Worker = undefined;
+        }
 
         const advance = async (milliseconds) => {
             const until = clock.now + milliseconds;
@@ -88,6 +122,7 @@
         const drawn = async (milliseconds) => {
             await new Promise((resolve) => realFrame(resolve));
             await advance(milliseconds);
+            for (let waits = 0; waiting.size && waits < 2500; waits++) await new Promise((resolve) => realTimeout(resolve, 4));
         };
 
         let pictures = [];
@@ -96,13 +131,13 @@
             await Promise.all(pictures.map((picture) => picture.decode()));
         };
 
-        const startingIn = (id) => ({
+        const startingIn = (id, weather) => ({
             ...cursorParty,
             start: (players, options) => {
                 const state = cursorParty.start(players, options);
                 state.offer = [id, miniGames.find((miniGame) => miniGame.id !== id).id];
                 const picked = cursorParty.input(state, state.chooser, { kind: "pick", game: id }, options.now);
-                picked.ready = players.map((player) => player.slot);
+                Object.assign(picked, { ready: players.map((player) => player.slot), weather });
                 return picked;
             },
         });
@@ -111,22 +146,35 @@
         let board = null;
         let botTimer = 0;
 
-        const picture = () => {
+        const mostBytes = 173700;
+        const picture = (full) => {
             const small = document.createElement("canvas");
-            Object.assign(small, { width: 1280, height: 720 });
+            Object.assign(small, full ? { width: 1920, height: 1080 } : { width: 1280, height: 720 });
             const context = small.getContext("2d");
             context.imageSmoothingQuality = "high";
             context.drawImage(canvas, 0, 0, small.width, small.height);
-            return small.toDataURL("image/webp", 0.86);
+            if (full) return small.toDataURL("image/png");
+            for (let quality = 0.86; ; quality -= 0.02) {
+                const url = small.toDataURL("image/webp", quality);
+                if (url.length * 0.75 < mostBytes) return url;
+            }
         };
 
         const luckOf = (seed) => (key) => seeded([...`${seed} ${key}`].reduce((hash, letter) => Math.imul(hash ^ letter.codePointAt(0), 16777619) >>> 0, 2166136261))();
 
-        window.shoot = async ({ game, count, seed = 7, phase = "play", waitMs = 4000, measure = false, map = undefined }) => {
+        window.shoot = async ({ game, count, seed = 7, phase = "play", waitMs = 4000, measure = false, map = undefined, weather = null, full = false }) => {
             board?.stop();
             cancel(botTimer);
             if (game === "cursorParty") await loadPictures();
-            const module = game === "cursorParty" ? cursorParty : game === "treasureTrail" ? treasureTrail : startingIn(game);
+            const mapped = {
+                ...treasureTrail,
+                start: (players, options) => {
+                    const state = treasureTrail.start(players, options);
+                    Object.assign(state.treasure, { weather });
+                    return state;
+                },
+            };
+            const module = game === "cursorParty" ? cursorParty : game === "treasureTrail" ? mapped : startingIn(game, weather);
             const players = names.slice(0, count).map((name, slot) => ({ slot, name, bot: slot > 0 }));
             const seen = { view: null, secret: null, positions: {}, pointer: null };
             const noticed = new Map();
@@ -192,15 +240,17 @@
 
             for (let waited = 0; waited < 240000 && board.peek().phase !== phase; waited += 250) await drawn(250);
             if (board.peek().phase !== phase) throw new Error(`${game} never reached ${phase}, at ${board.peek().phase}`);
+            const played = clock.now;
+            window.late = () => late.filter((each) => each.at >= played || each.phase === phase).map(({ at, names }) => `${(Math.max(0, at - played) / 1000).toFixed(1)} s ${names.join(", ")}`);
             costs = {};
             const step = measure ? frame : 250;
             for (let waited = 0; waited < waitMs; waited += step) await drawn(Math.min(step, waitMs - waited));
             if (measure) return Object.fromEntries(["draw", "beat"].map((kind) => [kind, { average: costs[kind].total / costs[kind].count, most: costs[kind].most }]));
-            return picture();
+            return picture(full);
         };
 
         const paintings = { garden: (whole) => drawParty(whole, 0) };
-        window.preview = (id) => {
+        window.preview = (id, full = false) => {
             board?.stop();
             cancel(botTimer);
             board = null;
@@ -209,7 +259,7 @@
             whole.setTransform(2, 0, 0, 2, 0, 0);
             if (paintings[id]) paintings[id](whole);
             else drawPreview(whole, id);
-            return picture();
+            return picture(full);
         };
         window.maps = () => [...boards.map((each) => each.id), ...Object.keys(paintings)];
         window.games = () => miniGames.map((miniGame) => miniGame.id);

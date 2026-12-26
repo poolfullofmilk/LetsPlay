@@ -1,6 +1,6 @@
 import type { Check, FakeContext, Harness } from "../Shared.ts";
 import type { Effect, GameMessage, Lags, Point, Positions } from "../../LetsPlay.Desktop/Scripts/Games/Contract.ts";
-import ThinIce, { type ThinIceGame, banks, breakFor, crackPause, graceFor, holdFor, iceShove, leap, nudge, openAt, roundFor, rounds, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ThinIce.ts";
+import ThinIce, { type ThinIceGame, banks, breakFor, crackPause, graceFor, holdFor, iceShove, leap, nudge, openAt, ponds, roundFor, rounds, speed, strengthOf, thaw, thawFrom, thawTo, tileAt, tiles } from "../../LetsPlay.Desktop/Scripts/Games/MiniGames/ThinIce.ts";
 import { botOf } from "../../LetsPlay.Desktop/Scripts/Bot.ts";
 import { seeded } from "../../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bumpSpeed, dashMilliseconds, newRunner, pushMilliseconds, runnerRadius, shove, startDash, sweep } from "../../LetsPlay.Desktop/Scripts/Games/Runner.ts";
@@ -116,7 +116,9 @@ const roundChecks = (check: Check) => {
     const refreezing = game.round === 2 && game.goAt === next && game.iceAt === goAt && effects.filter((effect) => effect.kind === "snap").length === 2;
     play(game, next - 2000, next - 1000, () => ({}));
     const view = ThinIce.view(game, next - 1000);
-    check("the next round snaps runners home, the old holes freeze over, then the ice is whole", refreezing && game.iceAt === next && !Object.keys(view.cracks).length && ThinIce.control(view, 0, next - 1).frozen === true && ThinIce.control(view, 0, next).frozen === false);
+    const lies = Object.keys(view.cracks).map(Number);
+    const clear = ponds.flat().every(([x, y, reach]) => Object.values(gameOf(10).starts).every((start) => Math.hypot(start.x - middle.x - x, start.y - middle.y - y) > reach + 80));
+    check("the next round snaps runners home, the old holes freeze over, then ponds lie open in the ice, clear of every start", refreezing && game.iceAt === next && lies.length > 3 && lies.length < 50 && lies.every((tile) => openAt(view, tile) <= next - 1000) && clear && new Set(game.plans).size === ponds.length && ThinIce.control(view, 0, next - 1).frozen === true && ThinIce.control(view, 0, next).frozen === false);
 
     const away = gameOf(3);
     away.away = new Set([2]);

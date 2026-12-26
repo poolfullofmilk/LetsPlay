@@ -1,14 +1,15 @@
-import type { Effect, MiniGame, MiniGameState, Point, Random, BySlot, SomeSlots } from "../Contract.ts";
+import type { BySlot, DrawPage, Effect, MiniGame, MiniGameState, Point, Random, SomeSlots } from "../Contract.ts";
 import { clamp, isIn } from "../Geometry.ts";
 import { isClick, pointing } from "../Contract.ts";
-import { drawMarker, drawMarkers } from "../Players.ts";
+import { drawMarker, drawMarkers, yoursLast } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import type { Paint } from "../Scenery.ts";
 import { block, disc, line, oak, shape, rocks, tuft, shade, flood } from "../Scenery.ts";
 import type { Box } from "../Theme.ts";
-import { belowRound, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawLayer, drawPop, drawRound, drawText, drawTimerIn, ease, fadeFor, gap, markers, padding, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, terrain, textWidth, timerWidth, drawOutline } from "../Theme.ts";
+import { belowRound, boardHeight, boardWidth, colours, countText, depths, drawBoxes, drawLayer, drawPlate, drawPop, drawRound, drawText, drawTimerIn, ease, fadeFor, gap, markers, padding, pillHeight, pointerSize, pressFor, radii, shownFor, sizes, terrain, textWidth, timerWidth, drawOutline } from "../Theme.ts";
 import { bounceIn, drawHat, hats } from "../Toon.ts";
 import { firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
+import { bali, drawRiceLife, drawVale, layRice, layVale, signHat, walkerToy } from "../Toy/Places/HeadCount.ts";
 
 interface Ask {
     text: string;
@@ -199,7 +200,8 @@ const beats = [95, 150, 95, 120];
 const drawWalker = (context: Paint, { kind, hat }: Pick<Walker, "kind" | "hat">, x: number, y: number, way: number, size: number, beat: number) => {
     const step = Math.sin(beat);
     const hop = Math.abs(step) * hops[kind];
-    shade(context, x, y + 2, 42 * size * (1 - hop / 90), 9 * size);
+    shade(context, x + 10 * size + hop * 0.7, y + 1, 46 * size * (1 - hop / 90), 10 * size, -0.05, 0.38);
+    if (walkerToy(context, kind, hat, x, y, way, size, step, hop, beat)) return;
     context.save();
     context.translate(x, y - hop * size);
     context.scale(way * size, size);
@@ -230,6 +232,8 @@ const paintGarden = (context: Paint) => {
     for (let edging = 0; edging < 12; edging++) rocks(context, 60 + edging * 165 + random() * 50, 1010 + random() * 40, 0.8);
 };
 
+const middles = [[0.5, -1], [13.5, 10.5], [9, 9], [-5, 0]];
+const hatMiddles: { [hat: number]: number } = { 2: 4, 3: 5.5, 5: 9, 6: 0 };
 const drawAsk = (context: Paint, { ask, at, opensAt, late }: Parade, now: number) => {
     const waits = late && now < opensAt;
     const text = waits ? "Remember Everyone" : `Count ${ask.text}`;
@@ -242,28 +246,31 @@ const drawAsk = (context: Paint, { ask, at, opensAt, late }: Parade, now: number
     context.translate(boardWidth / 2, belowRound + 44);
     context.scale(pop, pop);
     drawBoxes(context, [{ x: -width / 2, y: -44, width, height: 88, radius: radii.pill }], { fill: colours.popover, depth: depths.panel });
-    if (icons > shown.length) drawHat(context, hat === true ? 2 : Number(hat), -width / 2 + 66, 20, 24);
-    for (const [place, kind] of shown.entries()) drawWalker(context, { kind, hat: hat ? 2 : 0 }, -width / 2 + 66 + place * 92, 30, way, hat ? 0.56 : 0.66, 0);
+    const worn = hat === true ? 2 : Number(hat);
+    const hatY = 22 - (hatMiddles[worn] ?? 4);
+    if (icons > shown.length && !signHat(context, worn, -width / 2 + 66, hatY)) drawHat(context, worn, -width / 2 + 66, hatY, 24);
+    for (const [place, kind] of shown.entries()) drawWalker(context, { kind, hat: hat ? 2 : 0 }, -width / 2 + 66 + place * 92, 32 - middles[kind][hat ? 1 : 0], way, hat ? 0.56 : 0.66, 0);
     drawText(context, text, -width / 2 + 30 + icons * 92, 2, { size: sizes.heading, weight: 700 });
     context.restore();
 };
 
-const drawPads = (context: Paint, view: HeadCountView, parade: Parade, own: number | undefined, spot: Point | undefined, now: number) => {
+const drawPads = (context: Paint, view: HeadCountView, parade: Parade, own: number | undefined, spot: Point | undefined, { now, you }: DrawPage) => {
     const ended = view.endedAt;
     const settled = ended === null ? 0 : ease((now - ended) / fadeFor);
     const right = countOf(parade);
     const isOver = (box: Box) => ended === null && spot && isIn(box, spot);
+    const base = context.globalAlpha;
     drawBoxes(context, padBoxes.map((box, index) => ({ ...box, tint: index + 1 === right && settled ? colours.goodTonal : index + 1 === own ? colours.tonal : isOver(box) ? colours.hover : null })), { fill: colours.popover });
     for (const [index, box] of padBoxes.entries()) {
         const number = index + 1;
         const mine = own === number;
-        const pickers = ended === null ? [] : Object.keys(view.picks).map(Number).filter((slot) => view.picks[slot] === number);
+        const pickers = ended === null ? [] : yoursLast(view.picks, you).flatMap(([slot, picked]) => (picked === number ? [Number(slot)] : []));
         const up = pickers.length ? 22 * settled : 0;
         drawText(context, String(number), box.x + box.width / 2, box.y + box.height / 2 - up, { size: sizes.heading, weight: 700, colour: number === right && settled ? colours.good : mine ? colours.accent : colours.text, align: "center" });
         const spacing = Math.min(30, (box.width - 36) / Math.max(1, pickers.length - 1));
-        context.globalAlpha = settled;
+        context.globalAlpha = base * settled;
         for (const [place, slot] of pickers.entries()) drawMarker(context, slot, box.x + box.width / 2 + (place - (pickers.length - 1) / 2) * spacing, box.y + box.height - 28, markers.small);
-        context.globalAlpha = 1;
+        context.globalAlpha = base;
         if (number === right && settled) drawOutline(context, box, colours.good);
         else if (mine) drawOutline(context, box, colours.accent);
     }
@@ -275,17 +282,17 @@ const drawLineOf = (context: Paint, view: HeadCountView, parade: Parade, own: nu
     if (view.endedAt === null) {
         const width = timerWidth(context);
         const text = own === undefined ? "How many did you count" : "Click another to change your mind";
-        const wide = textWidth(context, text, sizes.title, 700) + width + padding;
-        drawText(context, text, (boardWidth - wide) / 2, y + pillHeight / 2, { size: sizes.title, weight: 700 });
-        const box = { x: (boardWidth + wide) / 2 - width, y, width, height: pillHeight, radius: radii.pill };
+        const wide = padding + textWidth(context, text, sizes.title, 700) + width;
+        const box = { x: (boardWidth - wide) / 2, y, width: wide, height: pillHeight, radius: radii.pill };
         drawBoxes(context, [box]);
-        return drawTimerIn(context, box, parade.until - now);
+        drawText(context, text, box.x + padding, y + pillHeight / 2, { size: sizes.title, weight: 700 });
+        return drawTimerIn(context, { ...box, x: box.x + wide - width, width }, parade.until - now);
     }
     const pop = bounceIn((now - view.endedAt) / 350);
     context.save();
-    context.translate(boardWidth / 2, y + pillHeight / 2);
+    context.translate(boardWidth / 2, y - pillHeight / 2);
     context.scale(pop, pop);
-    drawText(context, `There were ${count}`, 0, 0, { size: sizes.heading, weight: 700, align: "center" });
+    drawPlate(context, `There were ${count}`, 0, 0, sizes.heading);
     context.restore();
     if (!playing || own === undefined) return;
     const off = Math.abs(own - count);
@@ -378,7 +385,11 @@ export default {
 
     draw: (context, view, page) => {
         const { now, you, secret } = page;
-        drawLayer(context, "headCount", "garden", paintGarden);
+        if (bali.sky(context, "headCount", now, 0) && bali.layer(context, "headCount vale", "vale", layVale)) {
+            bali.hazed(context, 420, () => drawVale(context, now));
+            bali.layer(context, "headCount", "rice", layRice);
+            bali.hazed(context, 900, () => drawRiceLife(context, now));
+        } else drawLayer(context, "headCount", "garden", paintGarden);
         drawRound(context, Math.max(view.round, 1), rounds);
         const parade = view.parade;
         const playing = you !== undefined && view.points[you] !== undefined;
@@ -392,10 +403,8 @@ export default {
             if (now >= parade.opensAt) {
                 const own = typeof secret === "number" ? secret : undefined;
                 context.globalAlpha = ease((now - parade.opensAt) / fadeFor);
-                if (context.globalAlpha === 1) {
-                    drawPads(context, view, parade, own, spot, now);
-                    drawLineOf(context, view, parade, own, playing, now);
-                } else drawBoxes(context, padBoxes, { fill: colours.popover });
+                drawPads(context, view, parade, own, spot, page);
+                drawLineOf(context, view, parade, own, playing, now);
                 context.globalAlpha = 1;
             }
         }

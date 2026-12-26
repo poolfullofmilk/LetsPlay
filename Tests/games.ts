@@ -5,7 +5,7 @@ import type { Effect } from "../LetsPlay.Desktop/Scripts/Games/Contract.ts";
 import { lookOf, looks, placementPoints, playerColours, playerShapes, useLooks } from "../LetsPlay.Desktop/Scripts/Games/Players.ts";
 import { seeded, shuffle, whole } from "../LetsPlay.Desktop/Scripts/Games/Random.ts";
 import { accept, bump, claimSlack, creditSeconds, dashCooldown, dashSlack, newRunner, openFor, runnerRadius, runnerSpeed, shove, startDash, step, sweep } from "../LetsPlay.Desktop/Scripts/Games/Runner.ts";
-import { countText, drawStill, durationText } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
+import { countText, drawStill, durationText, shownFor } from "../LetsPlay.Desktop/Scripts/Games/Theme.ts";
 import type { Check, FakeContext, Harness } from "./Shared.ts";
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -19,7 +19,7 @@ const check: Check = (name, passed, detail = "") => {
 
 const fakeContext = (): FakeContext => {
     const calls = { count: 0 };
-    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), calls };
+    const target: { [name: string | symbol]: unknown } = { measureText: (text: unknown) => ({ width: String(text).length * 12 }), createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }), isContextLost: () => false, calls };
     return new Proxy(target, {
         get: (object, name) => (name in object ? object[name] : () => calls.count++),
         set: (object, name, value) => ((object[name] = value), true),
@@ -37,6 +37,9 @@ const stillChecks = () => {
     const before = painted;
     draw("fish");
     check("what is drawn twice becomes a picture and the longest unused leaves first", counts.join() === "1,2,2,3" && painted === before + 1 && draw("crate 7") === painted, `painted ${counts.join()}`);
+    context.globalAlpha = 0.5;
+    const faded = [draw("ring"), draw("ring")];
+    check("what is faded is a picture from its first frame on, or its overlapping parts add up and flash", faded[0] === faded[1], `painted ${faded.join()}`);
 };
 
 const sharedChecks = () => {
@@ -51,6 +54,8 @@ const sharedChecks = () => {
     const durations = [0, 250, 30300, 59960, 65200, 3725000].map(durationText);
     check("a time reads as LetsClip writes it", durations.join() === "0s,0.3s,30.3s,1m,1m5.2s,1h2m5s", durations.join());
     check("a count takes its noun, one or many", countText(1, "Hit") === "1 Hit" && countText(3, "Hit") === "3 Hits" && countText(0, "Catch", "Catches") === "0 Catches" && countText(1, "Catch", "Catches") === "1 Catch");
+    const shown = [5000, 5400, 100, 130].map((now) => shownFor("gem", "board", now));
+    check("what is shown counts from new under the next host, whose clock may be behind", shown.join() === "0,400,0,30", shown.join());
 
     check("ten looks, all different", new Set(looks.map((look) => look.colour)).size === 10 && new Set(looks.map((look) => look.shape)).size === 10 && lookOf(11) === looks[1]);
     useLooks({ 0: { shape: 3, colour: 7 }, 1: { shape: 4 }, 2: { shape: 1.5, colour: 2 }, 3: { shape: 10, colour: 0 } });

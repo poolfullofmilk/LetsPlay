@@ -6,8 +6,9 @@ import { between, pick, seeded, shuffle, whole } from "../Random.ts";
 import { lead, zeros } from "../Rounds.ts";
 import { runnerRadius, runnerSpeed, touchesAny } from "../Runner.ts";
 import { beam, block, disc, drawMirrored, fadeDown, flood, line, type Paint, pool, ring, shade, shadow, shape, type Spot, tuft, vignette } from "../Scenery.ts";
-import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, countText, cueTop, domed, drawGlow, drawLayer, drawNotice, drawPop, drawShield, drawZone, ease, fadeFor, gap, hudHeight, popFor, ringGap, strokes, terrain } from "../Theme.ts";
-import { drawBurst } from "../Toon.ts";
+import { alpha, alphas, belowCue, boardHeight, boardWidth, colours, countText, domed, drawGlow, drawLayer, drawPop, drawShield, drawSoon, drawStill, drawZone, ease, fadeFor, gap, hudHeight, popFor, ringGap, strokes, terrain, toldAhead } from "../Theme.ts";
+import { bubbleAt, drawBurst } from "../Toon.ts";
+import { crumbToy, drawDepths, fishToy, frySwim, guestsAhead, jellyToy, pufferToy, sharkToy, whaleToy } from "../Toy/Places/BigFish.ts";
 import { spotsRound, wayRound } from "./Wake.ts";
 
 interface Crossing extends Point {
@@ -111,7 +112,6 @@ export const happenings: { [kind in Happening]: { says: string; lasts: number } 
     puffer: { says: "Puffer Fish", lasts: 7500 },
 };
 export const happensFrom = [11000, 30000, 49000];
-const saidFor = 2400;
 
 export const biteFrom = 1.3;
 export const biteShare = 1 / 5;
@@ -210,11 +210,12 @@ const unleash = (game: BigFishGame, prey: Point, at: number) => {
     game.sharks[game.nextId++] = travel(from, { x: boardWidth - from.x, y: from.y + slope * (boardWidth - from.x * 2) }, at + shark.warn, shark.speed);
 };
 
+const helps = (kind: Happening): boolean => kind === "gold" || kind === "feast";
 const begin = (game: BigFishGame, kind: Happening, here: readonly number[], positions: Positions, at: number, effects: Effect[]) => {
     const { random } = game;
     const heaviest = [...here].sort((one, other) => game.weights[other] - game.weights[one]);
     game.happening = { kind, at };
-    effects.push({ kind: "sound", name: kind === "gold" || kind === "feast" ? "star" : "signal", at });
+    effects.push({ kind: "sound", name: helps(kind) ? "star" : "whistle", at });
     if (kind === "pack") for (const [index, late] of [300, 1500, 2700].entries()) unleash(game, heaviest[index] === undefined ? { x: between(random, 300, 1620), y: between(random, 260, 820) } : positions[heaviest[index]]!, at + late);
     if (kind === "whale") {
         const [side, y] = [random() < 0.5 ? -1 : 1, between(random, 380, 700)];
@@ -406,7 +407,7 @@ const paintDepths = (context: Paint, seed: number, { water, glow, peaks, floor, 
     if (tufts.length) for (let blade = 0; blade < 44; blade++) tuft(context, pick(random, tufts), between(random, 40, 1900), between(random, 996, 1030), between(random, 0.8, 1.9));
 };
 
-const spireOf = ({ x, y, width, height }: Rectangle, out: number, seed: number, taper = 0): Spot[] => {
+const spireOf = ({ x, y, width, height }: Rectangle, out: number, seed: number, taper: number): Spot[] => {
     const random = seeded(seed);
     const top = y === 0;
     const end = top ? height : y;
@@ -471,9 +472,9 @@ const tubes = (context: Paint, colour: string, x: number, y: number, size: numbe
     }
 };
 
-const shelf = (context: Paint, colour: string, x: number, y: number, size: number) => {
+const shelf = (context: Paint, x: number, y: number, size: number) => {
     block(context, terrain.crag, x - 6 * size, y, 12 * size, 34 * size, 4);
-    disc(context, colour, x, y, 52 * size, 13 * size);
+    disc(context, terrain.lava, x, y, 52 * size, 13 * size);
     disc(context, alpha(terrain.sail, 0.3), x - 8 * size, y - 4 * size, 36 * size, 6 * size);
 };
 
@@ -508,7 +509,7 @@ const paintWall = (context: Paint) => {
     brain(context, terrain.bloom, 186, 138, 26);
     coral(context, terrain.tile, 132, 386, 1.35, 0.3);
     anemone(context, terrain.lichen, 60, 470, 1.1);
-    shelf(context, terrain.lava, 150, 630, 1.1);
+    shelf(context, 150, 630, 1.1);
     coral(context, terrain.bloom, 76, 650, 1.2, -0.1);
     brain(context, terrain.lichen, 196, 848, 36);
     tubes(context, terrain.tile, 98, 872, 1.1, 0.06);
@@ -575,7 +576,7 @@ const waters: { [water: string]: Water } = {
             const { x, y, width } = solid;
             disc(context, terrain.moss, x + width / 2, y + 4, width * 0.56, 13);
             for (const [place, across] of [0.18, 0.52, 0.86].entries()) growth(context, x + across * width, y, 0.95, index * 2 + place);
-            shelf(context, terrain.lava, x + width * 0.94, y + 110, 0.7);
+            shelf(context, x + width * 0.94, y + 110, 0.7);
             anemone(context, terrain.bloom, x + width * 0.2, y + 190, 0.7);
         },
         tunnel: (context, den) => {
@@ -845,6 +846,7 @@ const drawVisitor = (context: Paint, kind: Water["visitor"], now: number) => {
 };
 
 const drawSea = (context: Paint, view: BigFishView, now: number) => {
+    if (drawDepths(context, view, now)) return;
     const { water, mirrored, solids } = view;
     drawLayer(context, "bigFish", JSON.stringify([water, mirrored, solids]), (layer) => paintWater(layer, view));
     for (let ray = 0; ray < 5; ray++) {
@@ -904,8 +906,9 @@ const stanceOf = (key: string, spot: Point, weight: number, now: number): Stance
 const drawFish = (context: Paint, { x, y, side, pitch, gone, size: plain, ateAt }: Stance, now: number, tones: { body: string; fins: string; stripes?: string }) => {
     const chew = clamp((now - ateAt) / 220, 0, 1);
     const size = plain * (1 + 0.1 * Math.sin(chew * Math.PI));
-    const swing = Math.sin(gone / 26);
     const facing = side < 0 ? -1 : 1;
+    if (fishToy(context, x, y, { side, turn: pitch * facing, beat: gone / 26, size, chew }, tones)) return;
+    const swing = Math.sin(gone / 26);
     context.save();
     context.translate(x, y);
     context.rotate(pitch * facing);
@@ -947,7 +950,7 @@ const drawFry = (context: Paint, view: BigFishView, now: number) => {
         const size = Math.min(ease((now - shoal.at) / fry.rise), ease((shoal.until + fry.rise - now) / fry.rise));
         if (size <= 0) return [];
         const side = Math.sign(shoal.toX - shoal.x) || 1;
-        return leftOf(shoal).map((index) => ({ ...fryAt(shoal, index, now), side, size: size * (0.95 + (index % 3) * 0.12), beat: Math.sin(now / 70 + index * 2), risen: size >= 1, gold: shoal.gold === true }));
+        return leftOf(shoal).map((index) => ({ ...fryAt(shoal, index, now), side, size: size * (0.95 + (index % 3) * 0.12), beat: Math.sin(now / 70 + index * 2), risen: size >= 1, seen: 0.45 + 0.55 * clamp((size - 0.97) / 0.03, 0, 1), gold: shoal.gold === true }));
     });
     const batch = (colour: string, strength: number, trace: (each: (typeof shown)[number]) => void, gold?: boolean) => {
         for (const risen of [false, true]) {
@@ -961,8 +964,9 @@ const drawFry = (context: Paint, view: BigFishView, now: number) => {
         context.moveTo(x + Math.cos(turn) * wide, y + Math.sin(turn) * wide);
         context.ellipse(x, y, wide, high, turn, 0, Math.PI * 2);
     };
-    batch(colours.chrome, 0.12, ({ x, y, size }) => oval(x, y, 18 * size, 13 * size));
     for (const { x, y, gold } of shown) if (gold) drawGlow(context, x, y, 30, colours.warning);
+    if (frySwim(context, shown, now)) return;
+    batch(colours.chrome, 0.12, ({ x, y, size }) => oval(x, y, 18 * size, 13 * size));
     for (const [gold, tail, body] of [[false, terrain.lava, "#ffb45e"], [true, "#d99a1f", "#ffd84a"]] as const) {
         const big = gold ? 1.3 : 1;
         batch(tail, 1, ({ x, y, side, size, beat }) => {
@@ -975,19 +979,13 @@ const drawFry = (context: Paint, view: BigFishView, now: number) => {
 };
 
 const drawPuffs = (context: Paint, now: number) => {
-    context.strokeStyle = terrain.cap;
-    context.lineWidth = strokes.hair;
     for (const { x, y, at } of puffs) {
         const share = clamp((now - at) / puffFor, 0, 1);
-        context.globalAlpha = 1 - share;
-        context.beginPath();
+        context.globalAlpha = 1 - share ** 2;
         for (let bubble = 0; bubble < 5; bubble++) {
             const [turn, reach] = [bubble * 1.26 + x, 8 + ease(share) * 18];
-            const [left, top, round] = [x + Math.cos(turn) * reach, y + Math.sin(turn) * reach - share * 16, 2.5 + (bubble % 3) * 1.4];
-            context.moveTo(left + round, top);
-            context.arc(left, top, round, 0, Math.PI * 2);
+            bubbleAt(context, x + Math.cos(turn) * reach, y + Math.sin(turn) * reach - share * 16, 0.3 + (bubble % 3) * 0.13);
         }
-        context.stroke();
     }
     context.globalAlpha = 1;
 };
@@ -1016,11 +1014,14 @@ const drawShark = (context: Paint, hunter: Crossing, now: number) => {
     const fins: Spot[][] = [[[22, -30], [-14, -78], [-32, -76], [-30, -26]], [[34, 22], [4, 66], [-16, 66], [-8, 24]]];
     if (now < hunter.at) {
         const share = warned / shark.warn;
+        const pose = Math.round(swing / 3) * 3;
         context.globalAlpha *= alphas.soft * Math.min(1, (1 - share) * 4);
-        at({ x: hunter.x + (to.x - hunter.x) * share, y: hunter.y + (to.y - hunter.y) * share }, () => {
-            for (const part of [tail, ...fins, sharkBody]) shape(context, colours.chrome, part, 12);
-        });
-    } else {
+        at({ x: hunter.x + (to.x - hunter.x) * share, y: hunter.y + (to.y - hunter.y) * share }, () => drawStill(context, `shadow shark ${pose}`, [-16, 0, 340, 200], (still) => {
+            still.filter = "blur(4px)";
+            still.translate(16, 0);
+            for (const part of [tail.map(([x, y]): Spot => [x, x < -100 ? y - swing + pose : y]), ...fins, sharkBody]) shape(still, colours.chrome, part, 12);
+        }));
+    } else if (!sharkToy(context, alongOf(hunter, now), turn, left, now)) {
         at(alongOf(hunter, now), () => {
             for (const part of [tail, ...fins]) shape(context, terrain.slate, part, 12);
             shape(context, terrain.drift, sharkBody, 30);
@@ -1045,12 +1046,16 @@ const drawWhale = (context: Paint, crossing: Crossing, now: number) => {
     for (let streak = 0; streak < 12; streak++) {
         const [pass, down] = [(now / 900 + streak * 0.37) % 1, ((streak * 0.618) % 1) * 2 - 1];
         const left = x + way * (whale.reach - pass * whale.reach * 2.4);
-        line(context, alpha("#ffffff", 0.4 * Math.sin(pass * Math.PI)), strokes.ring, [[left, y + down * whale.half], [left - way * 60, y + down * whale.half + beat * 5], [left - way * 130, y + down * whale.half]]);
+        context.globalAlpha = Math.sin(pass * Math.PI);
+        for (let bubble = 0; bubble < 4; bubble++) bubbleAt(context, left - way * bubble * 40, y + down * whale.half + beat * 5 + Math.sin(bubble * 2.2 + streak) * 9, 0.62 - bubble * 0.12);
     }
+    context.globalAlpha = 1;
+    const tip = Math.atan2(crossing.toY - crossing.y, Math.abs(crossing.toX - crossing.x)) + beat * 0.012;
+    if (whaleToy(context, x, y, way, tip, now)) return;
     context.save();
     context.translate(x, y);
     context.scale(way, 1);
-    context.rotate(Math.atan2(crossing.toY - crossing.y, Math.abs(crossing.toX - crossing.x)) + beat * 0.012);
+    context.rotate(tip);
     disc(context, "rgba(10, 34, 54, 0.16)", -20, 12, 320, 128);
     shape(context, "#35566f", [[-210, -10], [-300, -20 + beat * 12], [-380, -78 + beat * 34], [-352, -8 + beat * 24], [-382, 50 + beat * 34], [-296, 30 + beat * 12], [-206, 34]], 24);
     shape(context, "#4b7794", [[-236, -18], [-120, -92], [60, -118], [220, -84], [300, -18], [288, 40], [180, 92], [20, 100], [-140, 62], [-236, 26]], 70);
@@ -1071,6 +1076,7 @@ const drawJelly = (context: Paint, each: Jelly, now: number) => {
     const beat = Math.sin(now / 300 + each.x);
     const [wide, high] = [jelly.radius * (1.06 + beat * 0.1), jelly.radius * (1 - beat * 0.12)];
     drawGlow(context, x, y, 66, colours.danger);
+    if (jellyToy(context, x, y, beat, now)) return;
     for (let arm = -3; arm <= 3; arm++) line(context, alpha(arm % 2 ? "#ffb3d9" : "#e07ac0", 0.85), 4, [0, 1, 2, 3].map((part): Spot => [x + arm * 8 + Math.sin(now / 260 + part + arm) * part * 3.4, y + high * 0.3 + part * 17]));
     shape(context, "#d95fb0", [[x - wide, y + high * 0.42], [x - wide * 0.94, y - high * 0.3], [x - wide * 0.5, y - high], [x + wide * 0.5, y - high], [x + wide * 0.94, y - high * 0.3], [x + wide, y + high * 0.42], [x + wide * 0.4, y + high * 0.24], [x, y + high * 0.46], [x - wide * 0.4, y + high * 0.24]], 16);
     disc(context, alpha("#ffd3ea", 0.7), x - wide * 0.24, y - high * 0.42, wide * 0.44, high * 0.28, -0.3);
@@ -1082,6 +1088,7 @@ const drawJelly = (context: Paint, each: Jelly, now: number) => {
 
 const drawFlakes = (context: Paint, scattered: Feast, now: number) => {
     const shown = everyFlake.filter((index) => (scattered.left >> index) & 1).map((index) => flakeAt(scattered, index, now)).filter(({ y, at }) => now > at && y < boardHeight - 40);
+    if (crumbToy(context, shown)) return;
     for (const [tone, size, lift] of [["rgba(0, 0, 0, 0.14)", 13, 3], ["#c98d45", 10.5, 0], ["#f4cf8d", 7, -2]] as const) {
         context.fillStyle = tone;
         context.beginPath();
@@ -1099,8 +1106,20 @@ const drawPuffer = (context: Paint, { x, y, at }: Puffer, now: number) => {
     if (share >= 1) {
         const gone = (now - at) / puffer.shows;
         if (gone >= 1) return;
-        drawBurst(context, x, y, puffer.reach, colours.warning, gone * 1.2, 22);
-        for (const late of [0, 0.22]) if (gone > late) ring(context, alpha("#ffffff", 0.7 * (1 - gone)), strokes.bold, x, y, puffer.reach * ease((gone - late) * 1.5));
+        const [far, way] = [puffer.reach * ease(gone * 1.5), x < boardWidth / 2 ? 1 : -1];
+        const wave = context.createRadialGradient(x, y, far * 0.4, x, y, far);
+        for (const [stop, strength] of [[0, 0], [0.75, 0.3], [0.94, 0.62], [1, 0]]) wave.addColorStop(stop, alpha(terrain.cap, strength * (1 - gone)));
+        context.fillStyle = wave;
+        context.fillRect(x - far, y - far, far * 2, far * 2);
+        for (let bubble = 0; bubble < 34; bubble++) {
+            const [turn, share] = [bubble * 2.4, ease(gone * (1 + (bubble % 5) * 0.12))];
+            const reach = puffer.reach * (0.24 + 0.68 * ((bubble * 0.7549) % 1)) * share;
+            context.globalAlpha = 1 - gone ** 2;
+            bubbleAt(context, x + Math.cos(turn) * reach, y + Math.sin(turn) * reach - gone * gone * 50, (0.5 + (bubble % 4) * 0.28) * (0.5 + 0.5 * share));
+        }
+        context.globalAlpha = clamp((1 - gone) * 4, 0, 1);
+        pufferToy(context, x + way * 640 * gone, y - Math.sin(gone * Math.PI) * 150, 92 - 58 * ease(gone * 3), now, way * gone * Math.PI * 2);
+        context.globalAlpha = 1;
         return;
     }
     context.globalAlpha = Math.min(1, share * 5);
@@ -1108,6 +1127,7 @@ const drawPuffer = (context: Paint, { x, y, at }: Puffer, now: number) => {
     ring(context, colours.danger, strokes.thin, x, y, puffer.reach * (1 - share));
     context.globalAlpha = 1;
     const size = 30 + 62 * ease(share) + Math.sin(now / 60) * share * 3;
+    if (pufferToy(context, x, y, size, now)) return;
     for (let spike = 0; spike < 16; spike++) {
         const turn = (spike * Math.PI) / 8;
         line(context, "#b98a2e", 6, [[x + Math.cos(turn) * size * 0.9, y + Math.sin(turn) * size * 0.9], [x + Math.cos(turn) * size * 1.24, y + Math.sin(turn) * size * 1.24]]);
@@ -1126,37 +1146,45 @@ const breamTones = { body: terrain.bloom, fins: terrain.tile, stripes: alpha(ter
 const tonesOf = (slot: number) => ({ body: `color-mix(in srgb, ${lookOf(slot).colour} 64%, ${terrain.snow})`, fins: lookOf(slot).colour });
 
 const drawFishes = (context: Paint, view: BigFishView, { now, positions, you }: DrawPage) => {
+    guestsAhead(context, Object.keys(view.weights).map((slot) => tonesOf(Number(slot))), breamTones);
     if (stancesOf !== view.endsAt) for (const kept of [stances, eaten]) kept.clear();
     stancesOf = view.endsAt;
     const own = you === undefined ? undefined : view.weights[you];
-    const ringAt = ({ x, y }: Point, weight: number, colour: string) => ring(context, colour, strokes.ring, x, y, bodyOf(weight) + gap);
+    const ringAt = ({ x, y, size }: Stance, colour: string) => ring(context, colour, strokes.ring, x, y, size + gap);
     if (view.whale) drawWhale(context, view.whale, now);
     watchFry(view, now);
     drawFry(context, view, now);
+    const stays = view.happening ? ease((view.happening.at + happenings[view.happening.kind].lasts - now) / fadeFor) : 1;
+    context.globalAlpha = stays;
     if (view.feast) drawFlakes(context, view.feast, now);
+    context.globalAlpha = 1;
     drawPuffs(context, now);
     for (const [id, fish] of Object.entries(view.breams)) {
         if (now < fish.at) continue;
-        const spot = breamAt(fish, now);
-        drawFish(context, stanceOf(`bream ${id}`, spot, fish.weight, now), now, breamTones);
-        if (own !== undefined && own > fish.weight) ringAt(spot, fish.weight, colours.good);
+        const stance = stanceOf(`bream ${id}`, breamAt(fish, now), fish.weight, now);
+        drawFish(context, stance, now, breamTones);
+        if (own !== undefined && own > fish.weight) ringAt(stance, colours.good);
     }
     const swimmers = Object.entries(positions ?? {}).flatMap(([key, spot]) => (spot ? [{ slot: Number(key), spot, weight: view.weights[Number(key)] ?? startWeight }] : []));
     for (const { slot, spot, weight } of swimmers.sort((one, other) => Number(one.slot === you) - Number(other.slot === you) || other.weight - one.weight)) {
-        drawFish(context, stanceOf(`player ${slot}`, spot, weight, now), now, tonesOf(slot));
-        if (isSafe(view, slot, now)) drawShield(context, spot.x, spot.y, bodyOf(weight) + ringGap);
-        else if (own !== undefined && slot !== you && bites(view, you!, slot, now)) ringAt(spot, weight, colours.good);
-        else if (own !== undefined && slot !== you && bites(view, slot, you!, now)) ringAt(spot, weight, colours.danger);
+        const stance = stanceOf(`player ${slot}`, spot, weight, now);
+        drawFish(context, stance, now, tonesOf(slot));
+        drawShield(context, slot, (view.struck[slot] ?? -Infinity) + view.safeFor, now, spot.x, spot.y, stance.size + ringGap);
+        if (own === undefined || slot === you || isSafe(view, slot, now)) continue;
+        if (bites(view, you!, slot, now)) ringAt(stance, colours.good);
+        else if (bites(view, slot, you!, now)) ringAt(stance, colours.danger);
     }
+    context.globalAlpha = stays;
     for (const each of view.jellies) drawJelly(context, each, now);
+    context.globalAlpha = 1;
     if (view.puffer) drawPuffer(context, view.puffer, now);
     for (const hunter of Object.values(view.sharks)) drawShark(context, hunter, now);
     for (const { by, victim, worth, lost, x, y, at } of view.bites) {
         drawBurst(context, x, y, 70 + lost * 3, by === null ? colours.danger : lookOf(by).colour, (now - at) / popFor);
-        if (by !== null) drawPop(context, `+${worth}`, x, y - 44, now - at, lookOf(by).colour);
+        if (by !== null && worth > 0) drawPop(context, `+${worth}`, x, y - 44, now - at, lookOf(by).colour);
         if (victim !== null && victim === you) drawPop(context, `-${lost}`, x, y + 44, now - at, colours.danger);
     }
-    if (view.happening && now >= view.happening.at && now < view.happening.at + saidFor) drawNotice(context, { text: happenings[view.happening.kind].says, top: cueTop });
+    if (view.happening) drawSoon(context, happenings[view.happening.kind].says, view.happening.at + toldAhead - now, toldAhead, helps(view.happening.kind) ? colours.tonal : undefined);
 };
 
 const thought = (view: BigFishView, { slot, now, at, positions, luck }: BotPage) => {
@@ -1209,8 +1237,13 @@ export default {
     track: "jungle",
     mouse: "run",
     air: "bubbles",
-    level: true,
     noticeTop: belowCue,
+    level: true,
+    luckySpots: ({ solids, den }) => {
+        const spots: Point[] = [];
+        for (let x = 160; x <= boardWidth - 160; x += 80) for (let y = 220; y <= 860; y += 80) if (!touchesAny({ x, y }, 80, [...solids, den])) spots.push({ x, y });
+        return spots;
+    },
 
     start: (slots, random, goAt): BigFishGame => {
         const water = pick(random, Object.keys(waters));
@@ -1226,7 +1259,7 @@ export default {
             den,
             denned: [],
             safeFor: safeWith(slots.length),
-            starts: spotsRound(slots, { x: boardWidth / 2, y: 500 }, 760, 310, [...solids, den], 56),
+            starts: spotsRound(shuffle(random, slots), { x: boardWidth / 2, y: 500 }, 760, 310, [...solids, den], 56),
             nextId: 0,
             shoals: {},
             shoalAt: goAt,
@@ -1303,7 +1336,7 @@ export default {
 
     marks: (game, now) => Object.fromEntries(game.slots.filter((slot) => now < (game.struck[slot] ?? -Infinity) + stunFor).map((slot) => [slot, { stunned: true }])),
 
-    control: (view, slot): Control => ({ mode: "run", at: view.starts[slot], speed: speedOf(view.weights[slot] ?? startWeight), walls: solidsFor(view, slot) }),
+    control: (view, slot): Control => ({ mode: "run", faceless: true, at: view.starts[slot], speed: speedOf(view.weights[slot] ?? startWeight), walls: solidsFor(view, slot) }),
 
     bot: (view, page) => thought(view, page),
 
@@ -1313,12 +1346,6 @@ export default {
     },
 
     scoreOf: (view, slot) => `${view.weights[slot] ?? startWeight} kg`,
-
-    luckySpots: ({ solids, den }) => {
-        const spots: Point[] = [];
-        for (let x = 160; x <= boardWidth - 160; x += 80) for (let y = 220; y <= 860; y += 80) if (!touchesAny({ x, y }, 80, [...solids, den])) spots.push({ x, y });
-        return spots;
-    },
 
     done: (game, now) => now >= game.endsAt,
 

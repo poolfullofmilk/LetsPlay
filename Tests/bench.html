@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <title>Toy Bench</title>
+</head>
+
+<body>
+    <script type="module">
+        const load = (name) => import(`/JS/Games/${name}.js`);
+        const [mould, stage] = await Promise.all([load("Toy/Mould"), load("Toy/Stage")]);
+        Object.assign(window, { load, mould, stage });
+        window.png = (picture, wide = picture.width, high = picture.height) => {
+            const canvas = document.createElement("canvas");
+            Object.assign(canvas, { width: wide, height: high });
+            canvas.getContext("2d").drawImage(picture, 0, 0, wide, high);
+            return canvas.toDataURL("image/png");
+        };
+        window.settled = () => {
+            const { gl } = stage.stage();
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        };
+        document.title = "Ready";
+    </script>
+</body>
+
+</html>

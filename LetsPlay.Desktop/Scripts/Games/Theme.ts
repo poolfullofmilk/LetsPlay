@@ -3,15 +3,25 @@ import { clamp } from "./Geometry.ts";
 import { traceSoft } from "./Outline.ts";
 import { drawBurst } from "./Toon.ts";
 import { drawMarker, drawMarkers, lookOf } from "./Players.ts";
+import { quality, qualityName } from "./Quality.ts";
+import { focus } from "./Toy/Focus.ts";
+import { noteThing } from "./Toy/Light.ts";
+import { rgbaOf } from "./Toy/Mould.ts";
+import { drawRecorded, isRecording, pose, recorded } from "./Toy/Record.ts";
+import { gem, gemIn } from "./Toy/Pieces.ts";
+import type { Mood } from "./Toy/Stage.ts";
+import type { Build, Used } from "./Toy/Toys.ts";
+import { drawToy, drawToyLayer, hasLayer, isAnswered, isStopgap, lackedIn, sweep, use } from "./Toy/Toys.ts";
+import { drawWeather } from "./Toy/Weather.ts";
 
 export const boardWidth = 1920;
 export const boardHeight = 1080;
 export const hudHeight = 72;
 export const middle = { x: boardWidth / 2, y: boardHeight / 2 };
 
-export const alpha = (colour: string, share: number): string => `${colour}${Math.round(share * 255).toString(16).padStart(2, "0")}`;
+export const alpha = (colour: string, share: number): string => (colour.length === 7 && colour[0] === "#" ? `${colour}${Math.round(Math.min(1, Math.max(0, share)) * 255).toString(16).padStart(2, "0")}` : `rgb(from ${colour} r g b / ${share})`);
 
-export const alphas = { tint: 0.2, faded: 0.35, soft: 0.6, others: 0.8 };
+export const alphas = { tint: 0.2, ghost: 0.28, faded: 0.35, soft: 0.6, others: 0.8 };
 
 const hues = { accentBlue: "#3d8bfd", warning: "#f5b544", danger: "#f64e62", good: "#0bba83" };
 export const colours = {
@@ -152,7 +162,7 @@ interface Hud {
     notice?: Notice | null;
 }
 
-export const scoresAt = { x: 1650, y: hudHeight / 2, reach: 36 };
+export const scoresAt = { x: 1650, trail: 1832, y: hudHeight / 2, reach: 36 };
 
 export const fadeFor = 150;
 export const pressFor = 120;
@@ -163,13 +173,13 @@ export const fadeOutFor = 1000;
 
 const hurryFor = 10000;
 
-export const font = (size: number, weight = 400): string => `${weight} ${size}px Nunito, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+export const font = (size: number, weight: number): string => `${weight} ${size}px Nunito, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
 
 const namesFrom = 0xe000;
 const nameEnd = "\uE010";
 const nameParts = /([\uE000-\uE009][^\uE010]*\uE010?)/;
 export const named = (slot: number, name: string): string => `${String.fromCharCode(namesFrom + slot)}${name}${nameEnd}`;
-const plainOf = (text: string) => text.replace(/[\uE000-\uE010]/g, "");
+export const plainOf = (text: string) => text.replace(/[\uE000-\uE010]/g, "");
 
 const newCanvas = (): HTMLCanvasElement | undefined => {
     const canvas = globalThis.document?.createElement?.("canvas");
@@ -177,21 +187,41 @@ const newCanvas = (): HTMLCanvasElement | undefined => {
     return canvas;
 };
 
-const glows = new Map<string, HTMLCanvasElement>();
-const glowsKept = 80;
+interface Painted extends Used {
+    canvas: HTMLCanvasElement;
+}
+const empty = ({ canvas }: Painted): void => void (canvas.width = 0);
+const keep = (all: Map<string, Painted>, most: number, key: string, canvas: HTMLCanvasElement): Painted => {
+    let held = canvas.width * canvas.height;
+    for (const { canvas: { width, height } } of all.values()) held += width * height;
+    for (const [oldest, old] of all) {
+        if (held <= most) break;
+        held -= old.canvas.width * old.canvas.height;
+        all.delete(oldest);
+        empty(old);
+    }
+    const kept = { canvas, used: performance.now(), isShared: false };
+    all.set(key, kept);
+    return kept;
+};
+
+const glows = new Map<string, Painted>();
+const glowPixels = 3e6;
 const glowStep = 16;
 const glowOf = (text: string, size: number, weight: number, width: number) => {
     const key = `${size} ${weight} ${text}`;
     const known = glows.get(key);
-    if (known) return known;
+    if (known) {
+        use(known);
+        return known.canvas;
+    }
     const canvas = newCanvas();
     const own = canvas?.getContext("2d");
     if (!canvas || !own) return null;
     Object.assign(canvas, { width: Math.ceil(width + size * 2), height: Math.ceil(size * 3) });
     Object.assign(own, { font: font(size, weight), textAlign: "center", textBaseline: "middle", lineJoin: "round", strokeStyle: "#000000", lineWidth: Math.min(size, sizes.heading) * 0.28, shadowColor: "rgba(0, 0, 0, 0.3)", shadowBlur: Math.min(size, sizes.heading) * 0.3, shadowOffsetX: canvas.width });
     own.strokeText(text, -canvas.width / 2, canvas.height / 2);
-    if (glows.size >= glowsKept) glows.delete(glows.keys().next().value!);
-    if (globalThis.document.fonts?.status !== "loading") glows.set(key, canvas);
+    if (globalThis.document.fonts?.status !== "loading") keep(glows, glowPixels, key, canvas);
     return canvas;
 };
 
@@ -274,9 +304,27 @@ export const shownFor = (role: string, what: string | number | null, now: number
         return 0;
     }
     const last = showing.get(role);
-    if (last?.what === what) return now - last.since;
+    if (last?.what === what && last.since <= now) return now - last.since;
     showing.set(role, { what, since: now });
     return 0;
+};
+
+const glides = new Map<string, { at: number; share: number }>();
+export const glideOf = (role: string, isOn: boolean, now: number, inFor = fadeFor, outFor = inFor, first = Number(isOn)): number => {
+    const last = glides.get(role);
+    const share = last && last.at <= now && now - last.at < 1000 ? clamp(last.share + (now - last.at) / (isOn ? inFor : -outFor), 0, 1) : first;
+    glides.delete(role);
+    glides.set(role, { at: now, share });
+    if (glides.size > 999) glides.delete(glides.keys().next().value!);
+    return share;
+};
+
+const phases = new Map<string, { at: number; phase: number }>();
+export const phaseOf = (role: string, pace: number, now: number): number => {
+    const last = phases.get(role);
+    const phase = last && last.at <= now ? last.phase + (now - last.at) * pace : now * pace;
+    phases.set(role, { at: now, phase });
+    return phase;
 };
 
 export const drawShadowOf = (context: CanvasRenderingContext2D, depth: Depth, outline: () => void): void => {
@@ -302,7 +350,7 @@ const shadowOf = (context: CanvasRenderingContext2D, boxes: readonly Box[], dept
     const half = (value: number) => Math.round(value * 2) / 2;
     const placed = boxes.map((box) => [half(box.x - left - wide / 2), half(box.y - top - tall / 2), Math.round(box.width), Math.round(box.height), Math.round(box.radius)] as const);
     const room = shadowRoom(depth);
-    drawStill(context, `shadow ${depth.blur} ${depth.alpha} ${placed.join(" ")}`, [left + wide / 2, top + tall / 2, wide + room, tall + room], (still) => drawShadowOf(still, depth, () => placed.forEach((box) => still.roundRect(...box))), 1);
+    drawStill(context, `shadow ${depth.blur} ${depth.alpha} ${placed.join(" ")}`, [left + wide / 2, top + tall / 2, wide + room, tall + room], (still) => drawShadowOf(still, depth, () => placed.forEach((box) => still.roundRect(...box))), 5 / depth.blur);
 };
 
 export const drawShadows = (context: CanvasRenderingContext2D, boxes: readonly Box[], depth: Depth = depths.slight): void => {
@@ -317,6 +365,7 @@ export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box
     if (!boxes.length) return;
     if (depth) drawShadows(context, boxes, depth);
     for (const box of boxes) {
+        noteThing(context, box.x + box.width / 2, box.y + box.height / 2, box.width / 2, box.height / 2, -9);
         context.beginPath();
         context.roundRect(box.x, box.y, box.width, box.height, box.radius);
         for (const colour of [fill, box.tint]) {
@@ -325,6 +374,57 @@ export const drawBoxes = (context: CanvasRenderingContext2D, boxes: readonly Box
             context.fill();
         }
     }
+};
+
+export const slabs = { rim: 4, lip: 5, radius: 18, deep: "#171b2a", plain: "#56607f" };
+export const medals = ["#ffc93c", "#cbd5e1", "#e0935a"];
+export const plates = { edge: 12, gap: 8, most: 410, wide: 309, tall: 70, low: 4, up: 8 };
+export const paces = { fly: 700, flyEvery: 70, count: 420, deal: 280, dealEvery: 45, sweep: 900, word: 1400, raise: 220 };
+const shaded: { [colour: string]: string } = { "#ffe04a": "#f2a227" };
+export const shadeOf = (colour: string, share: number): string => `color-mix(in srgb, ${shaded[colour] ?? colour} ${share * 100}%, black)`;
+export const deepOf = (colour: string, share = 0.32): string => `color-mix(in srgb, ${shaded[colour] ?? colour} ${share * 100}%, ${slabs.deep})`;
+
+const sheetOf = (context: CanvasRenderingContext2D, colour: string, top: number, low: number): CanvasGradient => {
+    const sheet = context.createLinearGradient(0, top, 0, low);
+    sheet.addColorStop(0, `color-mix(in srgb, ${colour} 74%, white)`);
+    sheet.addColorStop(0.4, colour);
+    sheet.addColorStop(1, shadeOf(colour, 0.86));
+    return sheet;
+};
+
+export const drawSlab = (context: CanvasRenderingContext2D, { x, y, width, height, radius }: Box, colour: string, { body = deepOf(colour), rim = slabs.rim, lip = slabs.lip, depth = depths.slight }: { body?: string; rim?: number; lip?: number; depth?: Depth } = {}): void => {
+    const [wide, tall] = [Math.round(width), Math.round(height)];
+    const room = shadowRoom(depth);
+    drawStill(context, `slab ${colour} ${body} ${wide} ${tall} ${radius} ${rim} ${lip} ${depth.blur}`, [x + width / 2, y + height / 2, wide + room, tall + room], (still) => {
+        const fill = (paint: string | CanvasGradient, inset: number, low: number) => {
+            still.fillStyle = paint;
+            still.beginPath();
+            still.roundRect(inset - wide / 2, inset - tall / 2, wide - inset * 2, tall - low - inset * 2, Math.max(0, radius - inset));
+            still.fill();
+        };
+        drawShadowOf(still, depth, () => still.roundRect(-wide / 2, -tall / 2, wide, tall, radius));
+        fill(shadeOf(colour, 0.58), 0, 0);
+        fill(sheetOf(still, colour, -tall / 2, tall / 2 - lip), 0, lip);
+        fill(`color-mix(in srgb, ${body} 72%, black)`, rim, lip);
+        fill(sheetOf(still, body, -tall / 2 - tall * 0.4, tall / 2), rim + 1, lip);
+    });
+};
+
+const wordRim = 0.26;
+export const drawWord = (context: CanvasRenderingContext2D, text: string, x: number, y: number, { size = sizes.heading, colour = slabs.deep, fill = "#ffffff", align = "center" }: { size?: number; colour?: string; fill?: string; align?: "left" | "center" | "right" } = {}): void => {
+    const width = textWidth(context, text, size, 900);
+    drawStill(context, `word ${size} ${colour} ${fill} ${text}`, [x + width * (align === "left" ? 0.5 : align === "right" ? -0.5 : 0), y, width + size * 1.4, size * 2.2], (still) => {
+        const middle = size * capitalsAbove;
+        Object.assign(still, { font: font(size, 900), textAlign: "center", textBaseline: "middle", lineJoin: "round" });
+        castShadows(still, 0.4);
+        still.lineWidth = size * wordRim;
+        still.strokeStyle = colour;
+        still.strokeText(text, 0, middle + size * 0.05);
+        castShadows(still, 0);
+        still.strokeText(text, 0, middle);
+        still.fillStyle = fill;
+        still.fillText(text, 0, middle);
+    });
 };
 
 export const drawPicture = (context: CanvasRenderingContext2D, picture: CanvasImageSource | null | undefined, x: number, y: number, width: number, height: number, radius: number | number[]): void => {
@@ -343,24 +443,36 @@ export const softLines = (context: CanvasRenderingContext2D): void => {
     context.lineJoin = "round";
 };
 
-const layers = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
+const layers = new Map<string, Painted & { key: string; lacked: string[] }>();
 
-const daylight = 1.78;
+export const daylight = 1.78;
+export const gradedBy = (brightness = daylight): string => `brightness(${brightness}) saturate(1.45)`;
 
 export const castShadows = (layer: CanvasRenderingContext2D, strength = 0.15): void => void Object.assign(layer, { shadowColor: `rgba(0, 0, 0, ${strength})`, shadowBlur: 11 * layer.getTransform().a });
 
-export const overLayer: { first: boolean; draw: (() => void) | null } = { first: true, draw: null };
+export const overLayer: { first: boolean; draw: (() => void) | null; last: (() => void) | null } = { first: true, draw: null, last: null };
 
-const layersKept = 8;
-const finestWidth = 2560;
-export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: string, paint: (layer: CanvasRenderingContext2D) => void, brightness: number | null = daylight): void => {
+export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: string, paint: (layer: CanvasRenderingContext2D) => void, brightness: number | null = daylight, mend?: (layer: CanvasRenderingContext2D, before: string) => void): void => {
     const { width, height } = context.canvas;
-    const sized = `${key} ${width} ${height}`;
+    const finish = () => {
+        overLayer.first = false;
+        const over = overLayer.draw;
+        overLayer.draw = null;
+        over?.();
+    };
+    const style = {};
+    if (brightness && drawToyLayer(context, `flat ${role}`, key, recorded(paint, brightness, true, style), style)) return finish();
+    const sized = `${key} ${width} ${height} ${qualityName()} ${focus.weather}`;
     let layer = layers.get(role);
-    if (layer?.key !== sized) {
+    if (mend && layer && layer.key !== sized && layer.canvas.width === width && layer.canvas.height === height) {
+        const { canvas, key: before } = layer;
+        layer.lacked.push(...lackedIn(() => mend(canvas.getContext("2d")!, before)));
+        layer.key = sized;
+    }
+    if (layer?.key !== sized || (layer.lacked.length && layer.lacked.every(isAnswered))) {
         const canvas = layer?.canvas ?? newCanvas();
         const painted = brightness ? newCanvas() : canvas;
-        const finer = brightness && width <= finestWidth ? 2 : 1;
+        const finer = brightness && width <= quality().widest && !isStopgap() ? 2 : 1;
         const own = painted?.getContext("2d");
         if (!canvas || !painted || !own) return paint(context);
         Object.assign(painted, { width: width * finer, height: height * finer });
@@ -368,72 +480,104 @@ export const drawLayer = (context: CanvasRenderingContext2D, role: string, key: 
         own.setTransform(a * finer, b * finer, c * finer, d * finer, 0, 0);
         softLines(own);
         castShadows(own, brightness ? undefined : 0);
-        paint(own);
+        const lacked = lackedIn(() => paint(own));
         castShadows(own, 0);
         if (brightness) {
             own.resetTransform();
             own.globalCompositeOperation = "copy";
-            own.filter = `brightness(${brightness}) saturate(1.45)`;
+            own.filter = gradedBy(brightness);
             own.drawImage(painted, 0, 0);
             Object.assign(canvas, { width, height });
             canvas.getContext("2d")!.drawImage(painted, 0, 0, width, height);
             painted.width = 0;
         }
-        layer = { key: sized, canvas };
+        layer = { key: sized, canvas, lacked, used: 0, isShared: layer?.isShared ?? false };
+        layers.set(role, layer);
     }
-    layers.delete(role);
-    layers.set(role, layer);
-    if (layers.size > layersKept) layers.delete(layers.keys().next().value!);
+    use(layer);
     const { e: across, f: down } = context.getTransform();
     context.save();
     context.resetTransform();
     if (overLayer.first && (across || down)) context.drawImage(layer.canvas, 0, 0);
     context.drawImage(layer.canvas, Math.round(across), Math.round(down));
     context.restore();
-    overLayer.first = false;
-    const over = overLayer.draw;
-    overLayer.draw = null;
-    over?.();
+    finish();
+};
+export const drawJoined = (context: CanvasRenderingContext2D, role: string, wanted: readonly (readonly [role: string, key: string, build: Build, style?: Partial<Mood>])[]): boolean => {
+    const lay = (onto: CanvasRenderingContext2D) => wanted.map(([own, key, build, style]) => drawToyLayer(onto, own, key, build, style)).every(Boolean);
+    if (!wanted.every(([own, key]) => hasLayer(context, own, key))) return lay(context);
+    drawLayer(context, role, wanted.map(([, key]) => key).join(" | "), lay, null);
+    drawWeather(context);
+    return true;
 };
 
-const stills = new Map<string, HTMLCanvasElement>();
+const stills = new Map<string, Painted>();
 const asked = new Set<string>();
 const askedKept = 400;
+const layerPixels = 30e6;
 const stillPixels = 24e6;
+export const tidyPainted = (): void => {
+    const canvasOf = ({ canvas }: Painted) => canvas;
+    sweep(layers, layerPixels, canvasOf, empty);
+    sweep(stills, stillPixels, canvasOf, empty);
+    sweep(glows, glowPixels, canvasOf, empty);
+};
+export let within = false;
+export let pulled = 1;
+export const swell = (context: CanvasRenderingContext2D, x: number, y: number, scale: number, paint: () => void, turn = 0): void => {
+    const before = pulled;
+    pulled *= Math.abs(scale);
+    context.save();
+    context.translate(x, y);
+    context.rotate(turn);
+    context.scale(scale, scale);
+    try {
+        paint();
+    } finally {
+        context.restore();
+        pulled = before;
+    }
+};
+
 export const drawStill = (context: CanvasRenderingContext2D, key: string, [x, y, wide, tall, up = 0]: readonly [x: number, y: number, wide: number, tall: number, up?: number], paint: (still: CanvasRenderingContext2D) => void, finer = 2): void => {
+    if (drawRecorded(context, key, x, y, [wide, tall, up], paint, finer)) return;
     const { a, b } = context.getTransform();
+    if (Math.hypot(a, b) < 0.01) return;
     const board = context.canvas.width / boardWidth || 1;
-    const grown = 2 ** (Math.ceil(Math.log2(Math.hypot(a, b) / board) * 4 - 0.01) / 4);
-    const scale = board * grown * (context.canvas.width > finestWidth ? 1 : finer);
+    const grown = 2 ** (Math.ceil(Math.log2(Math.hypot(a, b) / board / pulled) * 4 - 0.01) / 4);
+    const scale = board * grown * (context.canvas.width > quality().widest ? Math.min(1, finer) : finer);
+    if (!(wide * tall * scale)) return;
     const sized = `${key} ${scale.toFixed(2)}`;
-    let still = stills.get(sized);
+    let still = within ? undefined : stills.get(sized);
     if (!still) {
         if (asked.size > askedKept) asked.clear();
-        still = asked.delete(sized) ? newCanvas() : void asked.add(sized);
-        const own = still?.getContext("2d");
-        if (!still || !own) {
-            context.save();
-            context.translate(x, y);
-            paint(context);
-            return context.restore();
+        const canvas = within ? undefined : asked.delete(sized) || context.globalAlpha < 1 ? newCanvas() : void asked.add(sized);
+        const own = canvas?.getContext("2d");
+        const inner = within;
+        within = true;
+        try {
+            if (!canvas || !own) {
+                context.save();
+                context.translate(x, y);
+                paint(context);
+                return context.restore();
+            }
+            Object.assign(canvas, { width: Math.ceil(wide * scale), height: Math.ceil(tall * scale) });
+            own.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2 + up * scale);
+            softLines(own);
+            paint(own);
+        } finally {
+            within = inner;
         }
-        Object.assign(still, { width: Math.ceil(wide * scale), height: Math.ceil(tall * scale) });
-        own.setTransform(scale, 0, 0, scale, still.width / 2, still.height / 2 + up * scale);
-        softLines(own);
-        paint(own);
-        let held = still.width * still.height;
-        for (const kept of stills.values()) held += kept.width * kept.height;
-        for (const [oldest, { width, height }] of stills) {
-            if (held <= stillPixels) break;
-            stills.delete(oldest);
-            held -= width * height;
-        }
+        still = keep(stills, stillPixels, sized, canvas);
     }
+    use(still);
     stills.delete(sized);
     stills.set(sized, still);
-    const [width, height] = [still.width / scale, still.height / scale];
+    const { canvas } = still;
+    const [width, height] = [canvas.width / scale, canvas.height / scale];
     context.imageSmoothingQuality = "low";
-    context.drawImage(still, x - width / 2, y - up - height / 2, width, height);
+    context.drawImage(canvas, x - width / 2, y - up - height / 2, width, height);
     context.imageSmoothingQuality = "high";
 };
 
@@ -455,7 +599,14 @@ export const drawZone = (context: CanvasRenderingContext2D, x: number, y: number
     context.stroke();
 };
 
-export const drawShield = (context: CanvasRenderingContext2D, x: number, y: number, radius: number): void => drawZone(context, x, y, radius, colours.accent, colours.tonal, strokes.thin);
+export const drawShield = (context: CanvasRenderingContext2D, role: string | number, until: number, now: number, x: number, y: number, radius: number): void => {
+    const share = ease(glideOf(`shield ${role}`, now < until - fadeFor, now, fadeFor, fadeFor, 0));
+    if (!share) return;
+    const before = context.globalAlpha;
+    context.globalAlpha = before * share;
+    drawZone(context, x, y, radius * (0.6 + 0.4 * share), colours.accent, colours.tonal, strokes.thin);
+    context.globalAlpha = before;
+};
 
 export const drawGlow = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string): void => {
     const glow = context.createRadialGradient(x, y, 0, x, y, radius);
@@ -467,11 +618,34 @@ export const drawGlow = (context: CanvasRenderingContext2D, x: number, y: number
     context.fill();
 };
 
+interface Dome extends CanvasGradient {
+    tone?: string;
+}
+const domeTones = new Map<string, readonly [string, string]>();
+const domeTonesOf = (colour: string): readonly [string, string] => {
+    let tones = domeTones.get(colour);
+    if (tones) return tones;
+    if (colour.startsWith("#")) {
+        const [red, green, blue, strength] = rgbaOf(colour);
+        const mixed = (share: number, light: number) => {
+            const whole = 1 - share * (1 - strength);
+            const [r, g, b] = [red, green, blue].map((part) => Math.round(((part * strength * share + light * (1 - share)) / whole) * 255));
+            return `rgba(${r}, ${g}, ${b}, ${whole})`;
+        };
+        tones = [mixed(0.72, 1), mixed(0.82, 0)];
+    } else tones = [`color-mix(in srgb, ${colour} 72%, white)`, `color-mix(in srgb, ${colour} 82%, black)`];
+    if (domeTones.size > 500) domeTones.clear();
+    domeTones.set(colour, tones);
+    return tones;
+};
+export const toneOf = (colour: string | CanvasGradient): string | undefined => (typeof colour === "string" ? colour : (colour as Dome).tone);
 export const domed = (context: CanvasRenderingContext2D, colour: string, x: number, y: number, reach: number): CanvasGradient => {
-    const light = context.createRadialGradient(x - reach * 0.45, y - reach * 0.55, 0, x, y, reach * 1.35);
-    light.addColorStop(0, `color-mix(in srgb, ${colour} 72%, white)`);
+    const light: Dome = context.createRadialGradient(x - reach * 0.45, y - reach * 0.55, 0, x, y, reach * 1.35);
+    light.tone = colour;
+    const [bright, dark] = domeTonesOf(colour);
+    light.addColorStop(0, bright);
     light.addColorStop(0.5, colour);
-    light.addColorStop(1, `color-mix(in srgb, ${colour} 82%, black)`);
+    light.addColorStop(1, dark);
     return light;
 };
 
@@ -535,6 +709,8 @@ const facets: [shade: string, corners: [along: number, down: number][]][] = [
 ];
 
 export const drawGem = (context: CanvasRenderingContext2D, x: number, y: number, reach: number, colour: string = colours.warning): void => {
+    if (isRecording(context)) return pose(context, `gem ${colour}`, (loose) => gemIn(loose, colour), x, y, 24, reach / 18);
+    if (drawToy(context, `gem ${colour}`, x, y, [46, 44], gem(colour), { size: reach / 18, floats: true })) return;
     drawShadowOf(context, depths.slight, () => traceGem(context, x, y, reach));
     context.beginPath();
     traceGem(context, x, y, reach);
@@ -552,13 +728,13 @@ export const drawGem = (context: CanvasRenderingContext2D, x: number, y: number,
 };
 
 export const popFor = 600;
+export const leaveFor = 240;
 export const popRise = 40;
 export const drawPop = (context: CanvasRenderingContext2D, text: string, x: number, y: number, age: number, colour: string): void => {
     if (age < 0 || age >= popFor) return;
-    const share = ease(age / popFor);
     const base = context.globalAlpha;
-    context.globalAlpha = base * (1 - share);
-    drawText(context, text, x, y - share * popRise, { size: sizes.body, weight: 700, colour, align: "center" });
+    context.globalAlpha = base * clamp(2 - (2 * age) / popFor, 0, 1);
+    drawPlate(context, text, x, y - ease(age / popFor) * popRise, sizes.label, null, `color-mix(in srgb, ${colour} 80%, white)`);
     context.globalAlpha = base;
 };
 
@@ -625,7 +801,7 @@ const drawScrims = (context: CanvasRenderingContext2D): void => {
 };
 
 export const namedPills = 8;
-export const pillBoxes = (count: number): Box[] => {
+const pillBoxes = (count: number): Box[] => {
     const apart = gap * 2;
     const width = Math.min(320, (boardWidth - edge * 2 - (count - 1) * apart) / count);
     const left = (boardWidth - (count * width + (count - 1) * apart)) / 2;
@@ -635,13 +811,14 @@ export const pillBoxes = (count: number): Box[] => {
 export const pillsAt = new Map<number, Box>();
 
 const cheerFor = 650;
-const counted = new Map<number, { value: string; at: number; gain: number }>();
-const cheerOf = (slot: number, value: string): { cheer: number; gain: number } => {
-    const last = counted.get(slot);
-    const gain = last ? parseFloat(value) - parseFloat(last.value) : 0;
-    if (last?.value !== value) counted.set(slot, { value, gain, at: gain > 0 ? performance.now() : -Infinity });
-    const shown = counted.get(slot)!;
-    return { cheer: (performance.now() - shown.at) / cheerFor, gain: shown.gain };
+const restFor = 2600;
+const counted = new Map<number, { value: number; from: number; gain: number; at: number; isRare: boolean }>();
+const cheerOf = (slot: number, value: number): { cheer: number; gain: number; isRare: boolean } => {
+    const now = performance.now();
+    const last = counted.get(slot) ?? { value, from: value, gain: 0, at: -Infinity, isRare: false };
+    const shown = value >= last.value + 1 && now - last.at >= cheerFor ? { value, from: last.value, gain: value - last.value, at: now, isRare: now - last.at >= restFor } : { ...last, value, gain: Math.max(last.gain, value - last.from) };
+    counted.set(slot, shown);
+    return { cheer: (now - shown.at) / cheerFor, gain: shown.gain, isRare: shown.isRare };
 };
 
 const scoreLeft = markers.card * 2 + ringGap;
@@ -652,7 +829,8 @@ const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePil
     scores.forEach((score, place) => {
         const box = boxes[place];
         pillsAt.set(score.slot, box);
-        const { cheer, gain } = cheerOf(score.slot, String(score.value));
+        const text = String(score.value);
+        const { cheer, gain, isRare } = cheerOf(score.slot, /%$|^\d+(?:st|nd|rd|th)|Hits?$/.test(text) ? NaN : parseFloat(text));
         const jump = cheer < 1 ? Math.sin(cheer * Math.PI) : 0;
         if (score.tint) drawBoxes(context, [{ ...box, x: box.x - 14, width: box.width + 28 }], { fill: score.tint, depth: null });
         if (score.active) {
@@ -665,14 +843,14 @@ const drawScores = (context: CanvasRenderingContext2D, scores: readonly ScorePil
         context.roundRect(box.x, box.y + box.height - strokes.ring, box.width, strokes.ring, strokes.ring / 2);
         context.fill();
         drawMarker(context, score.slot, box.x + markers.card, middle - jump * 14, markers.card * (1 + jump * 0.3));
-        drawBurst(context, box.x + box.width - 20, middle, 90, lookOf(score.slot).colour, cheer);
-        if (score.slot === you && Number.isInteger(gain)) drawPop(context, `+${gain}`, box.x + box.width - 14, box.y - 6, cheer * popFor, colours.warning);
-        if (score.out) context.globalAlpha = alphas.soft;
 
         const state = score.note ?? (score.out && score.value !== "Out" ? "Out" : null);
         const awayWidth = state ? textWidth(context, state, sizes.label, 700) + 12 : 0;
-        const value = fitText(context, String(score.value), box.width - scoreLeft - awayWidth, sizes.title, 700);
+        const value = fitText(context, text, box.width - scoreLeft - awayWidth, sizes.title, 700);
         const valueWidth = textWidth(context, value, sizes.title, 700);
+        if (isRare) drawBurst(context, box.x + box.width - valueWidth / 2, middle, 90, lookOf(score.slot).colour, cheer, 12, valueWidth / 2 + 18);
+        if (score.slot === you && Number.isInteger(gain)) drawPop(context, `+${gain}`, box.x + box.width - 14, box.y - 6, cheer * popFor, colours.warning);
+        if (score.out) context.globalAlpha = alphas.soft;
         drawText(context, value, box.x + box.width, middle - jump * 8, { size: sizes.title * (1 + jump * 0.35), weight: 700, align: "right" });
         const room = box.width - scoreLeft - valueWidth - 12 - awayWidth;
         const name = count <= namedPills && room > 40 ? fitText(context, score.name ?? "", room, sizes.body, 600) : "";
@@ -688,8 +866,9 @@ export const goFor = 600;
 
 const drawCount = (context: CanvasRenderingContext2D, text: string, age: number): void => {
     const radius = sizes.huge;
-    const shown = ease(age / fadeFor);
-    context.globalAlpha = text === String(countFrom) ? shown : 1;
+    const left = text === "Go" ? ease((goFor - age) / fadeFor) : 1;
+    const shown = left * ease(age / fadeFor);
+    context.globalAlpha = alphas.soft * (text === String(countFrom) ? shown : left);
     drawBoxes(context, [{ x: boardWidth / 2 - radius, y: boardHeight / 2 - radius, width: radius * 2, height: radius * 2, radius }], { fill: colours.chrome, depth: depths.panel });
     context.globalAlpha = shown;
     drawText(context, text, boardWidth / 2, boardHeight / 2, { size: text.length > 2 ? sizes.display : sizes.huge, weight: 700, align: "center" });
@@ -701,14 +880,25 @@ export const drawCountdown = (context: CanvasRenderingContext2D, left: number): 
     else if (left <= 0 && -left < goFor) drawCount(context, "Go", -left);
 };
 
-export const noticeLog = { bottom: 0 };
+export const noticeLog = { bottom: 0, lit: [] as (Box & { share: number })[] };
 
 export const drawNotice = (context: CanvasRenderingContext2D, notice: Notice): void => {
     const width = textWidth(context, notice.text, sizes.body, 700) + padding * 2 + gap;
     const box = { x: (boardWidth - width) / 2, y: notice.top ?? hudHeight + gap, width, height: pillHeight, radius: radii.pill, tint: notice.soft ? null : notice.bad ? colours.dangerTonal : colours.tonal };
     noticeLog.bottom = Math.max(noticeLog.bottom, box.y + box.height);
-    drawBoxes(context, [box]);
+    noticeLog.lit.push({ ...box, share: context.globalAlpha });
+    drawBoxes(context, [box], { fill: colours.popover });
     drawText(context, notice.text, boardWidth / 2, box.y + pillHeight / 2, { size: sizes.body, weight: 700, colour: notice.soft ? colours.textSoft : colours.text, align: "center" });
+};
+
+const notices = new Map<string, Notice>();
+export const fadeNotice = (context: CanvasRenderingContext2D, role: string, notice: Notice | null | undefined): void => {
+    if (notice) notices.set(role, notice);
+    const share = ease(glideOf(`notice ${role}`, Boolean(notice), performance.now(), fadeFor, fadeFor * 0.4));
+    if (!share) return;
+    context.globalAlpha = share;
+    drawNotice(context, notices.get(role)!);
+    context.globalAlpha = 1;
 };
 
 export const stampFor = 1800;
@@ -750,32 +940,51 @@ const roundNoticeOf = (view: RoundsView, page: DrawPage, rounds: number) => {
     return null;
 };
 
-export const drawBetweenRounds = (context: CanvasRenderingContext2D, view: RoundsView, page: DrawPage, rounds: number): void => {
+export const drawBetweenRounds = (context: CanvasRenderingContext2D, view: RoundsView, page: DrawPage, rounds: number, top?: number): void => {
     const notice = roundNoticeOf(view, page, rounds);
+    const left = view.goAt - page.now;
     if (notice) {
-        context.globalAlpha = ease((page.now - notice.since) / fadeFor);
-        drawNotice(context, notice);
+        context.globalAlpha = ease(Math.min(page.now - notice.since, view.endedAt === null ? left : Infinity) / fadeFor);
+        drawNotice(context, { ...notice, top });
         context.globalAlpha = 1;
     }
-    const left = view.goAt - page.now;
     if (view.round > 1 && (left > 0 || view.endedAt === null)) drawCountdown(context, left);
 };
 
 export const roundTop = hudHeight + 40;
 export const belowRound = roundTop + sizes.body / 2 + gap;
-export const drawRound = (context: CanvasRenderingContext2D, round: number, rounds?: number): void =>
-    drawText(context, rounds ? `Round ${round} of ${rounds}` : `Round ${round}`, boardWidth / 2, roundTop, { size: sizes.body, weight: 700, colour: colours.textSoft, align: "center" });
+export const drawRound = (context: CanvasRenderingContext2D, round: number, rounds?: number, hasSign = false): void => {
+    const text = rounds ? `Round ${round} of ${rounds}` : `Round ${round}`;
+    if (hasSign) drawText(context, text, boardWidth / 2, roundTop, { size: sizes.body, weight: 700, align: "center" });
+    else drawPlate(context, text, boardWidth / 2, roundTop, sizes.body);
+};
 
 export const cueTop = hudHeight + gap;
 export const belowCue = cueTop + pillHeight + gap;
 export const drawCue = (context: CanvasRenderingContext2D, text: string, colour: string, tint: string | null, markWidth: number): Box => {
-    const fitted = fitText(context, text, boardWidth - edge * 2 - gap * 3 - markWidth, sizes.body, 700);
-    const width = gap * 3 + markWidth + textWidth(context, fitted, sizes.body, 700);
+    const before = markWidth > 0 ? gap * 2 + markWidth : gap;
+    const fitted = fitText(context, text, boardWidth - edge * 2 - before - gap, sizes.body, 700);
+    const width = before + textWidth(context, fitted, sizes.body, 700) + gap;
     const box = { x: (boardWidth - width) / 2, y: cueTop, width, height: pillHeight, radius: radii.pill, tint };
+    noticeLog.lit.push({ ...box, share: context.globalAlpha });
     drawBoxes(context, [box]);
-    drawText(context, fitted, box.x + gap * 2 + markWidth, cueTop + pillHeight / 2, { size: sizes.body, weight: 700, colour });
+    drawText(context, fitted, box.x + before, cueTop + pillHeight / 2, { size: sizes.body, weight: 700, colour });
     return box;
 };
+
+export const toldAhead = 1000;
+const toldFor = 1500;
+export const drawSoon = (context: CanvasRenderingContext2D, text: string, left: number, ahead = toldAhead, tint = colours.warningTonal): void => {
+    const shown = ease((ahead - left) / fadeFor) * ease((left + toldFor) / fadeFor);
+    if (shown <= 0) return;
+    const base = context.globalAlpha;
+    context.globalAlpha = base * shown;
+    const box = drawCue(context, text, colours.text, tint, strokes.ring * 4);
+    drawProgressRing(context, box.x + box.height / 2, cueTop + box.height / 2, 8, left / ahead, colours.warning);
+    noticeLog.bottom = Math.max(noticeLog.bottom, box.y + box.height);
+    context.globalAlpha = base;
+};
+export const shiverOf = (left: number): number => (left > 0 && left < toldAhead ? Math.sin(left / 24) * 4 * ease(1 - left / toldAhead) : 0);
 
 const bars = 5;
 const barWidth = 6;
@@ -792,20 +1001,38 @@ export const drawMusicCue = (context: CanvasRenderingContext2D, text: string, co
     context.fill();
 };
 
-export const drawFinds = (context: CanvasRenderingContext2D, finds: readonly { slot: number; text?: string }[], x: number, y: number, tint: string | null = null): void => {
+const joined = new Map<string, { since: number; seen: number }>();
+const joinedShare = (role: string): number => {
+    const now = performance.now();
+    const last = joined.get(role);
+    const since = last && now - last.seen < 1000 ? last.since : now;
+    joined.set(role, { since, seen: now });
+    return 0.05 + 0.95 * ease((now - since) / fadeFor);
+};
+
+export const drawFinds = (context: CanvasRenderingContext2D, finds: readonly { slot: number; text?: string }[], x: number, y: number, tint: string | null = null, most = Infinity): void => {
     if (!finds.length) return;
-    const widths = finds.map((find) => markers.small * 2 + (find.text ? tileGap + textWidth(context, find.text, sizes.label, 700) : 0));
-    const width = gap * 2 + widths.reduce((sum, each) => sum + each + gap, -gap);
+    const grown = finds.map((find) => {
+        const share = joinedShare(`${y} ${find.slot}`);
+        return find.text && finds.length < 2 ? 1 : share;
+    });
+    const steps = finds.map((find, index) => (gap + markers.small * 2 + (find.text ? tileGap + textWidth(context, find.text, sizes.label, 700) : 0)) * grown[index]);
+    const needed = gap + steps.reduce((sum, each) => sum + each, 0);
+    const width = Math.max(tagHeight, needed);
     const left = clamp(x - width / 2, edge, boardWidth - edge - width);
-    const lefts = widths.map((each, index) => left + gap + widths.slice(0, index).reduce((sum, earlier) => sum + earlier + gap, 0));
+    const lefts = steps.map((_, index) => left + (width - needed) / 2 + gap + steps.slice(0, index).reduce((sum, earlier) => sum + earlier, 0));
     const middle = y + tagHeight / 2;
-    drawBoxes(context, [{ x: left, y, width, height: tagHeight, radius: radii.pill, tint }]);
-    drawMarkers(
-        context,
-        finds.map((find, index) => ({ slot: find.slot, x: lefts[index] + markers.small, y: middle, size: markers.small })),
-    );
-    finds.forEach((find, index) => {
-        if (find.text) drawText(context, find.text, lefts[index] + markers.small * 2 + tileGap, middle, { size: sizes.label, weight: 700 });
+    swell(context, x, middle, Math.min(1, most / width), () => {
+        const own = (at: number) => at - x;
+        context.globalAlpha *= Math.max(...grown);
+        drawBoxes(context, [{ x: own(left), y: y - middle, width, height: tagHeight, radius: radii.pill, tint }]);
+        drawMarkers(context, finds.map((find, index) => ({ slot: find.slot, x: own(lefts[index]) + markers.small * grown[index], y: 0, size: markers.small * grown[index] })));
+        const shown = context.globalAlpha;
+        finds.forEach((find, index) => {
+            context.globalAlpha = shown * grown[index];
+            if (find.text) drawText(context, find.text, own(lefts[index]) + markers.small * 2 * grown[index] + tileGap, 0, { size: sizes.label, weight: 700 });
+        });
+        context.globalAlpha = shown;
     });
 };
 
@@ -817,13 +1044,13 @@ export const drawOutline = (context: CanvasRenderingContext2D, box: Box, colour:
     context.stroke();
 };
 
-export const drawPlate = (context: CanvasRenderingContext2D, text: string, x: number, y: number, size: number = sizes.label, tint: string | null = null): void => {
+export const drawPlate = (context: CanvasRenderingContext2D, text: string, x: number, y: number, size: number = sizes.label, tint: string | null = null, colour = colours.text): void => {
     const [width, height] = [textWidth(context, text, size, 700) + size, size * 1.5];
     drawBoxes(context, [{ x: x - width / 2, y: y - height / 2, width, height, radius: radii.pill, tint }]);
-    drawText(context, text, x, y, { size, weight: 700, align: "center" });
+    drawText(context, text, x, y, { size, weight: 700, colour, align: "center" });
 };
 
-export interface Card {
+interface Card {
     slot: number;
     value: string;
     scored: boolean;
@@ -835,11 +1062,11 @@ export const cardsTop = 740;
 const cardWidth = 200;
 const cardHeight = 132;
 
-export const drawResultCards = (context: CanvasRenderingContext2D, cards: readonly Card[], page: DrawPage): void => {
+export const drawResultCards = (context: CanvasRenderingContext2D, cards: readonly Card[], page: DrawPage, places = cards.length): void => {
     const base = context.globalAlpha;
-    const shown = cards.map((card) => base * ease((page.now - card.since) / fadeFor));
-    const width = Math.min(cardWidth, (boardWidth - edge * 2 - (cards.length - 1) * gap) / cards.length);
-    const boxes = cards.map((card, place) => ({ x: (boardWidth - width) / 2 + (place - (cards.length - 1) / 2) * (width + gap), y: cardsTop, width, height: cardHeight, radius: radii.panel, tint: card.tint ?? (card.scored ? colours.goodTonal : null) }));
+    const shown = cards.map((card) => (card.since > page.now ? 0 : base * ease(shownFor(`card ${card.slot}`, card.since, page.now) / fadeFor)));
+    const width = Math.min(cardWidth, (boardWidth - edge * 2 - (places - 1) * gap) / places);
+    const boxes = cards.map((card, place) => ({ x: (boardWidth - width) / 2 + (place - (places - 1) / 2) * (width + gap), y: cardsTop, width, height: cardHeight, radius: radii.panel, tint: card.tint ?? (card.scored ? colours.goodTonal : null) }));
     boxes.forEach((box, place) => {
         context.globalAlpha = shown[place];
         drawShadows(context, [box]);
@@ -849,7 +1076,7 @@ export const drawResultCards = (context: CanvasRenderingContext2D, cards: readon
         const name = page.players?.find((player) => player.slot === card.slot)?.name ?? "";
         context.globalAlpha = shown[place];
         drawBoxes(context, [boxes[place]], { depth: null });
-        drawMarkers(context, [{ slot: card.slot, x, y: cardsTop + 34, size: markers.card }]);
+        drawMarkers(context, [{ slot: card.slot, x, y: cardsTop + 34, size: markers.card, mood: card.scored ? "win" : undefined }]);
         drawText(context, fitText(context, name, width - gap * 2, sizes.label, 500), x, cardsTop + 72, { size: sizes.label, weight: 500, colour: colours.textSoft, align: "center" });
         const valueSize = Math.min(sizes.title, Math.floor((sizes.title * (width - gap * 2)) / textWidth(context, card.value, sizes.title, 700)));
         drawText(context, card.value, x, cardsTop + 106, { size: valueSize, weight: 700, colour: card.scored ? colours.text : colours.textSoft, align: "center" });
@@ -875,5 +1102,5 @@ export const drawHud = (context: CanvasRenderingContext2D, { title, progress, ru
         drawText(context, text, clamp((boardWidth - width) / 2, from, to - width), middle, { size: sizes.body, weight: 500 });
     }
     if (scores?.length) drawScores(context, scores, you);
-    if (notice) drawNotice(context, notice);
+    fadeNotice(context, "hud", notice);
 };

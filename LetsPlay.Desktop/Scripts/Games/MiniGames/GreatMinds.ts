@@ -5,8 +5,10 @@ import { drawMarker, drawMarkers } from "../Players.ts";
 import { between, pick, seeded, shuffle } from "../Random.ts";
 import { answerFor, firstAfter, grace, lead, zeros, allHidden } from "../Rounds.ts";
 import { type Paint, type Spot, beam, block, bulbs, disc, fadeDown, flood, frame, line, ring, shade, shadow, shape, vignette } from "../Scenery.ts";
-import { type Box, alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, domed, drawBoxes, drawFinds, drawGlow, drawLayer, drawOutline, drawRound, drawText, ease, fadeFor, gap, markers, pointerSize, pressFor, radii, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
+import { type Box, alpha, alphas, belowRound, boardHeight, boardWidth, colours, countText, domed, drawBoxes, drawFinds, drawGlow, drawLayer, drawOutline, drawRound, drawStill, drawText, ease, fadeFor, gap, markers, pointerSize, pressFor, radii, shownFor, sizes, strokes, tagHeight, terrain, textWidth } from "../Theme.ts";
 import { bounceIn, drawBurst } from "../Toon.ts";
+import { drawHouse, drawSheet, readySheet, stirHouse } from "../Toy/Places/GreatMinds.ts";
+import { layAhead } from "../Toy/Toys.ts";
 import { drawPicture, pictureWords } from "./Pictures.ts";
 
 interface Question {
@@ -518,13 +520,20 @@ const drawCard = (context: Paint, box: Box, place: number, round: number, word: 
     context.rotate([-0.018, 0.012, -0.01, 0.02, -0.014][(place + round) % 5]);
     context.scale(grown, grown);
     const flat = { x: -box.width / 2, y: -20, width: box.width, height: box.height, radius: box.radius };
-    drawBoxes(context, [flat], { fill: paper });
-    drawPicture(context, word, 0, (box.height - 84) / 2 - 12, box.height - 152, paper);
-    block(context, terrain.shade, flat.x + 12, flat.y + box.height - 84, box.width - 24, 72, 14);
+    const pin = pins[(place + round) % pins.length];
+    const isToy = drawSheet(context, hourOf(round), box, paper, pin);
+    if (!isToy) {
+        drawBoxes(context, [flat], { fill: paper });
+        block(context, terrain.shade, flat.x + 12, flat.y + box.height - 84, box.width - 24, 72, 14);
+    }
+    const wide = box.height - 152;
+    drawStill(context, `splash picture ${word} ${wide} ${paper}`, [0, (box.height - 84) / 2 - 12, wide + 16, wide + 16], (still) => drawPicture(still, word, 0, 0, wide, paper));
     const size = Math.min(sizes.heading, (sizes.heading * (box.width - 56)) / textWidth(context, word, sizes.heading, 700));
     drawText(context, word, 0, flat.y + box.height - 46, { size, weight: 700, align: "center" });
-    disc(context, "rgba(0, 0, 0, 0.18)", 3, -2, 13, 11);
-    disc(context, domed(context, pins[(place + round) % pins.length], 0, -6, 12), 0, -6, 12);
+    if (!isToy) {
+        disc(context, "rgba(0, 0, 0, 0.18)", 3, -2, 13, 11);
+        disc(context, domed(context, pin, 0, -6, 12), 0, -6, 12);
+    }
     context.globalAlpha *= edged;
     if (edging) drawOutline(context, flat, edging);
     context.restore();
@@ -534,25 +543,28 @@ const drawCards = (context: CanvasRenderingContext2D, view: GreatMindsView, ques
     const { now, you } = page;
     const [order, age, gone] = [orderOf(question.round, you ?? -1), now - question.at, view.endedAt === null ? -1 : now - view.endedAt];
     if (age < 0) return;
-    const fade = gone < 0 ? 1 : ease((showFor - lead - gone) / fadeFor);
+    const fade = gone < 0 || question.round === rounds ? 1 : ease((showFor - lead - gone) / fadeFor);
     const groups = view.picks && groupsOf(view.picks, question.round);
     const biggest = groups ? Math.max(2, ...groups.map((group) => group.length)) : 0;
     const settled = ease(gone / fadeFor);
+    context.globalAlpha = fade * settled;
+    const tops = order.flatMap((choice, place) => (groups?.[choice]?.length === biggest ? [cardBox(place, order.length)] : []));
+    for (const box of tops) for (const reach of [290, 330]) drawGlow(context, box.x + box.width / 2, box.y + box.height / 2 + 30, reach + 14 * Math.sin(now / 200), colours.warning);
     const mine = groups ? (view.picks?.[you ?? -1] ?? null) : yourPick(question, page);
     const hovered = mine === null && !groups && now < question.until && page.pointer && you !== undefined ? cardAt(question.round, you, page.pointer) : -1;
     const hover = ease(shownFor("greatMindsHover", hovered < 0 ? null : hovered, now) / pressFor);
     const chosen = ease(shownFor("greatMindsPick", mine === null ? null : `${question.round} ${mine}`, now) / fadeFor);
     order.forEach((choice, place) => {
         const group = groups?.[choice] ?? [];
-        const most = group.length === biggest;
+        const most = groups !== null && group.length === biggest;
         const box = cardBox(place, order.length);
-        const [x, middle] = [box.x + box.width / 2, box.y + box.height / 2];
-        context.globalAlpha = fade * (groups && !group.length ? 1 - 0.5 * settled : !groups && mine !== null && mine !== choice ? 1 - 0.35 * chosen : 1);
-        if (most) for (const reach of [300, 420]) drawGlow(context, x, middle, reach + 14 * Math.sin(now / 200), colours.warning);
+        const x = box.x + box.width / 2;
+        const waiting = mine !== null && mine !== choice ? 1 - 0.35 * chosen : 1;
+        context.globalAlpha = fade * (waiting + ((group.length ? 1 : 0.5) - waiting) * settled);
         const [edging, edged] = most ? [colours.warning, settled] : choice === mine ? [colours.accent, chosen] : choice === hovered ? [colours.textSoft, hover] : [null, 0];
         drawCard(context, box, place, question.round, question.words[choice], bounceIn((age - place * 60) / 340) + (choice === hovered ? 0.02 * hover : 0) + (most ? 0.03 * bounceIn(gone / 300) : 0), edging, edged);
         context.globalAlpha = fade;
-        if (choice === mine && !groups && you !== undefined) drawMarker(context, you, box.x + box.width - 30, box.y + 34, markers.card * 1.3 * Math.max(0, bounceIn(chosen)));
+        if (choice === mine && settled < 1 && you !== undefined) drawMarker(context, you, box.x + box.width - 30, box.y + 34, markers.card * 1.3 * Math.max(0, bounceIn(chosen)) * (1 - settled));
         if (!group.length) return;
         context.globalAlpha = fade * settled;
         drawFinds(
@@ -561,11 +573,12 @@ const drawCards = (context: CanvasRenderingContext2D, view: GreatMindsView, ques
             x,
             cardBottom + gap * 1.5,
             group.length > 1 ? colours.goodTonal : null,
+            apartIn(order.length) - gap,
         );
         drawText(context, group.length > 1 ? `${countText(worthOf(question.round, (group.length - 1) * view.worth), "Point")} Each` : "No Match", x, cardBottom + gap * 3 + tagHeight + sizes.title / 2, { size: sizes.title, weight: 700, align: "center" });
-        context.globalAlpha = fade;
-        if (most) drawBurst(context, x, middle, 300, colours.warning, gone / 900, 18);
     });
+    context.globalAlpha = fade;
+    for (const box of tops) drawBurst(context, box.x + box.width / 2, box.y + box.height / 2, 300, colours.warning, gone / 900, 18);
     context.globalAlpha = 1;
 };
 
@@ -578,7 +591,7 @@ export default {
     mouse: "point",
     air: "glitter",
     noticeTop: belowRound,
-    luckySpots: () => [[350, 862], [1570, 862], [112, 520], [1806, 420]].map(([x, y]) => ({ x, y })),
+    luckySpots: () => [[112, 500], [130, 900], [1806, 420], [1806, 740]].map(([x, y]) => ({ x, y })),
 
     start: (slots, random, goAt) => ({
         slots,
@@ -646,25 +659,29 @@ export default {
         const { now, you } = page;
         const question = view.question;
         const hour = hourOf(view.round);
-        drawLayer(context, "greatMinds", String(hour), (layer) => paintHouse(layer, hour), hours[hour].bright);
-        bulbs(context, [-10, 96], [cork.x + 20, cork.y - 8], 60, 5, now);
-        for (const from of [cork.x + 20, 960]) bulbs(context, [from, cork.y - 8], [from + 704, cork.y - 8], 26, 12, now);
-        drawOwl(context, view.endedAt === null ? 0 : Math.sin(clamp((now - view.endedAt) / 1400, 0, 1) * Math.PI), now);
-        drawLantern(context, now);
-        drawRound(context, Math.max(view.round, 1), rounds);
+        const next = hourOf(view.round + 1);
+        layAhead(`greatMinds ${next}`, () => drawHouse(context, { ...cork, radius: 0 }, signY, next) && stirHouse(context, now, next, null));
+        const isToy = drawHouse(context, { ...cork, radius: 0 }, signY, hour);
+        if (isToy) {
+            const quickest = question && view.picks && view.first.length ? cardBox(orderOf(question.round, you ?? -1).indexOf(view.picks[view.first[0]]), choicesIn(question.round)) : null;
+            stirHouse(context, now, hour, quickest && view.endedAt !== null ? { x: quickest.x + quickest.width / 2, since: now - view.endedAt } : null);
+            for (const round of [view.round, view.round + 1]) if (round > 0 && round <= rounds) readySheet(context, hourOf(round), cardBox(0, choicesIn(round)), papers[round % papers.length], pins);
+        } else {
+            drawLayer(context, "greatMinds", String(hour), (layer) => paintHouse(layer, hour), hours[hour].bright);
+            bulbs(context, [-10, 96], [cork.x + 20, cork.y - 8], 60, 5, now);
+            for (const from of [cork.x + 20, 960]) bulbs(context, [from, cork.y - 8], [from + 704, cork.y - 8], 26, 12, now);
+            drawOwl(context, view.endedAt === null ? 0 : Math.sin(clamp((now - view.endedAt) / 1400, 0, 1) * Math.PI), now);
+            drawLantern(context, now);
+        }
+        drawRound(context, Math.max(view.round, 1), rounds, isToy);
         if (question && now >= question.at) {
             const size = Math.min(sizes.display, (sizes.display * 890) / textWidth(context, question.text, sizes.display, 700));
-            context.globalAlpha = Math.min(ease((now - question.at) / fadeFor), view.endedAt === null ? 1 : ease((view.endedAt + showFor - lead - now) / fadeFor));
+            context.globalAlpha = Math.min(ease((now - question.at) / fadeFor), view.endedAt === null || question.round === rounds ? 1 : ease((view.endedAt + showFor - lead - now) / fadeFor));
             drawText(context, question.text, boardWidth / 2, signY, { size, weight: 700, align: "center" });
+            if (view.endedAt !== null) context.globalAlpha = 1 - ease((now - view.endedAt) / fadeFor);
             if (question.round === rounds) drawText(context, "Double", boardWidth / 2, 872, { size: sizes.title, weight: 700, align: "center" });
+            drawFinds(context, view.picked.map((slot) => ({ slot })), boardWidth / 2, cardBottom + gap * 1.5);
             context.globalAlpha = 1;
-            if (view.endedAt === null)
-                drawFinds(
-                    context,
-                    view.picked.map((slot) => ({ slot })),
-                    boardWidth / 2,
-                    cardBottom + gap * 1.5,
-                );
             drawCards(context, view, question, page);
         }
         const spot = you === undefined ? undefined : page.positions?.[you];
